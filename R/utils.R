@@ -30,6 +30,29 @@ drm_suggest_closest_name <- function(x, choices, cutoff = 2L) {
   choices[distances == min_dist]
 }
 
+# Exact-name `dpar` resolution (no partial matching, unlike `match.arg()`), so
+# an abbreviation such as `dpar = "s"` never silently selects `sigma` or an
+# `sd(...)` key. Aborts with class `drmTMB_unknown_dpar`.
+drm_match_dpar_exact <- function(dpar, choices, arg = "dpar") {
+  if (
+    is.character(dpar) &&
+      length(dpar) == 1L &&
+      !is.na(dpar) &&
+      dpar %in% choices
+  ) {
+    return(dpar)
+  }
+  suggestion <- drm_suggest_closest_name(dpar, choices)
+  bullets <- c(
+    "{.arg {arg}} must exactly match one fitted parameter name.",
+    "i" = "{.arg {arg}} should be one of {.val {choices}}."
+  )
+  if (!is.null(suggestion)) {
+    bullets <- c(bullets, "i" = "Did you mean {.val {suggestion}}?")
+  }
+  cli::cli_abort(bullets, class = "drmTMB_unknown_dpar")
+}
+
 # Documented `stats::nlminb()` control element names (stable across R versions).
 # Keep in sync with `names(stats:::port_cpos)`; `maxiter` is an alias for `iter.max`.
 drm_nlminb_control_names <- function() {

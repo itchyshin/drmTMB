@@ -7267,7 +7267,10 @@ phylo_mu_primary_contribution <- function(object, dpar = NULL) {
   if (identical(object$model$model_type, "biv_gaussian")) {
     dpars <- phylo_mu_endpoint_dpars(phylo_mu)
     q <- structured_mu_q(phylo_mu)
-    dpar <- match.arg(dpar, unique(dpars))
+    dpar <- drm_match_dpar_exact(
+      dpar %||% unique(dpars)[[1L]],
+      unique(dpars)
+    )
     endpoint <- which(dpars %in% dpar)
     value_matrix <- matrix(
       unname(values[seq_len(q * phylo_mu$n_re)]),
@@ -7325,7 +7328,7 @@ sigma_random_effect_contribution <- function(object, dpar = NULL) {
 }
 
 atom_probability_random_effect_contribution <- function(object, dpar) {
-  dpar <- match.arg(dpar, c("zoi", "coi"))
+  dpar <- drm_match_dpar_exact(dpar, c("zoi", "coi"))
   values <- object$random_effects[[dpar]]$values
   re <- object$model$random[[dpar]]
   rowSums(
