@@ -13316,6 +13316,7 @@ drm_build_biv_student_spec <- function(
     na.action = stats::na.omit
   )
   X_nu <- stats::model.matrix(stats::terms(mf_nu), mf_nu)
+  drm_abort_if_nonfinite_fit_design(X_nu, dpar = "nu", family = "Student-t")
   if (nrow(X_nu) != length(spec$y1)) {
     cli::cli_abort(
       "{.fn biv_student} requires complete predictors for its shared {.code nu} formula."
@@ -20689,6 +20690,17 @@ reject_biv_cross_parameter_label_reuse <- function(
   ))
 }
 
+drm_abort_if_sd_frame_rows_dropped <- function(mf_sd, data, dpar) {
+  if (nrow(mf_sd) == nrow(data)) {
+    return(invisible(mf_sd))
+  }
+  cli::cli_abort(c(
+    "{.code sd()} formula for {.code dpar = \"{dpar}\"} dropped rows from the model data.",
+    "x" = "{nrow(data) - nrow(mf_sd)} row{?s} had missing or non-finite values after transformation (for example {.code log()} of a non-positive value).",
+    "i" = "Use the same transformed predictors in the other formulas, or remove those rows from {.arg data}."
+  ))
+}
+
 build_sd_mu_structure <- function(entries, targets, re_mu, data) {
   if (length(entries) == 0L) {
     return(empty_sd_mu_structure(re_mu$n_re))
@@ -20719,6 +20731,7 @@ build_sd_mu_structure <- function(entries, targets, re_mu, data) {
     target <- targets[[i]]
     f_sd <- drm_entry_formula(entry, response = FALSE)
     mf_sd <- stats::model.frame(f_sd, data = data, na.action = stats::na.omit)
+    drm_abort_if_sd_frame_rows_dropped(mf_sd, data, entry$dpar)
     group <- factor(
       data[[target$group]],
       levels = re_mu$groups[[target$target_coef]]
@@ -20900,6 +20913,7 @@ build_sd_phylo_structure <- function(entries, targets, phylo_mu, data) {
     dpar <- entry$dpar
     f_sd <- drm_entry_formula(entry, response = FALSE)
     mf_sd <- stats::model.frame(f_sd, data = data, na.action = stats::na.omit)
+    drm_abort_if_sd_frame_rows_dropped(mf_sd, data, entry$dpar)
     if (identical(structured_mu_type(phylo_mu), "phylo_interaction")) {
       pair_labels <- paste(
         as.character(data[[phylo_mu$group1]]),

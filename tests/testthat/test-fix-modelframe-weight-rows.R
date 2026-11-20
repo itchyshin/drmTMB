@@ -273,3 +273,40 @@ test_that("nbinom2 sd_sigma frames follow rows dropped by log()", {
   expect_equal(coef(fit, "mu"), coef(refit, "mu"), tolerance = 1e-5)
   expect_equal(coef(fit, "sigma"), coef(refit, "sigma"), tolerance = 1e-5)
 })
+
+test_that("#1732: log() NaN only in an sd() formula aborts with a row message", {
+  set.seed(1)
+  n_id <- 20L
+  id <- factor(rep(seq_len(n_id), each = 5L))
+  g <- stats::runif(n_id, 0.5, 2)
+  g[3L] <- -1
+  d <- data.frame(id = id, x = stats::rnorm(100))
+  d$g <- g[d$id]
+  d$y <- stats::rnorm(100) + stats::rnorm(n_id)[d$id]
+  expect_error(
+    drmTMB(
+      bf(y ~ x + (1 | id), sd(id, dpar = "mu") ~ log(g)),
+      family = gaussian(),
+      data = d,
+      control = drm_control(se = FALSE)
+    ),
+    "dropped rows"
+  )
+})
+
+test_that("#1732: Inf in a biv_student nu predictor aborts and names the column", {
+  set.seed(1)
+  d <- data.frame(y1 = stats::rnorm(30), y2 = stats::rnorm(30), x = stats::rnorm(30))
+  d$z <- d$x
+  d$z[1L] <- Inf
+  expect_error(
+    drmTMB(
+      bf(mu1 = y1 ~ x, mu2 = y2 ~ x, sigma1 = ~ 1, sigma2 = ~ 1,
+         nu = ~ z, rho12 = ~ 1),
+      family = biv_student(),
+      data = d,
+      control = drm_control(se = FALSE)
+    ),
+    "finite fixed-effect design values"
+  )
+})
