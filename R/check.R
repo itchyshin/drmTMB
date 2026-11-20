@@ -689,7 +689,7 @@ drm_native_boundary_params <- function(object) {
 # stored (se = FALSE, skipped uncertainty, non-PD Hessian, non-finite entries);
 # those fits are screened by the degenerate steps, not here. Inf when the
 # gradient itself is non-finite.
-drm_newton_step_se <- function(object) {
+drm_newton_step_se <- function(object, pinned = integer()) {
   gradient <- object$gradient
   if (is.null(gradient) || length(gradient) == 0L) {
     return(NA_real_)
@@ -714,8 +714,67 @@ drm_newton_step_se <- function(object) {
   if (any(variances <= 0)) {
     return(NA_real_)
   }
+  # WALL-ORDER-1120: a coordinate pinned at a wall (log SD below the 1e-4 cut,
+  # |rho12| above 0.98) has a flat, non-zero gradient by construction, so it is
+  # held fixed: the step is taken over the free coordinates with their
+  # conditional covariance V_ff - V_fp V_pp^-1 V_pf (= H_ff^-1). With nothing
+  # pinned this is the plain V g, and interior coordinates still count.
+  pinned <- sort(unique(pinned[pinned >= 1L & pinned <= length(gradient)]))
+  free <- setdiff(seq_along(gradient), pinned)
+  if (length(pinned) > 0L) {
+    if (length(free) == 0L) {
+      return(0)
+    }
+    conditional <- tryCatch(
+      cov_fixed[free, free, drop = FALSE] -
+        cov_fixed[free, pinned, drop = FALSE] %*%
+          solve(cov_fixed[pinned, pinned, drop = FALSE], cov_fixed[pinned, free, drop = FALSE]),
+      error = function(e) NULL
+    )
+    if (is.null(conditional) || !all(is.finite(conditional))) {
+      return(NA_real_)
+    }
+    step <- as.numeric(conditional %*% gradient[free])
+    return(max(abs(step) / sqrt(variances[free])))
+  }
   step <- as.numeric(cov_fixed %*% gradient)
   max(abs(step) / sqrt(variances))
+}
+
+# Positions in the fixed-parameter vector of the coordinates pinned at a wall:
+# the `log_sd_<dpar>` entries of random-effect SDs flagged `re_sd` and the
+# `beta_rho12` block when `rho12` is flagged. A parameter that cannot be mapped
+# one-to-one (phylogenetic or structured blocks) is not pinned, which is the
+# conservative reading (the plain Newton step).
+drm_wall_pinned_positions <- function(object, boundary) {
+  par_names <- names(object$opt$par)
+  if (
+    is.null(par_names) ||
+      length(par_names) != length(object$gradient) ||
+      nrow(boundary) == 0L
+  ) {
+    return(integer())
+  }
+  pinned <- integer()
+  re_hits <- boundary$name[boundary$kind == "re_sd"]
+  for (dpar in names(object$sdpars)) {
+    values <- object$sdpars[[dpar]]
+    if (length(values) == 0L) {
+      next
+    }
+    value_names <- names(values)
+    if (is.null(value_names)) {
+      value_names <- paste0(dpar, ":sd", seq_along(values))
+    }
+    positions <- which(par_names == paste0("log_sd_", dpar))
+    if (length(positions) == length(values)) {
+      pinned <- c(pinned, positions[value_names %in% re_hits])
+    }
+  }
+  if (any(boundary$kind == "rho12")) {
+    pinned <- c(pinned, which(par_names == "beta_rho12"))
+  }
+  unique(pinned)
 }
 
 drm_newton_step_se_tol <- 1e-3
@@ -723,19 +782,24 @@ drm_newton_step_se_tol <- 1e-3
 # Converged rule (SHINICHI-1753-1118). First match wins and every non-converged
 # status is a warning, never an error:
 #   not_converged: optimiser did not finish, non-finite likelihood, or a Newton step
-#                  above 1e-3 SE;
+#                  above 1e-3 SE (WALL-ORDER-1120: coordinates pinned at a wall,
+#                  SD < 1e-4 or |rho12| > 0.98, are held fixed in that step, so a
+#                  wall fit stays boundary);
 #   boundary:      SD ~ 0, |rho12| ~ 1, Heywood (collapsed residual SD),
 #                  temporal limits; tested before the Hessian;
 #   degenerate:    non-PD Hessian, non-finite or inflated SEs, aliased design,
 #                  no finite MLE.
 drm_convergence_info <- function(object) {
   optimizer_ok <- drm_optimizer_converged(object)
-  newton_step <- drm_newton_step_se(object)
   boundary <- if (optimizer_ok) {
     drm_native_boundary_params(object)
   } else {
     drm_empty_boundary_params()
   }
+  newton_step <- drm_newton_step_se(
+    object,
+    pinned = drm_wall_pinned_positions(object, boundary)
+  )
   status <- if (
     !optimizer_ok ||
       (is.finite(newton_step) && newton_step > drm_newton_step_se_tol) ||

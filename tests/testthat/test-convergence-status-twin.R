@@ -274,3 +274,50 @@ test_that("gradient is tested before boundary; non-finite gradient is not_conver
   # The Newton step in SE units is the reported max_gradient, finite here.
   expect_true(is.finite(convergence_info(fit)$max_gradient))
 })
+
+test_that("coordinates pinned at a wall do not count in the Newton step (WALL-ORDER-1120)", {
+  set.seed(20261120)
+  g <- factor(rep(seq_len(8), each = 25))
+  u <- stats::rnorm(nlevels(g), sd = 0.8)
+  dat <- data.frame(
+    y = stats::rnorm(length(g), sd = 0.4) + u[g],
+    x = stats::rnorm(length(g)),
+    g = g
+  )
+  fit <- drmTMB(bf(y ~ x + (1 | g), sigma ~ 1), data = dat)
+  expect_identical(convergence_status(fit), "converged")
+  par_names <- names(fit$opt$par)
+  sd_pos <- which(par_names == "log_sd_mu")
+  beta_pos <- which(par_names == "beta_mu")[1L]
+  expect_length(sd_pos, 1L)
+
+  wall <- fit
+  wall$sdpars$mu[[1L]] <- 1e-8
+  stopifnot(identical(drmTMB:::drm_wall_pinned_positions(
+    wall, drmTMB:::drm_native_boundary_params(wall)
+  ), sd_pos))
+
+  # Big gradient on the pinned log SD only: stays boundary.
+  wall$gradient <- rep(0, length(par_names))
+  wall$gradient[sd_pos] <- 50
+  expect_identical(convergence_status(wall), "boundary")
+  expect_lt(convergence_info(wall)$max_gradient, 1e-6)
+
+  # The same gradient on an interior SD is not_converged, not boundary.
+  interior <- fit
+  interior$gradient <- rep(0, length(par_names))
+  interior$gradient[sd_pos] <- 50
+  expect_identical(convergence_status(interior), "not_converged")
+
+  # Big gradient on an interior coordinate of a wall fit: not_converged.
+  wall_beta <- wall
+  wall_beta$gradient <- rep(0, length(par_names))
+  wall_beta$gradient[beta_pos] <- 50
+  expect_identical(convergence_status(wall_beta), "not_converged")
+
+  # A non-finite gradient is not excused by the wall.
+  wall_nan <- wall
+  wall_nan$gradient[beta_pos] <- NA_real_
+  expect_identical(convergence_status(wall_nan), "not_converged")
+  expect_identical(convergence_info(wall_nan)$max_gradient, Inf)
+})
