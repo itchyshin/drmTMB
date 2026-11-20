@@ -411,7 +411,14 @@ drm_twin_rho12_boundary <- 0.98
 drm_twin_sentinel_loglik <- -1e15
 
 drm_julia_optimizer_ok <- function(object) {
-  identical(as.integer(object$opt$convergence), 0L) &&
+  # DRModels.jl sends converged = FALSE (so opt$convergence = 1) for a
+  # "degenerate" optimum even though the optimiser finished. A bridge status
+  # of "boundary" or "degenerate" therefore counts as a finished optimiser;
+  # only "not_converged" (handled by the caller) or a missing/other status
+  # falls back to the opt slot.
+  finished <- as.character(object$bridge[["convergence_status"]]) %in%
+    c("converged", "boundary", "degenerate")
+  (identical(as.integer(object$opt$convergence), 0L) || any(finished)) &&
     isTRUE(is.finite(object$logLik))
 }
 

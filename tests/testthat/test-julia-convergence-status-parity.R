@@ -36,6 +36,22 @@ test_that("Julia-engine status reads the bridge convergence_status key", {
   expect_identical(convergence_status(drm_julia_status_stub()), "converged")
 })
 
+test_that("a real bridge degenerate fit (converged = FALSE) stays degenerate, not not_converged", {
+  # DRModels.jl sends converged = FALSE for a "degenerate" optimum, and the
+  # opt slot then carries convergence = 1. The optimiser did finish, so the
+  # converged rule (not_converged only when the optimiser did not finish)
+  # must still read the bridge "degenerate" string.
+  fit <- drm_julia_status_stub("degenerate")
+  fit$bridge[["converged"]] <- FALSE
+  fit$opt <- list(convergence = 1L)
+  expect_identical(convergence_status(fit), "degenerate")
+  # A bridge "not_converged" is still not_converged.
+  nc <- drm_julia_status_stub("not_converged")
+  nc$bridge[["converged"]] <- FALSE
+  nc$opt <- list(convergence = 1L)
+  expect_identical(convergence_status(nc), "not_converged")
+})
+
 # ---- Live: drmTMB(engine = "julia") against DRModels.jl itself ---------------
 
 # All-zero counts: the DRModels.jl test_poisson_mle_existence.jl r03 draw.
