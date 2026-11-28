@@ -113,7 +113,7 @@ test_that("no-prior fit output keeps the pre-prior contract", {
     control = drmTMB::drm_control(se = FALSE)
   )
   expect_null(fit_no_se$sdr)
-  expect_true(fit_no_se$pd_hessian)
+  expect_true(is.na(fit_no_se$pd_hessian))
   expect_identical(drmTMB::convergence_status(fit_no_se), "converged")
 
   failed <- fit
@@ -242,4 +242,39 @@ test_that("prior curvature can hold a weak direction without changing status", {
     held_check$status[held_check$check == "prior_held_params"],
     "note"
   )
+})
+
+test_that("skipped standard errors do not call sdreport", {
+  calls <- new.env(parent = emptyenv())
+  calls$n <- 0L
+  assign(".drm_prior_sdreport_calls", calls, envir = .GlobalEnv)
+  trace("sdreport", where = asNamespace("TMB"), print = FALSE,
+    tracer = quote(.GlobalEnv$.drm_prior_sdreport_calls$n <-
+      .GlobalEnv$.drm_prior_sdreport_calls$n + 1L))
+  on.exit({
+    untrace("sdreport", where = asNamespace("TMB"))
+    rm(".drm_prior_sdreport_calls", envir = .GlobalEnv)
+  }, add = TRUE)
+  set.seed(20261128)
+  dat <- data.frame(y = rnorm(80), x = rnorm(80), group = factor(rep(1:10, each = 8)))
+  prior <- data.frame(prior = "normal(0,2)", class = "fixef", dpar = "mu", coef = "x", scale = "link")
+  control <- drmTMB::drm_control(se = FALSE, logsigma_clamp = NULL)
+  plain <- drmTMB::drmTMB(drmTMB::bf(y ~ x, sigma ~ 1), data = dat, control = control)
+  expect_identical(calls$n, 0L)
+  expect_null(plain$sdr)
+  expect_true(is.na(plain$pd_hessian))
+  penalised <- drmTMB::drmTMB(drmTMB::bf(y ~ x + (1 | group), sigma ~ 1),
+    data = dat, priors = prior, control = control)
+  expect_identical(calls$n, 0L)
+  expect_null(penalised$sdr)
+  expect_true(penalised$pd_hessian_penalised)
+  mspl_skip <- drmTMB:::drm_fit_hessian_diagnostics(
+    list(), list(par = c(x = 0)), NULL, list(estimator = "MSPL"), FALSE
+  )
+  expect_true(is.na(mspl_skip$pd_penalized))
+  expect_identical(calls$n, 0L)
+  with_se <- drmTMB::drmTMB(drmTMB::bf(y ~ x + (1 | group), sigma ~ 1),
+    data = dat, priors = prior, control = drmTMB::drm_control(logsigma_clamp = NULL))
+  expect_gt(calls$n, 0L)
+  expect_equal(penalised$convergence_covariance, with_se$sdr$cov.fixed, tolerance = 1e-3)
 })

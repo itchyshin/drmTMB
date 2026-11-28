@@ -832,25 +832,34 @@ drm_prior_penalty_hessian <- function(spec, opt) {
   hessian
 }
 
-drm_fit_hessian_diagnostics <- function(obj, opt, sdr, spec) {
-  diagnostic_sdr <- sdr
-  if (is.null(diagnostic_sdr) || is.null(diagnostic_sdr$cov.fixed)) {
-    diagnostic_sdr <- tryCatch(
-      suppressWarnings(TMB::sdreport(
-        obj,
-        par.fixed = opt$par,
-        getReportCovariance = FALSE,
-        skip.delta.method = TRUE
-      )),
-      error = function(e) NULL
-    )
+drm_fit_hessian_diagnostics <- function(obj, opt, sdr, spec, prior_active) {
+  # Respect skipped uncertainty for ordinary and experimental MSPL fits.
+  # Prior fits still need curvature for their convergence classification.
+  if (is.null(sdr) && (!prior_active || identical(spec$estimator, "MSPL"))) {
+    return(list(
+      pd_penalized = NA, covariance_penalized = NULL,
+      pd_unpenalized = NA,
+      prior_held_params = data.frame(name = character(), kind = character()),
+      hessian_penalized = NULL, hessian_unpenalized = NULL
+    ))
   }
-  covariance <- if (is.null(diagnostic_sdr)) NULL else diagnostic_sdr$cov.fixed
+  covariance <- if (is.null(sdr)) NULL else sdr$cov.fixed
+  pd_penalized <- if (is.null(sdr)) NA else isTRUE(sdr$pdHess)
   hessian_penalized <- if (
     is.matrix(covariance) && nrow(covariance) == length(opt$par) &&
       ncol(covariance) == length(opt$par) && all(is.finite(covariance))
   ) {
     tryCatch(solve(covariance), error = function(e) NULL)
+  } else if (prior_active) {
+    # This is the same marginal fixed-effect Hessian used by TMB::sdreport,
+    # without computing or reporting standard errors when they were skipped.
+    hessian <- tryCatch(stats::optimHess(opt$par, obj$fn, obj$gr),
+      error = function(e) NULL)
+    if (!is.null(hessian) && all(is.finite(hessian))) {
+      pd_penalized <- !inherits(try(chol(hessian), silent = TRUE), "try-error")
+      covariance <- tryCatch(solve(hessian), error = function(e) NULL)
+    }
+    hessian
   } else {
     NULL
   }
@@ -876,9 +885,8 @@ drm_fit_hessian_diagnostics <- function(obj, opt, sdr, spec) {
     pd_unpenalized <- FALSE
   }
   list(
-    pd_penalized = isTRUE(diagnostic_sdr$pdHess) &&
-      !is.null(hessian_penalized),
-    covariance_penalized = if (isTRUE(diagnostic_sdr$pdHess)) covariance else NULL,
+    pd_penalized = isTRUE(pd_penalized) && !is.null(hessian_penalized),
+    covariance_penalized = if (isTRUE(pd_penalized)) covariance else NULL,
     pd_unpenalized = isTRUE(pd_unpenalized),
     prior_held_params = held,
     hessian_penalized = hessian_penalized,
@@ -1097,7 +1105,7 @@ drm_fit_spec <- function(
   )
   sdr <- uncertainty$sdr
   prior_active <- drm_fixed_priors_active(priors)
-  prior_hessian <- drm_fit_hessian_diagnostics(obj, opt, sdr, spec)
+  prior_hessian <- drm_fit_hessian_diagnostics(obj, opt, sdr, spec, prior_active)
   drm_pin_tmb_object_to_optimum(obj, opt, tmb_state)
   relative_gradient <- drm_convergence_relative_gradient(
     fit_gradient$gradient,
