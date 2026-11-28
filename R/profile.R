@@ -3373,7 +3373,7 @@ bootstrap_refit_one <- function(
     out$refit_message <- conditionMessage(refit)
     return(out)
   }
-  refit_ok <- isTRUE(refit$opt$convergence == 0L)
+  refit_ok <- is_converged(refit)
   refit_targets <- drm_profile_targets(refit)
   matched <- match(target_names, refit_targets$parm)
   has_target <- !is.na(matched)
