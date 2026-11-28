@@ -10460,11 +10460,19 @@ drm_build_poisson_spec <- function(
 
   unsupported <- setdiff(dpars[!is_sd_dpar], c("mu", "zi"))
   if (length(unsupported) > 0L) {
-    cli::cli_abort(c(
+    msgs <- c(
       "Poisson models only support {.code mu} and optional {.code zi}.",
-      "x" = "Unsupported parameter{?s}: {.val {unsupported}}.",
-      "i" = drm_unsupported_dpar_hint()
-    ))
+      "x" = "Unsupported parameter{?s}: {.val {unsupported}}."
+    )
+    if ("hu" %in% unsupported) {
+      msgs <- c(
+        msgs,
+        "i" = "Hurdle {.code hu} is not implemented for {.code poisson()} (twin parity: DRM.jl may accept {.code hu}); use {.fn truncated_nbinom2} with {.code hu ~ ...} for hurdle count models."
+      )
+    } else {
+      msgs <- c(msgs, "i" = drm_unsupported_dpar_hint())
+    }
+    cli::cli_abort(msgs)
   }
   sd_mu_entries <- entries[is_sd_mu_dpar]
   sd_phylo_entries <- entries[is_sd_phylo_dpar]
@@ -16026,9 +16034,10 @@ extract_gaussian_mu_spatial_term <- function(
   }
   if (!identical(spatial_term$structure, "coords") && !isTRUE(allow_mesh)) {
     cli::cli_abort(c(
-      "Precomputed spatial mesh fitting requires the univariate Gaussian {.code mu} slice.",
+      "{.code mesh = } in {.fn spatial} is not supported on this route.",
       "x" = "Requested {.code spatial(1 | {spatial_term$group}, mesh = {spatial_term$object})}.",
-      "i" = "Use {.code bf(y ~ spatial(1 | {spatial_term$group}, mesh = mesh), sigma ~ 1)} with {.code gaussian()}, or use {.code coords = coords} for another fitted spatial route."
+      "i" = "For a user-supplied spatial kernel matrix, use {.code relmat(1 | {spatial_term$group}, K = K)}.",
+      "i" = "For coordinate-based spatial fields use {.code spatial(1 | {spatial_term$group}, coords = coords)}."
     ))
   }
 
@@ -17703,9 +17712,10 @@ build_spatial_mu_structure <- function(term, data, env) {
   }
   if (!identical(term$structure, "coords")) {
     cli::cli_abort(c(
-      "Precomputed spatial mesh fitting is planned but not implemented yet.",
+      "{.code mesh = } in {.fn spatial} is not supported.",
       "x" = "Requested {.code spatial(1 | {term$group}, mesh = {term$object})}.",
-      "i" = "Use {.code spatial(1 | {term$group}, coords = coords)} for the first fitted coordinate-based spatial path."
+      "i" = "For a user-supplied spatial kernel, use {.code relmat(1 | {term$group}, K = K)}.",
+      "i" = "For coordinate-based spatial fields use {.code spatial(1 | {term$group}, coords = coords)}."
     ))
   }
 
