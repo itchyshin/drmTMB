@@ -2495,6 +2495,11 @@ check_student_nu <- function(object) {
   )
 }
 
+# Twin threshold with DRModels.jl #1064 / #1067 for near-Gaussian slant Wald.
+drm_skew_normal_slant_wald_abs_threshold <- function() {
+  0.5
+}
+
 check_skew_normal_nu <- function(object) {
   if (!identical(object$model$model_type, "skew_normal")) {
     return(NULL)
@@ -2518,13 +2523,31 @@ check_skew_normal_nu <- function(object) {
   }
 
   max_abs <- max(abs(nu), 0)
-  value <- paste0("max_abs=", format_check_number(max_abs))
+  thr <- drm_skew_normal_slant_wald_abs_threshold()
+  value <- paste0(
+    "max_abs=",
+    format_check_number(max_abs),
+    ";wald_abs_thr=",
+    format_check_number(thr)
+  )
   if (max_abs > 10) {
     return(check_row(
       "skew_normal_nu",
       "note",
       value,
       "At least one fitted skew-normal slant value is large; inspect the profile target, residual shape, and Gaussian or Student-t sensitivity models before interpreting skewness."
+    ))
+  }
+  if (all(abs(nu) < thr)) {
+    return(check_row(
+      "skew_normal_nu",
+      "warning",
+      value,
+      paste0(
+        "All fitted skew-normal slant values are below |nu| = ",
+        thr,
+        "; Wald intervals for nu are unreliable near the Gaussian null (twin rule DRModels.jl #1064)."
+      )
     ))
   }
   check_row(
