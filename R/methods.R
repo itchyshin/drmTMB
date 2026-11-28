@@ -2618,13 +2618,13 @@ drm_standard_error_status <- function(object) {
 #'
 #' `logLik()` returns a `"logLik"` object with `df` and `nobs` attributes so
 #' [stats::AIC()] and [stats::BIC()] can read the fitted likelihood and the
-#' optimized top-level parameter count. `BIC()` also reads `nobs`.
-#' `nobs()` counts modelled rows that contribute to the likelihood: rows kept
-#' after complete-case filtering whose likelihood weight is positive. A weight
-#' of zero stays in [fitted()], [residuals()], and [weights()], and it does
-#' not change the log-likelihood or `AIC()`, but it is not an observation for
-#' `nobs()` or `BIC()`. The count is `sum(weights > 0)` on those rows, the
-#' same rule as `nobs()` for [stats::glm()].
+#' optimized top-level parameter count.
+#' `nobs()` counts every likelihood row after complete-case filtering,
+#' including rows whose prior weight is zero. Those rows stay in [fitted()],
+#' [residuals()], and [weights()], and they do not change the log-likelihood
+#' or `AIC()`. [stats::BIC()] uses the effective sample size
+#' `sum(weights > 0)` on those rows (matching a fit that drops zero-weight
+#' rows for the penalty term only), not `nobs()`.
 #' `df.residual()` returns `nobs - df`, where `df` is the number of optimized
 #' top-level parameters recorded in `logLik()`. `deviance()` returns
 #' `-2 * logLik`; for these likelihood-based distributional models this is an
@@ -2709,7 +2709,7 @@ logLik.drmTMB <- function(object, ...) {
   drm_abort_mspl_inference(object, "logLik")
   out <- object$logLik
   attr(out, "df") <- object$df
-  attr(out, "nobs") <- drm_likelihood_nobs(object)
+  attr(out, "nobs") <- as.numeric(object$nobs)
   if (!is.null(object$estimator)) {
     attr(out, "estimator") <- object$estimator
   }
@@ -2802,10 +2802,12 @@ drm_ic_loglik_df <- function(o) {
   list(value = as.numeric(ll), df = as.numeric(attr(ll, "df")))
 }
 
-# BIC's sample size is nobs(), including for a drmTMB fit. That count omits
-# zero-weight rows (#1699). The stored `object$nobs` still includes them, so
-# reading the field here would penalise BIC with too large an n.
+# BIC penalizes with the effective likelihood sample size (positive weights),
+# not the public row count from nobs() (#1699 / RULE A).
 drm_ic_nobs <- function(o) {
+  if (inherits(o, "drmTMB")) {
+    return(as.numeric(drm_positive_weight_nobs(o)))
+  }
   as.numeric(stats::nobs(o))
 }
 
@@ -2908,19 +2910,11 @@ anova.drmTMB <- function(object, ..., test = NULL) {
   drm_anova_lrt(c(list(object), dots), labels, test = test)
 }
 
-# Likelihood sample size (#1699). `object$nobs` counts likelihood rows after
-# complete-case filtering and still includes rows whose weight is zero. Those
-# rows stay in fitted(), residuals(), and weights(). nobs(), the logLik
-# "nobs" attribute, BIC, df.residual(), and aicc() count only the positive
-# weights among those rows, matching stats::nobs.glm (`sum(prior.weights != 0)`).
+# Effective sample size for BIC (#1699 / RULE A): positive prior weights among
+# likelihood rows. Public nobs(), logLik's "nobs" attribute, df.residual(), and
+# aicc() use the row count `object$nobs` (zero-weight rows included).
 # Stored weights are non-negative, so `> 0` and `!= 0` agree.
-#
-# REML does not read this count. drm_fit_df() rebuilds the parameter count
-# from the optimized vector and the marginalized fixed-effect blocks, and the
-# restricted likelihood multiplies each row contribution by its weight inside
-# TMB. A zero-weight row therefore changes neither the REML log-likelihood
-# nor `df`.
-drm_likelihood_nobs <- function(object) {
+drm_positive_weight_nobs <- function(object) {
   n_stored <- object$nobs
   w <- object$model$weights
   if (is.null(w) || !is.numeric(w)) {
@@ -2966,13 +2960,13 @@ drm_likelihood_weight_rows <- function(object, n_weights) {
 #' @rdname model-fit-extractors
 #' @export
 nobs.drmTMB <- function(object, ...) {
-  drm_likelihood_nobs(object)
+  as.numeric(object$nobs)
 }
 
 #' @rdname model-fit-extractors
 #' @export
 df.residual.drmTMB <- function(object, ...) {
-  drm_likelihood_nobs(object) - object$df
+  as.numeric(object$nobs) - object$df
 }
 
 #' @rdname model-fit-extractors

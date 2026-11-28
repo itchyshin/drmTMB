@@ -1,13 +1,17 @@
-# Issue #1699: nobs() counted zero-weight rows that do not contribute to the
-# likelihood, so BIC() used too large an n. glm() reports sum(weights > 0).
-# These expectations fail on main before the fix (nobs and BIC disagree with
-# the fit that drops the zero-weight rows) and pass after it.
+# Issue #1699 / RULE A: nobs() counts every likelihood row (zero weights included);
+# BIC() uses the effective count sum(weights > 0), matching a fit that drops
+# zero-weight rows for the penalty only. logLik and AIC are unchanged.
 
 drm_1699_ctrl <- function() {
   drm_control(se = FALSE)
 }
 
-test_that("zero-weight rows are omitted from nobs() and BIC (#1699)", {
+drm_1699_effective_n <- function(fit) {
+  w <- weights(fit)
+  sum(w > 0)
+}
+
+test_that("nobs() counts all rows; BIC uses positive weights (#1699, #1895)", {
   set.seed(1)
   d <- data.frame(
     y = rnorm(20),
@@ -29,23 +33,48 @@ test_that("zero-weight rows are omitted from nobs() and BIC (#1699)", {
   )
   glm_fit <- stats::glm(y ~ x, data = d, weights = d$w)
 
-  expect_equal(nobs(fit_w), nobs(fit_d))
-  expect_equal(nobs(fit_w), sum(d$w > 0))
-  expect_equal(nobs(fit_w), nobs(glm_fit))
-  expect_equal(attr(logLik(fit_w), "nobs"), nobs(fit_d))
+  expect_equal(nobs(fit_w), nrow(d))
+  expect_equal(nobs(fit_d), sum(d$w > 0))
+  expect_gt(nobs(fit_w), nobs(fit_d))
+  expect_equal(nobs(glm_fit), sum(d$w > 0))
+  expect_equal(attr(logLik(fit_w), "nobs"), nobs(fit_w))
   expect_equal(BIC(fit_w), BIC(fit_d))
   expect_equal(as.numeric(logLik(fit_w)), as.numeric(logLik(fit_d)))
   expect_equal(AIC(fit_w), AIC(fit_d))
   expect_equal(attr(logLik(fit_w), "df"), attr(logLik(fit_d), "df"))
   expect_equal(df.residual(fit_w), nobs(fit_w) - attr(logLik(fit_w), "df"))
-  expect_equal(df.residual(fit_w), df.residual(fit_d))
+  expect_equal(df.residual(fit_d), nobs(fit_d) - attr(logLik(fit_d), "df"))
   expect_equal(aicc(fit_w), aicc(fit_d))
   expect_equal(length(fitted(fit_w)), nrow(d))
   expect_equal(length(residuals(fit_w)), nrow(d))
   expect_equal(weights(fit_w), d$w)
 })
 
-test_that("a positive non-unit weight still counts as one observation (#1699)", {
+test_that("issue #1895 repro: row nobs with single zero weight", {
+  dat <- data.frame(y = 1:10, x = 1:10)
+  w <- rep(1, 10)
+  w[5] <- 0
+  fit_w <- drmTMB(
+    bf(y ~ x, sigma ~ 1),
+    family = gaussian(),
+    data = dat,
+    weights = w,
+    control = drm_1699_ctrl()
+  )
+  fit_d <- drmTMB(
+    bf(y ~ x, sigma ~ 1),
+    family = gaussian(),
+    data = dat[-5, ],
+    control = drm_1699_ctrl()
+  )
+  expect_equal(nobs(fit_w), 10)
+  expect_equal(nobs(fit_d), 9)
+  expect_equal(weights(fit_w)[5], 0)
+  expect_equal(as.numeric(logLik(fit_w) - logLik(fit_d)), 0, tolerance = 1e-8)
+  expect_equal(BIC(fit_w), BIC(fit_d))
+})
+
+test_that("a positive non-unit weight still counts as one row for nobs()", {
   set.seed(1)
   d <- data.frame(
     y = rnorm(20),
@@ -69,10 +98,10 @@ test_that("a positive non-unit weight still counts as one observation (#1699)", 
   )
 
   expect_equal(sum(d$w), 18.5)
-  expect_equal(nobs(fit_w), sum(keep))
-  expect_equal(nobs(fit_w), nobs(fit_d))
-  expect_equal(nobs(fit_w), nobs(stats::glm(y ~ x, data = d, weights = d$w)))
-  expect_equal(attr(logLik(fit_w), "nobs"), nobs(fit_d))
+  expect_equal(nobs(fit_w), nrow(d))
+  expect_equal(nobs(fit_d), sum(keep))
+  expect_equal(drm_1699_effective_n(fit_w), nobs(fit_d))
+  expect_equal(attr(logLik(fit_w), "nobs"), nobs(fit_w))
   expect_equal(BIC(fit_w), BIC(fit_d))
   expect_equal(as.numeric(logLik(fit_w)), as.numeric(logLik(fit_d)))
   expect_equal(AIC(fit_w), AIC(fit_d))
@@ -81,7 +110,7 @@ test_that("a positive non-unit weight still counts as one observation (#1699)", 
   expect_equal(weights(fit_w), d$w)
 })
 
-test_that("nobs() counts positive weights only among complete cases (#1699)", {
+test_that("nobs() counts complete cases; BIC uses positive weights only", {
   set.seed(1)
   d <- data.frame(
     y = rnorm(20),
@@ -105,9 +134,9 @@ test_that("nobs() counts positive weights only among complete cases (#1699)", {
     control = drm_1699_ctrl()
   )
 
-  expect_equal(nobs(fit_w), nobs(fit_d))
-  expect_equal(nobs(fit_w), sum(keep))
-  expect_equal(nobs(fit_w), nobs(stats::glm(y ~ x, data = d, weights = d$w)))
+  expect_equal(nobs(fit_w), sum(used))
+  expect_equal(nobs(fit_d), sum(keep))
+  expect_equal(drm_1699_effective_n(fit_w), nobs(fit_d))
   expect_equal(BIC(fit_w), BIC(fit_d))
   expect_equal(as.numeric(logLik(fit_w)), as.numeric(logLik(fit_d)))
   expect_equal(AIC(fit_w), AIC(fit_d))
@@ -116,7 +145,7 @@ test_that("nobs() counts positive weights only among complete cases (#1699)", {
   expect_equal(weights(fit_w), d$w[used])
 })
 
-test_that("included missing responses stay out of the positive-weight nobs (#1699)", {
+test_that("included missing responses: nobs is all rows; BIC effective (#1699)", {
   set.seed(1)
   d <- data.frame(
     y = rnorm(20),
@@ -140,19 +169,20 @@ test_that("included missing responses stay out of the positive-weight nobs (#169
     control = drm_1699_ctrl()
   )
 
-  expect_equal(nobs(fit_w), nobs(fit_d))
-  expect_equal(nobs(fit_w), sum(keep))
-  expect_equal(attr(logLik(fit_w), "nobs"), nobs(fit_d))
+  expect_equal(nobs(fit_w), nrow(d))
+  expect_equal(nobs(fit_d), sum(keep))
+  expect_equal(attr(logLik(fit_w), "nobs"), nobs(fit_w))
   expect_equal(BIC(fit_w), BIC(fit_d))
   expect_equal(as.numeric(logLik(fit_w)), as.numeric(logLik(fit_d)))
   expect_equal(AIC(fit_w), AIC(fit_d))
-  expect_equal(df.residual(fit_w), df.residual(fit_d))
+  expect_equal(df.residual(fit_w), nobs(fit_w) - attr(logLik(fit_w), "df"))
+  expect_equal(df.residual(fit_d), nobs(fit_d) - attr(logLik(fit_d), "df"))
   expect_equal(length(fitted(fit_w)), nrow(d))
   expect_equal(length(residuals(fit_w)), nrow(d))
   expect_equal(weights(fit_w), d$w)
 })
 
-test_that("REML nobs() and BIC use the positive-weight count (#1699)", {
+test_that("REML: row nobs(); BIC uses positive-weight count (#1699)", {
   set.seed(1)
   d <- data.frame(
     y = rnorm(20),
@@ -179,18 +209,18 @@ test_that("REML nobs() and BIC use the positive-weight count (#1699)", {
   expect_equal(fit_d$estimator, "REML")
   expect_equal(as.numeric(logLik(fit_w)), as.numeric(logLik(fit_d)))
   expect_equal(attr(logLik(fit_w), "df"), attr(logLik(fit_d), "df"))
-  expect_equal(attr(logLik(fit_w), "nobs"), nobs(fit_d))
-  expect_equal(nobs(fit_w), nobs(fit_d))
-  expect_equal(nobs(fit_w), sum(d$w > 0))
+  expect_equal(attr(logLik(fit_w), "nobs"), nobs(fit_w))
+  expect_equal(nobs(fit_w), nrow(d))
+  expect_equal(nobs(fit_d), sum(d$w > 0))
   expect_equal(suppressWarnings(BIC(fit_w)), suppressWarnings(BIC(fit_d)))
   expect_equal(suppressWarnings(AIC(fit_w)), suppressWarnings(AIC(fit_d)))
   expect_equal(df.residual(fit_w), nobs(fit_w) - attr(logLik(fit_w), "df"))
-  expect_equal(df.residual(fit_w), df.residual(fit_d))
+  expect_equal(df.residual(fit_d), nobs(fit_d) - attr(logLik(fit_d), "df"))
   expect_equal(length(fitted(fit_w)), nrow(d))
   expect_equal(weights(fit_w), d$w)
 })
 
-test_that("bivariate nobs() drops zero-weight rows and keeps fitted length (#1699)", {
+test_that("bivariate: nobs() keeps zero-weight rows; BIC effective (#1699)", {
   set.seed(3)
   d <- data.frame(
     y1 = rnorm(24),
@@ -219,9 +249,9 @@ test_that("bivariate nobs() drops zero-weight rows and keeps fitted length (#169
     control = drm_1699_ctrl()
   )
 
-  expect_equal(nobs(fit_w), nobs(fit_d))
-  expect_equal(nobs(fit_w), sum(d$w > 0))
-  expect_equal(attr(logLik(fit_w), "nobs"), nobs(fit_d))
+  expect_equal(nobs(fit_w), nrow(d))
+  expect_equal(nobs(fit_d), sum(d$w > 0))
+  expect_equal(attr(logLik(fit_w), "nobs"), nobs(fit_w))
   expect_equal(BIC(fit_w), BIC(fit_d))
   expect_equal(as.numeric(logLik(fit_w)), as.numeric(logLik(fit_d)))
   expect_equal(AIC(fit_w), AIC(fit_d))
@@ -230,7 +260,7 @@ test_that("bivariate nobs() drops zero-weight rows and keeps fitted length (#169
   expect_equal(weights(fit_w), d$w)
 })
 
-test_that("Poisson nobs() drops zero-weight rows (#1699)", {
+test_that("Poisson: nobs() counts zero-weight rows; BIC matches drop (#1699)", {
   set.seed(2)
   d <- data.frame(
     y = rpois(30, lambda = 2),
@@ -251,8 +281,8 @@ test_that("Poisson nobs() drops zero-weight rows (#1699)", {
     control = drm_1699_ctrl()
   )
 
-  expect_equal(nobs(fit_w), nobs(fit_d))
-  expect_equal(nobs(fit_w), sum(d$w > 0))
+  expect_equal(nobs(fit_w), nrow(d))
+  expect_equal(nobs(fit_d), sum(d$w > 0))
   expect_equal(BIC(fit_w), BIC(fit_d))
   expect_equal(as.numeric(logLik(fit_w)), as.numeric(logLik(fit_d)))
   expect_equal(AIC(fit_w), AIC(fit_d))
