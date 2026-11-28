@@ -2961,7 +2961,10 @@ deviance.drmTMB <- function(object, ...) {
 #'   requested `dpar`; required predictor values must be complete, required
 #'   numeric predictors must be finite, and factor predictors must use fitted
 #'   levels. Transformed predictor terms, such as `log(size)`, must also
-#'   evaluate to finite design-matrix values.
+#'   evaluate to finite design-matrix values. When `newdata` matches the
+#'   training `data`, predictions include fitted random effects for every
+#'   distributional parameter (as when `newdata = NULL`) and emit a one-time
+#'   notice; other `newdata` rows stay population-level for location parameters.
 #' @param dpar Distributional parameter to predict. If `NULL`, the first
 #'   fitted distributional parameter is used. For `type = "quantile"` on a
 #'   bivariate `biv_gaussian` fit, `dpar` instead selects which response's
@@ -3119,6 +3122,11 @@ predict.drmTMB <- function(
   if (identical(type, "quantile")) {
     return(drm_predict_quantile(object, newdata = newdata, dpar = dpar, prob = prob))
   }
+  conditional_re <- is.null(newdata)
+  if (!is.null(newdata) && drm_newdata_matches_training(object, newdata)) {
+    drm_predict_training_newdata_conditional_message()
+    conditional_re <- TRUE
+  }
   if (is_random_scale_dpar(object, dpar)) {
     return(predict_random_scale_dpar(
       object,
@@ -3130,21 +3138,21 @@ predict.drmTMB <- function(
   basis <- drm_fixed_effect_basis(object, newdata = newdata, dpar = dpar)
   eta <- basis$eta
   if (
-    is.null(newdata) &&
+    conditional_re &&
       dpar %in% mu_random_effect_dpars(object) &&
       has_ordinary_mu_random_effects(object)
   ) {
     eta <- eta + mu_random_effect_contribution(object, dpar = dpar)
   }
   if (
-    is.null(newdata) &&
+    conditional_re &&
       identical(dpar, "mu") &&
       drm_has_temporal_mu(object)
   ) {
     eta <- eta + temporal_mu_contribution(object)
   }
   if (
-    is.null(newdata) &&
+    conditional_re &&
       dpar %in% c("mu", "mu1", "mu2") &&
       has_covariance_block_random_effects(object)
   ) {
@@ -3155,21 +3163,21 @@ predict.drmTMB <- function(
       )
   }
   if (
-    is.null(newdata) &&
+    conditional_re &&
       dpar %in% phylo_mu_dpars(object$model$structured$phylo_mu) &&
       has_structured_mu_effect(object)
   ) {
     eta <- eta + phylo_mu_contribution(object, dpar = dpar)
   }
   if (
-    is.null(newdata) &&
+    conditional_re &&
       dpar %in% sigma_random_effect_dpars(object) &&
       has_sigma_random_effects(object)
   ) {
     eta <- eta + sigma_random_effect_contribution(object, dpar = dpar)
   }
   if (
-    is.null(newdata) &&
+    conditional_re &&
       dpar %in% c("zoi", "coi") &&
       has_atom_probability_random_effects(object, dpar)
   ) {
@@ -3179,7 +3187,7 @@ predict.drmTMB <- function(
     )
   }
   if (
-    is.null(newdata) &&
+    conditional_re &&
       dpar %in% c("sigma", "sigma1", "sigma2") &&
       has_covariance_block_random_effects(object)
   ) {
@@ -7395,6 +7403,42 @@ drm_simulate_re_form_semantics_message <- function() {
 # fitted latent vector, so the intra-block (random-slope/intercept) and
 # cross-dpar (labelled `(1 | p | id)` mu/sigma) correlation structure of the
 # fit is preserved in every replicate.
+
+drm_newdata_matches_training <- function(object, newdata) {
+  if (!is.data.frame(newdata)) {
+    return(FALSE)
+  }
+  train <- object$data
+  if (!is.data.frame(train)) {
+    return(FALSE)
+  }
+  if (nrow(newdata) != nrow(train)) {
+    return(FALSE)
+  }
+  shared <- intersect(names(newdata), names(train))
+  if (length(shared) == 0L) {
+    return(FALSE)
+  }
+  all(vapply(
+    shared,
+    function(col) {
+      isTRUE(all.equal(newdata[[col]], train[[col]], check.attributes = FALSE))
+    },
+    logical(1L)
+  ))
+}
+
+drm_predict_training_newdata_conditional_message <- function() {
+  cli::cli_inform(
+    c(
+      "{.arg newdata} matches the training {.arg data}; predictions include fitted random effects for all distributional parameters.",
+      "i" = "Use {.code newdata = NULL} for the same conditional predictions without passing the training frame."
+    ),
+    class = "drmTMB_predict_training_newdata_conditional_message",
+    .frequency = "once",
+    .frequency_id = "drmTMB_predict_training_newdata_conditional"
+  )
+}
 
 drm_simulate_marginal_unsupported <- function(object) {
   structured_reason <- drm_structured_mu_marginal_unsupported(object)
