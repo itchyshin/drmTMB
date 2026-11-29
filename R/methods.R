@@ -2801,9 +2801,10 @@ drm_ic_nobs <- function(o) {
   if (inherits(o, "drmTMB")) as.numeric(o$nobs) else as.numeric(stats::nobs(o))
 }
 
-# Schwarz sample size for BIC(): sum of positive likelihood weights on rows
-# that contribute to the likelihood. Row count in `nobs()` stays the model
-# frame size, including zero-weight rows (#1699 / #1863).
+# Schwarz sample size for BIC(): the number of likelihood rows with
+# weight > 0. This is a count, not sum(weights). Weights stay prior
+# weights, not frequency weights. `nobs()` stays the model-frame row
+# count, including zero-weight rows (#1699 / #1863 / #1895).
 drm_likelihood_weight_rows <- function(object, n_weights) {
   md <- object$missing_data
   if (is.null(md)) {
@@ -2835,16 +2836,15 @@ drm_bic_nobs <- function(object) {
   }
   w <- as.numeric(w)
   used <- drm_likelihood_weight_rows(object, length(w))
+  if (!is.null(used) && isTRUE(sum(used) == n_stored)) {
+    return(sum(w[used] > 0))
+  }
   if (!is.null(used) && length(used) == length(w)) {
     w <- w[used]
   } else if (length(w) != n_stored) {
     return(n_stored)
   }
-  positive <- w > 0
-  if (!any(positive)) {
-    return(0)
-  }
-  sum(w[positive])
+  sum(w > 0)
 }
 
 drm_information_criterion <- function(fits, penalty, what) {
