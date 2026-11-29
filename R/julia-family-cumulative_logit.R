@@ -46,7 +46,7 @@ drm_julia_cumulative_logit_response <- function(formula) {
 
 # The validated ordinal coding of the response in `data` -- the SAME
 # `prepare_ordinal_response()` the native TMB engine uses, so an unordered
-# factor, a non-integer score, fewer than three categories, or an empty
+# factor, a non-integer score, fewer than two categories, or an empty
 # category is refused with the native engine's own message.
 drm_julia_cumulative_logit_ordinal <- function(data, formula) {
   response <- drm_julia_cumulative_logit_response(formula)
