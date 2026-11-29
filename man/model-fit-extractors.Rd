@@ -50,9 +50,14 @@ comparison helpers.
 }
 \details{
 \code{logLik()} returns a \code{"logLik"} object with \code{df} and \code{nobs} attributes so
-\code{\link[stats:AIC]{stats::AIC()}} and \code{\link[stats:BIC]{stats::BIC()}} use the fitted likelihood, optimized
-top-level parameter count, and fitted-row count consistently.
-\code{nobs()} returns the number of fitted rows after complete-case filtering.
+\code{\link[stats:AIC]{stats::AIC()}} and \code{\link[stats:BIC]{stats::BIC()}} can read the fitted likelihood and the
+optimized top-level parameter count.
+\code{nobs()} counts every likelihood row after complete-case filtering,
+including rows whose prior weight is zero. Those rows stay in \code{fitted()},
+\code{residuals()}, and \code{weights()}, and they do not change the log-likelihood
+or \code{AIC()}. \code{\link[stats:BIC]{stats::BIC()}} uses the number of those rows with weight > 0,
+not \code{sum(weights)} and not \code{nobs()}. Weights are prior weights, not
+frequency weights.
 \code{df.residual()} returns \code{nobs - df}, where \code{df} is the number of optimized
 top-level parameters recorded in \code{logLik()}. \code{deviance()} returns
 \code{-2 * logLik}; for these likelihood-based distributional models this is an

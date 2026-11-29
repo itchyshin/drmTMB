@@ -82,6 +82,8 @@
 
 # drmTMB 0.8.1
 
+* `nobs()` still counts every likelihood row after complete-case filtering, including zero-weight rows. `BIC()` uses the number of those rows with weight > 0, not `sum(weights)`. Weights remain prior weights, not frequency weights. `df.residual()` and `aicc()` follow `nobs()`. `engine = "julia"` still refuses `weights`, so its `nobs` methods are unchanged (#1699, #1895).
+
 * `mi()` predictors with a `beta_family()`, `zero_one_beta()` or
   `Gamma(link = "log")` imputation model now use the stable Beta and Gamma
   log-densities that the response kernels gained in #1547. The old inline
