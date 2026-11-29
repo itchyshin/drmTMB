@@ -48,18 +48,12 @@ on:
       - ".github/workflows/codecov-upload.yaml"
       - "codecov.yml"
       - "tools/covr-source-tree-layout.sh"
-  pull_request:
-    branches: [main, master]
-    paths:
-      - "R/**"
-      - "src/**"
-      - "tests/**"
-      - "DESCRIPTION"
-      - "NAMESPACE"
-      - ".github/workflows/test-coverage.yaml"
-      - ".github/workflows/codecov-upload.yaml"
-      - "codecov.yml"
-      - "tools/covr-source-tree-layout.sh"
+  # pull_request trigger removed 2026-11-29 (CI speed-up, Shinichi approved recs 1-4,
+  # 4:14 PM MT 29 Nov). Coverage is a report, not a required check, and PR-time
+  # coverage cost 9 shards per PR run (one measured PR run: 1,473 min wall) while the account-wide runner pool was saturated.
+  # Coverage now runs on push to main (trusted upload), nightly, and on demand.
+  schedule:
+    - cron: "41 8 * * *"
   workflow_dispatch:
 
 name: test-coverage

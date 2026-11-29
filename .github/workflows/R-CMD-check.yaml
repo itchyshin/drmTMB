@@ -12,6 +12,11 @@ on:
     tags: ["v*"]
   pull_request:
     branches: [main, master]
+    # ready_for_review starts the full check when a draft is marked ready.
+    # Draft PRs skip the heavy jobs (CI speed-up, Shinichi approved recs 1-4,
+    # 4:14 PM MT 29 Nov 2026); the required contexts still report (see
+    # validate-shard-records / required-shard-rollup below).
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 name: R-CMD-check
@@ -33,6 +38,8 @@ jobs:
   # on demand via workflow_dispatch -- e.g. before a CRAN submission, or to
   # exercise cross-OS portability of compiled TMB code on a specific branch.
   os-matrix:
+    # Draft PRs skip the sharded check; R-CMD-check then skips via `needs`.
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
@@ -289,6 +296,9 @@ jobs:
   # premise cannot quietly join the blind spot, and an existing one cannot
   # quietly leave the lane.
   source-tree-tests:
+    # Skipped on draft PRs. A skipped non-matrix job still reports this
+    # required context, and it runs in full once the PR is ready.
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: ubuntu-24.04
     name: source-tree tests (blind spot)
     timeout-minutes: 45
@@ -328,23 +338,33 @@ jobs:
     if: ${{ always() }}
     needs: [os-matrix, R-CMD-check]
     runs-on: ubuntu-24.04
+    env:
+      # True only for a draft PR, where the shards are skipped by design.
+      # On a ready PR (or any other event) a skipped or failed shard fails here.
+      IS_DRAFT_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
     steps:
+      - name: Draft PR - sharded check skipped by design
+        if: ${{ env.IS_DRAFT_PR == 'true' }}
+        run: echo "Draft PR - R CMD check shards skipped by design; they run when the PR is marked ready for review."
       - name: Require successful matrix
+        if: ${{ env.IS_DRAFT_PR != 'true' }}
         env:
           MATRIX_RESULT: ${{ needs.R-CMD-check.result }}
           SETUP_RESULT: ${{ needs.os-matrix.result }}
         run: test "$SETUP_RESULT" = success && test "$MATRIX_RESULT" = success
       - uses: actions/checkout@v6.0.2
+        if: ${{ env.IS_DRAFT_PR != 'true' }}
       - name: Test shard-record validator
+        if: ${{ env.IS_DRAFT_PR != 'true' }}
         run: python3 tools/tests/test_r_check_shards.py
       - name: Download shard records
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' && env.IS_DRAFT_PR != 'true' }}
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: r-check-proof-${{ github.run_id }}-${{ github.run_attempt }}-*
           path: ${{ runner.temp }}/r-check-proofs
       - name: Require all eight distinct shard records
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' && env.IS_DRAFT_PR != 'true' }}
         env:
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
