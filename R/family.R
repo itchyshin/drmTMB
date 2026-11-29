@@ -355,6 +355,34 @@ drm_abort_base_beta_as_family <- function() {
   )
 }
 
+#' @keywords internal
+drm_near_name_stats_family_constructors <- function() {
+  c(
+    betabinomial = "beta_binomial",
+    skewnormal = "skew_normal"
+  )
+}
+
+#' @keywords internal
+drm_maybe_abort_near_name_stats_family <- function(family) {
+  if (!inherits(family, "family") || inherits(family, "drm_family")) {
+    return(invisible(NULL))
+  }
+  fname <- family$family
+  if (!is.character(fname) || length(fname) != 1L || is.na(fname)) {
+    return(invisible(NULL))
+  }
+  near <- drm_near_name_stats_family_constructors()
+  if (!fname %in% names(near)) {
+    return(invisible(NULL))
+  }
+  drm_fun <- near[[fname]]
+  cli::cli_abort(c(
+    "Received a stats {.code family} object with {.code family = \"{fname}\"}, which is not a {.pkg drmTMB} family.",
+    "i" = "Use {.code drmTMB::{drm_fun}()} instead."
+  ))
+}
+
 drm_eval_family_arg <- function(expr, env) {
   if (drm_is_bare_euler_beta_call(expr)) {
     drm_abort_base_beta_as_family()
