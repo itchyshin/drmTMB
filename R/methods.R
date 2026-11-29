@@ -765,6 +765,14 @@ structured_effects_integer <- function(x) {
 #' log-likelihood contributions. They are not known sampling variances or known
 #' sampling covariance; use [meta_V()] for that meta-analytic role.
 #'
+#' These weights are **not** R-style frequency weights. A uniform weight such as
+#' `2` doubles each row's log-likelihood contribution (so `logLik()` and `AIC()`
+#' can match a fit on physically duplicated rows), but it does **not** act like
+#' repeating the row in `data`. [`nobs()`] counts every likelihood row, including
+#' a zero weight. [`BIC()`] uses the number of rows with weight > 0, not
+#' `sum(weights)`. A weight of 2 therefore matches replication on `logLik()`
+#' and `AIC()`, and it does not match replication on `nobs()` or `BIC()`.
+#'
 #' @param object A `drmTMB` fit.
 #' @param ... Reserved for future extractor options.
 #'
@@ -2617,9 +2625,14 @@ drm_standard_error_status <- function(object) {
 #' comparison helpers.
 #'
 #' `logLik()` returns a `"logLik"` object with `df` and `nobs` attributes so
-#' [stats::AIC()] and [stats::BIC()] use the fitted likelihood, optimized
-#' top-level parameter count, and fitted-row count consistently.
-#' `nobs()` returns the number of fitted rows after complete-case filtering.
+#' [stats::AIC()] and [stats::BIC()] can read the fitted likelihood and the
+#' optimized top-level parameter count.
+#' `nobs()` counts every likelihood row after complete-case filtering,
+#' including rows whose prior weight is zero. Those rows stay in [fitted()],
+#' [residuals()], and [weights()], and they do not change the log-likelihood
+#' or `AIC()`. [stats::BIC()] uses the number of those rows with weight > 0,
+#' not `sum(weights)` and not `nobs()`. Weights are prior weights, not
+#' frequency weights.
 #' `df.residual()` returns `nobs - df`, where `df` is the number of optimized
 #' top-level parameters recorded in `logLik()`. `deviance()` returns
 #' `-2 * logLik`; for these likelihood-based distributional models this is an
@@ -2831,7 +2844,17 @@ AIC.drmTMB <- function(object, ..., k = 2) {
 #' @export
 BIC.drmTMB <- function(object, ...) {
   fits <- c(list(object), list(...))
-  drm_information_criterion(fits, function(o) log(drm_ic_nobs(o)), "BIC")
+  drm_information_criterion(
+    fits,
+    function(o) {
+      if (inherits(o, "drmTMB")) {
+        log(drm_bic_nobs(o))
+      } else {
+        log(drm_ic_nobs(o))
+      }
+    },
+    "BIC"
+  )
 }
 
 #' Likelihood-ratio comparison of drmTMB fits
@@ -2898,6 +2921,56 @@ anova.drmTMB <- function(object, ..., test = NULL) {
     labels[-1L][nzchar(given)] <- given[nzchar(given)]
   }
   drm_anova_lrt(c(list(object), dots), labels, test = test)
+}
+
+# Schwarz sample size for BIC(): the number of likelihood rows with
+# weight > 0. This is a count, not sum(weights). Weights stay prior
+# weights, not frequency weights. `nobs()` stays the model-frame row
+# count, including zero-weight rows (#1699 / #1863 / #1895).
+drm_bic_nobs <- function(object) {
+  n_stored <- as.numeric(object$nobs)
+  w <- object$model$weights
+  if (is.null(w) || !is.numeric(w)) {
+    return(n_stored)
+  }
+  w <- as.numeric(w)
+  used <- drm_likelihood_weight_rows(object, length(w))
+  if (!is.null(used) && isTRUE(sum(used) == n_stored)) {
+    return(sum(w[used] > 0))
+  }
+  if (!is.null(used) && length(used) == length(w)) {
+    w <- w[used]
+  } else if (length(w) != n_stored) {
+    return(n_stored)
+  }
+  sum(w > 0)
+}
+
+# Logical index of likelihood rows inside the stored weight vector. NULL when
+# the fit does not record a mask aligned with those weights; the caller then
+# treats the weight vector itself as the likelihood rows when its length
+# equals the stored count.
+drm_likelihood_weight_rows <- function(object, n_weights) {
+  md <- object$missing_data
+  if (is.null(md)) {
+    md <- object$model$missing_data
+  }
+  if (is.null(md)) {
+    return(NULL)
+  }
+  y1 <- md$observed_y1
+  y2 <- md$observed_y2
+  if (
+    !is.null(y1) && !is.null(y2) &&
+      length(y1) == n_weights && length(y2) == n_weights
+  ) {
+    return(as.logical(y1) | as.logical(y2))
+  }
+  obs <- md$observed_y
+  if (is.null(obs) || is.matrix(obs) || length(obs) != n_weights) {
+    return(NULL)
+  }
+  as.logical(obs)
 }
 
 #' @rdname model-fit-extractors
