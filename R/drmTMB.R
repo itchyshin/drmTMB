@@ -22170,7 +22170,7 @@ gaussian_sigma_fixed_start <- function(
   resid_observed <- resid[observed_y]
   X_observed <- as.matrix(X_sigma[observed_y, , drop = FALSE])
   eta_sigma <- log(pmax(abs(resid_observed), sigma_floor)) +
-    0.5 * log(pi / 2)
+    0.6351814 # -E[log|Z|] = 0.5 * (digamma(1) * -1 + log(2)); issue #710 item 2
   candidate <- tryCatch(
     stats::lm.fit(x = X_observed, y = eta_sigma)$coefficients,
     error = function(e) NULL
