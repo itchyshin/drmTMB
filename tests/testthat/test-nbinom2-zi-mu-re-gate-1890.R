@@ -1,4 +1,4 @@
-test_that("ZINB refuses mu random intercept when sigma has no RE", {
+test_that("ZINB mu RE with sigma ~ 1 is not converged and check_drm warns (#1890)", {
   set.seed(11261126)
   M <- 8
   ne <- 12
@@ -10,14 +10,15 @@ test_that("ZINB refuses mu random intercept when sigma has no RE", {
   y[stats::runif(n) < 0.12] <- 0L
   dat <- data.frame(y = y, x = x, id = id)
 
-  expect_error(
-    drmTMB(
-      bf(y ~ x + (1 | id), sigma ~ 1, zi ~ 1),
-      family = nbinom2(),
-      data = dat
-    ),
-    "Only the exact zero-inflated NB2"
-  )
+  fit <- suppressWarnings(drmTMB(
+    bf(y ~ x + (1 | id), sigma ~ 1, zi ~ 1),
+    family = nbinom2(),
+    data = dat
+  ))
+  expect_false(is_converged(fit))
+  expect_true(convergence_status(fit) %in% c("degenerate", "boundary"))
+  chk <- check_drm(fit)
+  expect_false(isTRUE(attr(chk, "ok")))
 
   expect_no_error(
     drmTMB(
