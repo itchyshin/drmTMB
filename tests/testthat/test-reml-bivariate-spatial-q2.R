@@ -463,7 +463,7 @@ test_that("bivariate spatial q2 REML keeps adjacent shapes rejected", {
       family = biv_gaussian(), data = dat_na, REML = TRUE,
       missing = miss_control(response = "include")
     ),
-    "explicit missing-data engines"
+    class = "drmTMB_reml_structured_missing_response_unsupported"
   )
   V <- diag(2L * nrow(dat)) * 0.05
   expect_error(
