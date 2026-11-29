@@ -349,6 +349,18 @@ convergence_status.drmTMB <- function(object, ...) {
   if (!drm_optimizer_converged(object)) {
     return("degenerate")
   }
+  # Student-t df -> infinity is the Gaussian limit: a boundary of the nu
+  # parameter, not a degenerate likelihood. Its flat nu direction makes the
+  # Hessian/SEs unreliable, so only structural degeneracy still wins.
+  if (drm_student_nu_at_infinity(object)) {
+    if (
+      drm_fixed_effect_rank_deficient(object) ||
+        drm_mle_nonexistent_is_true(object)
+    ) {
+      return("degenerate")
+    }
+    return("boundary")
+  }
   if (
     drm_inference_degenerate(object) ||
       drm_fixed_effect_rank_deficient(object) ||
@@ -357,10 +369,37 @@ convergence_status.drmTMB <- function(object, ...) {
   ) {
     return("degenerate")
   }
-  if (drm_inference_at_boundary(object)) {
+  if (drm_inference_at_boundary(object) || drm_logsigma_span_extreme(object)) {
     return("boundary")
   }
   "converged"
+}
+
+# Stress thresholds (TAKE-1129c). Judgement values, flagged for Shinichi.
+drm_student_nu_infinity <- 1e3
+drm_logsigma_span_limit <- 1e4
+
+drm_student_nu_at_infinity <- function(object) {
+  if (!identical(object$model$model_type, "student")) {
+    return(FALSE)
+  }
+  nu <- tryCatch(
+    suppressWarnings(as.numeric(predict(object, dpar = "nu"))),
+    error = function(e) NA_real_
+  )
+  nu <- nu[!is.na(nu)]
+  length(nu) > 0L && any(nu > drm_student_nu_infinity)
+}
+
+drm_logsigma_span_extreme <- function(object) {
+  eta <- tryCatch(
+    suppressWarnings(as.numeric(
+      predict(object, dpar = "sigma", type = "link")
+    )),
+    error = function(e) NA_real_
+  )
+  eta <- eta[is.finite(eta)]
+  length(eta) > 1L && (max(eta) - min(eta)) > drm_logsigma_span_limit
 }
 
 #' @rdname convergence_status
