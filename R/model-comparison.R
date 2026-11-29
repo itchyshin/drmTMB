@@ -45,6 +45,8 @@
 #'   the value is `Inf`, as in DRM.jl.
 #'
 #' @details
+#' With prior `weights`, \eqn{n} is the number of rows with weight greater
+#' than zero, not the number of rows; [nobs()] still counts every row.
 #' On a REML fit the same caveat as [AIC()] applies and the same warning is
 #' emitted: the restricted likelihood is comparable only across models with
 #' identical fixed effects. This holds for both engines: `engine = "julia"`
@@ -86,7 +88,7 @@ aicc.default <- function(object, ...) {
 aicc.drmTMB <- function(object, ...) {
   drm_abort_mspl_inference(object, "aicc")
   drm_warn_information_criterion(list(object), "AICc")
-  drm_aicc_from_loglik(object$logLik, object$df, object$nobs, what = "drmTMB")
+  drm_aicc_from_loglik(object$logLik, object$df, drm_aicc_neff(object), what = "drmTMB")
 }
 
 #' @rdname model-comparison
@@ -94,6 +96,13 @@ aicc.drmTMB <- function(object, ...) {
 aicc.drmTMB_julia <- function(object, ...) {
   drm_warn_information_criterion(list(object), "AICc")
   NextMethod()
+}
+
+# Effective n for AICc: rows with prior weight > 0. `nobs()` still counts all
+# rows; zero-weight rows contribute nothing to the likelihood.
+drm_aicc_neff <- function(object) {
+  w <- object$model$weights
+  if (is.null(w)) object$nobs else sum(w > 0)
 }
 
 # AICc from its three ingredients. DRM.jl comparison.jl:209-215:

@@ -1,5 +1,9 @@
 # drmTMB 0.8.2
 
+* `aicc()` now uses the number of rows with positive prior weight as `n`;
+  zero-weight rows no longer inflate it. `nobs()` still counts all rows and
+  weights stay prior weights.
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).

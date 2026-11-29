@@ -57,6 +57,8 @@ models fit by maximum likelihood on the same data; lower is better.
 This is the R port of DRM.jl's \code{aicc(fit)} (\code{src/comparison.jl}); the two
 agree to \code{1e-8} on the same fit.
 
+With prior \code{weights}, \eqn{n} is the number of rows with weight greater
+than zero, not the number of rows; \code{\link[=nobs]{nobs()}} still counts every row.
 On a REML fit the same caveat as \code{\link[=AIC]{AIC()}} applies and the same warning is
 emitted: the restricted likelihood is comparable only across models with
 identical fixed effects. This holds for both engines: \code{engine = "julia"}
