@@ -32,7 +32,7 @@ print.drmTMB <- function(x, ...) {
     "distributional"
   )
   cli::cli_text("<drmTMB {label} fit>")
-  cli::cli_text("  observations: {nobs(x)}")
+  cli::cli_text("  observations: {x$nobs}")
   if (!is.null(x$estimator)) {
     cli::cli_text("  estimator: {x$estimator}")
   }
@@ -2622,9 +2622,9 @@ drm_standard_error_status <- function(object) {
 #' `nobs()` counts every likelihood row after complete-case filtering,
 #' including rows whose prior weight is zero. Those rows stay in [fitted()],
 #' [residuals()], and [weights()], and they do not change the log-likelihood
-#' or `AIC()`. [stats::BIC()] uses the effective sample size
-#' `sum(weights > 0)` on those rows (matching a fit that drops zero-weight
-#' rows for the penalty term only), not `nobs()`.
+#' or `AIC()`. [stats::BIC()] uses the number of those rows with weight > 0,
+#' not `sum(weights)` and not `nobs()`. Weights are prior weights, not
+#' frequency weights.
 #' `df.residual()` returns `nobs - df`, where `df` is the number of optimized
 #' top-level parameters recorded in `logLik()`. `deviance()` returns
 #' `-2 * logLik`; for these likelihood-based distributional models this is an
@@ -2709,7 +2709,7 @@ logLik.drmTMB <- function(object, ...) {
   drm_abort_mspl_inference(object, "logLik")
   out <- object$logLik
   attr(out, "df") <- object$df
-  attr(out, "nobs") <- as.numeric(object$nobs)
+  attr(out, "nobs") <- object$nobs
   if (!is.null(object$estimator)) {
     attr(out, "estimator") <- object$estimator
   }
@@ -2802,13 +2802,8 @@ drm_ic_loglik_df <- function(o) {
   list(value = as.numeric(ll), df = as.numeric(attr(ll, "df")))
 }
 
-# BIC penalizes with the effective likelihood sample size (positive weights),
-# not the public row count from nobs() (#1699 / RULE A).
 drm_ic_nobs <- function(o) {
-  if (inherits(o, "drmTMB")) {
-    return(as.numeric(drm_positive_weight_nobs(o)))
-  }
-  as.numeric(stats::nobs(o))
+  if (inherits(o, "drmTMB")) as.numeric(o$nobs) else as.numeric(stats::nobs(o))
 }
 
 drm_information_criterion <- function(fits, penalty, what) {
@@ -2841,7 +2836,17 @@ AIC.drmTMB <- function(object, ..., k = 2) {
 #' @export
 BIC.drmTMB <- function(object, ...) {
   fits <- c(list(object), list(...))
-  drm_information_criterion(fits, function(o) log(drm_ic_nobs(o)), "BIC")
+  drm_information_criterion(
+    fits,
+    function(o) {
+      if (inherits(o, "drmTMB")) {
+        log(drm_bic_nobs(o))
+      } else {
+        log(drm_ic_nobs(o))
+      }
+    },
+    "BIC"
+  )
 }
 
 #' Likelihood-ratio comparison of drmTMB fits
@@ -2910,24 +2915,27 @@ anova.drmTMB <- function(object, ..., test = NULL) {
   drm_anova_lrt(c(list(object), dots), labels, test = test)
 }
 
-# Effective sample size for BIC (#1699 / RULE A): positive prior weights among
-# likelihood rows. Public nobs(), logLik's "nobs" attribute, df.residual(), and
-# aicc() use the row count `object$nobs` (zero-weight rows included).
-# Stored weights are non-negative, so `> 0` and `!= 0` agree.
-drm_positive_weight_nobs <- function(object) {
-  n_stored <- object$nobs
+# Schwarz sample size for BIC(): the number of likelihood rows with
+# weight > 0. This is a count, not sum(weights). Weights stay prior
+# weights, not frequency weights. `nobs()` stays the model-frame row
+# count, including zero-weight rows (#1699 / #1863 / #1895).
+drm_bic_nobs <- function(object) {
+  n_stored <- as.numeric(object$nobs)
   w <- object$model$weights
   if (is.null(w) || !is.numeric(w)) {
     return(n_stored)
   }
+  w <- as.numeric(w)
   used <- drm_likelihood_weight_rows(object, length(w))
   if (!is.null(used) && isTRUE(sum(used) == n_stored)) {
     return(sum(w[used] > 0))
   }
-  if (length(w) == n_stored) {
-    return(sum(w > 0))
+  if (!is.null(used) && length(used) == length(w)) {
+    w <- w[used]
+  } else if (length(w) != n_stored) {
+    return(n_stored)
   }
-  n_stored
+  sum(w > 0)
 }
 
 # Logical index of likelihood rows inside the stored weight vector. NULL when
@@ -2960,13 +2968,13 @@ drm_likelihood_weight_rows <- function(object, n_weights) {
 #' @rdname model-fit-extractors
 #' @export
 nobs.drmTMB <- function(object, ...) {
-  as.numeric(object$nobs)
+  object$nobs
 }
 
 #' @rdname model-fit-extractors
 #' @export
 df.residual.drmTMB <- function(object, ...) {
-  as.numeric(object$nobs) - object$df
+  object$nobs - object$df
 }
 
 #' @rdname model-fit-extractors

@@ -11,6 +11,20 @@ drm_1699_effective_n <- function(fit) {
   sum(w > 0)
 }
 
+drm_1699_bic_n <- function(fit) {
+  ll <- as.numeric(logLik(fit))
+  k <- as.numeric(attr(logLik(fit), "df"))
+  exp((as.numeric(BIC(fit)) + 2 * ll) / k)
+}
+
+drm_1699_aicc_from_nobs <- function(fit) {
+  ll <- as.numeric(logLik(fit))
+  k <- as.numeric(attr(logLik(fit), "df"))
+  n <- as.numeric(nobs(fit))
+  aic <- -2 * ll + 2 * k
+  aic + 2 * k * (k + 1) / (n - k - 1)
+}
+
 test_that("nobs() counts all rows; BIC uses positive weights (#1699, #1895)", {
   set.seed(1)
   d <- data.frame(
@@ -44,7 +58,9 @@ test_that("nobs() counts all rows; BIC uses positive weights (#1699, #1895)", {
   expect_equal(attr(logLik(fit_w), "df"), attr(logLik(fit_d), "df"))
   expect_equal(df.residual(fit_w), nobs(fit_w) - attr(logLik(fit_w), "df"))
   expect_equal(df.residual(fit_d), nobs(fit_d) - attr(logLik(fit_d), "df"))
-  expect_equal(aicc(fit_w), aicc(fit_d))
+  expect_equal(aicc(fit_w), drm_1699_aicc_from_nobs(fit_w))
+  expect_equal(aicc(fit_d), drm_1699_aicc_from_nobs(fit_d))
+  expect_false(isTRUE(all.equal(aicc(fit_w), aicc(fit_d))))
   expect_equal(length(fitted(fit_w)), nrow(d))
   expect_equal(length(residuals(fit_w)), nrow(d))
   expect_equal(weights(fit_w), d$w)
@@ -103,6 +119,8 @@ test_that("a positive non-unit weight still counts as one row for nobs()", {
   expect_equal(drm_1699_effective_n(fit_w), nobs(fit_d))
   expect_equal(attr(logLik(fit_w), "nobs"), nobs(fit_w))
   expect_equal(BIC(fit_w), BIC(fit_d))
+  expect_equal(drm_1699_bic_n(fit_w), sum(keep))
+  expect_false(isTRUE(all.equal(drm_1699_bic_n(fit_w), sum(d$w[keep]))))
   expect_equal(as.numeric(logLik(fit_w)), as.numeric(logLik(fit_d)))
   expect_equal(AIC(fit_w), AIC(fit_d))
   expect_equal(length(fitted(fit_w)), nrow(d))
@@ -145,7 +163,7 @@ test_that("nobs() counts complete cases; BIC uses positive weights only", {
   expect_equal(weights(fit_w), d$w[used])
 })
 
-test_that("included missing responses: nobs is all rows; BIC effective (#1699)", {
+test_that("included missing responses: nobs keeps zero-weight likelihood rows (#1699)", {
   set.seed(1)
   d <- data.frame(
     y = rnorm(20),
@@ -169,7 +187,9 @@ test_that("included missing responses: nobs is all rows; BIC effective (#1699)",
     control = drm_1699_ctrl()
   )
 
-  expect_equal(nobs(fit_w), nrow(d))
+  # The masked response is not a likelihood row. Zero-weight observed rows are.
+  expect_equal(nobs(fit_w), sum(!is.na(d$y)))
+  expect_gt(nobs(fit_w), sum(keep))
   expect_equal(nobs(fit_d), sum(keep))
   expect_equal(attr(logLik(fit_w), "nobs"), nobs(fit_w))
   expect_equal(BIC(fit_w), BIC(fit_d))

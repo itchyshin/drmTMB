@@ -82,7 +82,7 @@
 
 # drmTMB 0.8.1
 
-* `nobs()` and the `nobs` attribute of `logLik()` now count modelled rows with a positive likelihood weight, after complete-case filtering. A zero-weight row stays in `fitted()`, `residuals()`, and `weights()` and does not change the log-likelihood or `AIC()`, but it no longer inflates `BIC()`. `df.residual()` and `aicc()` use the same count. The rule matches `nobs(glm(...))`, which is `sum(weights > 0)`. `engine = "julia"` still refuses `weights`, so its `nobs` methods are unchanged (#1699).
+* `nobs()` still counts every likelihood row after complete-case filtering, including zero-weight rows. `BIC()` uses the number of those rows with weight > 0, not `sum(weights)`. Weights remain prior weights, not frequency weights. `df.residual()` and `aicc()` follow `nobs()`. `engine = "julia"` still refuses `weights`, so its `nobs` methods are unchanged (#1699, #1895).
 
 * `mi()` predictors with a `beta_family()`, `zero_one_beta()` or
   `Gamma(link = "log")` imputation model now use the stable Beta and Gamma
