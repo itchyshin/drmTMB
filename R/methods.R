@@ -6258,10 +6258,19 @@ drm_prediction_matrix <- function(object, newdata, dpar) {
   ) {
     return(ordinal_mu_model_matrix(object$model$terms[[dpar]], newdata))
   }
+  # Reuse the coding the fit used (sum-to-zero, Helmert, or an options()
+  # default at fit time) so newdata columns match the coefficient names (#1995).
+  fit_contrasts <- attr(object$model$X[[dpar]], "contrasts")
+  if (!is.list(fit_contrasts) || length(fit_contrasts) == 0L) {
+    fit_contrasts <- NULL
+  } else {
+    fit_contrasts <- fit_contrasts[names(fit_contrasts) %in% names(newdata)]
+  }
   drm_fixed_effect_matrix(
     object$model$terms[[dpar]],
     newdata,
-    sparse = drm_fixed_effect_is_sparse(object, dpar)
+    sparse = drm_fixed_effect_is_sparse(object, dpar),
+    contrasts.arg = fit_contrasts
   )
 }
 
