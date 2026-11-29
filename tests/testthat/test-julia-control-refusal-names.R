@@ -29,7 +29,8 @@ julia_refusal_name_probes <- function() {
     fallback_optimizer = drm_control(fallback_optimizer = "BFGS"),
     start = drm_control(start = list(`fixef:mu:(Intercept)` = 0.5)),
     parallel = drm_control(parallel = "cluster"),
-    workers = drm_control(workers = 2L)
+    workers = drm_control(workers = 2L),
+    condition_mu_fe = drm_control(condition_mu_fe = TRUE)
   )
 }
 
