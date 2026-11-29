@@ -16034,8 +16034,9 @@ extract_gaussian_mu_spatial_term <- function(
   }
   if (!identical(spatial_term$structure, "coords") && !isTRUE(allow_mesh)) {
     cli::cli_abort(c(
-      "{.code mesh = } in {.fn spatial} is not supported on this route.",
+      "Precomputed spatial mesh fitting requires the univariate Gaussian {.code mu} slice.",
       "x" = "Requested {.code spatial(1 | {spatial_term$group}, mesh = {spatial_term$object})}.",
+      "i" = "{.code mesh = } is not supported on this route.",
       "i" = "For a user-supplied spatial kernel matrix, use {.code relmat(1 | {spatial_term$group}, K = K)}.",
       "i" = "For coordinate-based spatial fields use {.code spatial(1 | {spatial_term$group}, coords = coords)}."
     ))
@@ -17712,9 +17713,10 @@ build_spatial_mu_structure <- function(term, data, env) {
   }
   if (!identical(term$structure, "coords")) {
     cli::cli_abort(c(
-      "{.code mesh = } in {.fn spatial} is not supported.",
+      "Precomputed spatial mesh fitting requires the univariate Gaussian {.code mu} slice.",
       "x" = "Requested {.code spatial(1 | {term$group}, mesh = {term$object})}.",
-      "i" = "For a user-supplied spatial kernel, use {.code relmat(1 | {term$group}, K = K)}.",
+      "i" = "{.code mesh = } is not supported on this route.",
+      "i" = "For a user-supplied spatial kernel matrix, use {.code relmat(1 | {term$group}, K = K)}.",
       "i" = "For coordinate-based spatial fields use {.code spatial(1 | {term$group}, coords = coords)}."
     ))
   }
