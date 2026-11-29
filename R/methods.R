@@ -2918,6 +2918,50 @@ deviance.drmTMB <- function(object, ...) {
   -2 * as.numeric(stats::logLik(object))
 }
 
+# Unseen random-effect levels in `newdata` are predicted at the population
+# level (random effect = 0). Warn once per call, naming the groups and levels.
+drm_warn_newdata_unseen_re_levels <- function(object, newdata, dpar = NULL) {
+  if (!is.data.frame(newdata)) {
+    return(invisible(NULL))
+  }
+  trained <- list()
+  add <- function(group, levels) {
+    if (is.character(group) && length(group) == 1L && !is.na(group) &&
+        length(levels) > 0L) {
+      trained[[group]] <<- unique(c(trained[[group]], as.character(levels)))
+    }
+  }
+  for (re in object$model$random) {
+    if (!is.list(re) || length(re$group_names) == 0L || length(re$groups) == 0L) {
+      next
+    }
+    keep <- if (is.character(dpar) && length(dpar) == 1L) re$dpars %in% dpar else TRUE
+    ok <- which(keep)
+    ok <- ok[ok <= length(re$groups)]
+    for (i in ok) add(re$group_names[[i]], re$groups[[i]])
+  }
+  ph <- object$model$structured$phylo_mu
+  if (is.list(ph) && isTRUE(ph$has) &&
+      (!is.character(dpar) || length(dpar) != 1L || dpar %in% ph$dpars)) {
+    add(ph$group, c(ph$group_levels, ph$species_levels))
+  }
+  bad <- character()
+  for (g in intersect(names(trained), names(newdata))) {
+    new <- setdiff(unique(as.character(newdata[[g]][!is.na(newdata[[g]])])), trained[[g]])
+    if (length(new) > 0L) {
+      bad <- c(bad, paste0(g, " (", paste(utils::head(new, 3L), collapse = ", "),
+                           if (length(new) > 3L) ", ..." else "", ")"))
+    }
+  }
+  if (length(bad) > 0L) {
+    cli::cli_warn(c(
+      "{.arg newdata} contains random-effect level{?s} not seen in the fitted data: {bad}.",
+      "i" = "Those rows are predicted at the population level (random-effect contribution set to zero)."
+    ), class = "drmTMB_newdata_unseen_re_level")
+  }
+  invisible(NULL)
+}
+
 #' Predict distributional parameters
 #'
 #' `predict()` returns fitted or predicted values for one distributional
@@ -2936,7 +2980,10 @@ deviance.drmTMB <- function(object, ...) {
 #' bivariate `sigma1`/`sigma2` blocks. Fitted-row predictions also include
 #' ordinary zero-one-beta `zoi` and `coi` random-effect contributions. When
 #' `newdata` is supplied, predictions are fixed-effect, population-level
-#' predictions for the supplied rows.
+#' predictions for the supplied rows. Grouping levels in `newdata` that were
+#' not present in the fitted data (ordinary, `phylo()`, or `spatial()`
+#' random effects) get a random-effect contribution of zero, i.e. the
+#' population-level prediction, and `predict()` warns once per call naming them.
 #'
 #' `type = "quantile"` returns per-row conditional quantiles of the fitted
 #' RESPONSE distribution (not of a linear predictor): `qnorm`-style inverse
@@ -3078,6 +3125,7 @@ predict.drmTMB <- function(
     cli::cli_abort("{.arg ...} is reserved for future options.")
   }
   type <- match.arg(type)
+  drm_warn_newdata_unseen_re_levels(object, newdata, dpar)
   if (identical(type, "mean")) {
     if (!is.null(dpar)) {
       cli::cli_abort(c(

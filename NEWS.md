@@ -1,5 +1,11 @@
 # drmTMB 0.8.2
 
+* `predict(newdata = )` now warns (class `drmTMB_newdata_unseen_re_level`) when
+  a random-effect grouping level (ordinary, `phylo()` or `spatial()`) is not
+  in the fitted data. Such rows already got a zero random-effect contribution
+  (population-level prediction); this is now documented and flagged instead
+  of silent (#1991).
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
