@@ -1,5 +1,12 @@
 # drmTMB 0.8.2
 
+* `predict(newdata = )` now warns, once per call, when `newdata` lacks a
+  random-effect grouping column used by the requested parameter. Before, it
+  returned the population-level prediction silently, so a forgotten grouping
+  column looked like a conditional prediction. The prediction itself is
+  unchanged (random effects are still set to zero for `newdata` rows); the
+  warning names the missing column(s) (#1916).
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).

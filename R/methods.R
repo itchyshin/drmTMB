@@ -2918,6 +2918,30 @@ deviance.drmTMB <- function(object, ...) {
   -2 * as.numeric(stats::logLik(object))
 }
 
+drm_warn_newdata_missing_re_groups <- function(object, newdata, dpar) {
+  if (!is.data.frame(newdata)) {
+    return(invisible(NULL))
+  }
+  groups <- character()
+  for (slot in c("mu", "sigma")) {
+    re <- object$model$random[[slot]]
+    if (!is.list(re) || length(re$group_names) == 0L) {
+      next
+    }
+    idx <- which(re$dpars %in% dpar)
+    groups <- c(groups, re$group_names[idx])
+  }
+  missing_groups <- setdiff(unique(groups), names(newdata))
+  if (length(missing_groups) > 0L) {
+    cli::cli_warn(c(
+      "{.arg newdata} lacks the random-effect grouping column{?s} {.var {missing_groups}}.",
+      "i" = "Rows in {.arg newdata} are predicted at the population level (random effects set to zero), so the missing column(s) had no effect.",
+      "i" = "Add the column(s) to {.arg newdata} to make the intended grouping explicit."
+    ), class = "drmTMB_newdata_missing_re_group")
+  }
+  invisible(NULL)
+}
+
 #' Predict distributional parameters
 #'
 #' `predict()` returns fitted or predicted values for one distributional
@@ -2936,7 +2960,9 @@ deviance.drmTMB <- function(object, ...) {
 #' bivariate `sigma1`/`sigma2` blocks. Fitted-row predictions also include
 #' ordinary zero-one-beta `zoi` and `coi` random-effect contributions. When
 #' `newdata` is supplied, predictions are fixed-effect, population-level
-#' predictions for the supplied rows.
+#' predictions for the supplied rows. If `newdata` lacks a random-effect
+#' grouping column used by the requested parameter, `predict()` warns once
+#' per call (the prediction is unchanged).
 #'
 #' `type = "quantile"` returns per-row conditional quantiles of the fitted
 #' RESPONSE distribution (not of a linear predictor): `qnorm`-style inverse
@@ -3092,7 +3118,12 @@ predict.drmTMB <- function(
         "i" = "Forecasting and {.arg newdata} prediction are deferred because they require an explicit temporal-state convention."
       ))
     }
-    return(drm_predict_mean(object, newdata = newdata))
+    drm_warn_newdata_missing_re_groups(object, newdata, object$model$dpars)
+    # The warning is raised once above; mute the per-component repeats.
+    return(withCallingHandlers(
+      drm_predict_mean(object, newdata = newdata),
+      drmTMB_newdata_missing_re_group = function(w) invokeRestart("muffleWarning")
+    ))
   }
   if (is.null(dpar)) {
     dpar <- object$model$dpars[[1L]]
@@ -3116,6 +3147,7 @@ predict.drmTMB <- function(
       "i" = "Forecasting and {.arg newdata} prediction are deferred because they require an explicit temporal-state convention."
     ))
   }
+  drm_warn_newdata_missing_re_groups(object, newdata, dpar)
   if (identical(type, "quantile")) {
     return(drm_predict_quantile(object, newdata = newdata, dpar = dpar, prob = prob))
   }

@@ -68,7 +68,9 @@ including registry-backed q > 2 ordinary covariance blocks, bivariate
 bivariate \code{sigma1}/\code{sigma2} blocks. Fitted-row predictions also include
 ordinary zero-one-beta \code{zoi} and \code{coi} random-effect contributions. When
 \code{newdata} is supplied, predictions are fixed-effect, population-level
-predictions for the supplied rows.
+predictions for the supplied rows. If \code{newdata} lacks a random-effect
+grouping column used by the requested parameter, \code{predict()} warns once
+per call (the prediction is unchanged).
 
 \code{type = "quantile"} returns per-row conditional quantiles of the fitted
 RESPONSE distribution (not of a linear predictor): \code{qnorm}-style inverse
@@ -130,13 +132,13 @@ unreliable near the clamp (see the rescaling advice there).
 
 For predictor-dependent random-effect SD parameters (for example
 \code{dpar = "sd(id)"} or \code{"sd_animal(id)"}), the value is the SD multiplier
-\code{exp(W beta)} on the latent effect, not a marginal SD. When the effect is
+\verb{exp(W beta)} on the latent effect, not a marginal SD. When the effect is
 structured (\code{animal()}, \code{relmat()}, \code{phylo()}, \code{spatial()}), the multiplier
 applies to the supplied kernel as given, so the marginal SD of group \code{g} is
 \code{multiplier * sqrt(C_gg)}; \code{predict()} never returns that product. For a
 unit-diagonal kernel the two agree. \code{type = "link"} is the log SD after the
 same soft clamp the likelihood applies (the identity inside \verb{[-12, 12]},
-saturating towards \verb{[-15, 15]}), not the raw \code{W beta}; \code{type = "response"}
+saturating towards \verb{[-15, 15]}), not the raw \verb{W beta}; \code{type = "response"}
 is its exponential. With \code{newdata = NULL} the result has one value per fitted
 group, named by group level. With \code{newdata}, each row is one group-level row
 (not an observation row): the result has one value per row, named by
