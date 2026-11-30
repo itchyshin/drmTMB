@@ -16,6 +16,10 @@
   absolute rules (standard-error floor, random-effect SD boundary) that can
   read a rescaled response as non-converged; they are not changed here.
 
+* Gaussian, Student-t and skew-normal models now abort when the response
+  column is a factor or ordered factor, instead of fitting integer level
+  codes silently (#1481).
+
 * Tweedie `nu` models now apply a C1-soft clamp to the logit link linear
   predictor before calling `dtweedie()`, so interior fits are unchanged while
   extreme `eta_nu` saturate smoothly instead of hitting a hard plateau
