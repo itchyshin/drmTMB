@@ -216,3 +216,28 @@ test_that("a Gaussian sigma ~ x fit with a moderate spread does not warn", {
     drmTMB(bf(y ~ 1, sigma ~ x), family = gaussian(), data = dat)
   )
 })
+
+test_that("a scale spread above 10^4 demotes convergence_status to not_converged (#1999)", {
+  set.seed(1539)
+  n <- 1500
+  x <- stats::runif(n)
+  dat <- data.frame(x = x, y = stats::rnorm(n, 1, exp(-5 + 10 * x)))
+  fit <- suppressWarnings(
+    allow_nonconvergence(
+      drmTMB(bf(y ~ 1, sigma ~ x), family = gaussian(), data = dat)
+    )
+  )
+  expect_identical(convergence_status(fit), "not_converged")
+  expect_false(is_converged(fit))
+  expect_true(drm_scale_runoff(fit))
+})
+
+test_that("a moderate scale spread keeps convergence_status converged (#1999)", {
+  set.seed(1539)
+  n <- 400
+  x <- stats::runif(n)
+  dat <- data.frame(x = x, y = stats::rnorm(n, 1, exp(-1 + 2 * x)))
+  fit <- drmTMB(bf(y ~ 1, sigma ~ x), family = gaussian(), data = dat)
+  expect_false(drm_scale_runoff(fit))
+  expect_identical(convergence_status(fit), "converged")
+})

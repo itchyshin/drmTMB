@@ -850,6 +850,7 @@ drm_convergence_info <- function(object) {
   }
   status <- if (
     !optimizer_ok ||
+      drm_scale_runoff(object) ||
       (is.finite(newton_step) && newton_step > drm_newton_step_se_tol) ||
       identical(newton_step, Inf)
   ) {
@@ -895,6 +896,18 @@ drm_convergence_info <- function(object) {
     optimizer_code = object$opt$convergence,
     optimizer_message = as.character(object$opt$message)[1L]
   )
+}
+
+# Twin of DRModels.jl `_scale_runoff` (DRModels.jl#1059, drmTMB#1999): a
+# fitted log(sigma) spread above log(1e4) is a runaway scale, so the fit is
+# not converged. Reads the report at the stored optimum; returns FALSE when
+# the TMB object is unavailable (keep_tmb_object = FALSE).
+drm_scale_runoff <- function(object) {
+  report <- tryCatch(
+    object$obj$report(object$tmb_state$last.par.best),
+    error = function(e) NULL
+  )
+  !is.null(report) && !is.null(drm_logsigma_scale_spread(report))
 }
 
 drm_optimizer_converged <- function(object) {

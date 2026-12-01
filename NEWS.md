@@ -4,6 +4,11 @@
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
 
+* `convergence_status()` returns `"not_converged"` when the fitted `log(sigma)`
+  spans more than `log(1e4)` across observations (a runaway scale), matching
+  DRModels.jl `_scale_runoff`. The existing scale-spread warning is unchanged
+  (#1999).
+
 * `convergence_status()` now follows the adopted converged rule. It returns
   `"converged"`, `"not_converged"`, `"boundary"` or `"degenerate"`, checked in
   that order, and every non-converged status is a warning in `check_drm()`.
