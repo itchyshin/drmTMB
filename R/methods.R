@@ -3077,6 +3077,12 @@ predict.drmTMB <- function(
   if (drm_weights_are_unit(dots[["weights"]])) {
     dots[["weights"]] <- NULL
   }
+  if ("se.fit" %in% names(dots)) {
+    cli::cli_abort(c(
+      "{.arg se.fit} is not available from {.fn predict}.",
+      "i" = "{.fn predict} does not compute standard errors. Use {.fn predict_parameters} with {.code conf.int = TRUE}."
+    ))
+  }
   if (length(dots) > 0L) {
     cli::cli_abort("{.arg ...} is reserved for future options.")
   }
