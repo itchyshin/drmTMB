@@ -12211,8 +12211,8 @@ drm_julia_reconstruct_trials <- function(object, newdata) {
 #' @param object A `drmTMB_julia` fit.
 #' @param newdata Optional data frame. When supplied, predictions are
 #'   population-level (random effects set to zero).
-#' @param dpar Distributional parameter to predict. Defaults to the first
-#'   retained fixed-effect dpar. For `type = "quantile"` on a bivariate
+#' @param dpar Distributional parameter to predict. Defaults to `"mu"`.
+#'   For `type = "quantile"` on a bivariate
 #'   `biv_gaussian` fit, `dpar` instead selects which response's marginal
 #'   quantile to compute.
 #' @param type `"response"` (default), `"link"`, or `"quantile"`.

@@ -22,8 +22,8 @@
 \item{newdata}{Optional data frame. When supplied, predictions are
 population-level (random effects set to zero).}
 
-\item{dpar}{Distributional parameter to predict. Defaults to the first
-retained fixed-effect dpar. For \code{type = "quantile"} on a bivariate
+\item{dpar}{Distributional parameter to predict. Defaults to \code{"mu"}.
+For \code{type = "quantile"} on a bivariate
 \code{biv_gaussian} fit, \code{dpar} instead selects which response's marginal
 quantile to compute.}
 
