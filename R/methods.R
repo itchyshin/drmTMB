@@ -3080,7 +3080,13 @@ predict.drmTMB <- function(
   if (length(dots) > 0L) {
     cli::cli_abort("{.arg ...} is reserved for future options.")
   }
-  type <- match.arg(type)
+  type_choices <- c("response", "link", "quantile", "mean")
+  type <- tryCatch(
+    match.arg(type, type_choices),
+    error = function(e) {
+      cli::cli_abort("{.arg type} must be one of {.val {type_choices}}.")
+    }
+  )
   if (identical(type, "mean")) {
     if (!is.null(dpar)) {
       cli::cli_abort(c(
