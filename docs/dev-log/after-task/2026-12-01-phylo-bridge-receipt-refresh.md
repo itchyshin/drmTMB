@@ -22,7 +22,7 @@ No likelihood, prior, parameterization, or estimator changed. The refreshed evid
 
 ## Checks Run
 
-The pinned bridge runner passed 8 checks for 12 labels and 72 rows in 57.159 seconds using R 4.6.0 and Julia 1.13.4. The receipt verifier passed `--current --self-test` and rejected all 12 deliberate corruptions. `tools/ci-receipt-staleness.sh` passed for all 68 recorded R files and the runner. Its 127 DRM.jl source entries are not checked by CI when `DRM_JL_PATH` is absent; a separate clean clone at `5b5b7e25ea228d3f1ed121045e493f656d99dba3` was used for local verification. `git diff --check` passed.
+The pinned bridge runner passed 8 checks for 12 labels and 72 rows in 57.159 seconds using R 4.6.0 and Julia 1.13.4. The receipt verifier passed `--current --self-test` and rejected all 12 deliberate corruptions. With `DRM_JL_PATH` set to the clean pinned clone at `5b5b7e25ea228d3f1ed121045e493f656d99dba3`, `tools/ci-receipt-staleness.sh` passed for 68/68 R hashes, 127/127 Julia hashes, the runner, and the receipt. The standard GitHub job lacks `DRM_JL_PATH`, so it reports the Julia hashes as unverified; the explicit local run verifies them. `git diff --check` passed.
 
 ## Tests Of The Tests
 

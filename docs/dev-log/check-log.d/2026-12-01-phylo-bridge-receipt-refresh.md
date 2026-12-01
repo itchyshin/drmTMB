@@ -14,7 +14,8 @@ The merged-main prior-table source no longer matches the saved no-prior bridge r
 
 ## Follow-up checks
 
-- `bash tools/ci-receipt-staleness.sh`: PASS for 68 recorded R files, runner, and no stale, absent, or unrecorded exercised R files. The 127 DRM.jl entries are unverified in CI when `DRM_JL_PATH` is unset; local verification checked them against the pinned clean clone.
+- `DRM_JL_PATH=/Users/z3437171/.codex/evidence/psi-validation-20261201/drmjl-source-5b5b7e25 bash tools/ci-receipt-staleness.sh`: PASS for 68/68 R hashes, 127/127 DRM.jl hashes, the runner, and the current receipt.
+- The ordinary GitHub job has no `DRM_JL_PATH`, so its output marks the Julia-side entries unverified; the explicit local run supplies the pinned clean clone and verifies all of them.
 - `Rscript tools/check-julia-phylo-labels-receipt.R docs/dev-log/priors-lane-20261105/release-default-bridge-recheck/current.json --current --self-test`: PASS; 12/12 deliberate mutations rejected.
 - The receipt comparison retained the previous R 4.6.1 result. Fixture-input differences were at most `4.45e-16`; fitted-output differences were at most `7.11e-14`.
 - `git diff --check`: PASS.
