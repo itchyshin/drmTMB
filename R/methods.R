@@ -2448,6 +2448,13 @@ vcov.drmTMB <- function(object, ..., type = "model", robust = FALSE) {
     mean_labels <- labels[startsWith(labels, "mu:")]
     return(out[mean_labels, mean_labels, drop = FALSE])
   }
+  if (any(is.nan(out))) {
+    cli::cli_abort(c(
+      "Fixed-effect covariance contains {.code NaN} values.",
+      "x" = "{.code se = TRUE} was set and TMB reported {.code pdHess = TRUE}, but the coefficient covariance is not usable.",
+      "i" = "This often happens with sparse data, aliased predictors, or weakly identified scale parameters. See {.fn check_drm}."
+    ), class = "drmTMB_vcov_nonfinite")
+  }
   out
 }
 
