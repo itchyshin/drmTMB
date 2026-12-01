@@ -18,8 +18,8 @@ less predictable in one habitat; or, after accounting for their averages and
 variability, do two responses still vary together? The worked examples come
 from ecology, evolution, and environmental science.
 
-`drmTMB` 0.8.2 is the development version; 0.7.0 is on CRAN. The package is
-experimental: start with a documented example, check the fitted model, and
+CRAN currently has `drmTMB` 0.7.0; newer versions may be available from GitHub.
+The package is experimental: start with a documented example, check the fitted model, and
 read [Can I fit and report this model?](https://itchyshin.github.io/drmTMB/articles/capability-and-limits.html)
 before reporting a result.
 
