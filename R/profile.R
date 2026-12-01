@@ -1510,7 +1510,7 @@ validate_interval_method <- function(method, choices, caller) {
     ))
   }
 
-  matched <- pmatch(method, choices, duplicates.ok = FALSE)
+  matched <- pmatch(tolower(method), choices, duplicates.ok = FALSE)
   if (is.na(matched)) {
     cli::cli_abort(
       "{.arg method} must be one of {.val {choices}}."
