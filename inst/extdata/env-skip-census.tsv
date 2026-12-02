@@ -841,7 +841,7 @@ test-structured-sd-nonunit-k-and-missing.R	cran-lane	environment	runs	6
 test-structured-sd-nonunit-k-and-missing.R	suggests-package	environment	runs	1
 test-structured-sd-q-ainv-quickwins.R	cran-lane	environment	runs	7
 test-student-large-nu.R	cran-lane	environment	runs	2
-test-summary-nonconverged.R	cran-lane	environment	runs	2
+test-summary-nonconverged.R	cran-lane	environment	runs	3
 test-temporal-homtoep-identifiability.R	build-premise	build	skips	1
 test-temporal-homtoep-map.R	build-premise	build	skips	1
 test-temporal-homtoep-parser.R	build-premise	build	skips	1
