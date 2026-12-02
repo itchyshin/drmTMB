@@ -413,6 +413,7 @@ drm_impute_family_type <- function(family) {
     }
     return("poisson")
   }
+  drm_maybe_abort_foreign_stats_family(family)
   label <- if (inherits(family, "family")) {
     family$family
   } else if (inherits(family, "drm_family")) {
