@@ -50,6 +50,7 @@ on:
       - "tools/covr-source-tree-layout.sh"
   pull_request:
     branches: [main, master]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "R/**"
       - "src/**"
