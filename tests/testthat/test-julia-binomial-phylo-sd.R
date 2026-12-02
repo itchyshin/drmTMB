@@ -572,7 +572,7 @@ test_that("live Julia probit phylogenetic Bernoulli SDs match TMB", {
   )
   expect_equal(slope_bootstrap$parm, slope_target)
   expect_equal(slope_bootstrap$method, "bootstrap")
-  expect_equal(slope_bootstrap$conf.status, "bootstrap")
+  expect_equal(slope_bootstrap$conf.status, "bootstrap_unavailable")
   expect_equal(
     slope_bootstrap$bootstrap.n + slope_bootstrap$bootstrap.failed,
     3L

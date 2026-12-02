@@ -2118,7 +2118,7 @@ test_that("native ML univariate phylo bootstrap records refit accounting", {
   diag_mu <- attr(ci_mu, "bootstrap.diagnostics")
 
   expect_equal(fit_mu$opt$convergence, 0)
-  expect_equal(ci_mu$conf.status, "bootstrap")
+  expect_equal(ci_mu$conf.status, "bootstrap_unavailable")
   expect_equal(ci_mu$bootstrap.n, 2L)
   expect_equal(ci_mu$bootstrap.failed, 0L)
   expect_equal(nrow(diag_mu), 2L)
@@ -2157,7 +2157,7 @@ test_that("native ML univariate phylo bootstrap records refit accounting", {
   diag_sigma <- attr(ci_sigma, "bootstrap.diagnostics")
 
   expect_equal(fit_sigma$opt$convergence, 0)
-  expect_equal(ci_sigma$conf.status, "bootstrap")
+  expect_equal(ci_sigma$conf.status, "bootstrap_unavailable")
   expect_equal(ci_sigma$bootstrap.n, 2L)
   expect_equal(ci_sigma$bootstrap.failed, 0L)
   expect_equal(nrow(diag_sigma), 2L)

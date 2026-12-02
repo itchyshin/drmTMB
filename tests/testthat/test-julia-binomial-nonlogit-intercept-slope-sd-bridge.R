@@ -122,7 +122,7 @@ test_that("probit and cloglog Julia Binomial bridge intercept-slope SD pairs", {
       )
       expect_identical(bootstrap_ci$parm, slope_profile)
       expect_identical(bootstrap_ci$method, "bootstrap")
-      expect_identical(bootstrap_ci$conf.status, "bootstrap")
+      expect_identical(bootstrap_ci$conf.status, "bootstrap_unavailable")
       expect_equal(bootstrap_ci$bootstrap.n + bootstrap_ci$bootstrap.failed, 2L)
       expect_gte(bootstrap_ci$bootstrap.n, 1L)
       expect_gte(bootstrap_ci$bootstrap.failed, 0L)

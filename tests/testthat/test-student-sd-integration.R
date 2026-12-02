@@ -108,7 +108,13 @@ test_that("Student SD regression fits and extracts coefficients", {
   boot_ci <- suppressMessages(confint(
     fit, parm = target, method = "bootstrap", R = 2L, seed = 17019
   ))
-  expect_true(all(is.finite(as.matrix(boot_ci))))
+  expect_identical(boot_ci$conf.status, "bootstrap_unavailable")
+  expect_true(all(is.na(as.matrix(boot_ci))))
+  expect_match(
+    boot_ci$profile.message,
+    "need at least 10 (max(10, attempted %/% 2))",
+    fixed = TRUE
+  )
   boot_diagnostics <- attr(boot_ci, "bootstrap.diagnostics", exact = TRUE)
   expect_equal(nrow(boot_diagnostics), 2L)
   expect_true(any(boot_diagnostics$refit_status == "ok"))
@@ -185,7 +191,13 @@ test_that("Student independent-slope SD regression recovers and routes targets",
   boot_ci <- suppressMessages(confint(
     fit, parm = target_name, method = "bootstrap", R = 2L, seed = 17022
   ))
-  expect_true(all(is.finite(as.matrix(boot_ci))))
+  expect_identical(boot_ci$conf.status, "bootstrap_unavailable")
+  expect_true(all(is.na(as.matrix(boot_ci))))
+  expect_match(
+    boot_ci$profile.message,
+    "need at least 10 (max(10, attempted %/% 2))",
+    fixed = TRUE
+  )
   boot_diagnostics <- attr(boot_ci, "bootstrap.diagnostics", exact = TRUE)
   expect_equal(nrow(boot_diagnostics), 2L)
   expect_true(any(boot_diagnostics$refit_status == "ok"))
