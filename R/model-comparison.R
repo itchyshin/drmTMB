@@ -25,7 +25,10 @@
 #' \deqn{\mathrm{AICc} = \mathrm{AIC} + \frac{2k(k + 1)}{n - k - 1}}
 #'
 #' with \eqn{k} the number of estimated parameters (the `"df"` attribute of
-#' [logLik()]) and \eqn{n} the number of observations (the `"nobs"` attribute).
+#' [logLik()]) and \eqn{n} the effective number of observations: for a
+#' `drmTMB` fit, the number of rows with positive prior weight (all rows when
+#' the fit is unweighted). For other objects, \eqn{n} is the `"nobs"` attribute
+#' of [logLik()].
 #' The correction is strictly positive, so `aicc(fit) > AIC(fit)`, and it
 #' vanishes as \eqn{n \to \infty}. Prefer AICc over AIC when \eqn{n / k} is
 #' small (a common rule of thumb is \eqn{n / k < 40}). Like AIC, AICc compares
@@ -35,7 +38,9 @@
 #' nominal parameter count, not an estimated effective degrees of freedom.
 #'
 #' This is the R port of DRM.jl's `aicc(fit)` (`src/comparison.jl`); the two
-#' agree to `1e-8` on the same fit.
+#' agree to `1e-8` on the same unweighted fit. For weighted fits the agreement
+#' holds only once DRModels.jl #1662 lands, because DRM.jl does not yet use the
+#' positive-weight count as \eqn{n}.
 #'
 #' @param object A fitted `drmTMB` model (either engine), or any object whose
 #'   [logLik()] method reports `"df"` and `"nobs"` attributes.

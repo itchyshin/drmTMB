@@ -48,7 +48,10 @@ Small-sample (second-order) correction to \code{\link[=AIC]{AIC()}}:
 \deqn{\mathrm{AICc} = \mathrm{AIC} + \frac{2k(k + 1)}{n - k - 1}}
 
 with \eqn{k} the number of estimated parameters (the \code{"df"} attribute of
-\code{\link[=logLik]{logLik()}}) and \eqn{n} the number of observations (the \code{"nobs"} attribute).
+\code{\link[=logLik]{logLik()}}) and \eqn{n} the effective number of observations: for a
+\code{drmTMB} fit, the number of rows with positive prior weight (all rows when
+the fit is unweighted). For other objects, \eqn{n} is the \code{"nobs"} attribute
+of \code{\link[=logLik]{logLik()}}.
 The correction is strictly positive, so \code{aicc(fit) > AIC(fit)}, and it
 vanishes as \eqn{n \to \infty}. Prefer AICc over AIC when \eqn{n / k} is
 small (a common rule of thumb is \eqn{n / k < 40}). Like AIC, AICc compares
@@ -58,7 +61,9 @@ it uses the unpenalized data log-likelihood at the penalized estimate and a
 nominal parameter count, not an estimated effective degrees of freedom.
 
 This is the R port of DRM.jl's \code{aicc(fit)} (\code{src/comparison.jl}); the two
-agree to \code{1e-8} on the same fit.
+agree to \code{1e-8} on the same unweighted fit. For weighted fits the agreement
+holds only once DRModels.jl #1662 lands, because DRM.jl does not yet use the
+positive-weight count as \eqn{n}.
 
 With prior \code{weights}, \eqn{n} is the number of rows with weight greater
 than zero, not the number of rows; \code{\link[=nobs]{nobs()}} still counts every row.
