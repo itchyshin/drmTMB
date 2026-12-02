@@ -167,6 +167,7 @@ test-comparators-external-oracle.R	build-premise	build	skips	3
 test-comparators-external-oracle.R	suggests-package	environment	runs	7
 test-comparators-phase19.R	suggests-package	environment	runs	12
 test-comparators.R	suggests-package	environment	runs	18
+test-confint-dpar-shorthand.R	cran-lane	environment	runs	1
 test-control.R	cran-lane	environment	runs	4
 test-convergence-vignette-purl.R	build-premise	build	skips	1
 test-convergence-vignette-purl.R	suggests-package	environment	runs	1
