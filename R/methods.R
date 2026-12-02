@@ -2804,6 +2804,52 @@ drm_ic_nobs <- function(o) {
   if (inherits(o, "drmTMB")) as.numeric(o$nobs) else as.numeric(stats::nobs(o))
 }
 
+# Schwarz sample size for BIC(): the number of likelihood rows with
+# weight > 0. This is a count, not sum(weights). Weights stay prior
+# weights, not frequency weights. `nobs()` stays the model-frame row
+# count, including zero-weight rows (#1699 / #1863 / #1895).
+drm_likelihood_weight_rows <- function(object, n_weights) {
+  md <- object$missing_data
+  if (is.null(md)) {
+    md <- object$model$missing_data
+  }
+  if (is.null(md)) {
+    return(NULL)
+  }
+  y1 <- md$observed_y1
+  y2 <- md$observed_y2
+  if (
+    !is.null(y1) && !is.null(y2) &&
+      length(y1) == n_weights && length(y2) == n_weights
+  ) {
+    return(as.logical(y1) | as.logical(y2))
+  }
+  obs <- md$observed_y
+  if (is.null(obs) || is.matrix(obs) || length(obs) != n_weights) {
+    return(NULL)
+  }
+  as.logical(obs)
+}
+
+drm_bic_nobs <- function(object) {
+  n_stored <- as.numeric(object$nobs)
+  w <- object$model$weights
+  if (is.null(w) || !is.numeric(w)) {
+    return(n_stored)
+  }
+  w <- as.numeric(w)
+  used <- drm_likelihood_weight_rows(object, length(w))
+  if (!is.null(used) && isTRUE(sum(used) == n_stored)) {
+    return(sum(w[used] > 0))
+  }
+  if (!is.null(used) && length(used) == length(w)) {
+    w <- w[used]
+  } else if (length(w) != n_stored) {
+    return(n_stored)
+  }
+  sum(w > 0)
+}
+
 drm_information_criterion <- function(fits, penalty, what) {
   mspl <- which(vapply(fits, drm_is_mspl, logical(1L)))
   if (length(mspl)) {
@@ -2834,7 +2880,17 @@ AIC.drmTMB <- function(object, ..., k = 2) {
 #' @export
 BIC.drmTMB <- function(object, ...) {
   fits <- c(list(object), list(...))
-  drm_information_criterion(fits, function(o) log(drm_ic_nobs(o)), "BIC")
+  drm_information_criterion(
+    fits,
+    function(o) {
+      if (inherits(o, "drmTMB")) {
+        log(drm_bic_nobs(o))
+      } else {
+        log(drm_ic_nobs(o))
+      }
+    },
+    "BIC"
+  )
 }
 
 #' Likelihood-ratio comparison of drmTMB fits
