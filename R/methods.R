@@ -6327,15 +6327,20 @@ drm_validate_prediction_random_grouping <- function(object, newdata, dpar) {
   if (!is.data.frame(newdata)) {
     return(invisible(newdata))
   }
-  re <- object$model$random$mu
-  if (!is.list(re) || length(re$group_names) == 0L) {
+  groups <- character()
+  for (re in object$model$random) {
+    if (!is.list(re) || length(re$group_names) == 0L) {
+      next
+    }
+    idx <- which(re$dpars %in% dpar)
+    if (length(idx) == 0L) {
+      next
+    }
+    groups <- unique(c(groups, re$group_names[idx]))
+  }
+  if (length(groups) == 0L) {
     return(invisible(newdata))
   }
-  idx <- which(re$dpars %in% dpar)
-  if (length(idx) == 0L) {
-    return(invisible(newdata))
-  }
-  groups <- unique(re$group_names[idx])
   train <- object$data
   if (!is.data.frame(train)) {
     cli::cli_abort(
@@ -6365,6 +6370,17 @@ drm_validate_prediction_random_grouping <- function(object, newdata, dpar) {
           "New prediction data contains unknown level{?s} for random-effect grouping column {.var {g}}.",
           "i" = "Unknown level{?s}: {.val {unknown}}.",
           "i" = "Fitted level{?s}: {.val {levels(train_vals)}}."
+        ))
+      }
+    } else if (is.character(train_vals)) {
+      trained <- unique(as.character(train_vals[!is.na(train_vals)]))
+      vals_chr <- as.character(vals)
+      unknown <- setdiff(unique(vals_chr[!is.na(vals_chr)]), trained)
+      if (length(unknown) > 0L) {
+        cli::cli_abort(c(
+          "New prediction data contains unknown level{?s} for random-effect grouping column {.var {g}}.",
+          "i" = "Unknown level{?s}: {.val {unknown}}.",
+          "i" = "Fitted level{?s}: {.val {trained}}."
         ))
       }
     }
