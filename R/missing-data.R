@@ -1819,9 +1819,9 @@ drm_ordinal_missing_predictor_response <- function(x, variable) {
 
 drm_validate_ordinal_missing_predictor <- function(value, levels, variable) {
   n_category <- length(levels)
-  if (n_category < 3L) {
+  if (n_category < 2L) {
     cli::cli_abort(c(
-      "{.fn cumulative_logit} missing-predictor models need at least three ordered categories.",
+      "{.fn cumulative_logit} missing-predictor models need at least two ordered categories.",
       "x" = "Predictor {.val {variable}} has {n_category} categor{?y/ies}."
     ))
   }
