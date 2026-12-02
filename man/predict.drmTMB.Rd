@@ -68,7 +68,9 @@ including registry-backed q > 2 ordinary covariance blocks, bivariate
 bivariate \code{sigma1}/\code{sigma2} blocks. Fitted-row predictions also include
 ordinary zero-one-beta \code{zoi} and \code{coi} random-effect contributions. When
 \code{newdata} is supplied, predictions are fixed-effect, population-level
-predictions for the supplied rows.
+predictions for the supplied rows. If \code{newdata} lacks a random-effect
+grouping column used by the requested parameter, \code{predict()} warns once
+per call (the prediction is unchanged).
 
 \code{type = "quantile"} returns per-row conditional quantiles of the fitted
 RESPONSE distribution (not of a linear predictor): \code{qnorm}-style inverse
