@@ -1,4 +1,4 @@
-# drmTMB 0.8.2
+# drmTMB 0.9.0
 
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
@@ -43,11 +43,15 @@
   and models with an offset or other random-effect shapes keep their current
   behaviour.
 
+* The prior table now extends beyond the fixed-effect and Gaussian random-intercept SD targets introduced in 0.8.2. It supports Normal and Student-t coefficient priors, ridge penalties, Gamma priors for supported random-effect and residual SDs, and LKJ priors for supported residual and random-slope correlations. `drm_resolve_priors()` previews the resolved targets; unsupported model combinations are refused explicitly.
+
+# drmTMB 0.8.2
+
 * The native Gaussian mean random-intercept route accepts an optional Gamma prior on one named group SD, with explicit shape and rate on the SD scale. Active-prior fits report the data likelihood separately from the penalized objective.
 
-* Add an opt-in prior table for supported fixed effects, natural-scale random-effect standard deviations, and supported correlations. Coefficients accept Normal and Student-t priors; positive SD targets accept Gamma priors; supported correlation targets accept LKJ priors. `drm_resolve_priors()` previews resolved targets, and the Julia bridge uses versioned contracts for supported combinations.
+* Add an opt-in prior table for supported fixed effects and Gaussian random-intercept standard deviations.
 
-* In complete-data, unit-weight Gaussian ML models with full-rank fixed designs and two distinct, unlabelled iid mean random intercepts, Gamma SD priors may target either or both named groups and may be combined with fixed-effect priors. Active-prior fits report the unpenalized data likelihood separately from the penalized objective; intervals and information criteria remain unavailable. Unsupported targets and model combinations are refused explicitly.
+* In complete-data, unit-weight Gaussian ML models with full-rank fixed designs and two distinct, unlabelled iid mean random intercepts, Gamma SD priors may target either or both named groups and may be combined with fixed-effect priors. Confidence intervals and information criteria remain unavailable for active-prior fits. The Julia bridge requires a DRModels.jl version containing the two-intercept prior-table support. Random slopes and correlation priors remain outside this slice.
 
 * A formula transform that produces `NA` or `NaN`, such as `log(x)` or
   `sqrt(x)` on a negative predictor, drops those rows from the response and the
