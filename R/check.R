@@ -850,7 +850,7 @@ drm_convergence_info <- function(object) {
   }
   status <- if (
     !optimizer_ok ||
-      drm_scale_runoff(object) ||
+      (drm_scale_runoff(object) && !drm_mle_nonexistent_is_true(object)) ||
       (is.finite(newton_step) && newton_step > drm_newton_step_se_tol) ||
       identical(newton_step, Inf)
   ) {
