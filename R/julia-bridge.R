@@ -789,6 +789,7 @@ drmTMB_julia_bridge <- function(
   drm_julia_refuse_gaussian_ordinary_re_factor_fe(formula, family_type, data)
   drm_julia_refuse_biv_student_beyond_native(formula, family_type)
   drm_julia_refuse_unadmitted_predictor_dpars(formula, family_type)
+  drm_julia_refuse_sd_with_sigma_predictor(formula, family_type)
   drm_julia_refuse_cumulative_logit_disc(formula, family_type)
   # REML forwards to DRM.jl's `drm(...; method = :REML)` for univariate
   # Gaussian cells: the fixed-effect location-scale model, Gaussian
@@ -2720,6 +2721,33 @@ drm_julia_refuse_unadmitted_predictor_dpars <- function(formula, family_type) {
     x = "Non-intercept formula on {.val {offending_dpars}}.",
     i = "Native {.code engine = \"tmb\"} refuses the same cell, so {.code engine = \"julia\"} does not open it: a shape the native engine will not fit has no same-target comparator and can carry no parity receipt."
   ))
+}
+
+# `sd()` regression plus a `sigma` predictor (#2012). Native `engine = "tmb"`
+# fits `bf(y ~ x + (1 | g), sigma ~ z, sd(g) ~ x_g)` for beta, Gamma and
+# NB2, but DRM.jl requires `sigma ~ 1` whenever an independent random-effect
+# `sd()` formula is present and raised a raw Julia ArgumentError. Probed on the
+# Mac: beta, Gamma and NB2 raise it; Gaussian fits and is not fenced.
+drm_julia_refuse_sd_with_sigma_predictor <- function(formula, family_type) {
+  if (!(family_type %in% c("beta", "gamma", "nbinom2"))) {
+    return(invisible(NULL))
+  }
+  entries <- formula$entries
+  dpars <- vapply(entries, `[[`, character(1L), "dpar")
+  has_sd <- any(startsWith(dpars, "sd("))
+  sigma_idx <- which(dpars == "sigma")
+  if (!has_sd || length(sigma_idx) == 0L ||
+      drm_julia_rhs_is_intercept_only(entries[[sigma_idx[[1L]]]]$rhs)) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(
+    c(
+      "{.code engine = \"julia\"} does not support an {.fn sd} formula together with a {.field sigma} predictor for a {.val {family_type}} model.",
+      x = "DRM.jl requires {.code sigma ~ 1} when an independent random-effect {.fn sd} formula is present.",
+      i = "Use native {.code engine = \"tmb\"}, which fits this model, or drop the {.field sigma} predictor."
+    ),
+    class = "drmTMB_julia_sd_sigma_predictor_unsupported"
+  )
 }
 
 # `biv_lognormal` scope fence (2026-09-05, added with the family's registry
