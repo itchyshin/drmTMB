@@ -143,7 +143,13 @@ test_that("NB2 ordinary intercept SD fit matches a groupwise Laplace oracle", {
     fit, parm = target, method = "bootstrap", R = 2L,
     seed = 2026101733L
   ))
-  expect_true(all(is.finite(as.matrix(boot_ci))))
+  expect_identical(boot_ci$conf.status, "bootstrap_unavailable")
+  expect_true(all(is.na(as.matrix(boot_ci))))
+  expect_match(
+    boot_ci$profile.message,
+    "need at least 10 (max(10, attempted %/% 2))",
+    fixed = TRUE
+  )
   boot_diagnostics <- attr(boot_ci, "bootstrap.diagnostics", exact = TRUE)
   expect_equal(nrow(boot_diagnostics), 2L)
   expect_true(any(boot_diagnostics$refit_status == "ok"))
@@ -222,7 +228,13 @@ test_that("NB2 independent-slope SD recovers and matches a groupwise Laplace ora
     fit, parm = target, method = "bootstrap", R = 2L,
     seed = 2026101823L
   ))
-  expect_true(all(is.finite(as.matrix(boot_ci))))
+  expect_identical(boot_ci$conf.status, "bootstrap_unavailable")
+  expect_true(all(is.na(as.matrix(boot_ci))))
+  expect_match(
+    boot_ci$profile.message,
+    "need at least 10 (max(10, attempted %/% 2))",
+    fixed = TRUE
+  )
   boot_diagnostics <- attr(boot_ci, "bootstrap.diagnostics", exact = TRUE)
   expect_equal(nrow(boot_diagnostics), 2L)
   expect_true(any(boot_diagnostics$refit_status == "ok"))

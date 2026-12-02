@@ -99,7 +99,13 @@ test_that("Beta-binomial ordinary-intercept SD regression recovers group variati
   bootstrap_ci <- suppressMessages(confint(
     fit, parm = target, method = "bootstrap", R = 2L, seed = 20261020
   ))
-  expect_true(all(is.finite(as.matrix(bootstrap_ci))))
+  expect_identical(bootstrap_ci$conf.status, "bootstrap_unavailable")
+  expect_true(all(is.na(as.matrix(bootstrap_ci))))
+  expect_match(
+    bootstrap_ci$profile.message,
+    "need at least 10 (max(10, attempted %/% 2))",
+    fixed = TRUE
+  )
   bootstrap_diagnostics <- attr(
     bootstrap_ci, "bootstrap.diagnostics", exact = TRUE
   )

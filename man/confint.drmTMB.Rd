@@ -85,7 +85,10 @@ row is returned with \code{conf.status = "profile_failed"} and missing
 endpoints.}
 
 \item{R}{Number of parametric-bootstrap refits when
-\code{method = "bootstrap"}.}
+\code{method = "bootstrap"}. A target is reported as
+\code{conf.status = "bootstrap"} only when at least \code{max(10, R \%/\% 2)} of
+those refits return a finite estimate. Fewer retained refits are
+\code{bootstrap_unavailable}.}
 
 \item{seed}{Optional seed for bootstrap simulation.}
 
@@ -178,7 +181,12 @@ target names used by \code{profile_targets()}, such as \code{fixef:sigma:z}, eve
 when the input \code{parm} used a compact label such as \code{sigma:z}. Normalize
 names before joining the result back to user-supplied compact labels.
 Successful rows currently use
-\code{conf.status = "wald"}, \code{"profile"}, or \code{"bootstrap"}. Failed numeric
+\code{conf.status = "wald"}, \code{"profile"}, or \code{"bootstrap"}. A bootstrap row
+uses \code{"bootstrap"} only when at least \code{max(10, R \%/\% 2)} refits return a
+finite estimate for that target. Fewer retained refits use
+\code{"bootstrap_unavailable"}, with missing endpoints and a
+\code{profile.message} that states how many refits were used, how many were
+attempted, and that floor. Failed numeric
 profile rows use \code{"profile_failed"} with missing endpoints; profile rows
 mark intervals that land near a lower SD boundary or correlation boundary.
 Bootstrap interval results carry a \code{"bootstrap.diagnostics"} attribute
@@ -197,7 +205,14 @@ parameter and \code{TMB::sdreport()} covariance are available.
 Correlation Wald intervals are computed on the fitted TMB correlation-link
 scale, equivalent to a guarded Fisher z/atanh transform, and then returned on
 the correlation scale.
-Bootstrap intervals simulate and refit direct targets. For positive scale and
+Bootstrap intervals simulate and refit direct targets. A row is
+\code{conf.status = "bootstrap"} only when at least \code{max(10, R \%/\% 2)} refits
+return a finite estimate for that target, the same retained-refit floor
+DRModels.jl uses. Fewer retained refits are
+\code{conf.status = "bootstrap_unavailable"}: the endpoints are missing, and
+\code{profile.message} states how many refits were used, how many were
+attempted, and the floor. Inspect \code{attr(ci, "bootstrap.diagnostics")}
+before increasing \code{R}. For positive scale and
 SD targets, percentile endpoints are taken on the fitted log scale before
 back-transforming to the response scale.
 Profile-likelihood intervals are slower because nuisance parameters are

@@ -163,7 +163,15 @@ test_that("confint bootstrap_re_form threads through simulate() for a supported 
     seed = 11,
     bootstrap_re_form = NULL
   )
-  expect_false(isTRUE(all.equal(ci_marginal$lower, ci_conditional$lower)))
+  # R = 7 is below the retained-refit floor, so both endpoint pairs are
+  # missing. The two bootstrap_re_form paths still have to change the refit
+  # estimates.
+  marginal_draws <- attr(ci_marginal, "bootstrap.diagnostics", exact = TRUE)
+  conditional_draws <- attr(ci_conditional, "bootstrap.diagnostics", exact = TRUE)
+  expect_false(isTRUE(all.equal(
+    marginal_draws$estimate,
+    conditional_draws$estimate
+  )))
 })
 
 test_that("confint bootstrap aborts by default on an unsupported RE structure, but bootstrap_re_form = NULL succeeds", {

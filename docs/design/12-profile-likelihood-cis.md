@@ -423,7 +423,7 @@ tables also carry `conf.status` so the reader can distinguish these states:
 | `newdata_required` | The row is a fitted surface summary; use `confint(..., newdata = ...)` to profile a supplied row. |
 | `derived_interval_unavailable` | The point estimate is derived from multiple quantities and has no validated derived-interval method yet. |
 | `wald_unavailable` | Wald intervals are not reported for this non-fixed-effect summary row, or fixed-effect Wald uncertainty is unavailable because `TMB::sdreport()` was skipped or failed. |
-| `bootstrap_unavailable` | Fewer than two bootstrap refits returned a finite target estimate. |
+| `bootstrap_unavailable` | Fewer than `max(10, attempted %/% 2)` bootstrap refits returned a finite target estimate. `profile.message` reports the used count, the attempted count, and that floor. |
 | `target_unavailable` | The row is a descriptive range or other summary with no current direct interval target. |
 
 Wald intervals are now the fast default for direct variance-component and
