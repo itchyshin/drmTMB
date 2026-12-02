@@ -1,5 +1,9 @@
 # drmTMB 0.9.0
 
+* Gaussian models with a `phylo()` term now validate observed species against
+  the tree tip labels before dropping missing responses, so unknown species are
+  not silently removed when their `y` is `NA` (#1992).
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).

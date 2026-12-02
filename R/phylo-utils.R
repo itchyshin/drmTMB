@@ -171,6 +171,26 @@ validate_phylo_tree <- function(
   )
 }
 
+# Check phylogenetic grouping labels on the full data frame before response rows
+# are dropped, so species that are not tree tips cannot be hidden behind missing
+# responses (#1992).
+drm_validate_phylo_observed_species <- function(data, term, env) {
+  if (is.null(term)) {
+    return(invisible(NULL))
+  }
+  group <- term$group
+  if (!group %in% names(data)) {
+    cli::cli_abort(c(
+      "Phylogenetic grouping variable {.field {group}} was not found in {.arg data}.",
+      "x" = "Use syntax like {.code phylo(1 | species, tree = tree)} where {.field species} is a column in {.arg data}."
+    ))
+  }
+  species <- as.character(data[[group]])
+  tree <- evaluate_phylo_tree(term$tree, env)
+  validate_phylo_species(species, tree$tip_label)
+  invisible(NULL)
+}
+
 validate_phylo_species <- function(species, tip_label) {
   if (is.null(species)) {
     return(NULL)

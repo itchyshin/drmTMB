@@ -5011,6 +5011,9 @@ drm_build_gaussian_ls_spec <- function(
   }
   mu_phylo$term <- structured_terms$phylo
   mu_phylo_interaction$term <- structured_terms$phylo_interaction
+  if (!is.null(mu_phylo$term)) {
+    drm_validate_phylo_observed_species(data, mu_phylo$term, env)
+  }
   mu_spatial$term <- structured_terms$spatial
   mu_animal$term <- structured_terms$animal
   mu_relmat$term <- structured_terms$relmat
