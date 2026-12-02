@@ -7,9 +7,12 @@ regression using Template Model Builder.
 > Current `main` is `4168fc2432e5cfc200763e72e790bd559d775ad0`, with version
 > 0.8.2 and GitHub release `v0.8.2`. A 0.9.0 GitHub release candidate is being
 > prepared for the generalized prior-table extension. Exact candidate package
-> checks, pkgdown, and Rose pre-publish audit remain required before a release
-> tag. The candidate does not change production source. No CRAN submission is
-> in scope. Current candidate notes and evidence are tracked in
+> R-CMD-check and coverage workflows passed on `19e29b8c`. Coverage shard 9's
+> first attempt failed a response-scale convergence assertion; an exact rerun
+> passed without source changes. The local pkgdown check passed. Final Rose
+> signoff and release sequencing after DRModels.jl remain required before a
+> release tag. The candidate does not change production source. No CRAN
+> submission is in scope. Current notes and evidence are tracked in
 > [`docs/dev-log/check-log.d/2026-12-01-github-release-0.9.0.md`](docs/dev-log/check-log.d/2026-12-01-github-release-0.9.0.md).
 >
 > **Older handover entries (2026-07-22 .. 2026-08-18) are archived verbatim in

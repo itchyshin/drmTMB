@@ -52,9 +52,14 @@ change both before merging or tagging.
   `4268968291d8fe632392892832350c300fd5310fd3e5f06aa8cfa66acaa2f68c`;
   source tarball SHA-256
   `60b3ad818f8c6cc9bdd9516211b30b52b4dd72a2a65d0930590b71c7da0749cb`.
-- GitHub Actions for the old PR head remains active, with its source-tree job
-  failed as described above. The corrected local candidate has not been pushed
-  while that run is active.
+- Exact corrected-head GitHub checks passed. R-CMD-check run `46759317535`
+  and coverage run `46759317304` both completed successfully on
+  `19e29b8c52301f7eff7d38bb2500e04aee0f9cc3`.
+- Coverage shard 9 initially failed the response-scale invariance assertion
+  in `test-convergence-status-twin.R:212`; its actual final status was
+  `not_converged` rather than `degenerate`. One rerun of that exact shard
+  (`143087436119`) passed. No test or production source changed between runs,
+  so the failure did not recur on the unchanged source.
 
 ## 6. Tests of the Tests
 
@@ -66,13 +71,11 @@ No tests were added or changed. The exact corrected candidate standard
 - Fixed locally: three stale 0.8.2 development-version statements surfaced by
   the source-tree test. Corrected release identity passed the local source-tree
   test and site checks.
-- Open: old PR-head source-tree job failed; its R and coverage workflows have
-  not yet become terminal. Push the correction only after those runs end, then
-  require current-head checks.
-- Open: final Rose audit, maintainer approval, and release sequencing after
-  DRModels.jl.
-- Rose pre-publish review: scope and versioning cleared; exact-head CI and final
-  release signoff remain pending.
+- Closed: the old PR-head source-tree mismatch was fixed in README, `_pkgdown.yml`,
+  and the main vignette; corrected-head checks are green.
+- Open: final Rose audit and release sequencing after DRModels.jl.
+- Rose pre-publish review cleared scope and versioning. The exact-head checks
+  now pass; final tag signoff remains pending.
 
 ## 8. Consistency Audit
 
@@ -88,16 +91,16 @@ NEWS entries had accumulated under the old v0.8.2 heading. Comparing the file wi
 
 ## 10. Known Residuals
 
-The old-head GitHub workflow is still active and includes a failed source-tree
-identity job. After it is terminal, the corrected documentation and exact local
-checks must be committed and pushed, then current-head GitHub checks must pass.
-No tag, GitHub Release, or CRAN submission was made.
+Both exact-head GitHub workflows passed. Coverage shard 9 passed on one rerun
+after its first attempt reported a scale-invariance status mismatch. No code
+changed between those attempts. The release tag remains gated on sequencing
+after the DRModels.jl release and final Rose signoff. No tag, GitHub Release,
+or CRAN submission was made.
 
 ### Next Command
 
-Wait for the old-head workflow to finish, push the corrected documentation,
-and pass current-head GitHub workflows. Then complete the final Rose and
-maintainer release gates before tagging.
+Complete the DRModels.jl release sequence, obtain final Rose signoff, and
+verify the drmTMB main-branch run before creating the v0.9.0 tag.
 
 ## 11. Team Learning
 

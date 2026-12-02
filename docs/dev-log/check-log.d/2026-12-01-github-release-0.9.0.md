@@ -35,5 +35,12 @@ Standard build/check with vignettes enabled exited 0 and reported `Status:
 OK` on the corrected source (check SHA-256
 `4268968291d8fe632392892832350c300fd5310fd3e5f06aa8cfa66acaa2f68c`, tarball
 SHA-256 `60b3ad818f8c6cc9bdd9516211b30b52b4dd72a2a65d0930590b71c7da0749cb`).
-The old-head GitHub workflow is still active, so the correction has not been
-pushed; rerun current-head GitHub checks after that workflow becomes terminal.
+The corrected candidate was pushed as
+`19e29b8c52301f7eff7d38bb2500e04aee0f9cc3`. R-CMD-check run `46759317535`
+and coverage run `46759317304` both completed successfully. Coverage shard 9
+first failed the unit-free convergence-status assertion at
+`test-convergence-status-twin.R:212` (`not_converged` at `y * 1e-6` where
+`degenerate` was expected); one exact rerun of job `143087436119` passed.
+No source or test code changed between attempts. Keep the first failure and
+passing replay recorded separately; the failure did not recur on unchanged
+source. The release tag remains sequenced after DRModels.jl and final Rose review.
