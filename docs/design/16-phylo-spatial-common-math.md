@@ -226,6 +226,17 @@ all observed species are represented by tree tip labels
 species levels and tree tip labels can be matched unambiguously
 ```
 
+For a Gaussian `phylo()` term, a species is observed when a non-missing label
+sits on a row the fit uses. It is also observed when a non-missing label sits
+on a row whose response is missing: that is the #1992 check, because
+`complete.cases()` would otherwise drop the row and the fit would report a
+smaller `nobs` with no tip-label error. A missing species label is not an
+observed species. A label that appears only on a row dropped for a different
+incomplete input, such as a missing predictor, is not observed either.
+`drmTMB()` does not take a `subset` argument. Rows removed with `subset()`
+before the call, including an unused factor level left on the grouping
+variable, are not observed species.
+
 The internal validation scaffold checks those conditions for `phylo` objects
 and can also build a dense Brownian-motion comparator for tests.
 For a rooted ultrametric tree, let `d(v)` be the distance from the root to node

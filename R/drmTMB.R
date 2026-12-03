@@ -5284,6 +5284,16 @@ drm_build_gaussian_ls_spec <- function(
   V_known_model <- subset_known_v(V_known_full, model_keep, validate = FALSE)
   keep <- model_keep
   keep[model_keep] <- known_v_complete(V_known_model)
+  if (!is.null(mu_phylo$term)) {
+    drm_validate_phylo_observed_species(
+      data,
+      mu_phylo$term,
+      env,
+      rows = keep,
+      response = mu_entry$response,
+      drop_missing_response = !isTRUE(include_missing_response)
+    )
+  }
   data_model <- data[keep, , drop = FALSE]
   V_known <- subset_known_v(V_known_full, keep)
   weights_model <- subset_likelihood_weights(

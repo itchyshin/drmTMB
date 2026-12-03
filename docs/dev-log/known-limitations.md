@@ -726,7 +726,11 @@ revisit condition.
   `sd_phylo*()` surfaces, q=2 phylogenetic `corpair()` regression, and ordinary
   Poisson q=1 `mu` intercepts. The tree must be an ultrametric `phylo` object
   with positive branch lengths, and every observed species must match a tip
-  label.
+  label. For a Gaussian `phylo()` term, observed species are the non-missing
+  labels on rows that enter the fit, plus a non-missing label on a row whose
+  response is missing. A missing species label, a species only on a row
+  dropped for another incomplete input, and an unused factor level left by
+  `subset()` are not observed species.
 - `phylo_interaction(1 | partner1:partner2, tree1 = tree1, tree2 = tree2)`
   is fitted as one q=1 pair-level phylogenetic field for univariate Gaussian
   `mu` and ordinary Poisson/NB2 `mu`. It does not yet combine with separate

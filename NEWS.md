@@ -1,5 +1,12 @@
 # drmTMB 0.9.0
 
+* Gaussian models with a `phylo()` term now reject a species that is not a
+  tree tip when that species enters the fit, and also when its label is
+  present only on a row whose response is missing (#1992). A missing species
+  label, a species that appears only on a row dropped for another incomplete
+  input, and a species left only as an unused factor level after `subset()`
+  are not observed species and do not abort the fit.
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
