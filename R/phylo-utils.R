@@ -187,7 +187,7 @@ drm_validate_phylo_observed_species <- function(data, term, env) {
   }
   species <- as.character(data[[group]])
   tree <- evaluate_phylo_tree(term$tree, env)
-  validate_phylo_species(species, tree$tip_label)
+  validate_phylo_species(species, tree$tip.label)
   invisible(NULL)
 }
 

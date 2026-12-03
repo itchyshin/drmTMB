@@ -26,3 +26,21 @@ test_that("phylo(): unknown species abort before NA responses are dropped (#1992
   expect_match(conditionMessage(err), "Missing tip label", fixed = FALSE)
   expect_match(conditionMessage(err), "sp_extra", fixed = TRUE)
 })
+
+test_that("phylo(): early species check uses tree tip labels, not a mistyped slot (#1992)", {
+  skip_if_not_installed("ape")
+  set.seed(199222)
+  tree <- ape::chronos(ape::rtree(6), lambda = 1)
+  species <- rep(tree$tip.label, each = 2)
+  y <- stats::rnorm(length(species)) +
+    rep(stats::rnorm(length(tree$tip.label), sd = 0.2), each = 2)
+  d <- data.frame(y = y, species = species)
+
+  fit <- drmTMB(
+    bf(y ~ 1 + phylo(1 | species, tree = tree), sigma ~ 1),
+    family = gaussian(),
+    data = d
+  )
+
+  expect_s3_class(fit, "drmTMB")
+})
