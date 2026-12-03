@@ -44,3 +44,45 @@ test_that("phylo(): early species check uses tree tip labels, not a mistyped slo
 
   expect_s3_class(fit, "drmTMB")
 })
+
+test_that("phylo(): an unknown species only on a dropped incomplete row does not abort (#1992)", {
+  skip_if_not_installed("ape")
+  set.seed(199223)
+  tree <- ape::read.tree(text = "((s1:0.1,s2:0.1):0.1,(s3:0.1,s4:0.1):0.1);")
+  species <- c(rep(tree$tip.label, each = 4L), "sp_extra")
+  n <- length(species)
+  x <- stats::rnorm(n)
+  x[[n]] <- NA_real_
+  d <- data.frame(y = stats::rnorm(n), x = x, species = species)
+
+  fit <- drmTMB(
+    bf(y ~ x + phylo(1 | species, tree = tree), sigma ~ 1),
+    family = gaussian(),
+    data = d
+  )
+
+  expect_s3_class(fit, "drmTMB")
+  expect_equal(fit$nobs, n - 1L)
+})
+
+test_that("phylo(): an unknown species removed by subset() does not abort (#1992)", {
+  skip_if_not_installed("ape")
+  set.seed(199224)
+  tree <- ape::read.tree(text = "((s1:0.1,s2:0.1):0.1,(s3:0.1,s4:0.1):0.1);")
+  species <- c(rep(tree$tip.label, each = 4L), "sp_extra")
+  d <- data.frame(
+    y = stats::rnorm(length(species)),
+    species = factor(species, levels = c(tree$tip.label, "sp_extra"))
+  )
+  kept <- subset(d, species != "sp_extra")
+  expect_true("sp_extra" %in% levels(kept$species))
+
+  fit <- drmTMB(
+    bf(y ~ 1 + phylo(1 | species, tree = tree), sigma ~ 1),
+    family = gaussian(),
+    data = kept
+  )
+
+  expect_s3_class(fit, "drmTMB")
+  expect_equal(fit$nobs, nrow(kept))
+})

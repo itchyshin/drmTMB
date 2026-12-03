@@ -171,10 +171,23 @@ validate_phylo_tree <- function(
   )
 }
 
-# Check phylogenetic grouping labels on the full data frame before response rows
-# are dropped, so species that are not tree tips cannot be hidden behind missing
-# responses (#1992).
-drm_validate_phylo_observed_species <- function(data, term, env) {
+# Check phylogenetic grouping labels on rows that enter the fit.
+#
+# A named species on a row dropped because the response is missing is still
+# checked (#1992): `complete.cases()` would otherwise remove that row and the
+# fit would report a smaller `nobs` with no tip-label error. A missing label
+# is not an observed species, because that row is incomplete. A named label
+# that appears only on a row dropped for a different incomplete input, or only
+# as an unused factor level after `subset()`, is not checked here. An empty
+# label on a row that enters the fit still fails `validate_phylo_species()`.
+drm_validate_phylo_observed_species <- function(
+  data,
+  term,
+  env,
+  rows,
+  response = NULL,
+  drop_missing_response = TRUE
+) {
   if (is.null(term)) {
     return(invisible(NULL))
   }
@@ -186,8 +199,32 @@ drm_validate_phylo_observed_species <- function(data, term, env) {
     ))
   }
   species <- as.character(data[[group]])
+  n <- length(species)
+  if (!is.logical(rows) || length(rows) != n || anyNA(rows)) {
+    cli::cli_abort(
+      "Internal error: phylogenetic species checks need one non-missing logical flag per data row."
+    )
+  }
+  checked <- species[rows]
+  if (
+    isTRUE(drop_missing_response) &&
+      !is.null(response) &&
+      length(response) == 1L &&
+      !is.na(response) &&
+      response %in% names(data)
+  ) {
+    y <- data[[response]]
+    if (is.atomic(y) && length(y) == n) {
+      hidden <- species[is.na(y) & !rows]
+      hidden <- hidden[!is.na(hidden) & nzchar(hidden)]
+      checked <- c(checked, hidden)
+    }
+  }
+  if (length(checked) == 0L) {
+    return(invisible(NULL))
+  }
   tree <- evaluate_phylo_tree(term$tree, env)
-  validate_phylo_species(species, tree$tip.label)
+  validate_phylo_species(checked, tree$tip.label)
   invisible(NULL)
 }
 
