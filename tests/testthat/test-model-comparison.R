@@ -30,6 +30,56 @@ drm_mc_fit <- function(form, dat, engine = "tmb", ...) {
   drmTMB::drmTMB(form, family = stats::gaussian(), data = dat, engine = engine, ...)
 }
 
+test_that("aicc() uses the number of positive-weight rows as n; nobs() is unchanged", {
+  dat <- drm_mc_fixture_2()
+  dat$w <- rep(1, nrow(dat))
+  dat$w[1:20] <- 0
+  w <- dat$w
+  fit <- drm_mc_fit(bf(y ~ x), dat, weights = w)
+  k <- fit$df
+  n_eff <- sum(w > 0)
+  expect_identical(nobs(fit), nrow(dat))
+  expect_equal(
+    aicc(fit),
+    AIC(fit) + 2 * k * (k + 1) / (n_eff - k - 1),
+    tolerance = 1e-12
+  )
+  # Unweighted fits are unchanged.
+  fit0 <- drm_mc_fit(bf(y ~ x), dat)
+  expect_equal(
+    aicc(fit0),
+    AIC(fit0) + 2 * fit0$df * (fit0$df + 1) / (nrow(dat) - fit0$df - 1),
+    tolerance = 1e-12
+  )
+})
+
+test_that("aicc() counts a weight-2 row as one row in n_eff", {
+  dat <- drm_mc_fixture_2()
+  dat$w <- rep(1, nrow(dat))
+  dat$w[1:10] <- 2
+  w <- dat$w
+  fit <- drm_mc_fit(bf(y ~ x), dat, weights = w)
+  k <- fit$df
+  n_eff <- nrow(dat)  # not sum(w) = 110
+  expect_equal(sum(w > 0), n_eff)
+  expect_equal(
+    aicc(fit),
+    AIC(fit) + 2 * k * (k + 1) / (n_eff - k - 1),
+    tolerance = 1e-12
+  )
+})
+
+test_that("aicc() is Inf when n_eff - k - 1 <= 0 even if nobs() is larger", {
+  dat <- drm_mc_fixture_2()
+  dat$w <- 0
+  dat$w[1:4] <- 1
+  w <- dat$w
+  fit <- suppressWarnings(drm_mc_fit(bf(y ~ x), dat, weights = w))
+  expect_gt(nobs(fit), fit$df + 1)
+  expect_lte(sum(w > 0) - fit$df - 1, 0)
+  expect_identical(aicc(fit), Inf)
+})
+
 test_that("aicc() is AIC plus the second-order correction (DRM.jl comparison.jl:209-215)", {
   dat <- drm_mc_fixture_1()
   fit <- drm_mc_fit(bf(y ~ x, sigma ~ z), dat)
