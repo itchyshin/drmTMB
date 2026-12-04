@@ -1,5 +1,10 @@
 # drmTMB 0.9.0
 
+* `drmTMB()` now warns at fit time when the optimizer reports code 0 but
+  `convergence_status()` is `"degenerate"`, naming separation, count-ray, or
+  rank-deficient geometry when the existing screens already detect it
+  (#1996).
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
