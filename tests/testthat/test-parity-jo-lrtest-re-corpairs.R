@@ -9,8 +9,9 @@
 #
 # data-jo-gaussian-re.csv holds y, x, z, f, g from the 300-row scorecard
 # main.csv (codex-parity-1203/scorecard2/gen_data.R, seed 20261203).
-# data-jo-biv-rho.csv is simulated in R (set.seed(20261205), n = 300,
-# rho12 = tanh(0.2 + 0.6 x), sigma1 = 1, sigma2 = 1.5).
+# data-jo-biv-rho.csv is simulated by tools/drmjl-parity/make-data-jo-biv-rho.R
+# (set.seed(20261205), n = 300, rho12 = tanh(0.2 + 0.6 x), sigma1 = 1,
+# sigma2 = 1.5).
 # Reference: tools/drmjl-parity/make-reference-jo-lrtest-re-corpairs.jl,
 # DRModels.jl main ffe6b6f33d7076e07797a1c5d5d850d9572fd11d,
 # Totoro, Julia 1.12.6, 2026-12-05 ~05:45 MT. Julia is not needed here.
