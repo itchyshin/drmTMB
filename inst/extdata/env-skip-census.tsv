@@ -690,6 +690,7 @@ test-optimizer-selection-downstream.R	suggests-package	environment	runs	1
 test-optimizer-tolerance.R	suggests-package	environment	runs	1
 test-parity-fenced-boundaries.R	build-premise	build	skips	2
 test-parity-honesty.R	build-premise	build	skips	13
+test-parity-jo-lrtest-re-corpairs.R	cran-lane	environment	runs	3
 test-parity-matrix.R	build-premise	build	skips	3
 test-parity-matrix.R	engine-drm-jl	environment	skips	3
 test-parity-matrix.R	runtime-conditional	runtime	depends	1

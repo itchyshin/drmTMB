@@ -1,5 +1,11 @@
 # drmTMB 0.9.0
 
+* Added DRModels.jl parity tests for likelihood-ratio tests (`anova()`,
+  `lrt_boundary()`), random-effect SDs and covariances reconstructed from
+  `summary()$parameters`, and the bivariate residual correlation table
+  (`rho12()`, `corpairs()`) (scorecard rows jo_lrtest, jo_re_sd_vc and
+  jo_corpairs_data, itchyshin/DRModels.jl#1689). No user-visible change.
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
