@@ -40,9 +40,12 @@ biv_gaussian <- function() {
 
 #' Bivariate lognormal response family
 #'
-#' `biv_lognormal()` defines an exact two-response lognormal distribution.
-#' Its `rho12` is the residual correlation on the log-response scale, not a
-#' raw-response correlation and not the frozen-margin association `eta`.
+#' `biv_lognormal()` defines an exact two-response lognormal distribution
+#' for complete, positive pairs with intercept-only `sigma1`, `sigma2`, and
+#' `rho12`. Its `rho12` is the residual correlation on the log-response scale.
+#' Native maximum-likelihood fits allow one matched labelled random-intercept
+#' block, such as `(1 | p | site)` in both `mu1` and `mu2`. This models
+#' correlated site deviations in the two log-response locations.
 #' Fixed-effect `biv_lognormal()` models are admitted through
 #' `engine = "julia"`; see `vignette("julia-engine", package = "drmTMB")`.
 #'

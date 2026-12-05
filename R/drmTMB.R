@@ -13367,10 +13367,31 @@ drm_build_biv_lognormal_spec <- function(
   has_bar_term <- vapply(entries, function(entry) {
     grepl("|", paste(deparse(entry$rhs), collapse = " "), fixed = TRUE)
   }, logical(1L))
-  if (any(has_bar_term)) {
-    cli::cli_abort(
-      "{.fn biv_lognormal} currently allows fixed-effect formulas only; random and structured effects are deferred."
-    )
+  has_random_intercepts <- any(has_bar_term)
+  if (has_random_intercepts) {
+    barred_entries <- entries[has_bar_term]
+    barred_dpars <- dpars[has_bar_term]
+    re <- lapply(barred_entries, function(entry) {
+      extract_random_mu_terms(entry$rhs, entry$dpar)
+    })
+    is_labelled_intercept <- vapply(re, function(location) {
+      length(location$terms) == 1L &&
+        identical(location$terms[[1L]]$type, "intercept") &&
+        !is.null(location$terms[[1L]]$covariance_label) &&
+        !formula_contains_call(location$rhs, "|") &&
+        !formula_contains_call(location$rhs, "||")
+    }, logical(1L))
+    block_key <- c("group", "covariance_label")
+    if (
+      !identical(sort(barred_dpars), c("mu1", "mu2")) ||
+        !all(is_labelled_intercept) ||
+        !identical(re[[1L]]$terms[[1L]][block_key], re[[2L]]$terms[[1L]][block_key])
+    ) {
+      cli::cli_abort(c(
+        "{.fn biv_lognormal} supports fixed-effect formulas and one matched labelled random-intercept block across {.code mu1} and {.code mu2}.",
+        "i" = "Use the same {.code (1 | p | group)} term in both location formulas."
+      ))
+    }
   }
   response_entries <- entries[match(c("mu1", "mu2"), dpars)]
   response_names <- vapply(response_entries, `[[`, character(1), "response")
@@ -13389,15 +13410,22 @@ drm_build_biv_lognormal_spec <- function(
   has_offset <- vapply(spec$terms[c("mu1", "mu2", constant_dpars)], function(x) {
     length(attr(x, "offset")) > 0L
   }, logical(1L))
+  if (has_random_intercepts && !all(vapply(spec$terms[constant_dpars], function(x) {
+    identical(attr(x, "intercept"), 1L) && length(attr(x, "term.labels")) == 0L
+  }, logical(1L)))) {
+    cli::cli_abort(
+      "{.fn biv_lognormal} random-intercept fits require intercept-only {.code sigma1}, {.code sigma2}, and {.code rho12} formulas."
+    )
+  }
   if (
     any(vapply(spec$X[constant_dpars], ncol, integer(1L)) != 1L) ||
-      any(has_offset) || spec$random$mu$n_re > 0L ||
+      any(has_offset) ||
       spec$random$sigma$n_re > 0L || spec$has_known_v ||
       isTRUE(spec$structured$phylo_mu$has)
   ) {
     cli::cli_abort(c(
-      "{.fn biv_lognormal} currently allows fixed-effect {.code mu1}/{.code mu2} only, with intercept-only {.code sigma1}, {.code sigma2}, and {.code rho12}.",
-      "i" = "Random or structured effects, {.fn meta_V}, offsets, and sigma/rho predictors are deferred."
+      "{.fn biv_lognormal} requires intercept-only {.code sigma1}, {.code sigma2}, and {.code rho12}.",
+      "i" = "Structured effects, {.fn meta_V}, offsets, and sigma/rho predictors are deferred."
     ))
   }
   if (any(!is.finite(spec$y1)) || any(!is.finite(spec$y2)) ||
@@ -27034,6 +27062,7 @@ split_tmb_sdpars <- function(par, spec) {
       c(
         "gaussian",
         "biv_gaussian",
+        "biv_lognormal",
         "student",
         "skew_normal",
         "lognormal",
@@ -27281,6 +27310,7 @@ split_tmb_corpars <- function(par, spec) {
     !spec$model_type %in% c(
       "gaussian",
       "biv_gaussian",
+      "biv_lognormal",
       "binomial",
       "poisson",
       "nbinom2",
@@ -27589,6 +27619,7 @@ split_tmb_random_effects <- function(par, spec) {
       c(
         "gaussian",
         "biv_gaussian",
+        "biv_lognormal",
         "student",
         "skew_normal",
         "lognormal",

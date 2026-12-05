@@ -304,19 +304,20 @@ revisit condition.
   explicit missing-data routes, simulation-based imputation summaries,
   response imputation, measurement-error models, and pigauto interoperability
   remain planned.
-- Exact `biv_lognormal()` and `biv_student()` are narrow direct complete-pair
-  development families. For `biv_lognormal()` only, a retained direct
+- Exact `biv_lognormal()` and `biv_student()` fit direct complete-pair models.
+  Native ML `biv_lognormal()` also fits one matched labelled random-intercept
+  block in `mu1` and `mu2`. A retained direct
   fixed-effect calibration ladder supports profile as the primary constant
   `rho12` interval within the tested `n = 100, 300, 1000` and
   `rho12 = 0, .5, .85` DGP; Wald/bootstrap coverage is reported only as a
   grid-specific comparator. The Student-t route has fixed-effect `mu1`/`mu2`,
   intercept-only Student-t scales, one shared intercept-only `nu > 2`, and
   intercept-only scatter/residual `rho12`. At finite `nu`, `rho12 = 0` is
-  uncorrelated but not independent. Neither exact-special route has random or
-  structured effects, scale/shape/correlation predictors, missing pairs,
-  explicit weights, offsets, `meta_V`, `mi()`, REML, Julia, or a broad
-  capability tier; Student-t intervals/smoke/recovery and every direct-
-  lognormal neighbour outside the stated DGP remain deferred.
+  uncorrelated but dependent. Student-t random effects, structured effects
+  in either family, scale/shape/correlation predictors, missing pairs,
+  explicit weights, offsets, `meta_V`, `mi()`, and REML remain deferred.
+  The Julia engine admits fixed-effect fits for both families. Interval
+  calibration for lognormal random-intercept fits remains unassessed.
 - Bivariate Gaussian location-scale-coscale models are implemented with `mu1`,
   `mu2`, `sigma1`, `sigma2`, and `rho12` formulas. The first group-level
   bivariate covariance slices are implemented for matching labelled
@@ -558,8 +559,8 @@ revisit condition.
   Arc 3a fits one recovery-grade unlabelled q1 `phylo()` or `relmat()` intercept using `K` or `Q` in `mu`.
   Labelled slopes, other structured routes,
   `sigma` structure, joint `mu`/`sigma`, simultaneous structured providers, spatial/animal,
-  REML, missing-response for the correlated wedge, intervals/coverage, and bivariate lognormal extensions beyond the
-  separate fixed-effect complete-pair Arc 6.3 slice remain rejected.
+  REML, missing-response for the correlated wedge, and interval validation
+  beyond the stated designs remain open.
 - Univariate Student-t location-scale-shape models are implemented for robust
   continuous responses, including fixed-effect `mu`, `sigma`, and `nu` formulas
   plus ordinary unlabelled `mu` random intercepts and independent numeric

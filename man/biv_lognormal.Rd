@@ -10,9 +10,12 @@ biv_lognormal()
 A \code{drm_family} object.
 }
 \description{
-\code{biv_lognormal()} defines an exact two-response lognormal distribution.
-Its \code{rho12} is the residual correlation on the log-response scale, not a
-raw-response correlation and not the frozen-margin association \code{eta}.
+\code{biv_lognormal()} defines an exact two-response lognormal distribution
+for complete, positive pairs with intercept-only \code{sigma1}, \code{sigma2}, and
+\code{rho12}. Its \code{rho12} is the residual correlation on the log-response scale.
+Native maximum-likelihood fits allow one matched labelled random-intercept
+block, such as \code{(1 | p | site)} in both \code{mu1} and \code{mu2}. This models
+correlated site deviations in the two log-response locations.
 Fixed-effect \code{biv_lognormal()} models are admitted through
 \code{engine = "julia"}; see \code{vignette("julia-engine", package = "drmTMB")}.
 }

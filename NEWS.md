@@ -1,5 +1,9 @@
 # drmTMB 0.9.0
 
+* Native `biv_lognormal()` now fits one matched labelled random-intercept
+  block in `mu1` and `mu2`. The group-level SDs and correlation are on
+  the log-response scale.
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
