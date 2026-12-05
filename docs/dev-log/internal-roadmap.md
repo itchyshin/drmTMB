@@ -1,5 +1,10 @@
 # drmTMB Roadmap
 
+Native `biv_lognormal()` fits one matched labelled location random-intercept
+block with constant log-scale residual SDs and `rho12`. A simulation
+checks the fit against bivariate Gaussian on the logged responses. Julia
+support for this block and bivariate Student-t random effects remain open.
+
 ## Current SD-regression execution
 
 Native Binomial and the paired Julia development candidate fit one slope-only

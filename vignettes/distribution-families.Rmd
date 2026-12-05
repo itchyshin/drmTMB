@@ -108,7 +108,7 @@ quantity each `sigma` formula models.
 | Two heavy-tailed continuous responses | `biv_student()` | `mu1`, `mu2`, `sigma1`, `sigma2`, shared `nu`, `rho12` | two Student-t scales and scatter/residual correlation | complete pairs and fixed effects only, with constant scales, shape, and correlation; simulation validation and intervals are unavailable; at finite `nu`, zero `rho12` does not imply independence |
 | Continuous with asymmetric residuals | `skew_normal()` | `mu`, `sigma`, `nu` | response standard deviation; `nu` is residual slant | ordinary `mu` random intercepts/slopes can be fitted; slope-interval evidence covers a true SD of 0.50 and at least 16 groups; `sigma`/`nu` random effects and structured effects are unavailable |
 | Positive multiplicative response | `lognormal()` | `mu`, `sigma` | SD on the log-response scale | fit `mu` random effects or a `sigma` random intercept separately; scale-interval checks cover only the tested designs and missed the true value slightly too often |
-| Two positive multiplicative responses | `biv_lognormal()` | `mu1`, `mu2`, `sigma1`, `sigma2`, `rho12` | log-response SDs and log-residual correlation | complete pairs and fixed effects only, with constant scales and correlation; use direct profile intervals within the tested sample sizes and correlations; `rho12` is on the log scale, distinct from latent association `eta` |
+| Two positive multiplicative responses | `biv_lognormal()` | `mu1`, `mu2`, `sigma1`, `sigma2`, `rho12` | log-response SDs and log-residual correlation | complete pairs with constant scales and correlation. Native ML also fits one matched labelled intercept block in the two locations. Direct profile interval evidence applies to the fixed-effect simulation designs. |
 | Positive response with mean-CV interpretation | `Gamma(link = "log")` | `mu`, `sigma` | coefficient of variation | fit `mu` random effects or a `sigma` random intercept separately; see below for the scale-intercept interval checks; `sigma` slopes and bivariate models are unavailable |
 | Non-negative semicontinuous response with exact zeros | `tweedie()` | `mu`, `sigma`, `nu` | public scale with `phi = sigma^2` | ordinary `mu` random intercepts/slopes can be fitted; slope-interval evidence covers a true SD of 0.50 and at least 16 groups; keep `nu ~ 1` and other parameters free of random effects |
 | Continuous proportion in `(0, 1)` | `beta_family()` | `mu`, `sigma` | public scale mapped to beta precision | ordinary `mu` random intercepts/slopes and the tested single-term `animal()` effects in `mu` or `sigma` can be fitted; use `zero_one_beta()` for structural exact 0/1 values |
@@ -346,8 +346,11 @@ random intercept or independent slopes in the mean model, or a random
 intercept in the `sigma` model, but not both in the same fit. Treat intervals
 for the `sigma` random intercept cautiously: in the tested simulations, they
 were slightly less reliable than their nominal confidence level. Phylogenetic
-terms, scale slopes, known sampling covariance, and bivariate lognormal models
-beyond the supported fixed-effect complete-pair case are not yet available.
+terms beyond the supported location-intercept cases, scale slopes, and known
+sampling covariance have narrower support. For two positive responses, use
+`biv_lognormal()` with complete pairs and constant residual scales and
+correlation. Add `(1 | p | site)` to both location formulas to estimate
+correlated site effects on the log-response scale with the native engine.
 
 Gamma mean-CV models are implemented for positive continuous responses where
 relative variability is the scale target:
