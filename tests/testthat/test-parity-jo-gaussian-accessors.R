@@ -83,6 +83,8 @@ test_that("Gaussian location-scale ML accessors match DRModels.jl", {
     stringsAsFactors = FALSE
   )
   dat$f <- factor(dat$f, levels = c("a", "b"))
+  # Pin treatment coding so a session-level contr.sum cannot change mu:fb.
+  stats::contrasts(dat$f) <- stats::contr.treatment(levels(dat$f), base = 1L)
   fit <- drmTMB(
     bf(y ~ x + f, sigma ~ z), family = gaussian(), data = dat, engine = "tmb"
   )

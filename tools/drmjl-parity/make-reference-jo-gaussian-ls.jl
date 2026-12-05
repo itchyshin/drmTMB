@@ -2,9 +2,7 @@
 # (parity rows jo_coeftable, jo_stderror, ML part of jo_reml_ml_loglik).
 # Reference run: Totoro, Julia 1.12.6, 2026-12-04 ~21:40 MT.
 # DRModels.jl main: ffe6b6f33d7076e07797a1c5d5d850d9572fd11d.
-# Original invocation:
-# Run from tests/testthat/fixtures: julia --project=<DRModels.jl checkout> gen-jo-gaussian-ml.jl
-# To regenerate from the drmTMB root:
+# To regenerate from the drmTMB root with DRModels.jl at the commit above:
 #   julia --project=<DRModels.jl checkout> tools/drmjl-parity/make-reference-jo-gaussian-ls.jl
 using DRModels
 function rdcsv(path)
@@ -22,15 +20,19 @@ function rdcsv(path)
 end
 d = rdcsv(joinpath(@__DIR__, "..", "..", "tests", "testthat", "fixtures", "drmjl-parity", "data-jo-gaussian-ls.csv"))
 fit = drm(bf(@formula(y ~ x + f), @formula(sigma ~ z)), Gaussian(); data = d)
-println("converged\t", DRModels.is_converged(fit))
+# Fail fast instead of printing paste-ready numbers from a bad fit or a
+# changed table layout. The R test uses one SE vector for both accessors.
+@assert DRModels.is_converged(fit)
 ct = DRModels.coeftable(fit; level = 0.95)
+@assert length(ct.cols) == 6
+se = DRModels.stderror(fit)
+@assert ct.cols[2] == se
 println("rows\t", join(ct.rownms, "|"))
 println("cols\t", join(ct.colnms, "|"))
 rvec(x) = "c(" * join(repr.(Float64.(x)), ", ") * ")"
 for (name, col) in zip(("estimate", "table_se", "z", "p", "lower", "upper"), ct.cols)
     println(name, " = ", rvec(col))
 end
-println("se = ", rvec(DRModels.stderror(fit)))
+println("se = ", rvec(se))
 println("ml_loglik = ", repr(DRModels.ml_loglik(fit)))
 println("loglik = ", repr(DRModels.loglik(fit)))
-println("reml_loglik = ", repr(try DRModels.reml_loglik(fit) catch e; sprint(showerror, e) end))
