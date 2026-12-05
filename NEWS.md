@@ -1,8 +1,8 @@
 # drmTMB 0.9.0
 
 * Added DRModels.jl parity tests for likelihood-ratio tests (`anova()`,
-  `lrt_boundary()`), random-effect SDs and covariances
-  (`summary()$parameters`) and the bivariate residual correlation table
+  `lrt_boundary()`), random-effect SDs and covariances reconstructed from
+  `summary()$parameters`, and the bivariate residual correlation table
   (`rho12()`, `corpairs()`) (scorecard rows jo_lrtest, jo_re_sd_vc and
   jo_corpairs_data, itchyshin/DRModels.jl#1689). No user-visible change.
 

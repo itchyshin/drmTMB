@@ -1,6 +1,8 @@
 # DRModels.jl references for drmTMB tests/testthat/test-parity-jo-lrtest-re-corpairs.R
 # (parity rows jo_lrtest, jo_re_sd_vc, jo_corpairs_data; scorecard itchyshin/DRModels.jl#1689).
-# To regenerate from the drmTMB root with DRModels.jl at the commit printed below:
+# Reference run: DRModels.jl main ffe6b6f33d7076e07797a1c5d5d850d9572fd11d,
+# Totoro, Julia 1.12.6, 2026-12-05. The reader assumes unquoted CSV fields.
+# To regenerate from the drmTMB root with DRModels.jl at that commit:
 #   julia --project=<DRModels.jl checkout> tools/drmjl-parity/make-reference-jo-lrtest-re-corpairs.jl
 using DRModels
 function rdcsv(path)

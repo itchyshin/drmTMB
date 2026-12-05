@@ -8,7 +8,9 @@
 # and corpairs(fit)$modelled (Julia `constant` is its negation).
 #
 # data-jo-gaussian-re.csv holds y, x, z, f, g from the 300-row scorecard
-# main.csv (codex-parity-1203/scorecard2/gen_data.R, seed 20261203).
+# main.csv (codex-parity-1203/scorecard2/gen_data.R, seed 20261203; sha256
+# of that main.csv starts b763aab1bf0f8ced), exported unquoted with
+# python csv: columns y, x, z, f, g copied verbatim, same row order.
 # data-jo-biv-rho.csv is simulated by tools/drmjl-parity/make-data-jo-biv-rho.R
 # (set.seed(20261205), n = 300, rho12 = tanh(0.2 + 0.6 x), sigma1 = 1,
 # sigma2 = 1.5).
@@ -18,7 +20,7 @@
 #
 # Observed on drmTMB 8d950ba76 (R 4.5.3, box): LR statistics <= 1.2e-11,
 # p-values <= 1e-11 rel, RE SDs <= 8e-12, rho12 <= 5.3e-7 (the 0.999999
-# rho guard; see below), logLik <= 6e-12 except the rho12 ~ x fit.
+# rho guard; see below), logLik <= 6e-12 except the rho12 ~ x fit (1.7e-6).
 # Bands follow drmjl_parity_tol (test-drmjl-parity-fixtures.R): logLik
 # 1e-6 abs; estimates (SDs, variances, rho) 1e-5 abs; p-values 1e-4 rel.
 # LR statistics are 2 x a logLik difference, so they get 2 x 1e-6 abs.
@@ -179,20 +181,28 @@ test_that("anova() and lrt_boundary() match DRModels.jl lrtest", {
   # Plain chi-square: sigma ~ z against constant sigma.
   a <- anova(red, full)
   expect_identical(nrow(a), 2L)
+  expect_true(all(c("logLik", "Chisq", "Df", "Pr(>Chisq)") %in% names(a)))
   expect_lt(abs(a$logLik[1] - ref$lr_plain$loglik_reduced), 1e-6)
   expect_lt(abs(a$logLik[2] - ref$lr_plain$loglik_full), 1e-6)
   expect_lt(abs(a$Chisq[2] - ref$lr_plain$statistic), 2e-6)
-  expect_identical(as.integer(a$Df[2]), as.integer(ref$lr_plain$dof))
+  expect_equal(a$Df[2], ref$lr_plain$dof, tolerance = 0)
   expect_identical(attr(a, "p.method")[2], "chisq")
   expect_lt(abs(a[["Pr(>Chisq)"]][2] / ref$lr_plain$pvalue - 1), 1e-4)
 
   # Boundary mixture: one added variance component, (1 | g) against none.
   lb <- lrt_boundary(re, red, q = 1L)
+  for (key in c("statistic", "df", "pvalue", "pvalue_naive")) {
+    value <- lb[[key]]
+    expect_true(is.numeric(value) && length(value) == 1L && is.finite(value))
+  }
   expect_lt(abs(lb$statistic - ref$lr_mixture$statistic), 2e-6)
-  expect_identical(as.integer(lb$df), as.integer(ref$lr_mixture$dof))
+  expect_equal(lb$df, ref$lr_mixture$dof, tolerance = 0)
   expect_lt(abs(lb$pvalue / ref$lr_mixture$pvalue - 1), 1e-4)
   expect_lt(abs(lb$pvalue_naive / ref$lr_mixture$pvalue_naive - 1), 1e-4)
-  a2 <- suppressWarnings(anova(red, re))
+  # anova() warns that the added variance sits on the boundary at 0.
+  expect_warning(a2 <- anova(red, re), "boundary")
+  expect_identical(nrow(a2), 2L)
+  expect_true(all(c("logLik", "Pr(>Chisq)") %in% names(a2)))
   expect_identical(attr(a2, "p.method")[2], "chibar")
   expect_lt(abs(a2$logLik[2] - ref$lr_mixture$loglik_full), 1e-6)
   expect_lt(abs(a2[["Pr(>Chisq)"]][2] / ref$lr_mixture$pvalue - 1), 1e-4)
@@ -236,12 +246,11 @@ test_that("rho12() and corpairs() match DRModels.jl corpairs_data", {
     family = biv_gaussian(), data = dat
   )
   expect_true(summary(fx)$converged)
-  # No logLik check for this fit: drmTMB guards rho12 as 0.999999 * tanh(eta)
-  # (src/drmTMB.cpp), so its logLik here sits 1.7e-6 below the exact
-  # bivariate normal value that DRModels.jl reports (-944.92996631; the
-  # exact formula at R's coefficients gives -944.92996629). The 1e-6 logLik
-  # band is not widened; the row is about the rho12 table, checked below.
-  expect_lt(as.numeric(logLik(fx)), ref$corpairs_x$loglik)
+  # Check the correlation table, not likelihood parity, on this fit:
+  # drmTMB guards rho12 as 0.999999 * tanh(eta) (src/drmTMB.cpp), which puts
+  # its logLik 1.7e-6 below DRModels.jl's (corpairs_x$loglik, kept for the
+  # record). The 1e-6 logLik band is not widened; the constant-rho fit
+  # below keeps a logLik check.
   rho <- as.numeric(rho12(fx))
   expect_length(rho, length(ref$corpairs_x$rho))
   expect_length(rho, nrow(dat))
@@ -252,6 +261,7 @@ test_that("rho12() and corpairs() match DRModels.jl corpairs_data", {
   expect_identical(cp$parameter, "rho12")
   expect_identical(cp$modelled, !ref$corpairs_x$constant)
   expect_identical(cp$n_values, length(ref$corpairs_x$rho))
+  expect_true(all(c("min", "max") %in% names(cp)))
   expect_lt(abs(cp$min - min(ref$corpairs_x$rho)), 1e-5)
   expect_lt(abs(cp$max - max(ref$corpairs_x$rho)), 1e-5)
 
@@ -265,5 +275,7 @@ test_that("rho12() and corpairs() match DRModels.jl corpairs_data", {
   expect_length(rho1, ref$corpairs_1$n)
   expect_lt(max(abs(rho1 - ref$corpairs_1$rho)), 1e-5)
   cp1 <- corpairs(f1)
+  expect_identical(nrow(cp1), 1L)
+  expect_identical(cp1$parameter, "rho12")
   expect_identical(cp1$modelled, !ref$corpairs_1$constant)
 })
