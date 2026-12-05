@@ -1,5 +1,11 @@
 # drmTMB 0.9.0
 
+* Added DRModels.jl parity tests for Gaussian location-scale coefficients,
+  standard errors, Wald intervals and ML log-likelihood (scorecard rows
+  jo_coeftable, jo_stderror and the ML part of jo_reml_ml_loglik,
+  itchyshin/DRModels.jl#1689).
+  No user-visible change.
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
