@@ -11,3 +11,5 @@ devtools::check(document = FALSE,
   args = c("--no-manual", "--no-examples", "--no-tests", "--ignore-vignettes"),
   vignettes = FALSE, quiet = TRUE, error_on = "never")
 ```
+
+The first draft CI run found the two new environment gates missing from the checked-in skip census. Regenerating it registered exactly those two lines. The generator's check mode confirmed 2,056 skip call sites, and all five census assertions passed in the local package test run.
