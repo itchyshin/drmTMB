@@ -1,0 +1,7 @@
+drmjl_commit: ffe6b6f33d7076e07797a1c5d5d850d9572fd11d
+drmjl_dirty: false
+julia_version: 1.12.7
+julia_threads: 4
+generated: 2026-12-05T11:32Z
+generator: tools/drmjl-parity/make-reference-jo-mf-accessors.jl (DRModels.drm formula route, mf_coef/mf_aic/mf_bic/mf_fitted)
+data: data-jo-mf-accessors.csv = columns y, x, f, ypo, ynb of main.csv from DRModels.jl docs/dev-log/parity-scorecard/gen_data.R (seed 20261203) at claude/parity-scorecard-1202 45c69da2da2190913d841ac37da3d7a3a238399e, cells copied as text

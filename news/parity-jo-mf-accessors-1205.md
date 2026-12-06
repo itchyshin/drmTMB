@@ -1,0 +1,1 @@
+* A new live parity test pins the cross-family Julia bridge accessors (`coef()`, `rho_latent()`, `logLik()`, `AIC()`, `BIC()`, `fitted()`) to DRModels.jl's `mf_coef`, `mf_aic`, `mf_bic` and `mf_fitted` for Gaussian x Poisson and Gaussian x NB2 fits on the parity scorecard data. Both sides agree exactly. The test runs only when a DRModels.jl checkout and JuliaCall are available.
