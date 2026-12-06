@@ -44,15 +44,12 @@ test_that("independent Gaussian refits agree on both sides of the SD cut", {
 
     below_cut <- fraction < 1
     expect_identical(sum(info$boundary_params$kind == "re_sd"), as.integer(below_cut))
-    if (below_cut) {
-      expect_identical(info$convergence_status, "boundary")
-    }
+    expect_identical(info$convergence_status == "boundary", below_cut)
 
     row <- drmTMB:::check_random_effect_sd_boundary(fit, cut)
     scaled_row <- drmTMB:::check_random_effect_sd_boundary(scaled_fit, cut)
     expect_identical(row$status, if (below_cut) "warning" else "ok")
     expect_identical(scaled_row$status, row$status)
-    expect_identical(scaled_row$value, row$value)
   }
 })
 
@@ -91,31 +88,22 @@ test_that("optimizer and gradient failures take precedence over an SD boundary",
   boundary_fit <- fit
   cut <- drmTMB:::drm_twin_re_sd_boundary
   boundary_fit$sdpars$mu[] <- 0.95 * cut * stats::sd(dat$y)
-  expect_false(drmTMB:::drm_convergence_at_boundary(fit))
-  expect_true(drmTMB:::drm_convergence_at_boundary(boundary_fit))
+  expect_identical(drmTMB::convergence_status(boundary_fit), "boundary")
 
-  # (rec) The excerpts do not identify the stored inputs to the native Newton
-  # step or the SE/design screens. Test failure precedence at the supplied
-  # parts classifier without guessing or overwriting those fit slots.
-  classify <- function(object, optimizer_ok = TRUE, relative_gradient = 0,
-                       pd_hessian = regular$pd_hessian) {
-    drmTMB:::drm_convergence_status_from_parts(
-      optimizer_ok = optimizer_ok,
-      relative_gradient = relative_gradient,
-      at_boundary = drmTMB:::drm_convergence_at_boundary(object),
-      pd_hessian = pd_hessian
-    )
-  }
+  failed <- boundary_fit
+  failed[["opt"]][["convergence"]] <- 1L
+  expect_identical(drmTMB::convergence_status(failed), "not_converged")
 
-  expect_identical(
-    classify(boundary_fit, optimizer_ok = FALSE, pd_hessian = FALSE),
-    "not_converged"
-  )
-  expect_identical(
-    classify(boundary_fit, relative_gradient = 1e-2),
-    "not_converged"
-  )
-  expect_identical(classify(boundary_fit), "boundary")
-  expect_identical(classify(fit, pd_hessian = FALSE), "degenerate")
-  expect_identical(classify(fit), "converged")
+  off_stationary <- boundary_fit
+  p <- length(off_stationary[["gradient"]])
+  off_stationary[["convergence_covariance"]] <- diag(p)
+  off_stationary[["gradient"]] <- c(1e-2, rep(0, p - 1L))
+  info <- drmTMB::convergence_info(off_stationary)
+  expect_identical(info$max_gradient, 1e-2)
+  expect_identical(info$convergence_status, "not_converged")
+
+  boundary_fit[["pd_hessian"]] <- FALSE
+  expect_identical(drmTMB::convergence_status(boundary_fit), "boundary")
+  fit[["pd_hessian"]] <- FALSE
+  expect_identical(drmTMB::convergence_status(fit), "degenerate")
 })

@@ -108,11 +108,11 @@ test_that("the largest absolute step component determines the inclusive cut", {
   p <- length(fit[["gradient"]])
   expect_gte(p, 2L)
 
-  # Powers of two make the round trip exact even at the literal cut value.
-  hessian <- diag(c(1 / 16, 16, rep(1, p - 2L)))
-  covariance <- solve(hessian)
+  # For g = (2t, -t), the winning step is exactly -2t and its SE is 2.
+  # Ignoring the off-diagonal would instead report 2t in SE units.
+  covariance <- diag(p)
+  covariance[1:2, 1:2] <- matrix(c(0.75, 1, 1, 4), nrow = 2L)
   dimnames(covariance) <- dimnames(fit[["sdr"]][["cov.fixed"]])
-  se <- sqrt(diag(covariance))
   fit[["convergence_covariance"]] <- covariance
 
   # The fallback would double the reported step, exposing a precedence bug.
@@ -122,13 +122,15 @@ test_that("the largest absolute step component determines the inclusive cut", {
   statuses <- c("converged", "converged", "not_converged")
   for (i in seq_along(targets)) {
     target <- targets[[i]]
-    step_se <- c(target / 4, -target, rep(0, p - 2L))
     changed <- fit
-    changed[["gradient"]] <- as.numeric(hessian %*% (step_se * se))
+    changed[["gradient"]] <- c(2 * target, -target, rep(0, p - 2L))
 
     expect_gradient_cut_result(changed, target, statuses[[i]])
     if (target == 1e-3) {
       expect_identical(drmTMB:::drm_newton_step_se(changed), 1e-3)
+      fallback <- changed
+      fallback[["convergence_covariance"]] <- NULL
+      expect_gradient_cut_result(fallback, 2 * target, "not_converged")
     }
   }
 })

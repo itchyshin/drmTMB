@@ -1,5 +1,10 @@
 # drmTMB 0.9.0
 
+* Added tests that pin the adopted converged rule's Newton step in SE units
+  (CONV-GRADIENT-CUT, cut at 1e-3), the unit-free random-effect SD cut, and
+  the check order (`not_converged` before `boundary` before Hessian screens).
+  No user-visible change.
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
