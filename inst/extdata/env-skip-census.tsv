@@ -200,6 +200,8 @@ test-distributional-outputs.R	cran-lane	environment	runs	3
 test-distributional-outputs.R	suggests-package	environment	runs	2
 test-docs-audit-semantics.R	build-premise	build	skips	3
 test-docs-audit-semantics.R	suggests-package	environment	runs	2
+test-drmjl-parity-ext.R	cran-lane	environment	runs	4
+test-drmjl-parity-ext.R	suggests-package	environment	runs	5
 test-drmjl-parity-fixtures.R	engine-drm-jl	environment	skips	1
 test-drmjl-parity-fixtures.R	runtime-conditional	runtime	depends	1
 test-drmjl-parity-fixtures.R	suggests-package	environment	runs	3
