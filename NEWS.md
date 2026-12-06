@@ -1,4 +1,4 @@
-# drmTMB 0.8.2
+# drmTMB 0.9.0
 
 * `cumulative_logit()` now accepts a response with exactly two ordered
   categories (K = 2), matching DRModels.jl; it is the binary logit with one
@@ -10,6 +10,21 @@
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
+
+* `convergence_status()` now follows the adopted converged rule. It returns
+  `"converged"`, `"not_converged"`, `"boundary"` or `"degenerate"`, checked in
+  that order, and every non-converged status is a warning in `check_drm()`.
+  `"not_converged"` (optimiser failure, non-finite log-likelihood or a Newton
+  step above 1e-3 standard errors, `max_i |(H^-1 g)_i| / SE_i`) is no longer folded into `"degenerate"`. `"boundary"` is
+  tested before the Hessian, so a boundary fit with a flat Hessian reads
+  `"boundary"`, not `"degenerate"`; a collapsed residual SD (the Heywood case)
+  is a boundary kind. The random-effect SD cut-off is now relative to the
+  response SD for identity-link location terms, so rescaling `y` no longer
+  turns an interior SD into a false boundary (#1751). New
+  `convergence_info()` returns `converged`, `convergence_status`,
+  `boundary_params` (name and kind), `pd_hessian`, `max_gradient` (the Newton step in SE units) and the
+  optimiser code and message; `summary()` carries the same fields.
+  `is_converged()` is unchanged: `TRUE` only for `"converged"` (#1452).
 
 * Tweedie `nu` models now apply a C1-soft clamp to the logit link linear
   predictor before calling `dtweedie()`, so interior fits are unchanged while
@@ -34,6 +49,10 @@
   (`beta_binomial()`, `cumulative_logit()` and the other families), REML fits
   and models with an offset or other random-effect shapes keep their current
   behaviour.
+
+* The prior table now extends beyond the fixed-effect and Gaussian random-intercept SD targets introduced in 0.8.2. It supports Normal and Student-t coefficient priors, ridge penalties, Gamma priors for supported random-effect and residual SDs, and LKJ priors for supported residual and random-slope correlations. `drm_resolve_priors()` previews the resolved targets; unsupported model combinations are refused explicitly.
+
+# drmTMB 0.8.2
 
 * The native Gaussian mean random-intercept route accepts an optional Gamma prior on one named group SD, with explicit shape and rate on the SD scale. Active-prior fits report the data likelihood separately from the penalized objective.
 
