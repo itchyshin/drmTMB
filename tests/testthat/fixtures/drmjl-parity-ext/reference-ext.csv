@@ -112,3 +112,12 @@ phylo_interaction,corr_pollinator,6,3,0.5468801631568146
 phylo_interaction,corr_pollinator,6,4,0.5468801631568146
 phylo_interaction,corr_pollinator,6,5,0.0
 phylo_interaction,corr_pollinator,6,6,0.9999999999999998
+locscale_phylo,converged,0,0,1.0
+locscale_phylo,loglik,0,0,-503.83811010257
+locscale_phylo,beta_mu,1,0,0.3716092027776816
+locscale_phylo,beta_mu,2,0,0.32238620961164405
+locscale_phylo,beta_sigma,1,0,0.5549877092361952
+locscale_phylo,sd_mu,0,0,0.38020312937830025
+locscale_phylo,sd_sigma,0,0,0.5636083883613937
+locscale_phylo,cor,0,0,-0.027563421102660614
+locscale_phylo,dof,0,0,6.0

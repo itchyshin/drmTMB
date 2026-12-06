@@ -14,5 +14,13 @@ run it).
   `fit_phylo_interaction` against
   `phylo_interaction(1 | plant:pollinator, tree1, tree2)`, plus
   `phylo_correlation(tree)` against `ape::vcv(tree, corr = TRUE)`.
+- `gen-data-locscale.R` writes `locscale.nwk` and `data-locscale-phylo.csv` (64
+  species x 4 observations; one tree, correlated
+  phylogenetic effects on the mean and on log sigma). The case compares
+  `drm(bf(y ~ x + phylo(1|species), sigma ~ phylo(1|species)); phylo_coupled = true)`
+  with `drmTMB(bf(y ~ x + phylo(1 | species, tree), sigma ~ 1 + phylo(1 | species, tree)))`
+  (logLik, coefficients, both phylogenetic SDs, their correlation, df). DRModels.jl's
+  default SEPARATE block (independent mu and sigma phylogenetic effects) has no
+  drmTMB counterpart, so it is not compared.
 - Bands: dof exact; logLik 1e-4 (1e-6 for the Gaussian phylo case); coefficients
-  and SDs 1e-4; correlation matrices 1e-8.
+  SDs and the correlation 1e-4; correlation matrices 1e-8.

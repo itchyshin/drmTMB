@@ -6,6 +6,10 @@
 # Cases:
 #   dof_*             `dof(fit)` (number of estimated parameters) for three fits
 #                     on the fixtures/drmjl-parity tables, fitted with `drm()`.
+#   locscale_phylo    `drm(bf(y ~ x + phylo(1|species), sigma ~ phylo(1|species)),
+#                     Gaussian(); tree, phylo_coupled = true)` on
+#                     data-locscale-phylo.csv: logLik, coefficients, sd(mu-phylo),
+#                     sd(sigma-phylo), correlation, dof.
 #   phylo_interaction `fit_phylo_interaction(y, X, C_A, C_B)` on
 #                     data-phylo-interaction.csv, with C_A, C_B from
 #                     `phylo_correlation(<newick>)` with the matrix axes in sorted tip-label order
@@ -79,6 +83,23 @@ add(c, "sigma_int", 0, 0, re_sd(fit)[:interaction])
 add(c, "dof", 0, 0, dof(fit))
 for i in axes(C_A, 1), j in axes(C_A, 2); add(c, "corr_plant", i, j, C_A[i, j]); end
 for i in axes(C_B, 1), j in axes(C_B, 2); add(c, "corr_pollinator", i, j, C_B[i, j]); end
+
+# --- Gaussian location-scale phylo (coupled block) ------------------------------
+dl = read_csv(joinpath(ext_dir, "data-locscale-phylo.csv"))
+treeL = augmented_phy(strip(read(joinpath(ext_dir, "locscale.nwk"), String)))
+dloc = (y = numcol(dl, "y"), x = numcol(dl, "x"), species = dl["species"])
+fl = drm(bf(@formula(y ~ x + phylo(1 | species)), @formula(sigma ~ phylo(1 | species))),
+         Gaussian(); data = dloc, tree = treeL, phylo_coupled = true)
+cl = "locscale_phylo"
+println("locscale scales keys: ", collect(keys(fl.scales)))
+add(cl, "converged", 0, 0, is_converged(fl) ? 1 : 0)
+add(cl, "loglik", 0, 0, loglik(fl))
+for (k, b) in enumerate(coef(fl, :mu)); add(cl, "beta_mu", k, 0, b); end
+for (k, b) in enumerate(coef(fl, :sigma)); add(cl, "beta_sigma", k, 0, b); end
+sdsl = gaussian_locscale_phylo_sds(fl)
+add(cl, "sd_mu", 0, 0, sdsl.sd_mu); add(cl, "sd_sigma", 0, 0, sdsl.sd_sigma)
+haskey(fl.scales, :lambda_cor) && add(cl, "cor", 0, 0, fl.scales[:lambda_cor][1])
+add(cl, "dof", 0, 0, dof(fl))
 
 open(joinpath(ext_dir, "reference-ext.csv"), "w") do io
     foreach(r -> println(io, r), rows)

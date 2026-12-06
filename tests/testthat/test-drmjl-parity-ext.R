@@ -1,9 +1,9 @@
-## Compare drmTMB parameter counts and Gaussian two-tree interaction fits
-## with pinned DRModels.jl results, and Julia phylo_correlation with ape::vcv.
+## Compare drmTMB parameter counts and Gaussian phylo fits with pinned
+## DRModels.jl results, and Julia phylo_correlation with ape::vcv.
 ## Parameter counts must match exactly. Absolute log-likelihood differences
 ## must be < 1e-4 (< 1e-6 for the exact Gaussian phylo marginal likelihood).
-## Max absolute differences must be < 1e-4 for estimates and < 1e-8 for
-## correlations. Julia is not needed to run these tests.
+## Max absolute differences must be < 1e-4 for parameter estimates and
+## < 1e-8 for phylo_correlation matrices. Julia is not needed to run these tests.
 
 ext_parity_path <- function(...) {
   test_path("fixtures", "drmjl-parity-ext", ...)
@@ -34,6 +34,9 @@ test_that("ext parity fixtures are pinned and complete", {
   expect_true(all(file.exists(file.path(
     ext_parity_path(), c("gen-data-ext.R", "plant.nwk", "pollinator.nwk")
   ))))
+  expect_true(all(file.exists(file.path(
+    ext_parity_path(), c("gen-data-locscale.R", "data-locscale-phylo.csv", "locscale.nwk")
+  ))))
 
   ref <- ext_parity_reference()
   expect_identical(names(ref), c("case", "quantity", "i", "j", "value"))
@@ -45,6 +48,10 @@ test_that("ext parity fixtures are pinned and complete", {
     phylo_interaction = c(
       "converged", "loglik", "beta", "sigma_e", "sigma_int", "dof",
       "corr_plant", "corr_pollinator"
+    ),
+    locscale_phylo = c(
+      "converged", "loglik", "beta_mu", "beta_sigma", "sd_mu", "sd_sigma",
+      "cor", "dof"
     )
   )
   expect_setequal(ref$case, names(expected))
@@ -54,6 +61,8 @@ test_that("ext parity fixtures are pinned and complete", {
       z <- ext_parity_rows(ref, case_id, key)
       ij <- switch(key,
         beta = expand.grid(i = 1:2, j = 0L),
+        beta_mu = expand.grid(i = 1:2, j = 0L),
+        beta_sigma = expand.grid(i = 1L, j = 0L),
         corr_plant = expand.grid(i = 1:8, j = 1:8),
         corr_pollinator = expand.grid(i = 1:6, j = 1:6),
         expand.grid(i = 0L, j = 0L)
@@ -87,6 +96,20 @@ test_that("ext parity fixtures are pinned and complete", {
     paste(d$plant, d$pollinator),
     paste(rep(paste0("pl", 1:8), each = 6L), rep(paste0("po", 1:6), times = 8L))
   )
+
+  d <- read.csv(ext_parity_path("data-locscale-phylo.csv"), stringsAsFactors = FALSE)
+  expect_identical(names(d), c("species", "x", "y"))
+  expect_type(d$species, "character")
+  expect_identical(nrow(d), 256L)
+  expect_setequal(d$species, paste0("sp", 1:64))
+  expect_true(all(table(d$species) == 4L))
+})
+
+test_that("locscale phylo tree tips match the fixture species", {
+  skip_if_not_installed("ape")
+  d <- read.csv(ext_parity_path("data-locscale-phylo.csv"), stringsAsFactors = FALSE)
+  tr <- ape::read.tree(ext_parity_path("locscale.nwk"))
+  expect_identical(sort(tr$tip.label), sort(unique(d$species)))
 })
 
 test_that("dof matches DRModels.jl", {
@@ -182,4 +205,42 @@ test_that("phylo_interaction result does not depend on row order", {
                   ext_parity_value(ref, "phylo_interaction", "loglik")), 1e-6)
   expect_lt(max(abs(fixef(fit)$mu -
                       ext_parity_value(ref, "phylo_interaction", "beta"))), 1e-4)
+})
+
+test_that("locscale phylo (coupled) matches DRModels.jl", {
+  skip_on_cran()
+  skip_if_not_installed("ape")
+  ref <- ext_parity_reference()
+  value <- function(key) ext_parity_value(ref, "locscale_phylo", key)
+
+  d <- read.csv(ext_parity_path("data-locscale-phylo.csv"), stringsAsFactors = FALSE)
+  d$species <- factor(d$species)
+  tr <- ape::read.tree(ext_parity_path("locscale.nwk"))
+  fit <- suppressMessages(suppressWarnings(drmTMB(
+    bf(y ~ x + phylo(1 | species, tree = tr),
+       sigma ~ 1 + phylo(1 | species, tree = tr)),
+    family = gaussian(), data = d
+  )))
+
+  expect_identical(fit$opt$convergence, 0L)
+  expect_true(as.integer(fit$opt$convergence == 0L) == value("converged"))
+  ll <- logLik(fit)
+  expect_true(attr(ll, "df") == value("dof"))
+  expect_lt(abs(as.numeric(ll) - value("loglik")), 1e-6)
+
+  fe <- fixef(fit)
+  expect_length(fe$mu, 2L)
+  expect_length(fe$sigma, 1L)
+  expect_lt(max(abs(fe$mu - value("beta_mu"))), 1e-4)
+  expect_lt(abs(fe$sigma[[1L]] - value("beta_sigma")), 1e-4)
+
+  log_sd_phylo <- fit$opt$par[names(fit$opt$par) == "log_sd_phylo"]
+  expect_length(log_sd_phylo, 2L)
+  ## Check mu-first ordering against the labeled references, not by SD size.
+  sd_mu <- exp(unname(log_sd_phylo[1L]))
+  sd_sigma <- exp(unname(log_sd_phylo[2L]))
+  expect_lt(abs(sd_mu - value("sd_mu")), 1e-4)
+  expect_lt(abs(sd_sigma - value("sd_sigma")), 1e-4)
+  cor <- tanh(unname(fit$opt$par[["eta_cor_phylo"]]))
+  expect_lt(abs(cor - value("cor")), 1e-4)
 })
