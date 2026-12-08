@@ -22111,9 +22111,9 @@ prepare_ordinal_response <- function(y, response) {
 
 validate_ordinal_codes <- function(y, levels, response) {
   n_categories <- length(levels)
-  if (n_categories < 3L) {
+  if (n_categories < 2L) {
     cli::cli_abort(c(
-      "{.fn cumulative_logit} needs at least three ordered categories.",
+      "{.fn cumulative_logit} needs at least two ordered categories (use {.fn binomial} for a plain binary response).",
       "x" = "Response {.val {response}} has {n_categories} categor{?y/ies} after filtering."
     ))
   }

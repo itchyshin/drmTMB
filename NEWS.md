@@ -1,5 +1,12 @@
 # drmTMB 0.9.0
 
+* `cumulative_logit()` now accepts a response with exactly two ordered
+  categories (K = 2), matching DRModels.jl; it is the binary logit with one
+  cutpoint and agrees with `glm(family = binomial)`. The family documentation
+  points to `binomial()` for plain binary responses. Responses with fewer than
+  two categories are still refused (#1714; Shinichi decision 29 Nov 1:38 PM MT,
+  SHINICHI-1338-1129).
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
