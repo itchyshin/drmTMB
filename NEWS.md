@@ -90,6 +90,13 @@
   Missing (`NA`) and not-a-number (`NaN`) responses are still dropped by the
   existing missingness rules (#1697).
 
+* `engine = "julia"` Gaussian location-scale fits now run the same
+  finite-value check as the native engine before handing off to Julia: `Inf`
+  or `-Inf` in the response or in a `mu` or `sigma` predictor aborts with the
+  same classed drmTMB error and message, instead of a raw backend error
+  (#1708). Other Julia-bridge families and structured or bivariate routes are
+  not covered yet.
+
 * Added internal `sha256_file_portable()` so parity-evidence scripts and tests can
   compute file SHA-256 digests on every R version in `Depends`, using
   `tools::sha256sum()` when exported (R 4.5+) and otherwise Suggested

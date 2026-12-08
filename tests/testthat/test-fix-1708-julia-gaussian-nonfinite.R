@@ -38,3 +38,42 @@ test_that("julia #1708: the pre-handoff check leaves NA and NaN alone", {
     bf(y ~ x, sigma ~ 1), d, globalenv()
   ))
 })
+
+# Same condition class and message as the native TMB engine, for +/-Inf in the
+# response, a mu predictor and a sigma predictor.
+test_that("julia #1708: Inf and -Inf give the same error as engine = tmb", {
+  set.seed(1)
+  d0 <- data.frame(y = rnorm(20), x = rnorm(20), z = rnorm(20))
+  fit_err <- function(d, engine) {
+    tryCatch(
+      drmTMB(bf(y ~ x, sigma ~ z), family = gaussian(), data = d,
+             engine = engine),
+      error = function(e) e
+    )
+  }
+  for (bad in c(Inf, -Inf)) {
+    for (col in c("y", "x", "z")) {
+      d <- d0
+      d[[col]][3] <- bad
+      e_tmb <- fit_err(d, "tmb")
+      e_jl <- fit_err(d, "julia")
+      expect_s3_class(e_jl, "rlang_error")
+      expect_identical(class(e_jl), class(e_tmb))
+      expect_identical(conditionMessage(e_jl), conditionMessage(e_tmb))
+    }
+  }
+})
+
+test_that("julia #1708: the pre-handoff check leaves NA/NaN predictors and complete data alone", {
+  set.seed(1)
+  d0 <- data.frame(y = rnorm(20), x = rnorm(20), z = rnorm(20))
+  f <- bf(y ~ x, sigma ~ z)
+  expect_silent(drmTMB:::drm_julia_abort_if_nonfinite_gaussian(f, d0, globalenv()))
+  for (miss in list(NA_real_, NaN)) {
+    for (col in c("x", "z")) {
+      d <- d0
+      d[[col]][3] <- miss
+      expect_silent(drmTMB:::drm_julia_abort_if_nonfinite_gaussian(f, d, globalenv()))
+    }
+  }
+})
