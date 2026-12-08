@@ -42,3 +42,57 @@ test_that("the sd()/sigma guard leaves sigma ~ 1 and non-sd fits alone", {
   expect_null(drm_julia_refuse_sd_with_sigma_predictor(f_ok, "beta"))
   expect_null(drm_julia_refuse_sd_with_sigma_predictor(f_nosd, "beta"))
 })
+
+test_that("the sd()/sigma refusal names the model and the way out", {
+  d <- sd_sigma_data()
+  cases <- list(
+    list(f = bf(yb ~ x + (1 | g), sigma ~ z, sd(g) ~ x_g),
+         fam = beta_family(), tag = "beta"),
+    list(f = bf(yg ~ x + (1 | g), sigma ~ z, sd(g) ~ x_g),
+         fam = Gamma(link = "log"), tag = "gamma"),
+    list(f = bf(yn ~ x + (1 | g), sigma ~ z, sd(g) ~ x_g),
+         fam = nbinom2(), tag = "nbinom2")
+  )
+  for (cs in cases) {
+    err <- tryCatch(
+      drmTMB(cs$f, family = cs$fam, data = d, engine = "julia"),
+      error = function(e) e
+    )
+    expect_s3_class(err, "drmTMB_julia_sd_sigma_predictor_unsupported")
+    msg <- conditionMessage(err)
+    expect_match(msg, cs$tag, fixed = TRUE)
+    expect_match(msg, "sigma ~ 1", fixed = TRUE)
+    expect_match(msg, "engine = \"tmb\"", fixed = TRUE)
+  }
+})
+
+test_that("the sd()/sigma guard admits the neighbouring shapes for every named family", {
+  for (fam in c("beta", "gamma", "nbinom2")) {
+    expect_null(drm_julia_refuse_sd_with_sigma_predictor(
+      bf(y ~ x + (1 | g), sigma ~ 1, sd(g) ~ x_g), fam))
+    expect_null(drm_julia_refuse_sd_with_sigma_predictor(
+      bf(y ~ x + (1 | g), sigma ~ z), fam))
+    expect_error(
+      drm_julia_refuse_sd_with_sigma_predictor(
+        bf(y ~ x + (1 | g), sigma ~ z + x, sd(g) ~ x_g), fam),
+      class = "drmTMB_julia_sd_sigma_predictor_unsupported"
+    )
+  }
+  # A transformed-covariate sigma predictor is still a predictor.
+  expect_error(
+    drm_julia_refuse_sd_with_sigma_predictor(
+      bf(y ~ x + (1 | g), sigma ~ log(z^2 + 1), sd(g) ~ x_g), "beta"),
+    class = "drmTMB_julia_sd_sigma_predictor_unsupported"
+  )
+  # Families outside the fence are not refused here (Gaussian fits in DRM.jl).
+  expect_null(drm_julia_refuse_sd_with_sigma_predictor(
+    bf(y ~ x + (1 | g), sigma ~ z, sd(g) ~ x_g), "gaussian"))
+})
+
+test_that("native engine = tmb still fits sd() with a sigma predictor", {
+  skip_on_cran()
+  d <- sd_sigma_data()
+  fit <- drmTMB(bf(yb ~ x + (1 | g), sigma ~ z, sd(g) ~ x_g),
+                family = beta_family(), data = d)
+  expect_s3_class(fit, "drmTMB")
+})
