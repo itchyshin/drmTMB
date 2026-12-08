@@ -257,3 +257,57 @@ test_that("a plain sd(g) ~ x entry keeps the conditional payload in use (#1757)"
   fit$formula$entries <- c(fit$formula$entries[1L], list(other))
   expect_null(drm_julia_conditional_gaussian_components_spec(fit$formula, "gaussian"))
 })
+
+# Live: the same sd(g) ~ x fit on both engines. fitted(), residuals() and
+# predict() must use the exported conditional modes and so agree with TMB;
+# newdata (seen and unseen levels) stays population-level on both engines.
+test_that("live: sd(g) ~ x fit gives TMB-equal fitted, residuals and predict (#1757)", {
+  skip_if_not_installed("JuliaCall")
+  drm_skip_live_julia()
+  jl_path <- drm_test_drmjl_path("DRM_JL_PATH")
+  skip_if(!nzchar(jl_path) || !dir.exists(jl_path), "DRM_JL_PATH not available")
+  drm_test_local_drmjl_path(jl_path)
+  drm_test_local_julia_home()
+
+  set.seed(202610241)
+  groups <- 80L
+  repeats <- 12L
+  id_index <- rep(seq_len(groups), each = repeats)
+  id <- factor(id_index)
+  z_group <- rep(c(-1, 1), each = groups / 2L)
+  z <- z_group[id_index]
+  x <- stats::rnorm(length(id))
+  b <- exp(-0.55 + 0.4 * z_group) * stats::rnorm(groups)
+  y <- 0.35 + 0.3 * x + b[id_index] + 0.45 * stats::rnorm(length(id))
+  dat <- data.frame(y, x, z, id)
+  form <- bf(y ~ x + (1 | id), sigma ~ 1, sd(id) ~ z)
+
+  fit_tmb <- drmTMB(form, family = gaussian(), data = dat, engine = "tmb")
+  fit_julia <- drmTMB(form, family = gaussian(), data = dat, engine = "julia")
+  expect_true(is_converged(fit_tmb))
+  expect_true(is_converged(fit_julia))
+
+  # conditional, not the fixed-effects-only fit stored on the bridge object
+  # (that value was 2.2 away from TMB before the fix)
+  expect_gt(max(abs(fit_julia$fitted - as.numeric(fitted(fit_tmb)))), 0.5)
+  expect_equal(as.numeric(fitted(fit_julia)), as.numeric(fitted(fit_tmb)),
+               tolerance = 1e-4)
+  expect_equal(as.numeric(residuals(fit_julia)), as.numeric(residuals(fit_tmb)),
+               tolerance = 1e-4)
+  expect_equal(as.numeric(predict(fit_julia, dpar = "mu")),
+               as.numeric(predict(fit_tmb, dpar = "mu")), tolerance = 1e-4)
+
+  # newdata path: seen levels, population-level on both engines
+  seen <- dat[c(1L, 13L, 500L), ]
+  expect_equal(as.numeric(predict(fit_julia, newdata = seen, dpar = "mu")),
+               as.numeric(predict(fit_tmb, newdata = seen, dpar = "mu")),
+               tolerance = 1e-4)
+  # unseen-level path: a level absent from training, and a seen level
+  unseen <- data.frame(
+    x = c(0.2, -0.5), z = c(1, -1),
+    id = factor(c("new", "1"), levels = c(levels(id), "new"))
+  )
+  expect_equal(as.numeric(predict(fit_julia, newdata = unseen, dpar = "mu")),
+               as.numeric(predict(fit_tmb, newdata = unseen, dpar = "mu")),
+               tolerance = 1e-4)
+})
