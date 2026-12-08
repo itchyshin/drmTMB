@@ -579,6 +579,7 @@ test-julia-predict-newdata.R	engine-drm-jl	environment	skips	2
 test-julia-predict-newdata.R	suggests-package	environment	runs	1
 test-julia-predict-quantile.R	engine-drm-jl	environment	skips	1
 test-julia-predict-quantile.R	suggests-package	environment	runs	3
+test-julia-prediction-scales.R	engine-drm-jl	environment	skips	1
 test-julia-prior-v2-contract.R	env-var-optin	environment	skips	6
 test-julia-prior-v2-contract.R	runtime-conditional	runtime	depends	2
 test-julia-prior-v2-duplicate.R	env-var-optin	environment	skips	1
