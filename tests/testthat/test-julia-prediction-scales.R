@@ -256,3 +256,126 @@ test_that("simulate() on a stored zero-inflated Poisson Julia fit draws structur
   p0 <- 0.4 + 0.6 * mean(exp(-exp(0.5 + 0.3 * dat$x)))
   expect_lt(abs(mean(draws == 0) - p0), 0.03)
 })
+
+test_that("stored Julia fixed-effect simulate() returns n x nsim draws, reproducible by seed, for count and positive families", {
+  n <- 50L
+  dat <- data.frame(y = rep(0, n), x = seq(-1, 1, length.out = n))
+  check_shape <- function(fit, nsim = 3L) {
+    a <- simulate(fit, nsim = nsim, seed = 11L)
+    expect_equal(dim(a), c(n, nsim))
+    expect_identical(names(a), paste0("sim_", seq_len(nsim)))
+    expect_false(anyNA(a))
+    expect_identical(a, simulate(fit, nsim = nsim, seed = 11L))
+    expect_false(identical(a, simulate(fit, nsim = nsim, seed = 12L)))
+    expect_equal(dim(simulate(fit, nsim = 1L, seed = 11L)), c(n, 1L))
+    a
+  }
+  mu_pois <- exp(0.5 + 0.3 * dat$x)
+
+  # Gaussian
+  g <- julia_prediction_scale_fixture(
+    drmTMB::bf(y ~ x, sigma ~ 1), "gaussian", dat,
+    coefficients = list(mu = c("(Intercept)" = 0.3, x = 0.4),
+                        sigma = c("(Intercept)" = -0.2)),
+    dpars = list(mu = 0.3 + 0.4 * dat$x, sigma = rep(exp(-0.2), n))
+  )
+  check_shape(g)
+
+  # Poisson without `zi ~`: plain counts, no structural zeros added.
+  p <- julia_prediction_scale_fixture(
+    drmTMB::bf(y ~ x), "poisson", dat,
+    coefficients = list(mu = c("(Intercept)" = 0.5, x = 0.3)),
+    dpars = list(mu = mu_pois)
+  )
+  pd <- check_shape(p)
+  expect_true(all(unlist(pd) >= 0 & unlist(pd) == round(unlist(pd))))
+
+  # Zero-inflated Poisson: same data scale, more zeros than plain Poisson.
+  zp <- julia_prediction_scale_fixture(
+    drmTMB::bf(y ~ x, zi ~ 1), "poisson", dat,
+    coefficients = list(mu = c("(Intercept)" = 0.5, x = 0.3),
+                        zi = c("(Intercept)" = stats::qlogis(0.4))),
+    dpars = list(mu = mu_pois, zi = rep(0.4, n))
+  )
+  zd <- check_shape(zp, nsim = 200L)
+  expect_gt(mean(unlist(zd) == 0), mean(unlist(pd) == 0) + 0.1)
+
+  # Gamma: positive draws.
+  gm <- julia_prediction_scale_fixture(
+    drmTMB::bf(y ~ x, sigma ~ 1), "gamma", dat,
+    coefficients = list(mu = c("(Intercept)" = 0.5, x = 0.3),
+                        sigma = c("(Intercept)" = -0.5)),
+    dpars = list(mu = mu_pois, sigma = rep(exp(-0.5), n))
+  )
+  gd <- check_shape(gm)
+  expect_true(all(unlist(gd) > 0))
+})
+
+test_that("stored Julia zero-inflated NB2 simulate() draws structural zeros", {
+  n <- 4000L
+  dat <- data.frame(y = rep(0, n), x = seq(-1, 1, length.out = n))
+  mu <- exp(0.5 + 0.3 * dat$x)
+  fit <- julia_prediction_scale_fixture(
+    drmTMB::bf(y ~ x, sigma ~ 1, zi ~ 1), "nbinom2", dat,
+    coefficients = list(mu = c("(Intercept)" = 0.5, x = 0.3),
+                        sigma = c("(Intercept)" = log(2)),
+                        zi = c("(Intercept)" = stats::qlogis(0.4))),
+    dpars = list(mu = mu, sigma = rep(2, n), zi = rep(0.4, n))
+  )
+  fit$family <- drmTMB::nbinom2()
+  draws <- simulate(fit, nsim = 1L, seed = 1L)[[1L]]
+  # Zero share should be zi + (1 - zi) * (plain NB2 zero share); same 0.03
+  # tolerance as the ZIP test above.
+  plain <- fit
+  plain$formula <- drmTMB::bf(y ~ x, sigma ~ 1)
+  plain_draws <- simulate(plain, nsim = 1L, seed = 1L)[[1L]]
+  q <- mean(plain_draws == 0)
+  expect_lt(abs(mean(draws == 0) - (0.4 + 0.6 * q)), 0.03)
+})
+
+test_that("simulate() still refuses Julia random-effect fits outside the supported routes", {
+  re_stub <- function(model_type, rhs) {
+    structure(
+      list(
+        model = list(model_type = model_type),
+        formula = list(entries = list(list(
+          dpar = "mu", rhs = rhs, structured = list()
+        )))
+      ),
+      class = "drmTMB_julia"
+    )
+  }
+  for (type in c("gaussian", "poisson", "nbinom2", "gamma")) {
+    expect_error(
+      simulate(re_stub(type, quote(x + (1 | g))), nsim = 2),
+      "Marginal simulation is not implemented for this Julia random-effect model",
+      fixed = TRUE,
+      label = type
+    )
+  }
+})
+
+test_that("simulate() on live Julia fixed-effect and zero-inflated fits has the right shape and is seed-reproducible", {
+  drm_skip_live_julia()
+  set.seed(1807)
+  n <- 120L
+  dat <- data.frame(x = rnorm(n))
+  dat$yg <- 0.5 + 0.3 * dat$x + rnorm(n)
+  dat$yp <- stats::rpois(n, exp(0.5 + 0.3 * dat$x))
+  dat$yz <- ifelse(stats::runif(n) < 0.4, 0L, dat$yp)
+  fits <- list(
+    gaussian = drmTMB(bf(yg ~ x, sigma ~ 1), data = dat, engine = "julia"),
+    poisson = drmTMB(bf(yp ~ x), data = dat, family = poisson(), engine = "julia"),
+    zip = drmTMB(bf(yz ~ x, zi ~ 1), data = dat, family = poisson(), engine = "julia")
+  )
+  for (nm in names(fits)) {
+    a <- simulate(fits[[nm]], nsim = 3L, seed = 7L)
+    expect_equal(dim(a), c(n, 3L), label = nm)
+    expect_false(anyNA(a), label = nm)
+    expect_identical(a, simulate(fits[[nm]], nsim = 3L, seed = 7L), label = nm)
+  }
+  expect_gt(
+    mean(unlist(simulate(fits$zip, nsim = 50L, seed = 7L)) == 0),
+    mean(unlist(simulate(fits$poisson, nsim = 50L, seed = 7L)) == 0)
+  )
+})
