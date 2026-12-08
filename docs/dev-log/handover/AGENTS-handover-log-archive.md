@@ -1059,3 +1059,27 @@ Newest first, exactly as they appeared.
 > **Top open task: #544** (bridge-gate-drift audit + a gate-vs-engine CI guard; sister
 > mirror gllvmTMB#488). **No CRAN.** Decisions pending the maintainer: DRM.jl#280, #270.
 
+
+
+## Archived handover: 2026-08-19 exact 0.7.0 evidence closeout
+
+> **▶ Latest — start here (2026-08-19, CODEX; exact 0.7.0 evidence closeout).**
+> Shinichi selected current `main` and the final immutable candidate is source
+> `6170fbeeea65f22444d7b0934f4e808c40744d22`, SHA-256
+> `1d6445db583d4e4586d177ce9a6ada78b27373e104a2f6754926b61a188ed9f3`,
+> 4,368,396 bytes. Exact-byte local `--as-cran` and all three win-builder arms
+> pass with the expected first-submission NOTE; exact-source 3-OS CI and three
+> sanitizer jobs pass, while the red `rchk` findings remain honestly confined
+> to installed TMB headers. Grace, Rose, and Pat are READY and the executable
+> ledger proves `submission-ready`; this does not authorize submission.
+> `5153ae7e…` and
+> `6b45164b…` are predecessor evidence only. No `submit_cran()`, no submission
+> on 19 August, and no #1033 or `_julia_skip2_artifacts/` changes. Current
+> status: evidence PR #1076 merged as `7fd86d031` and its real Ubuntu release
+> job passed; [`docs/dev-log/coordination-board.md`](docs/dev-log/coordination-board.md).
+>
+# Historical handover archive
+
+<!-- slop-ok: verbatim past handover text retained as historical project
+records. These entries are not current release instructions. -->
+
