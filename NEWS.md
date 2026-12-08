@@ -4,6 +4,16 @@
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
 
+* `associate_pairs()` no longer depends on the order of the two margins or on
+  the platform at the 1e-8 level. The association estimate was taken from the
+  best of three optimiser starts; at an interior optimum the three objectives
+  tie at rounding error while the stopping points differ by about 1e-8, so the
+  start that was kept changed with floating-point noise
+  (`associate_pairs(a, b)` and `associate_pairs(b, a)` differed by 2e-8 in
+  `eta` on Apple Silicon). The kept start is now moved onto the stationary
+  point by Newton steps on the central-difference score. Estimates change by
+  about 1e-8 at most.
+
 * `convergence_status()` now follows the adopted converged rule. It returns
   `"converged"`, `"not_converged"`, `"boundary"` or `"degenerate"`, checked in
   that order, and every non-converged status is a warning in `check_drm()`.

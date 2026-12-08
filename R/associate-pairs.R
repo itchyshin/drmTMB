@@ -983,6 +983,7 @@ quantile.drm_pair_association <- function(x, ...) {
 }
 
 #' @rdname associate_pairs
+#' @usage NULL
 #' @param object A frozen-margin association object. Its `update()` method
 #'   always refuses the call; refit the margins and construct a new association.
 #' @param ... Reserved arguments. The association `update()` method refuses
@@ -1317,6 +1318,49 @@ drm_pair_fingerprint <- function(x) {
   unname(tools::md5sum(path))
 }
 
+# Starts that reach the same optimum tie in the objective at rounding error,
+# while their nlminb stopping points still differ by about 1e-8. Which start
+# `which.min()` keeps is then decided by floating-point noise, so the estimate
+# changed with the platform and with the order of the two margins. Newton steps
+# on the central-difference score move the kept start onto the stationary point
+# itself, which depends on neither. A step that is not a small correction
+# (non-finite, not a minimum, or longer than `max_step`) leaves the start as is.
+drm_pair_polish_optimum <- function(objective, par, h = 1e-4, bound = 8,
+                                    max_step = 1e-4, step_tol = 1e-10,
+                                    max_iter = 5L) {
+  p <- length(par)
+  shifted <- function(index, delta) {
+    out <- par
+    out[index] <- out[index] + delta
+    objective(out)
+  }
+  for (iteration in seq_len(max_iter)) {
+    if (any(par - h <= -bound) || any(par + h >= bound)) break
+    centre <- objective(par)
+    upper <- vapply(seq_len(p), function(i) shifted(i, h), numeric(1L))
+    lower <- vapply(seq_len(p), function(i) shifted(i, -h), numeric(1L))
+    gradient <- (upper - lower) / (2 * h)
+    hessian <- diag((upper - 2 * centre + lower) / h^2, p)
+    for (i in seq_len(p)[-1L]) {
+      for (j in seq_len(i - 1L)) {
+        hessian[i, j] <- hessian[j, i] <- (
+          shifted(c(i, j), c(h, h)) - shifted(c(i, j), c(h, -h)) -
+            shifted(c(i, j), c(-h, h)) + shifted(c(i, j), c(-h, -h))
+        ) / (4 * h^2)
+      }
+    }
+    extreme <- c(centre, upper, lower, hessian)
+    if (any(!is.finite(extreme)) || any(abs(extreme) >= .Machine$double.xmax / 4)) break
+    cholesky <- tryCatch(chol(hessian), error = function(e) NULL)
+    if (is.null(cholesky)) break
+    step <- -chol2inv(cholesky) %*% gradient
+    if (any(!is.finite(step)) || max(abs(step)) > max_step) break
+    par <- par + as.vector(step)
+    if (max(abs(step)) < step_tol) break
+  }
+  par
+}
+
 drm_pair_fit_eta <- function(components, association_design = NULL) {
   if (is.null(association_design)) {
     association_design <- list(
@@ -1355,7 +1399,7 @@ drm_pair_fit_eta <- function(components, association_design = NULL) {
     fits, function(fit) unname(fit$par)
   ))
   best <- fits[[which.min(objectives)]]
-  coefficients <- unname(best$par)
+  coefficients <- drm_pair_polish_optimum(objective, unname(best$par))
   names(coefficients) <- colnames(x_association)
   alpha <- linear_predictor(coefficients)
   if (!isTRUE(association_design$varying)) alpha <- alpha[[1L]]
