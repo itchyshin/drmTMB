@@ -607,6 +607,7 @@ test-julia-tweedie-relmat-sd.R	engine-drm-jl	environment	skips	2
 test-julia-tweedie-relmat-sd.R	suggests-package	environment	runs	1
 test-julia-tweedie-sd-regression.R	engine-drm-jl	environment	skips	4
 test-julia-tweedie-sd-regression.R	suggests-package	environment	runs	2
+test-julia-weights-null-1450.R	engine-drm-jl	environment	skips	1
 test-julia-workflow-g.R	build-premise	build	skips	1
 test-julia-workflow-g.R	engine-drm-jl	environment	skips	3
 test-julia-workflow-g.R	suggests-package	environment	runs	3
