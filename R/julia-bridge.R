@@ -12211,8 +12211,8 @@ drm_julia_reconstruct_trials <- function(object, newdata) {
 #' @param object A `drmTMB_julia` fit.
 #' @param newdata Optional data frame. When supplied, predictions are
 #'   population-level (random effects set to zero).
-#' @param dpar Distributional parameter to predict. Defaults to the first
-#'   retained fixed-effect dpar. For `type = "quantile"` on a bivariate
+#' @param dpar Distributional parameter to predict. Defaults to `"mu"`.
+#'   For `type = "quantile"` on a bivariate
 #'   `biv_gaussian` fit, `dpar` instead selects which response's marginal
 #'   quantile to compute.
 #' @param type `"response"` (default), `"link"`, or `"quantile"`.
@@ -12239,7 +12239,13 @@ predict.drmTMB_julia <- function(
   type <- match.arg(type)
   object <- drm_julia_predict_model_object(object)
   if (is.null(dpar)) {
-    dpar <- names(object$coefficients)[[1L]]
+    # Default to the location parameter like the native engine; the bridge
+    # lists blocks in the engine's own order (a hurdle fit starts with "hu").
+    dpar <- if ("mu" %in% names(object$coefficients)) {
+      "mu"
+    } else {
+      names(object$coefficients)[[1L]]
+    }
   }
   sd_aliases <- drm_julia_lss_dpar_aliases(object)
   sd_target <- if (length(dpar) == 1L && dpar %in% names(sd_aliases)) {
