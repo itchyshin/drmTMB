@@ -575,6 +575,8 @@ test-julia-poisson-sd.R	engine-drm-jl	environment	skips	6
 test-julia-poisson-sd.R	suggests-package	environment	runs	4
 test-julia-poisson-zi-sd-regression.R	engine-drm-jl	environment	skips	4
 test-julia-poisson-zi-sd-regression.R	suggests-package	environment	runs	2
+test-julia-predict-default-dpar.R	engine-drm-jl	environment	skips	1
+test-julia-predict-default-dpar.R	suggests-package	environment	runs	2
 test-julia-predict-newdata.R	engine-drm-jl	environment	skips	2
 test-julia-predict-newdata.R	suggests-package	environment	runs	1
 test-julia-predict-quantile.R	engine-drm-jl	environment	skips	1
