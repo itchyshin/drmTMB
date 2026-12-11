@@ -1,0 +1,3 @@
+M R/methods.R
+M news/fitted-dpar-refusal.md
+M tests/testthat/test-fitted-dpar-1929.R
