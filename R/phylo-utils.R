@@ -180,6 +180,9 @@ validate_phylo_tree <- function(
 # that appears only on a row dropped for a different incomplete input, or only
 # as an unused factor level after `subset()`, is not checked here. An empty
 # label on a row that enters the fit still fails `validate_phylo_species()`.
+# `response` may name one column or several (a bivariate pair, or the two
+# columns of `cbind()`). A factor response, including an ordered cumulative
+# logit outcome, is checked the same way as a numeric response.
 drm_validate_phylo_observed_species <- function(
   data,
   term,
@@ -206,19 +209,19 @@ drm_validate_phylo_observed_species <- function(
     )
   }
   checked <- species[rows]
-  if (
-    isTRUE(drop_missing_response) &&
-      !is.null(response) &&
-      length(response) == 1L &&
-      !is.na(response) &&
-      response %in% names(data)
-  ) {
-    y <- data[[response]]
-    if (is.atomic(y) && length(y) == n) {
-      hidden <- species[is.na(y) & !rows]
-      hidden <- hidden[!is.na(hidden) & nzchar(hidden)]
-      checked <- c(checked, hidden)
+  if (isTRUE(drop_missing_response) && !is.null(response)) {
+    response <- response[!is.na(response) & nzchar(response)]
+    response <- intersect(response, names(data))
+    missing_response <- rep(FALSE, n)
+    for (column in response) {
+      y <- data[[column]]
+      if ((is.atomic(y) || is.factor(y)) && length(y) == n) {
+        missing_response <- missing_response | is.na(y)
+      }
     }
+    hidden <- species[missing_response & !rows]
+    hidden <- hidden[!is.na(hidden) & nzchar(hidden)]
+    checked <- c(checked, hidden)
   }
   if (length(checked) == 0L) {
     return(invisible(NULL))

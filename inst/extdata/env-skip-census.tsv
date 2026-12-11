@@ -689,6 +689,7 @@ test-offset-families.R	cran-lane	environment	runs	4
 test-optimizer-false-convergence-restart.R	suggests-package	environment	runs	1
 test-optimizer-selection-downstream.R	suggests-package	environment	runs	1
 test-optimizer-tolerance.R	suggests-package	environment	runs	1
+test-parity-1210-phylo-used-rows-nongauss.R	suggests-package	environment	runs	5
 test-parity-fenced-boundaries.R	build-premise	build	skips	2
 test-parity-honesty.R	build-premise	build	skips	13
 test-parity-matrix.R	build-premise	build	skips	3
