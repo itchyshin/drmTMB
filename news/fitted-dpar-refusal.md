@@ -1,0 +1,1 @@
+* `fitted()` now aborts with class `drmTMB_fitted_dpar_unsupported` when it is given `dpar`, instead of ignoring it and returning the location fitted values. Use `predict(fit, dpar = ..., type = "response")` for `sigma`, `nu` and other distributional parameters (#1929).
