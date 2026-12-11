@@ -2343,7 +2343,7 @@ response_name_from_model_frame <- function(object, dpar, fallback) {
 #' fit <- drmTMB(bf(y ~ x, sigma ~ 1), data = dat)
 #' fitted(fit)
 fitted.drmTMB <- function(object, ...) {
-  if ("dpar" %in% names(list(...))) {
+  if ("dpar" %in% ...names()) {
     # `fitted()` returns location-scale fitted values only; a `dpar` passed
     # through `...` used to be ignored silently (#1929).
     cli::cli_abort(
