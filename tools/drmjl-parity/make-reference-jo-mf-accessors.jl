@@ -19,17 +19,39 @@
 # Run from the drmTMB package root:
 #   julia --project=<DRModels.jl> tools/drmjl-parity/make-reference-jo-mf-accessors.jl \
 #       <DRModels.jl checkout> <scorecard data dir holding main.csv>
+#
+# The checkout argument has to be the tree --project actually loaded. Commit
+# and dirty status are read from that loaded tree, dirname(dirname(pathof(DRModels))).
+# A different ARGS path is an error, so the provenance file cannot name another
+# revision.
 
 using DRModels
 using Dates
 
-drmjl_path = length(ARGS) >= 1 ? ARGS[1] : error("pass the DRModels.jl checkout path")
+passed_repo = length(ARGS) >= 1 ? ARGS[1] : error("pass the DRModels.jl checkout path")
 data_dir = length(ARGS) >= 2 ? ARGS[2] : error("pass the scorecard data directory (gen_data.R output)")
 fixture_dir = joinpath("tests", "testthat", "fixtures", "drmjl-parity")
 data_file = joinpath(fixture_dir, "data-jo-mf-accessors.csv")
+isdir(passed_repo) || error("DRModels checkout does not exist: $passed_repo")
 
-commit = readchomp(`git -C $drmjl_path rev-parse HEAD`)
-dirty = !isempty(readchomp(`git -C $drmjl_path status --porcelain --untracked-files=no`))
+# Provenance names the checkout Julia loaded, not whatever path ARGS[1] holds.
+# pathof(DRModels) is <repo>/src/DRModels.jl for this package layout.
+loaded_src = pathof(DRModels)
+loaded_src === nothing && error(
+    "pathof(DRModels) is nothing; refusing to record a commit for an unlocated DRModels"
+)
+loaded_repo = dirname(dirname(loaded_src))
+if realpath(joinpath(loaded_repo, "src", "DRModels.jl")) != realpath(loaded_src)
+    error("loaded DRModels source $loaded_src is not <repo>/src/DRModels.jl under $loaded_repo")
+end
+loaded_repo = realpath(loaded_repo)
+if realpath(passed_repo) != loaded_repo
+    error(
+        "DRModels checkout $passed_repo is $(realpath(passed_repo)), but the loaded package is $loaded_repo (from pathof(DRModels)). Refusing to attribute reference values to a different checkout."
+    )
+end
+commit = readchomp(`git -C $loaded_repo rev-parse HEAD`)
+dirty = !isempty(readchomp(`git -C $loaded_repo status --porcelain --untracked-files=no`))
 
 keep = ["y", "x", "f", "ypo", "ynb"]
 main_lines = filter(!isempty, readlines(joinpath(data_dir, "main.csv")))
@@ -94,8 +116,11 @@ for (case, fitfun, (r1, r2)) in cases
     for i in eachindex(tbl.term)
         push!(rows, row(case, "coef", tbl.term[i], tbl.estimate[i]))
     end
-    # Julia column names of the designs mf_coef indexes. The sigma designs
-    # reuse the axis response, as the formula route itself does.
+    # Julia column names of the designs mf_coef indexes. Each sigma block
+    # reuses that axis's own response, as the formula route itself does:
+    # bsig1 uses r1, bsig2 uses r2. Both sigma formulas here are intercept-only,
+    # so the two axes share the label "(Intercept)"; the response still has to
+    # be the axis that owns the dispersion (r2 is ynb on the NB2 case).
     rhs = (@formula(y ~ x + f).rhs, @formula(y ~ 1).rhs)
     names_of(resp, r) = string.(DRModels._design(resp, r, d)[3])
     for (j, nm) in enumerate(names_of(r1, rhs[1])); push!(rows, row(case, "design_name", "b1[$j]", nm)); end
@@ -104,7 +129,7 @@ for (case, fitfun, (r1, r2)) in cases
         for (j, nm) in enumerate(names_of(r1, rhs[2])); push!(rows, row(case, "design_name", "bsig1[$j]", nm)); end
     end
     if !isempty(fit.βσ2)
-        for (j, nm) in enumerate(names_of(r1, rhs[2])); push!(rows, row(case, "design_name", "bsig2[$j]", nm)); end
+        for (j, nm) in enumerate(names_of(r2, rhs[2])); push!(rows, row(case, "design_name", "bsig2[$j]", nm)); end
     end
     fv = mf_fitted(fit)
     length(fv.mu1) == n && length(fv.mu2) == n || error("case $case: fitted length mismatch")
