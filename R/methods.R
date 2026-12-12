@@ -3149,10 +3149,11 @@ predict.drmTMB <- function(
   }
   if (identical(type, "quantile")) {
     # Quantiles of the response depend on every distributional parameter, so
-    # report the grouping columns of all of them once (bivariate fits: only the
-    # response selected by `dpar`); mute the per-parameter repeats.
+    # report the grouping columns of all of them once (bivariate fits: the mu
+    # and sigma of the response selected by `dpar`); mute the per-parameter
+    # repeats.
     q_dpars <- if (identical(object$model$model_type, "biv_gaussian")) {
-      dpar
+      paste0(c("mu", "sigma"), drm_biv_gaussian_response_index(dpar))
     } else {
       object$model$dpars
     }
