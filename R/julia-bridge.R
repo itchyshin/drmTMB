@@ -8555,6 +8555,14 @@ drm_julia_setup <- function(path = drm_julia_path()) {
       "        boot_message = result.used >= boot_floor ?",
       "            \"$(result.used)/$(result.attempted) successful refits\" :",
       "            \"$(result.used)/$(result.attempted) successful bootstrap refits; need at least $(boot_floor) (max(10, attempted ÷ 2))\"",
+      "        # Native confint() returns missing endpoints below the floor.",
+      "        # bootstrap_result's percentile row stays finite whenever any",
+      "        # refits were kept, so replace those endpoints before flatten.",
+      "        # NaN is the Float64 missing value; the R row builder maps",
+      "        # bootstrap_unavailable to NA_real_.",
+      "        if boot_status == \"bootstrap_unavailable\"",
+      "            row = merge(row, (lower = NaN, upper = NaN))",
+      "        end",
       "        return drmTMB_backend._bridge_inference_flatten(row; method = \"bootstrap\",",
       "            status = boot_status,",
       "            attempted = result.attempted, used = result.used, failed = result.failed,",
@@ -10720,10 +10728,20 @@ drm_julia_fixef_inference_confint_row <- function(
     interval <- profile_transform_values(interval, target)
   }
   interval <- interval + link_offset
-  diagnostics <- profile_interval_diagnostics(
-    interval,
-    transformation = target$transformation[[1L]]
-  )
+  # Below the retained-refit floor, native confint() returns NA_real_
+  # endpoints and a missing profile.boundary. DRM.jl's percentile can still
+  # be finite, and the bridge snippet sends NaN; neither may be published.
+  unavailable <- identical(method, "bootstrap") &&
+    identical(as.character(result[["status"]]), "bootstrap_unavailable")
+  diagnostics <- if (isTRUE(unavailable)) {
+    interval <- c(NA_real_, NA_real_)
+    list(boundary = NA, message = "")
+  } else {
+    profile_interval_diagnostics(
+      interval,
+      transformation = target$transformation[[1L]]
+    )
+  }
   out <- data.frame(
     parm = target$parm,
     level = level,

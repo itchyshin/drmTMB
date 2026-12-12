@@ -674,6 +674,6 @@ test_that("Julia bridge fits separate Bernoulli SD targets on one group", {
   )
   expect_gte(slope_bootstrap$bootstrap.n, 1L)
   expect_gte(slope_bootstrap$bootstrap.failed, 0L)
-  expect_true(is.finite(slope_bootstrap$lower))
-  expect_true(is.finite(slope_bootstrap$upper))
+  expect_identical(slope_bootstrap$lower, NA_real_)
+  expect_identical(slope_bootstrap$upper, NA_real_)
 })

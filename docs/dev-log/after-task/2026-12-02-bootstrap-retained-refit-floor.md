@@ -8,7 +8,7 @@ Make drmTMB bootstrap status use the same retained-refit floor as DRModels.jl. A
 
 `bootstrap_retained_refit_floor()` and `bootstrap_refit_availability()` in `R/profile.R` hold the rule. `drm_bootstrap_confint()` calls the helper. Below the floor, native `lower` and `upper` stay missing, which is the same shape as the old `n_ok < 2` branch. At or above the floor, the percentile interval is unchanged, and `bootstrap_at_boundary` is still applied only when the status is already `"bootstrap"`.
 
-The Julia fixed-effect snippet in `drmTMB_drm_bridge_fixef_inference` uses `max(10, result.attempted ÷ 2)` and the same two messages, with Julia `÷` in the unavailable message. That path changes status and message only. It does not replace numeric bounds returned by DRM.jl.
+The Julia fixed-effect snippet in `drmTMB_drm_bridge_fixef_inference` uses `max(10, result.attempted ÷ 2)` and the same two messages, with Julia `÷` in the unavailable message. On 2 Dec 2026 this path changed status and message only and still forwarded DRM.jl's finite percentile. That gap was closed on 12 Dec 2026: below the floor the snippet now replaces the endpoints before flatten, and `drm_julia_fixef_inference_confint_row()` publishes `NA_real_`. See `docs/dev-log/after-task/2026-12-12-bootstrap-unavailable-na-endpoints.md`.
 
 `bootstrap_refit_one()` still treats a refit as successful when `opt$convergence == 0`. Pull request #1970 owns the `is_converged()` change. This task does not overlap it.
 
@@ -79,7 +79,7 @@ Put a numeric availability floor in one helper and make the Julia snippet name t
 
 ## Known Limitations
 
-The Julia bridge does not blank numeric bounds when status is `bootstrap_unavailable`. Native `confint()` does. Phase 18 simulation bootstrap is a separate reporter and was not moved onto this floor. Live Julia tests of the new status were not run on this machine.
+On 2 Dec 2026 the Julia bridge did not blank numeric bounds when status was `bootstrap_unavailable`. Native `confint()` did. That bridge gap was closed on 12 Dec 2026. Phase 18 simulation bootstrap is a separate reporter and was not moved onto this floor. Live Julia tests of the new status were not run on this machine.
 
 ## Next Actions
 

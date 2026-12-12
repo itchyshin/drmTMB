@@ -2,12 +2,20 @@
 # of retained refits is at least max(10, attempted %/% 2), the same floor as
 # DRModels.jl _mf_boot_status (#1051) and _bootstrap_status (#1650).
 
+# File-level OpenMP and RNG changes must not leak into later test files.
+# withr::local_seed() and withr::defer() attach to the sourcing frame
+# (testthat's file evaluator, or source() itself) and run on the way out,
+# after confint(seed = ...) has touched the stream.
+withr::local_seed(1458)
 if (requireNamespace("TMB", quietly = TRUE)) {
+  floor_openmp <- TMB::openmp(NULL)
+  withr::defer(
+    TMB::openmp(as.integer(unname(floor_openmp)))
+  )
   TMB::openmp(1L)
 }
 
 floor_fit <- local({
-  set.seed(1458)
   x <- stats::rnorm(30)
   dat <- data.frame(
     y = 0.15 + 0.35 * x + stats::rnorm(30, sd = 0.6),
@@ -118,13 +126,110 @@ test_that("bootstrap status is bootstrap at the floor and unavailable just below
   )
 })
 
+test_that("Julia bootstrap_unavailable returns NA_real_ endpoints", {
+  target <- data.frame(
+    parm = "fixef:mu:x",
+    estimate = 0.35,
+    link_estimate = 0.35,
+    scale = "link",
+    transformation = "linear_predictor",
+    tmb_parameter = "beta",
+    index = 2L,
+    target_class = "fixed-effect",
+    stringsAsFactors = FALSE
+  )
+  finite <- list(
+    lower = 0.11,
+    upper = 0.59,
+    status = "bootstrap_unavailable",
+    message = paste0(
+      "9/10 successful bootstrap refits; need at least 10 ",
+      "(max(10, attempted ÷ 2))"
+    ),
+    threaded = FALSE,
+    worker_threads = 1L,
+    julia_threads = 1L,
+    blas_threads = 1L,
+    elapsed = 0.1,
+    used = 9L,
+    failed = 1L
+  )
+  unavailable <- drmTMB:::drm_julia_fixef_inference_confint_row(
+    target = target,
+    result = finite,
+    level = 0.95,
+    method = "bootstrap",
+    link_offset = 0
+  )
+  expect_identical(unavailable$conf.status, "bootstrap_unavailable")
+  expect_identical(unavailable$lower, NA_real_)
+  expect_identical(unavailable$upper, NA_real_)
+  expect_true(is.na(unavailable$profile.boundary))
+  expect_identical(unavailable$bootstrap.n, 9L)
+  expect_identical(unavailable$bootstrap.failed, 1L)
+
+  # The bridge's Float64 missing value is NaN. The published row must still
+  # be native R's NA_real_, not NaN.
+  missing_bounds <- finite
+  missing_bounds$lower <- NaN
+  missing_bounds$upper <- NaN
+  from_nan <- drmTMB:::drm_julia_fixef_inference_confint_row(
+    target = target,
+    result = missing_bounds,
+    level = 0.95,
+    method = "bootstrap",
+    link_offset = 0
+  )
+  expect_identical(from_nan$lower, NA_real_)
+  expect_identical(from_nan$upper, NA_real_)
+  expect_true(is.na(from_nan$profile.boundary))
+
+  ready <- finite
+  ready$status <- "bootstrap"
+  ready$message <- "10/10 successful refits"
+  ready$used <- 10L
+  ready$failed <- 0L
+  kept <- drmTMB:::drm_julia_fixef_inference_confint_row(
+    target = target,
+    result = ready,
+    level = 0.95,
+    method = "bootstrap",
+    link_offset = 0
+  )
+  expect_identical(kept$conf.status, "bootstrap")
+  expect_identical(kept$lower, 0.11)
+  expect_identical(kept$upper, 0.59)
+  expect_false(kept$profile.boundary)
+})
+
 test_that("the Julia fixed-effect bridge uses the same retained-refit floor", {
   src <- paste(readLines(drm_pkg_path("R/julia-bridge.R")), collapse = "\n")
-  expect_match(src, "boot_floor = max(10, result.attempted", fixed = TRUE)
+  # The divisor is part of the assertion. A prefix match would still pass
+  # if `÷ 2` became `÷ 3`.
+  expect_match(
+    src,
+    "boot_floor = max(10, result.attempted ÷ 2)",
+    fixed = TRUE
+  )
   expect_false(grepl("result.used >= 2", src, fixed = TRUE))
   expect_match(
     src,
-    "need at least $(boot_floor) (max(10, attempted",
+    "need at least $(boot_floor) (max(10, attempted ÷ 2))",
     fixed = TRUE
   )
+  # Below the floor the snippet must replace the percentile endpoints
+  # before flatten, so the bridge does not forward a finite interval.
+  blank <- regexpr(
+    "row = merge(row, (lower = NaN, upper = NaN))",
+    src,
+    fixed = TRUE
+  )
+  # readLines() sees the R source, including the backslash before the quote.
+  flatten <- regexpr(
+    r"(return drmTMB_backend._bridge_inference_flatten(row; method = \"bootstrap\")",
+    src,
+    fixed = TRUE
+  )
+  expect_true(blank > 0L)
+  expect_true(flatten > blank)
 })
