@@ -71,3 +71,42 @@ test_that("cumulative_logit O3 runs and its bias ladder is monotone up", {
   ci <- drm_o3_profile_ci(f_cr)
   expect_true(is.finite(ci$estimate))
 })
+
+test_that("drm_o3_mode flags a cycling Newton iteration and falls back to the true mode", {
+  # One Bernoulli success with a fixed linear predictor of -10, unit loading and
+  # random-effect SD 5. Undamped Newton from u = 0 alternates between ~0 and ~25
+  # and never converges; the true mode solves 1 / (1 + exp(u - 10)) = u / 25.
+  Xm <- matrix(1, 1L, 1L)
+  m <- drm_o3_mode(beta = -10, theta = NULL, sd = 5, family = "binomial",
+                   Xm = Xm, zm = 1, ym = 1, trials = 1, u0 = 0)
+  score <- function(u) 1 / (1 + exp(u - 10)) - u / 25
+  mode_ref <- stats::uniroot(score, c(5, 15), tol = 1e-12)$root
+  expect_equal(mode_ref, 10.35, tolerance = 1e-3)
+  expect_false(m$ok)   # Newton did not converge, so the fallback supplied the mode
+  expect_equal(m$uhat, mode_ref, tolerance = 1e-4)
+  expect_true(is.finite(m$tau) && m$tau > 0)
+  # The previous behaviour kept the last cycling iterate, far from the mode.
+  expect_lt(abs(m$uhat - mode_ref), 1e-3)
+})
+
+test_that("drm_o3_mode on a converging objective is unchanged by the non-convergence guard", {
+  d <- binom_ri_data()
+  idx <- which(d$g == 3L)
+  args <- list(beta = c(-0.3, 0.7), theta = NULL, sd = 0.8, family = "binomial",
+               Xm = d$X[idx, , drop = FALSE], zm = d$z[idx], ym = d$y[idx],
+               trials = rep(1, length(idx)))
+  m0 <- do.call(drm_o3_mode, c(args, list(u0 = 0)))
+  m1 <- do.call(drm_o3_mode, c(args, list(u0 = 1.5)))
+  # Same mode from different warm starts, and it is a stationary point of the
+  # penalised conditional log-likelihood.
+  expect_true(m0$ok)
+  expect_true(m1$ok)
+  expect_equal(m0$uhat, m1$uhat, tolerance = 1e-6)
+  g <- function(u) -(drm_o3_cluster_ll(u, args$beta, NULL, "binomial", args$Xm,
+                                       args$zm, args$ym, args$trials) +
+                     stats::dnorm(u, 0, args$sd, log = TRUE))
+  expect_equal(stats::optimize(g, c(-8 * 0.8, 8 * 0.8), tol = 1e-10)$minimum,
+               m0$uhat, tolerance = 1e-5)
+  expect_gt(m0$tau, 0)
+})
+
