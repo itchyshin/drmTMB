@@ -12233,7 +12233,7 @@ predict.drmTMB_julia <- function(
   prob = c(0.025, 0.5, 0.975),
   ...
 ) {
-  if (length(list(...)) > 0L) {
+  if (...length() > 0L) {
     cli::cli_abort("{.arg ...} is reserved for future options.")
   }
   type <- match.arg(type)
