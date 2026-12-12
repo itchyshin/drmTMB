@@ -4400,7 +4400,7 @@ drm_warn_if_degenerate_status <- function(fit) {
   cli::cli_warn(
     c(
       "{.fn drmTMB}: the fit is {.val degenerate} although the optimizer reported convergence (code 0).",
-      if (!is.null(geometry)) "i" = geometry,
+      if (!is.null(geometry)) c("i" = geometry),
       "i" = "Treat the estimates and standard errors with caution. Inspect {.code fit$optimizer_attempts} and run {.fn check_drm} to diagnose; consider rescaling the data, within-group replication, or a penalized/MAP fit."
     ),
     class = "drmTMB_degenerate_status_warning"
