@@ -204,7 +204,7 @@ drm_resolve_sd_target <- function(target, members) {
     !is.null(value) && length(value) == 1L && !is.na(value)
   }
   requested_dpar <- target$target_dpar
-  alias_dpar <- switch(fun, sd1 = "mu1", sd2 = "mu2", NULL)
+  alias_dpar <- if (is.null(fun)) NULL else switch(fun, sd1 = "mu1", sd2 = "mu2", NULL)
   if (!is.null(alias_dpar)) {
     if (selector(requested_dpar) && !identical(requested_dpar, alias_dpar)) {
       cli::cli_abort("Conflicting SD target distributional parameter and alias.")
