@@ -45,3 +45,47 @@ test_that("update(fit, bf(...)) refits univariate, bivariate, and meta_V models"
     "bf\\(\\)"
   )
 })
+
+test_that("update() takes replacement data from the caller when names collide", {
+  fit <- local({
+    dat <- mtcars
+    ctl <- drm_control(parallel = "none", se = FALSE)
+    drmTMB(bf(mpg ~ I(wt^2)), data = dat, control = ctl)
+  })
+  dat <- mtcars[1:20, ]
+  refit <- update(fit, data = dat)
+  reference <- local({
+    drmTMB(
+      bf(mpg ~ I(wt^2)),
+      data = dat,
+      control = drm_control(parallel = "none", se = FALSE)
+    )
+  })
+
+  expect_equal(nobs(refit), nrow(dat))
+  expect_equal(coef(refit), coef(reference), tolerance = 1e-6)
+  expect_equal(logLik(refit), logLik(reference), tolerance = 1e-6)
+  # DRModels.jl ffe6b6f33, Julia 1.12.6: update() with the same 20 rows
+  # and a precomputed wt^2 column in the Gaussian location formula.
+  expect_lt(abs(as.numeric(logLik(refit)) - (-53.54971013443884)), 1e-8)
+  expect_equal(logLik(update(refit)), logLik(reference), tolerance = 1e-6)
+  expect_equal(nobs(update(fit)), nrow(mtcars))
+})
+
+test_that("update() can use data available only to its caller", {
+  fit <- drmTMB(
+    bf(mpg ~ wt),
+    data = mtcars,
+    control = drm_control(parallel = "none", se = FALSE)
+  )
+
+  refit <- local({
+    replacement <- mtcars[1:20, ]
+    update(fit, data = replacement)
+  })
+  expect_equal(nobs(refit), 20L)
+  expect_equal(nobs(update(refit)), 20L)
+
+  replay <- update(fit, data = stop("data was forced"), evaluate = FALSE)
+  expect_identical(replay$data, quote(stop("data was forced")))
+})
