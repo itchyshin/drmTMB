@@ -428,14 +428,20 @@ drmTMB <- function(
         priors = priors, call = fit_call
       ))
     }
+    weights_missing <- base::missing(weights)
+    if (!weights_missing) {
+      # A wrapper forwarding ... can shadow names from the original caller.
+      weights_arg <- rlang::enquo0(weights)
+      weights_missing <- drm_julia_weights_absent(
+        FALSE, rlang::quo_get_expr(weights_arg), data, rlang::quo_get_env(weights_arg)
+      )
+    }
     return(drmTMB_julia_bridge(
       formula = formula,
       family = family,
       data = data,
       env = formula_env,
-      weights_missing = drm_julia_weights_absent(
-        base::missing(weights), substitute(weights), data, parent.frame()
-      ),
+      weights_missing = weights_missing,
       control = control,
       impute = impute,
       missing = missing,

@@ -1,1 +1,1 @@
-* `engine = "julia"` now treats a supplied `weights = NULL` (the formal default) as no weights instead of refusing it with "does not support weights". Any non-NULL `weights` is still refused (#1450).
+* `engine = "julia"` treats `weights = NULL` as no weights, including when a wrapper forwards the argument. For models without SD priors, the bridge refuses supplied non-NULL weights (#1450).
