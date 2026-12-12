@@ -1001,6 +1001,13 @@ drm_family_dpq_nbinom2 <- function() {
 # `u <- p0 + pmax(runif, eps) * (1 - p0); qnbinom(u, ...)`), here as the
 # deterministic right-inverse rather than a random draw.
 
+drm_truncated_nbinom2_density <- function(y, size, mu) {
+  log_p0 <- stats::dnbinom(0, size = size, mu = mu, log = TRUE)
+  log_mass <- stats::dnbinom(y, size = size, mu = mu, log = TRUE)
+  # P(Y = 0) can round to one even when P(Y > 0) is representable.
+  ifelse(y < 1, 0, exp(log_mass - log(-expm1(log_p0))))
+}
+
 drm_family_dpq_truncated_nbinom2 <- function() {
   list(
     dpars = c("mu", "sigma"),
@@ -1011,9 +1018,7 @@ drm_family_dpq_truncated_nbinom2 <- function() {
     d = function(y, params) {
       y <- drm_recycle_scalar_arg(y, params)
       size <- drm_nbinom2_size(params$sigma)
-      p0 <- stats::dnbinom(0, size = size, mu = params$mu)
-      base <- stats::dnbinom(y, size = size, mu = params$mu)
-      ifelse(y < 1, 0, base / (1 - p0))
+      drm_truncated_nbinom2_density(y, size = size, mu = params$mu)
     },
     p = function(y, params) {
       y <- drm_recycle_scalar_arg(y, params)
@@ -1061,9 +1066,8 @@ drm_family_dpq_hurdle_nbinom2 <- function() {
     d = function(y, params) {
       y <- drm_recycle_scalar_arg(y, params)
       size <- drm_nbinom2_size(params$sigma)
-      p0 <- stats::dnbinom(0, size = size, mu = params$mu)
-      base <- stats::dnbinom(y, size = size, mu = params$mu)
-      ifelse(y == 0, params$hu, (1 - params$hu) * base / (1 - p0))
+      truncated_mass <- drm_truncated_nbinom2_density(y, size = size, mu = params$mu)
+      ifelse(y == 0, params$hu, (1 - params$hu) * truncated_mass)
     },
     p = function(y, params) {
       y <- drm_recycle_scalar_arg(y, params)
