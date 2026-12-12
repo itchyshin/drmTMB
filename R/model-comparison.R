@@ -536,9 +536,15 @@ drm_update_drmTMB_fit <- function(object, formula., extras = list(), evaluate = 
     }
   }
   if (evaluate) {
+    caller <- parent.frame(2L)
     envir <- object$formula$env
     if (!is.environment(envir)) {
-      envir <- parent.frame(2)
+      envir <- caller
+    }
+    if ("data" %in% names(extras) && !identical(caller, envir)) {
+      # Keep replacement data available when a later update replays this call.
+      replacement_data <- eval(extras[["data"]], envir = caller)
+      call$data <- bquote(base::quote(.(replacement_data)))
     }
     eval(call, envir = envir)
   } else {
@@ -550,7 +556,9 @@ drm_update_drmTMB_fit <- function(object, formula., extras = list(), evaluate = 
 #'
 #' Replays the stored [drmTMB()] call. A new [bf()] object replaces the
 #' formula; further named arguments (for example `data =`) override the
-#' original call. Evaluates in the `bf()` environment captured at fit time.
+#' original call. The call runs in the `bf()` environment captured at fit time.
+#' When `data` is supplied from another environment, `update()` evaluates it in
+#' the caller and stores the replacement in the refitted call.
 #'
 #' Stats-style formula patches such as `. ~ . + x` are not supported; pass a
 #' full `bf()` specification instead.
