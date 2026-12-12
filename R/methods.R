@@ -3147,10 +3147,22 @@ predict.drmTMB <- function(
       "i" = "Forecasting and {.arg newdata} prediction are deferred because they require an explicit temporal-state convention."
     ))
   }
-  drm_warn_newdata_missing_re_groups(object, newdata, dpar)
   if (identical(type, "quantile")) {
-    return(drm_predict_quantile(object, newdata = newdata, dpar = dpar, prob = prob))
+    # Quantiles of the response depend on every distributional parameter, so
+    # report the grouping columns of all of them once (bivariate fits: only the
+    # response selected by `dpar`); mute the per-parameter repeats.
+    q_dpars <- if (identical(object$model$model_type, "biv_gaussian")) {
+      dpar
+    } else {
+      object$model$dpars
+    }
+    drm_warn_newdata_missing_re_groups(object, newdata, q_dpars)
+    return(withCallingHandlers(
+      drm_predict_quantile(object, newdata = newdata, dpar = dpar, prob = prob),
+      drmTMB_newdata_missing_re_group = function(w) invokeRestart("muffleWarning")
+    ))
   }
+  drm_warn_newdata_missing_re_groups(object, newdata, dpar)
   if (is_random_scale_dpar(object, dpar)) {
     return(predict_random_scale_dpar(
       object,
