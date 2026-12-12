@@ -1325,18 +1325,31 @@ drm_pair_fingerprint <- function(x) {
 # on the central-difference score move the kept start onto the stationary point
 # itself, which depends on neither. A step that is not a small correction
 # (non-finite, not a minimum, or longer than `max_step`) leaves the start as is.
+#
+# The score is a central difference at a fixed `h`, so on an objective that is
+# not close to quadratic over `h` it is not zero at the minimum, and the Newton
+# step then points away from it: `exp(1e4 * a) - 1e4 * a` at its minimum `a = 0`
+# gives a step of -1.6e-5 that raises the objective by 0.012. A step is
+# therefore taken only if the objective at the new point is not higher than at
+# the old one. Among starts that tie, the two values differ only by the rounding
+# error of the objective, in either direction, so "not higher" allows
+# `rise_tol` (relative to the objective, floor 1) for that; a strict decrease
+# would refuse the very ties this function is here to resolve. The default is
+# 64 units of machine epsilon; the pair objective moved by less than one over
+# such a step in 42 Bernoulli and Bernoulli-Gaussian fits (n = 120 to 2000).
 drm_pair_polish_optimum <- function(objective, par, h = 1e-4, bound = 8,
                                     max_step = 1e-4, step_tol = 1e-10,
-                                    max_iter = 5L) {
+                                    max_iter = 5L,
+                                    rise_tol = 64 * .Machine$double.eps) {
   p <- length(par)
   shifted <- function(index, delta) {
     out <- par
     out[index] <- out[index] + delta
     objective(out)
   }
+  centre <- objective(par)
   for (iteration in seq_len(max_iter)) {
     if (any(par - h <= -bound) || any(par + h >= bound)) break
-    centre <- objective(par)
     upper <- vapply(seq_len(p), function(i) shifted(i, h), numeric(1L))
     lower <- vapply(seq_len(p), function(i) shifted(i, -h), numeric(1L))
     gradient <- (upper - lower) / (2 * h)
@@ -1355,7 +1368,14 @@ drm_pair_polish_optimum <- function(objective, par, h = 1e-4, bound = 8,
     if (is.null(cholesky)) break
     step <- -chol2inv(cholesky) %*% gradient
     if (any(!is.finite(step)) || max(abs(step)) > max_step) break
-    par <- par + as.vector(step)
+    candidate <- par + as.vector(step)
+    candidate_value <- objective(candidate)
+    if (!is.finite(candidate_value) ||
+      candidate_value - centre > rise_tol * max(1, abs(centre))) {
+      break
+    }
+    par <- candidate
+    centre <- candidate_value
     if (max(abs(step)) < step_tol) break
   }
   par

@@ -34,6 +34,30 @@ test_that("drm_pair_polish_optimum leaves a start alone when the step is not a s
   expect_identical(drmTMB:::drm_pair_polish_optimum(far, 8 - 5e-5), 8 - 5e-5)
 })
 
+test_that("drm_pair_polish_optimum takes no step that raises the objective", {
+  # The central-difference score at h = 1e-4 is not zero at the minimum of an
+  # objective that is far from quadratic over h. Here the minimum is at 0 and
+  # the Newton step from it is -1.6e-5, which raises the objective from 1 to
+  # 1.012; the start has to stay where it is.
+  steep <- function(a) exp(10000 * a) - 10000 * a
+  expect_identical(drmTMB:::drm_pair_polish_optimum(steep, 0), 0)
+  expect_lte(steep(drmTMB:::drm_pair_polish_optimum(steep, 1e-6)), steep(1e-6))
+  # With the check switched off the same step is taken, so it is the check that
+  # holds the start.
+  moved <- drmTMB:::drm_pair_polish_optimum(steep, 0, rise_tol = Inf)
+  expect_lt(moved, -1e-5)
+  expect_gt(steep(moved), steep(0) + 0.01)
+  # An objective that cannot be evaluated at the new point is not a decrease.
+  # The hole is narrower than h, so the differences are finite and only the
+  # new point falls in it.
+  hole <- function(a) if (abs(a - 0.62) < 5e-9) NaN else 0.5 * 95 * (a - 0.62)^2
+  expect_identical(drmTMB:::drm_pair_polish_optimum(hole, 0.62 + 1e-8), 0.62 + 1e-8)
+  # A tie at rounding error is not a rise: the quadratic starts above still move.
+  tied <- function(a) 403 + 0.5 * 95 * (a - 0.62)^2
+  expect_identical(tied(0.62 + 1e-8), tied(0.62))
+  expect_equal(drmTMB:::drm_pair_polish_optimum(tied, 0.62 + 1e-8), 0.62, tolerance = 1e-10)
+})
+
 test_that("the Bernoulli x Bernoulli estimate does not depend on which start is kept", {
   set.seed(20260724)
   n <- 320
@@ -60,9 +84,13 @@ test_that("the Bernoulli x Bernoulli estimate does not depend on which start is 
   expect_identical(forward$status, "interior")
 
   # The raw starts are what made the old estimate order dependent: they tie in
-  # the objective but stop at different alpha.
-  starts <- as.vector(forward$diagnostics$multistart_alpha)
-  expect_gt(max(starts) - min(starts), 1e-9)
+  # the objective but stop at different alpha. How far apart they stop depends
+  # on the platform, and they may coincide, so their spread is not asserted.
+  # Starts displaced by hand around the estimate cover the case everywhere.
+  starts <- c(
+    as.vector(forward$diagnostics$multistart_alpha),
+    forward$alpha + c(-1e-6, -3e-8, 3e-8, 1e-6)
+  )
 
   # Polishing any of them gives the reported estimate.
   components <- forward$components

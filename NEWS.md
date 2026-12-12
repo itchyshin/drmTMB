@@ -11,8 +11,8 @@
   start that was kept changed with floating-point noise
   (`associate_pairs(a, b)` and `associate_pairs(b, a)` differed by 2e-8 in
   `eta` on Apple Silicon). The kept start is now moved onto the stationary
-  point by Newton steps on the central-difference score. Estimates change by
-  about 1e-8 at most.
+  point by Newton steps on the central-difference score; a step that would
+  raise the objective is not taken. Estimates change by about 1e-8 at most.
 
 * `convergence_status()` now follows the adopted converged rule. It returns
   `"converged"`, `"not_converged"`, `"boundary"` or `"degenerate"`, checked in
