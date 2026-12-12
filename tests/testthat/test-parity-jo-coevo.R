@@ -10,7 +10,12 @@ coevo_q2_fixture <- function() {
   )
 }
 
-expect_coevo_q2_scorecard <- function(actual, reference) {
+expect_coevo_q2_scorecard <- function(actual, reference, quantities) {
+  # Pin the compared set: c() silently drops a NULL entry (for example a
+  # missing summary column), which would otherwise shrink names(actual) and
+  # skip that quantity without a failure.
+  expect_named(actual, quantities)
+  expect_true(all(quantities %in% names(reference)))
   expected <- reference[names(actual)]
   expect_true(all(is.finite(actual)))
   expect_true(all(is.finite(expected)))
@@ -68,7 +73,11 @@ test_that("q = 2 point estimates and ML logLik match fit_coevolution", {
     phylo_cor = pair$correlation,
     loglik = as.numeric(logLik(fit))
   )
-  expect_coevo_q2_scorecard(actual, fixture$reference)
+  expect_coevo_q2_scorecard(
+    actual, fixture$reference,
+    c("mu1_intercept", "mu1_x", "mu2_intercept", "mu2_x", "sigma1", "sigma2",
+      "phylo_var1", "phylo_var2", "phylo_cov", "phylo_cor", "loglik")
+  )
 })
 
 test_that("q = 2 tree and residual covariance imply the simulator moments", {
@@ -93,5 +102,9 @@ test_that("q = 2 tree and residual covariance imply the simulator moments", {
     sim_sister_tips = response_cov(1, 1, 5, 2),
     sim_root_split = response_cov(1, 1, 65, 2)
   )
-  expect_coevo_q2_scorecard(actual, fixture$reference)
+  expect_coevo_q2_scorecard(
+    actual, fixture$reference,
+    c("sim_var1", "sim_var2", "sim_same_row", "sim_same_tip", "sim_sister_tips",
+      "sim_root_split")
+  )
 })
