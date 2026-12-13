@@ -25,12 +25,18 @@ bivariate Gaussian models. For \code{type = "quantile"} with \code{nsim > 1}, an
 }
 \details{
 For univariate Gaussian models, response residuals are \code{y - mu}. Pearson
-residuals divide by the fitted observation standard deviation. Student-t
-Pearson residuals use the fitted Student-t scale; this is not the marginal
-residual standard deviation when \code{nu > 2}. Skew-normal Pearson residuals use
-the public response-standard-deviation parameter. If a dense known sampling
-covariance was used, Pearson residuals are whitened by the fitted total
-observation covariance.
+residuals are \code{(y - mu) * sqrt(w) / sigma}, where \code{w} is the likelihood
+weight from \code{weights =} and \code{sigma} is the fitted observation standard
+deviation (\code{sigma()} when no known sampling variance is present). Omitting
+\code{weights} uses \code{w = 1}. A Gaussian \code{\link[stats:glm]{glm()}} Pearson residual is
+\code{(y - mu) * sqrt(w)} and does not divide by the dispersion, so
+\code{residuals(fit, type = "pearson") * sigma(fit)} matches
+\code{stats::residuals(glm_fit, type = "pearson")} on the same rows and weights.
+Student-t Pearson residuals use the fitted Student-t scale; this is not the
+marginal residual standard deviation when \code{nu > 2}. Skew-normal Pearson
+residuals use the public response-standard-deviation parameter. If a dense
+known sampling covariance was used, Pearson residuals are whitened by the
+fitted total observation covariance.
 
 For lognormal models, response residuals are \code{y - fitted_mean}. Pearson
 residuals are computed on the log-response scale as \code{(log(y) - mu) / sigma}.
