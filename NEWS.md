@@ -1,5 +1,12 @@
 # drmTMB 0.9.0
 
+* `vcov()` errors with class `drmTMB_vcov_nonfinite` when TMB reports
+  `pdHess = TRUE` and the translated coefficient covariance contains `NaN`
+  (#1987). Before this, that call returned the all-`NaN` matrix and
+  `summary()` standard errors were `NA` with no message. `summary()` still
+  reports `NA` standard errors and now stores the `vcov()` message in
+  `std_error.message`.
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
