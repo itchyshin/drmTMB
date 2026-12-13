@@ -8549,7 +8549,7 @@ drm_julia_setup <- function(path = drm_julia_path()) {
       "        end",
       "        row = drmTMB_pick_fixef_row(result.summary)",
       "        # Same retained-refit floor as bootstrap_retained_refit_floor() and",
-      "        # DRModels.jl _mf_boot_status (#1051, #1650): max(10, attempted ÷ 2).",
+      "        # drmTMB_backend._mf_boot_status (#1051, #1650): max(10, attempted ÷ 2).",
       "        boot_floor = max(10, result.attempted ÷ 2)",
       "        boot_status = result.used >= boot_floor ? \"bootstrap\" : \"bootstrap_unavailable\"",
       "        boot_message = result.used >= boot_floor ?",
