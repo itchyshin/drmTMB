@@ -22,7 +22,13 @@ are used. When supplied, \code{newdata} must include the predictors used by the
 requested \code{dpar}; required predictor values must be complete, required
 numeric predictors must be finite, and factor predictors must use fitted
 levels. Transformed predictor terms, such as \code{log(size)}, must also
-evaluate to finite design-matrix values.}
+evaluate to finite design-matrix values. If \code{newdata} includes the
+grouping column of a \code{spatial()} or \code{phylo()} term on the requested
+\code{dpar}, that column must use a fitted level: a missing value or an
+unknown level is an error. Omit the grouping column for a
+population-level prediction, which sets that structured contribution to
+zero. A fitted level is accepted and returns the same population-level
+value.}
 
 \item{dpar}{Distributional parameter to predict. If \code{NULL}, the first
 fitted distributional parameter is used. For \code{type = "quantile"} on a
