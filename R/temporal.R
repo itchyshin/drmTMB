@@ -659,6 +659,35 @@ temporal_mu_contribution <- function(object) {
   unname(values[temporal$observation_node_index])
 }
 
+# AR1 transition and innovation-variance fraction over one gap, from the
+# fitted link-scale theta (phi = tanh(theta)). Mirrors drm_ar1_transition_sd()
+# in src/drmTMB.cpp: for |theta| >= 1 both come from log|tanh(theta)|, which
+# stays accurate where tanh(theta) itself rounds to +/-1, so a fresh draw keeps
+# the innovation variance the likelihood fitted.
+drm_temporal_ar1_transition <- function(theta, gap) {
+  if (!is.finite(theta) || abs(theta) < 1 ||
+      !is.finite(gap) || gap != trunc(gap)) {
+    transition <- tanh(theta)^gap
+    return(c(transition = transition, variance = 1 - transition^2))
+  }
+  q <- exp(-2 * abs(theta))
+  log_a <- gap * (log1p(-q) - log1p(q))
+  sign <- if (theta < 0 && gap %% 2 == 1) -1 else 1
+  c(transition = sign * exp(log_a), variance = -expm1(2 * log_a))
+}
+
+# The fitted AR1 theta from the optimiser, falling back to atanh(phi) when the
+# parameter is not an outer optimiser parameter (for example, mapped).
+drm_temporal_ar1_theta <- function(object, phi) {
+  par <- object$opt$par
+  theta <- unname(par[names(par) == "theta_temporal"])
+  if (length(theta) == 1L && is.finite(theta) &&
+      isTRUE(abs(tanh(theta) - phi) <= 4 * .Machine$double.eps)) {
+    return(theta)
+  }
+  atanh(phi)
+}
+
 drm_fresh_temporal_mu_values <- function(object) {
   temporal <- object$model$structured$temporal_mu
   if (identical(temporal$structure, "homtoep")) {
@@ -670,6 +699,9 @@ drm_fresh_temporal_mu_values <- function(object) {
   } else {
     unname(object$decaypars$temporal[[temporal_mu_decay_label(temporal)]])
   }
+  ar1_theta <- if (identical(temporal$structure, "ar1")) {
+    drm_temporal_ar1_theta(object, temporal_parameter)
+  }
   latent <- numeric(temporal$n_re)
   starts <- temporal$series_start0 + 1L
   for (series in seq_len(temporal$n_series)) {
@@ -678,17 +710,20 @@ drm_fresh_temporal_mu_values <- function(object) {
     latent[[first]] <- stats::rnorm(1L)
     if (last > first) {
       for (node in (first + 1L):last) {
-        transition <- if (identical(temporal$structure, "ar1")) {
-          temporal_parameter^temporal$gap[[node]]
+        if (identical(temporal$structure, "ar1")) {
+          step <- drm_temporal_ar1_transition(ar1_theta, temporal$gap[[node]])
+          transition <- step[["transition"]]
+          innovation <- step[["variance"]]
         } else {
-          exp(-temporal_parameter * temporal$gap[[node]])
-        }
-        latent[[node]] <- transition * latent[[node - 1L]] +
-          sqrt(if (identical(temporal$structure, "ou")) {
+          transition <- exp(-temporal_parameter * temporal$gap[[node]])
+          innovation <- if (identical(temporal$structure, "ou")) {
             -expm1(-2 * temporal_parameter * temporal$gap[[node]])
           } else {
             1 - transition^2
-          }) * stats::rnorm(1L)
+          }
+        }
+        latent[[node]] <- transition * latent[[node - 1L]] +
+          sqrt(innovation) * stats::rnorm(1L)
       }
     }
   }
