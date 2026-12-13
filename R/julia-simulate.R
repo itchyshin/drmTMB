@@ -262,7 +262,9 @@ drm_julia_align_group_sd <- function(value, groups, dpar, group) {
           "The Julia SD predictions for {.field {group}} do not match the fitted group labels."
         )
       }
-      value <- value[match(paste0(prefix, groups), value_names)]
+      # Index by the normalised labels so bare and dpar-prefixed names both
+      # align (W10D-02-F3).
+      value <- value[match(groups, group_names)]
       if (anyNA(value)) {
         cli::cli_abort(
           "The Julia SD predictions for {.field {group}} could not be aligned to fitted groups."
