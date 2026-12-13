@@ -1183,7 +1183,7 @@ test_that("confint bootstrap intervals can split refits across workers", {
 
   expect_equal(ci$parm, c("fixef:mu:x", "sigma"))
   expect_equal(ci$method, rep("bootstrap", 2L))
-  expect_equal(ci$conf.status, rep("bootstrap", 2L))
+  expect_equal(ci$conf.status, rep("bootstrap_unavailable", 2L))
   expect_equal(ci$bootstrap.n, rep(2L, 2L))
   expect_equal(ci$bootstrap.failed, rep(0L, 2L))
   expect_equal(unique(ci$bootstrap.parallel), "multicore")
@@ -1218,7 +1218,7 @@ test_that("confint bootstrap refits ordinary location-scale random effects", {
 
   expect_equal(ci$parm, parms)
   expect_equal(ci$method, rep("bootstrap", length(parms)))
-  expect_equal(ci$conf.status, rep("bootstrap", length(parms)))
+  expect_equal(ci$conf.status, rep("bootstrap_unavailable", length(parms)))
   expect_equal(ci$bootstrap.n, rep(2L, length(parms)))
   expect_equal(ci$bootstrap.failed, rep(0L, length(parms)))
   expect_equal(unique(ci$bootstrap.parallel), "none")
@@ -1244,7 +1244,7 @@ test_that("confint bootstrap refits scalar phylogenetic SD targets", {
 
   expect_equal(ci$parm, c("sigma", "sd:mu:phylo(1 | species)"))
   expect_equal(ci$method, rep("bootstrap", 2L))
-  expect_equal(ci$conf.status, rep("bootstrap", 2L))
+  expect_equal(ci$conf.status, rep("bootstrap_unavailable", 2L))
   expect_equal(ci$bootstrap.n, rep(2L, 2L))
   expect_equal(ci$bootstrap.failed, rep(0L, 2L))
   expect_equal(unique(ci$bootstrap.parallel), "none")
@@ -1374,7 +1374,7 @@ test_that("confint bootstrap refits structured location-scale dependencies", {
     )
     expect_equal(
       ci$conf.status,
-      rep("bootstrap", length(case$parms)),
+      rep("bootstrap_unavailable", length(case$parms)),
       info = case_name
     )
     expect_equal(ci$bootstrap.n, rep(2L, length(case$parms)), info = case_name)
@@ -1426,14 +1426,18 @@ test_that("confint bootstrap refits bivariate phylogenetic q2 targets", {
     )
   )
   expect_equal(ci$method, rep("bootstrap", 4L))
-  expect_equal(ci$conf.status, rep("bootstrap", 4L))
+  expect_equal(ci$conf.status, rep("bootstrap_unavailable", 4L))
   expect_equal(ci$bootstrap.n, rep(2L, 4L))
   expect_equal(ci$bootstrap.failed, rep(0L, 4L))
   expect_equal(unique(ci$bootstrap.parallel), "none")
   expect_equal(unique(ci$bootstrap.workers), 1L)
-  expect_true(all(is.finite(ci$lower)))
-  expect_true(all(is.finite(ci$upper)))
-  expect_true(all(ci$lower < ci$upper))
+  expect_true(all(is.na(ci$lower)))
+  expect_true(all(is.na(ci$upper)))
+  expect_match(
+    ci$profile.message,
+    "need at least 10 (max(10, attempted %/% 2))",
+    fixed = TRUE
+  )
 })
 
 test_that("interval inventory covers Student-t fixed-effect shape targets", {

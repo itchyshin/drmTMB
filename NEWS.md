@@ -1,5 +1,7 @@
 # drmTMB 0.9.0
 
+* A bootstrap confidence interval is `conf.status = "bootstrap"` only when at least `max(10, R %/% 2)` refits return a finite estimate for that target, the same retained-refit floor as DRModels.jl. Fewer retained refits return `bootstrap_unavailable`, missing endpoints, and a `profile.message` that states how many refits were used, how many were attempted, and the floor. The Julia fixed-effect bridge uses the same rule (#1458).
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).

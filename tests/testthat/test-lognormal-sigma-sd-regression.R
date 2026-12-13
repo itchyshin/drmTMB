@@ -191,7 +191,7 @@ test_that("lognormal sigma SD slope profile works on an informative smoke fit", 
   diagnostics <- attr(bootstrap_ci, "bootstrap.diagnostics", exact = TRUE)
   expect_identical(bootstrap_ci$parm, target)
   expect_identical(bootstrap_ci$method, "bootstrap")
-  expect_identical(bootstrap_ci$conf.status, "bootstrap")
+  expect_identical(bootstrap_ci$conf.status, "bootstrap_unavailable")
   expect_identical(bootstrap_ci$bootstrap.n, 3L)
   expect_identical(bootstrap_ci$bootstrap.failed, 0L)
   expect_s3_class(diagnostics, "data.frame")

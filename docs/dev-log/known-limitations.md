@@ -537,7 +537,11 @@ revisit condition.
   fitted-model targets with stored model data, including direct fixed-effect,
   scale, random-effect SD, random-effect correlation, and residual-correlation
   rows. It is a slower simulation-refit audit rather than a replacement for
-  Wald or endpoint-profile intervals. `summary(fit, conf.int = TRUE,
+  Wald or endpoint-profile intervals. A direct bootstrap row is
+  `conf.status = "bootstrap"` only when at least `max(10, R %/% 2)` refits
+  return a finite estimate for that target. Fewer retained refits are
+  `bootstrap_unavailable`, with missing endpoints and a `profile.message`
+  that states the used count, the attempted count, and the floor. `summary(fit, conf.int = TRUE,
   method = "bootstrap")`, `corpairs(fit, conf.int = TRUE,
   method = "bootstrap")`, `newdata` bootstrap intervals, and bootstrap
   intervals for derived targets remain unsupported. The first marginal helper
