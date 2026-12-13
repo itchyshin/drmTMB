@@ -1,0 +1,52 @@
+# Issue #1987: vcov() must not return an all-NaN matrix when pdHess is TRUE.
+
+test_that("vcov() aborts when pdHess is TRUE and the coefficient covariance is NaN", {
+  dat <- data.frame(
+    y = c(0.2, 0.5, 1.1, 1.4),
+    x = c(-1, 0, 1, 2)
+  )
+  fit <- drmTMB(bf(y ~ x, sigma ~ 1), data = dat)
+  expect_true(isTRUE(fit$sdr$pdHess))
+  healthy <- stats::vcov(fit)
+  expect_true(all(is.finite(healthy)))
+
+  fit$sdr$cov.fixed[] <- NaN
+  expect_true(isTRUE(fit$sdr$pdHess))
+  expect_error(
+    stats::vcov(fit),
+    regexp = "NaN",
+    class = "drmTMB_vcov_nonfinite"
+  )
+  coef_tab <- summary(fit)$coefficients
+  expect_true(all(is.na(coef_tab[, "std_error"])))
+  expect_match(attr(coef_tab, "std_error.message"), "NaN", fixed = TRUE)
+})
+
+test_that("beta n = 3 does not return a silent all-NaN vcov", {
+  # Reported case (Ubuntu 24.04, R 4.3.3): beta_family(), y ~ x, n = 3,
+  # pdHess TRUE, cov.fixed entirely NaN. A later platform may return a
+  # finite matrix or the existing non-positive-Hessian abort. Neither may
+  # be a NaN matrix with no error.
+  dat <- data.frame(
+    x = c(-1, 0, 1),
+    y = c(0.2, 0.5, 0.8)
+  )
+  fit <- drmTMB(
+    bf(y ~ x, sigma ~ 1),
+    family = beta_family(),
+    data = dat
+  )
+  result <- tryCatch(stats::vcov(fit), error = function(e) e)
+  nan_hessian <- isTRUE(fit$sdr$pdHess) &&
+    is.matrix(fit$sdr$cov.fixed) &&
+    any(is.nan(fit$sdr$cov.fixed))
+  if (nan_hessian) {
+    expect_s3_class(result, "drmTMB_vcov_nonfinite")
+    expect_match(conditionMessage(result), "NaN", fixed = TRUE)
+  } else if (inherits(result, "error")) {
+    expect_false(inherits(result, "drmTMB_vcov_nonfinite"))
+  } else {
+    expect_true(is.matrix(result))
+    expect_false(any(is.nan(result)))
+  }
+})

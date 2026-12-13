@@ -64,12 +64,14 @@ top-level parameters recorded in \code{logLik()}. \code{deviance()} returns
 absolute negative twice log-likelihood value, not a saturated-model GLM
 deviance. \code{vcov()} returns the fixed-effect covariance matrix from
 \code{TMB::sdreport()} when the fit contains an \code{sdreport} object with
-\code{pdHess = TRUE}; the same object is available as \code{fit$sdr} and
-\code{fit$sdreport}. If \code{sdreport()} was skipped, failed, or returned
-\code{pdHess = FALSE}, Wald standard errors and Wald confidence intervals are
-unavailable while point estimates remain usable. \code{vcov()} intentionally does
-not include random-effect conditional modes or derived response-scale
-quantities.
+\code{pdHess = TRUE} and the translated coefficient covariance is free of
+\code{NaN}. The same object is available as \code{fit$sdr} and \code{fit$sdreport}.
+If \code{pdHess} is \code{TRUE} but that covariance contains \code{NaN}, \code{vcov()}
+errors with class \code{drmTMB_vcov_nonfinite}. If \code{sdreport()} was skipped,
+failed, or returned \code{pdHess = FALSE}, Wald standard errors and Wald
+confidence intervals are unavailable while point estimates remain usable.
+\code{vcov()} intentionally does not include random-effect conditional modes or
+derived response-scale quantities.
 }
 \section{Experimental MSPL fits}{
 
