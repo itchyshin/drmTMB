@@ -5,6 +5,10 @@ test_that("prediction_grid_cast_values() keeps fractional values for integer pre
   expect_identical(f("2.5", 1:5, "x"), 2.5)
   expect_identical(f(c(1, 2), 1:5, "x"), c(1L, 2L))
   expect_identical(f("3", 1:5, "x"), 3L)
+  # Invalid entries keep the pre-existing integer coercion.
+  expect_warning(out <- f(c("1.5", "bad"), 1:5, "x"))
+  expect_identical(out, c(1L, NA))
+  expect_identical(suppressWarnings(f(c(1.5, Inf), 1:5, "x")), c(1L, NA))
 })
 
 test_that("prediction_grid() evaluates a fractional value of an integer predictor (W10D-06-F1)", {

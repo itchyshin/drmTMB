@@ -319,8 +319,10 @@ prediction_grid_cast_values <- function(values, template, term) {
   if (is.integer(template)) {
     # Keep whole-number requests integer, but never truncate a fractional
     # value such as 1.5 to 1 (W10D-06-F1).
+    # Only all-finite numeric requests take this path, so invalid entries
+    # keep the existing integer coercion (NA plus warning).
     num <- suppressWarnings(as.numeric(values))
-    if (any(is.finite(num) & num != trunc(num))) {
+    if (length(num) && all(is.finite(num)) && any(num != trunc(num))) {
       return(num)
     }
     return(as.integer(values))
