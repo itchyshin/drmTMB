@@ -127,6 +127,10 @@ sd(group) ~ x = modelled group-level random-effect scale
 - Gaussian tests check that constant weights double the log-likelihood,
   integer weights match row duplication, zero weights match row dropping, and
   malformed weights error clearly.
+- Univariate Gaussian Pearson residuals are `(y - mu) * sqrt(w) / sigma`.
+  `stats::residuals.glm(..., type = "pearson")` is `(y - mu) * sqrt(w)` and
+  leaves the dispersion out, so multiply the drmTMB residual by `sigma(fit)`
+  to compare the two on the same rows. Unit weights keep `(y - mu) / sigma`.
 - Bivariate Gaussian tests check that constant complete-row weights double the
   log-likelihood and keep parameter estimates stable.
 - Full dense `meta_V(V = V)` covariance cannot yet be combined with

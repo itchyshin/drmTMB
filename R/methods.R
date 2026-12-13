@@ -3997,12 +3997,18 @@ rtweedie_compound <- function(n, mu, phi, power) {
 #' `drmTMB` fit.
 #'
 #' For univariate Gaussian models, response residuals are `y - mu`. Pearson
-#' residuals divide by the fitted observation standard deviation. Student-t
-#' Pearson residuals use the fitted Student-t scale; this is not the marginal
-#' residual standard deviation when `nu > 2`. Skew-normal Pearson residuals use
-#' the public response-standard-deviation parameter. If a dense known sampling
-#' covariance was used, Pearson residuals are whitened by the fitted total
-#' observation covariance.
+#' residuals are `(y - mu) * sqrt(w) / sigma`, where `w` is the likelihood
+#' weight from `weights =` and `sigma` is the fitted observation standard
+#' deviation (`sigma()` when no known sampling variance is present). Omitting
+#' `weights` uses `w = 1`. A Gaussian [stats::glm()] Pearson residual is
+#' `(y - mu) * sqrt(w)` and does not divide by the dispersion, so
+#' `residuals(fit, type = "pearson") * sigma(fit)` matches
+#' `stats::residuals(glm_fit, type = "pearson")` on the same rows and weights.
+#' Student-t Pearson residuals use the fitted Student-t scale; this is not the
+#' marginal residual standard deviation when `nu > 2`. Skew-normal Pearson
+#' residuals use the public response-standard-deviation parameter. If a dense
+#' known sampling covariance was used, Pearson residuals are whitened by the
+#' fitted total observation covariance.
 #'
 #' For lognormal models, response residuals are `y - fitted_mean`. Pearson
 #' residuals are computed on the log-response scale as `(log(y) - mu) / sigma`.
@@ -4344,10 +4350,13 @@ residuals.drmTMB <- function(
         ))
       ))
     }
-    return(drm_mask_missing_response_values(
-      object,
-      response / observation_sigma(object)
-    ))
+    pearson <- response / observation_sigma(object)
+    if (identical(object$model$model_type, "gaussian")) {
+      # Likelihood weights are row multipliers. glm Pearson residuals use the
+      # same sqrt(w) factor and leave the Gaussian dispersion out (#1877).
+      pearson <- pearson * sqrt(object$model$weights)
+    }
+    return(drm_mask_missing_response_values(object, pearson))
   }
 
   response <- cbind(

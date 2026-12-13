@@ -1,5 +1,11 @@
 # drmTMB 0.9.0
 
+* Gaussian Pearson residuals now use `(y - mu) * sqrt(w) / sigma`, where `w`
+  is the likelihood weight. `stats::glm()` leaves the Gaussian dispersion out
+  of `type = "pearson"`, so `residuals(fit, type = "pearson") * sigma(fit)`
+  matches `stats::residuals.glm(..., type = "pearson")` on the same rows and
+  weights. Unit weights and response residuals are unchanged (#1877).
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).

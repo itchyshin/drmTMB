@@ -269,6 +269,90 @@ test_that("Gaussian likelihood weights are row log-likelihood multipliers", {
   )
 })
 
+test_that("Gaussian Pearson residuals include frequency weights like glm", {
+  set.seed(1)
+  d <- data.frame(
+    y = stats::rnorm(30),
+    x = stats::rnorm(30),
+    w = sample(1:4, 30, TRUE)
+  )
+  ctrl <- drm_control(se = FALSE, parallel = "none")
+  fit <- drmTMB(
+    bf(y ~ x, sigma ~ 1),
+    data = d,
+    family = gaussian(),
+    weights = d$w,
+    control = ctrl
+  )
+  g <- stats::glm(y ~ x, data = d, weights = d$w)
+
+  expect_lt(
+    max(abs(
+      residuals(fit, type = "response") - residuals(g, type = "response")
+    )),
+    1e-8
+  )
+  # glm leaves the Gaussian dispersion out of the Pearson residual.
+  expect_equal(
+    as.numeric(residuals(fit, type = "pearson") * sigma(fit)),
+    as.numeric(stats::residuals(g, type = "pearson")),
+    tolerance = 1e-6
+  )
+
+  d$w <- 2
+  fit2 <- drmTMB(
+    bf(y ~ x, sigma ~ 1),
+    data = d,
+    family = gaussian(),
+    weights = d$w,
+    control = ctrl
+  )
+  g2 <- stats::glm(y ~ x, data = d, weights = d$w)
+  sig2 <- as.numeric(sigma(fit2))[[1L]]
+  ratio <- as.numeric(
+    residuals(fit2, type = "pearson") / stats::residuals(g2, type = "pearson")
+  )
+  expect_equal(ratio, rep(1 / sig2, nrow(d)), tolerance = 1e-6)
+  expect_equal(
+    as.numeric(residuals(fit2, type = "pearson") * sig2),
+    as.numeric(stats::residuals(g2, type = "pearson")),
+    tolerance = 1e-6
+  )
+
+  d$w <- sample(0:3, nrow(d), TRUE)
+  d$w[[1L]] <- 1
+  fit0 <- drmTMB(
+    bf(y ~ x, sigma ~ 1),
+    data = d,
+    family = gaussian(),
+    weights = d$w,
+    control = ctrl
+  )
+  g0 <- stats::glm(y ~ x, data = d, weights = d$w)
+  expect_equal(
+    as.numeric(residuals(fit0, type = "pearson") * sigma(fit0)),
+    as.numeric(stats::residuals(g0, type = "pearson")),
+    tolerance = 1e-6
+  )
+  expect_equal(
+    as.numeric(residuals(fit0, type = "pearson")[d$w == 0]),
+    rep(0, sum(d$w == 0)),
+    tolerance = 1e-12
+  )
+
+  fit1 <- drmTMB(
+    bf(y ~ x, sigma ~ 1),
+    data = d,
+    family = gaussian(),
+    control = ctrl
+  )
+  expect_equal(
+    as.numeric(residuals(fit1, type = "pearson")),
+    as.numeric((fit1$model$y - predict(fit1, dpar = "mu")) / sigma(fit1)),
+    tolerance = 1e-12
+  )
+})
+
 test_that("Gaussian likelihood weights match row duplication and zero-row dropping", {
   dat <- new_gaussian_ls_data(80)
   w <- rep(c(0, 1, 2, 3), length.out = nrow(dat))
