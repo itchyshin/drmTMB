@@ -149,3 +149,25 @@ test_that("unbounded-scale screen covers the continuous sibling families", {
     c("gaussian", "lognormal", "student", "skew_normal", "gamma")
   )
 })
+
+test_that("separation screen keeps rows whose squared norm would overflow", {
+  # Intercept plus a predictor with one huge value. Squaring 1e160 overflowed
+  # the row norm to Inf, which zeroed that constraint and dropped it, so the
+  # remaining two rows looked separable although the data overlap.
+  X <- cbind(1, c(-1, 1, 1e160))
+  y <- c(0, 1, 0)
+  cons <- drmTMB:::drm_sep_constraints(X, y, 1 - y)
+  expect_identical(nrow(cons$A), 3L)
+  expect_true(all(is.finite(cons$A)))
+  expect_equal(sqrt(rowSums(cons$A^2)), rep(1, 3L), tolerance = 1e-12)
+
+  d <- drmTMB:::drm_detect_separation(X, y, 1 - y)
+  expect_false(d$separated)
+  expect_true(d$conclusive)
+
+  # Genuine separation with an overflow-sized row is still detected.
+  Xs <- cbind(1, c(-1, -2, 1e160))
+  ys <- c(0, 0, 1)
+  ds <- drmTMB:::drm_detect_separation(Xs, ys, 1 - ys)
+  expect_true(ds$separated)
+})
