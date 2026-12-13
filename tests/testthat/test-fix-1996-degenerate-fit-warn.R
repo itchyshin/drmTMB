@@ -27,7 +27,7 @@ test_that("converged Gaussian fit does not emit degenerate status warning (#1996
 # cli 3.6 formats bullets before the condition is built, so `cnd$body` is
 # NULL and the message is one string. An `i` name is the info-bullet prefix.
 degenerate_status_bullets <- function(cnd) {
-  lines <- strsplit(rlang::cnd_message(cnd), "\n", fixed = TRUE)[[1L]]
+  lines <- strsplit(conditionMessage(cnd), "\n", fixed = TRUE)[[1L]]
   lines <- lines[nzchar(lines)]
   info <- paste0(cli::symbol$info, " ")
   named_i <- startsWith(lines, info)
