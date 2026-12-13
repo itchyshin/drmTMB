@@ -1,5 +1,12 @@
 # drmTMB 0.9.0
 
+* Pearson residuals and `simulate()` return `NA` on a row whose likelihood
+  weight is 0. The row stays in the model frame, `nobs()` still counts it,
+  and response residuals stay the ordinary response residual, including
+  `y - fitted` for a Gaussian model. Positive weights still multiply the
+  log-likelihood and do not rescale Pearson residuals or simulated draws
+  (#1988).
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).

@@ -150,6 +150,11 @@ For a fit made with \code{missing = miss_control(response = "include")},
 \code{simulate()} returns \code{NA} at masked rows for every family, matching
 \code{residuals()}, so posterior-predictive tools such as
 \code{DHARMa::createDHARMa()} see draws only where a response was observed.
+
+A row with likelihood weight 0 stays in the model frame and contributes
+nothing to the likelihood. \code{simulate()} returns \code{NA} on that row in every
+draw. Positive weights multiply the log-likelihood and do not rescale the
+draw.
 }
 \examples{
 dat <- data.frame(y = c(0.2, 0.5, 1.1, 1.4), x = c(-1, 0, 1, 2))
