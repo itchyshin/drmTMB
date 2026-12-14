@@ -1,5 +1,11 @@
 # drmTMB 0.9.0
 
+* Fixed-effect `confint(method = "profile")` and
+  `confint(method = "bootstrap")` on `engine = "julia"` reuse the Julia fit
+  for later intervals on that same model in the session. The first interval
+  still fits once; the next coefficient skips that seed fit. The interval
+  method and the numbers are unchanged (#1148).
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
