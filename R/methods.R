@@ -917,7 +917,12 @@ rho12.drmTMB <- function(
 #'
 #' @return A data frame with one row per fitted correlation pair or pair
 #'   summary. Predictor-dependent `rho12` is summarized by its mean, minimum,
-#'   and maximum over the fitted rows. Rows include `conf.status` and
+#'   and maximum over the fitted rows. `modelled` records the model structure
+#'   (more than one correlation coefficient) and `constant` records the fitted
+#'   values: `TRUE` when `max - min` is at most `1e-8`, the same absolute
+#'   tolerance as DRModels.jl's `corpairs_data()`. A modelled correlation with
+#'   almost equal fitted values is `modelled = TRUE` and `constant = TRUE`.
+#'   Rows include `conf.status` and
 #'   `interval_source` so point-only and interval-aware pair tables use the same
 #'   provenance vocabulary as prediction tables.
 #'
@@ -1252,6 +1257,7 @@ empty_corpairs <- function() {
     link_min = numeric(),
     link_max = numeric(),
     modelled = logical(),
+    constant = logical(),
     conf.status = character(),
     interval_source = character(),
     stringsAsFactors = FALSE
@@ -2139,7 +2145,8 @@ new_corpair_row <- function(
   link_estimate,
   link_min,
   link_max,
-  modelled
+  modelled,
+  constant = is.finite(min) & is.finite(max) & (max - min) <= corpairs_constant_tol
 ) {
   data.frame(
     level = level,
@@ -2161,9 +2168,15 @@ new_corpair_row <- function(
     link_min = link_min,
     link_max = link_max,
     modelled = modelled,
+    constant = constant,
     stringsAsFactors = FALSE
   )
 }
+
+# Shared absolute tolerance on max - min below which a fitted correlation vector
+# counts as constant (decision D5, W16D-06-F1). DRModels.jl uses the same value
+# (CORPAIRS_CONSTANT_TOL) in corpairs_data().
+corpairs_constant_tol <- 1e-8
 
 parse_random_correlation_label <- function(label) {
   if (!startsWith(label, "cor(") || !endsWith(label, ")")) {
