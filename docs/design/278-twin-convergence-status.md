@@ -58,6 +58,24 @@ before any Hessian step, so a boundary fit never reads `"degenerate"`.
 
 Earlier draft (18 Nov 2026) used an uncalibrated relative gradient with cut 1e-3; replaced by the Newton step in SE units, which is unit-free by construction.
 
+## SD-prior optimiser gate
+
+For the next reviewer of an SD-prior fit's optimiser code.
+`drm_sd_prior_check_score()` runs after the optimiser reports success and
+before the status table above. It rejects the fit when
+`drm_convergence_relative_gradient(gradient, par, objective)` is above
+`1e-4` (`drm_twin_relative_gradient_tolerance`):
+
+`max_i(|g_i| * max(1, |theta_i|)) / max(1, |objective|)`.
+
+That cut matches DRModels.jl `_TWIN_RELATIVE_GRADIENT_TOLERANCE` (D4, 17
+Dec 2026). At `max|g| = 1e-5`, `|theta_i| <= 1` and `|objective| = 100` the
+relative gradient is `1e-7`, so the optimiser code stays 0. The old absolute
+cutoff `max|g| > 1e-6` rejected that fit. A non-finite or empty gradient,
+and a non-finite or underflowed `exp(2 * eta)` on a targeted `log_sd_mu`,
+still set code 1. The status table still cuts the Newton step in SE units
+at `1e-3`.
+
 For an R prior fit, the gradient and covariance used for this check belong to
 the penalized objective. If either is unavailable, an interior fit is labeled
 `"degenerate"`; boundary classification takes precedence. The unpenalized

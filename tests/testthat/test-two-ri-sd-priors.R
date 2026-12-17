@@ -176,7 +176,10 @@ test_that("two SD priors transform under response-unit scaling", {
 })
 
 test_that("targeted SD floor and fixed-only two-intercept fits are checked", {
-  opt <- list(par = c(log_sd_mu = -400, log_sd_mu = -1), convergence = 0L, message = "relative convergence")
+  opt <- list(
+    par = c(log_sd_mu = -400, log_sd_mu = -1), objective = 1,
+    convergence = 0L, message = "relative convergence"
+  )
   expect_identical(drmTMB:::drm_sd_prior_check_score(opt, c(0, 0), 2L)$convergence, 0L)
   expect_false(identical(drmTMB:::drm_sd_prior_check_score(opt, c(0, 0), 1L)$convergence, 0L))
   skip_if_not_installed("jsonlite")

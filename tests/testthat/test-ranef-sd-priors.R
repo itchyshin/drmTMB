@@ -81,7 +81,10 @@ test_that("SD prior bridge weights are evaluated and validated in the data", {
 })
 
 test_that("a nonstationary or numerically underflowed SD is not successful", {
-  opt <- list(par = c(log_sd_mu = -30), convergence = 0L, message = "relative convergence")
+  opt <- list(
+    par = c(log_sd_mu = -30), objective = 1,
+    convergence = 0L, message = "relative convergence"
+  )
   checked <- drmTMB:::drm_sd_prior_check_score(opt, c(-1))
   expect_false(identical(as.integer(checked$convergence), 0L))
   expect_match(checked$message, "score")

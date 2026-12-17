@@ -1,5 +1,16 @@
 # drmTMB 0.9.0
 
+* A Gamma SD-prior fit that the optimiser reports as successful is now
+  judged by the scale-relative stationarity rule
+  `max_i(|g_i| * max(1, |theta_i|)) / max(1, |objective|) > 1e-4`,
+  the same cut as DRModels.jl. The previous absolute cutoff
+  `max|g| > 1e-6` rejected some of those fits. With `max|g| = 1e-5`,
+  `|theta_i| <= 1` and `|objective| = 100`, the relative gradient is
+  `1e-7` and the convergence code stays 0. A non-finite or empty score,
+  and a non-finite or underflowed `exp(2 * eta)` random-effect variance,
+  still set convergence code 1. `convergence_status()` is unchanged: it
+  still cuts the Newton step in standard-error units at 1e-3 (#2067).
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
