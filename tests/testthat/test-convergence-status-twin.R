@@ -56,6 +56,7 @@ test_that("twin inflated-SE and rank predicates match the documented constants",
   expect_identical(drmTMB:::drm_twin_re_sd_boundary, 1e-4)
   expect_identical(drmTMB:::drm_twin_rho12_boundary, 0.98)
   expect_identical(drmTMB:::drm_twin_sentinel_loglik, -1e15)
+  expect_identical(drmTMB:::drm_twin_relative_gradient_tolerance, 1e-4)
 
   expect_false(drmTMB:::drm_twin_inflated_se_is_true(c(0.1, 0.2, 0.15)))
   # SE >= 50 and >= 1000 x median of the sub-50 reference.
@@ -290,4 +291,89 @@ test_that("cars response scaled by 1e4 is not_converged when the gradient is lar
   expect_identical(convergence_status(fit), "not_converged")
   expect_false(is_converged(fit))
   expect_gt(convergence_info(fit)$max_gradient, 1e-3)
+})
+
+# D4 (17 Dec 2026): the SD-prior score gate uses the scale-relative rule.
+# The absolute max|g| > 1e-6 cutoff and that rule disagree in both directions.
+test_that("SD-prior score uses the scale-relative rule where it disagrees with absolute 1e-6", {
+  check <- drmTMB:::drm_sd_prior_check_score
+  relative <- drmTMB:::drm_convergence_relative_gradient
+  expect_identical(drmTMB:::drm_twin_relative_gradient_tolerance, 1e-4)
+
+  # max|g| = 1e-5, |theta_i| <= 1, |objective| = 100.
+  # Absolute 1e-6 rejects; relative gradient is 1e-7 and passes.
+  pass <- list(
+    par = c(beta_mu = 0.4, log_sd_mu = -0.2),
+    objective = 100,
+    convergence = 0L,
+    message = "relative convergence (4)"
+  )
+  g_pass <- c(1e-5, -1e-5)
+  expect_true(max(abs(g_pass)) > 1e-6)
+  expect_equal(relative(g_pass, pass$par, pass$objective), 1e-7)
+  expect_lte(relative(g_pass, pass$par, pass$objective), 1e-4)
+  passed <- check(pass, g_pass)
+  expect_identical(passed$convergence, 0L)
+  expect_identical(passed$message, pass$message)
+
+  # The cut is strict: relative gradient == 1e-4 stays successful.
+  edge <- list(
+    par = c(beta_mu = 0, log_sd_mu = 0),
+    objective = 1,
+    convergence = 0L,
+    message = "relative convergence (4)"
+  )
+  g_edge <- c(1e-4, 0)
+  expect_equal(relative(g_edge, edge$par, edge$objective), 1e-4)
+  expect_identical(check(edge, g_edge)$convergence, 0L)
+
+  # |theta| = 200 scales a 1e-6 component to relative gradient 2e-4.
+  # Absolute 1e-6 would accept this score; the shared rule rejects it.
+  scaled <- list(
+    par = c(beta_mu = 200, log_sd_mu = 0),
+    objective = 1,
+    convergence = 0L,
+    message = "relative convergence (4)"
+  )
+  g_scaled <- c(1e-6, 0)
+  expect_false(max(abs(g_scaled)) > 1e-6)
+  expect_equal(relative(g_scaled, scaled$par, scaled$objective), 2e-4)
+  expect_gt(relative(g_scaled, scaled$par, scaled$objective), 1e-4)
+  scaled_out <- check(scaled, g_scaled)
+  expect_identical(scaled_out$convergence, 1L)
+  expect_match(scaled_out$message, "score")
+
+  # A plainly non-stationary score also fails: relative gradient 2e-4.
+  g_far <- c(0.02, 0)
+  expect_equal(relative(g_far, pass$par, pass$objective), 2e-4)
+  far <- check(pass, g_far)
+  expect_identical(far$convergence, 1L)
+  expect_match(far$message, "score")
+
+  # Empty and non-finite scores, and a missing objective, still fail.
+  expect_match(check(pass, numeric())$message, "score")
+  expect_identical(check(pass, numeric())$convergence, 1L)
+  expect_match(check(pass, c(NA_real_, 0))$message, "score")
+  no_objective <- pass
+  no_objective$objective <- NULL
+  expect_identical(check(no_objective, c(0, 0))$convergence, 1L)
+
+  # Underflowed exp(2 * eta) still fails on the variance check, before the score.
+  under <- list(
+    par = c(log_sd_mu = -400),
+    objective = 100,
+    convergence = 0L,
+    message = "relative convergence (4)"
+  )
+  under_out <- check(under, 0)
+  expect_identical(under_out$convergence, 1L)
+  expect_match(under_out$message, "variance")
+
+  # An optimiser that already failed is left unchanged.
+  already <- pass
+  already$convergence <- 1L
+  already$message <- "false convergence (8)"
+  kept <- check(already, c(1, 1))
+  expect_identical(kept$convergence, 1L)
+  expect_identical(kept$message, "false convergence (8)")
 })
