@@ -4281,12 +4281,15 @@ drm_pin_tmb_object_to_optimum <- function(obj, opt, state = NULL) {
   invisible(TRUE)
 }
 
-# Compute the final outer gradient at `opt$par`, at fit time, so it is stored
-# on the fit rather than reconstructed lazily (and only when `obj` was kept)
-# inside `check_drm()`'s `check_fixed_gradient()` (`R/check.R`). Uses
-# `fixed_gradient_component_label()` (also `R/check.R`) for the worst-component
-# label, so a stored value and the live `check_drm()` row always agree -- one
-# label rule, not two copies that can drift apart.
+# Stationarity gate for an optimiser-successful SD-prior fit (D4, 17 Dec 2026).
+# The variance check is unchanged. The score check is the shared scale-relative
+# rule, not an absolute `max|g| > 1e-6` cutoff:
+#   max_i(|g_i| * max(1, |theta_i|)) / max(1, |objective|)
+#   > drm_twin_relative_gradient_tolerance (1e-4).
+# At max|g| = 1e-5, |theta_i| <= 1 and |objective| = 100 the relative gradient
+# is 1e-7, so the fit stays at code 0. A non-finite or empty gradient still
+# fails here. A non-finite or underflowed exp(2 * eta) still fails in the
+# variance check before this score test.
 drm_sd_prior_check_score <- function(opt, gradient, target_index = NULL) {
   eta <- unname(opt$par[which(names(opt$par) == "log_sd_mu")])
   if (!is.null(target_index)) eta <- eta[target_index]
@@ -4297,13 +4300,21 @@ drm_sd_prior_check_score <- function(opt, gradient, target_index = NULL) {
     return(opt)
   }
   if (identical(as.integer(opt$convergence), 0L) &&
-      (!length(gradient) || any(!is.finite(gradient)) || max(abs(gradient)) > 1e-6)) {
+      (!length(gradient) || any(!is.finite(gradient)) ||
+         drm_convergence_relative_gradient(gradient, opt$par, opt$objective) >
+           drm_twin_relative_gradient_tolerance)) {
     opt$convergence <- 1L
     opt$message <- "SD prior fit has a nonzero or nonfinite full score; convergence not established"
   }
   opt
 }
 
+# Compute the final outer gradient at `opt$par`, at fit time, so it is stored
+# on the fit rather than reconstructed lazily (and only when `obj` was kept)
+# inside `check_drm()`'s `check_fixed_gradient()` (`R/check.R`). Uses
+# `fixed_gradient_component_label()` (also `R/check.R`) for the worst-component
+# label, so a stored value and the live `check_drm()` row always agree -- one
+# label rule, not two copies that can drift apart.
 drm_fit_gradient <- function(obj, opt) {
   gradient <- tryCatch(
     as.numeric(obj$gr(opt$par)),

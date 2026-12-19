@@ -370,6 +370,14 @@ convergence_status.drmTMB <- function(object, ...) {
   drm_convergence_info(object)$convergence_status
 }
 
+# Scale-relative stationarity cut. Same value as DRModels.jl
+# `_TWIN_RELATIVE_GRADIENT_TOLERANCE`. `drm_sd_prior_check_score()` rejects
+# an optimiser-successful SD-prior fit when
+# `drm_convergence_relative_gradient()` is above this cut.
+# `convergence_status()` does not use it; that status cuts the Newton step
+# in SE units at `drm_newton_step_se_tol` (1e-3).
+drm_twin_relative_gradient_tolerance <- 1e-4
+
 drm_convergence_relative_gradient <- function(gradient, par, objective) {
   if (
     !is.numeric(gradient) || length(gradient) == 0L ||
