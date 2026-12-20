@@ -232,6 +232,48 @@ range is a separate diagnostic. Generic Julia profiles now report failed
 nuisance solves, but successful optimizer termination does not by itself prove
 a global optimum or a practical large-tree runtime.
 
+### Fitted means for a Gamma animal model
+
+Use a dataset with response `y`, predictor `x`, animal ID `id`,
+and group-level SD predictors `z0` and `z1`. Here `A` is a
+relationship matrix with rows and columns ordered by `ids`.
+The model assigns separate SD regressions to the animal
+intercept and slope.
+
+In R, supply matching row and column names on the matrix.
+
+```r
+dimnames(A) <- list(ids, ids)
+fit_r <- drmTMB(
+  bf(y ~ x + animal(1 + x | id, A = A), sigma ~ 1,
+     sd(id, level = "animal", dpar = "mu", coef = "(Intercept)") ~ z0,
+     sd(id, level = "animal", dpar = "mu", coef = "x") ~ z1),
+  family = Gamma(link = "log"), data = data, engine = "tmb"
+)
+```
+
+In Julia, pass the matrix and its labels to the fit.
+
+```julia
+fit_j = drm(
+    bf(@formula(y ~ x + animal(1 + x | id)), @formula(sigma ~ 1),
+       @formula(sd(id, animal, coef(intercept)) ~ z0),
+       @formula(sd(id, animal, coef(x)) ~ z1)),
+    Gamma(); data, A, ids, se=false,
+)
+```
+
+Compare the same prediction target across packages.
+
+| Target | Native drmTMB | Native DRModels.jl |
+| --- | --- | --- |
+| Conditional fitted means | `fitted(fit_r)` | Unavailable for this model |
+| Fitted means with animal effects set to zero | `predict(fit_r, data, type = "response")` | `fitted(fit_j; re = :zero)` |
+
+On the paired example with 512 observations, the zero-effect means
+agreed within `1.85e-9`. Julia's conditional call reports an error
+because this route does not retain the per-row animal contribution.
+
 ### Which interval routes can I use?
 
 For ordinary fixed-effect Gaussian location-scale models and ordinary binomial
