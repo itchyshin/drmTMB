@@ -358,12 +358,12 @@ Compare the same prediction target across packages.
 
 | Target | Native drmTMB | Native DRModels.jl |
 | --- | --- | --- |
-| Conditional fitted means | `fitted(fit_r)` | Unavailable for this model |
+| Conditional fitted means | `fitted(fit_r)` | `fitted(fit_j)` |
 | Fitted means with animal effects set to zero | `predict(fit_r, data, type = "response")` | `fitted(fit_j; re = :zero)` |
 
-On the paired example with 512 observations, the zero-effect means
-agreed within `1.85e-9`. Julia's conditional call reports an error
-because this route does not retain the per-row animal contribution.
+The conditional fitted means include the estimated animal effects.
+On the paired example with 512 observations, they agreed within
+`3.79e-8`. The zero-effect fitted means agreed within `1.85e-9`.
 
 ### Which interval routes can I use?
 
