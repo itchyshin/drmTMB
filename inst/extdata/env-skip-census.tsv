@@ -150,6 +150,7 @@ test-biv-lognormal-rho12-coverage-docs.R	build-premise	build	skips	1
 test-biv-lognormal-rho12-coverage-driver.R	build-premise	build	skips	1
 test-biv-lognormal-rho12-coverage-driver.R	suggests-package	environment	runs	1
 test-biv-lognormal.R	suggests-package	environment	runs	6
+test-biv-phylo-q2-whitened.R	suggests-package	environment	runs	1
 test-biv-student.R	suggests-package	environment	runs	4
 test-bootstrap-shards.R	cran-lane	environment	runs	5
 test-bootstrap-shards.R	os	environment	runs	5
