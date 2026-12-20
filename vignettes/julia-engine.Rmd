@@ -12,7 +12,7 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 library(drmTMB)
 ```
 
-For Julia calls, see the [DRModels.jl R and Julia guide](https://itchyshin.github.io/DRModels.jl/dev/rosetta/).
+For Julia calls, see the [DRModels.jl R and Julia guide](https://itchyshin.github.io/DRModels.jl/dev/rosetta).
 
 **DRModels.jl** is the optional Julia companion to the R package `drmTMB`.
 Here, an **engine** is the software that fits the model. You keep the R formula
