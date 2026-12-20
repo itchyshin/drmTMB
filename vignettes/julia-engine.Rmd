@@ -12,6 +12,8 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 library(drmTMB)
 ```
 
+For Julia calls, see the [DRModels.jl R and Julia guide](https://itchyshin.github.io/DRModels.jl/dev/rosetta/).
+
 **DRModels.jl** is the optional Julia companion to the R package `drmTMB`.
 Here, an **engine** is the software that fits the model. You keep the R formula
 and data interface and select `engine = "julia"` when fitting a supported
@@ -231,6 +233,57 @@ that failure. A profile that did not cross the threshold within the searched
 range is a separate diagnostic. Generic Julia profiles now report failed
 nuisance solves, but successful optimizer termination does not by itself prove
 a global optimum or a practical large-tree runtime.
+
+### Compare Poisson random-slope predictions
+
+Both models use a correlated random intercept and slope. Set Julia's
+`marginal = :Laplace` to match the R integration rule. Run the R block
+first to create the shared training and prediction data.
+
+```r
+library(drmTMB)
+
+set.seed(665031)
+groups <- 32L
+n_per_group <- 9L
+g <- rep(seq_len(groups),each=n_per_group)
+x <- rep(seq(-1.4,1.4,length.out=n_per_group),groups)
+b <- t(chol(matrix(c(.36,.06,.06,.16),2))) %*% matrix(rnorm(2*groups),2)
+y <- rpois(length(g),exp(.45+.3*x+b[1,g]+b[2,g]*x))
+dat <- data.frame(y, x, g = paste0("g", g))
+fit <- drmTMB(bf(y ~ x + (1 + x | g)), family = poisson(),
+              data = dat, engine = "tmb")
+newdata <- data.frame(x = c(-0.8, -0.1, 0.7, 1.1),
+                      g = c("g1", "g9", "new_a", "new_b"))
+write.csv(dat, "poisson-training.csv", row.names = FALSE)
+write.csv(newdata, "poisson-newdata.csv", row.names = FALSE)
+
+eta <- predict(fit, newdata, type = "link")
+mu <- predict(fit, newdata, type = "response")
+conditional <- fitted(fit)
+zero <- predict(fit, dat, type = "response")
+```
+
+```julia
+using DRModels, DelimitedFiles
+
+raw, _ = readdlm("poisson-training.csv", ','; header=true)
+rows, _ = readdlm("poisson-newdata.csv", ','; header=true)
+dat = (; y=Float64.(raw[:, 1]), x=Float64.(raw[:, 2]), g=String.(raw[:, 3]))
+newdata = (; x=Float64.(rows[:, 1]), g=String.(rows[:, 2]))
+fit = drm(bf(@formula(y ~ x + (1 + x | g))), Poisson();
+          data=dat, marginal=:Laplace)
+eta = predict(fit, newdata; type=:link)
+mu = predict(fit, newdata; type=:response)
+conditional = fitted(fit)
+zero = fitted(fit; re=:zero)
+```
+
+In both languages, `mu` equals `exp(eta)` with the random effects set
+to zero, including for groups observed in training. On the training
+rows, `conditional` includes the fitted group effects and `zero`
+sets them to zero. A mean averaged over the group-effect distribution
+is a separate prediction target.
 
 ### Fitted means for a Gamma animal model
 
