@@ -196,6 +196,7 @@ test_that("biv_lognormal scores the measured half of a partial response pair", {
     dlnorm(dat$y2[2L], mu2[2L], sigma2[2L], log = TRUE)
   expect_equal(nobs(fit), 79L)
   expect_equal(dim(fitted(fit)), c(80L, 2L))
+  expect_equal(residuals(fit), cbind(y1 = dat$y1, y2 = dat$y2) - fitted(fit))
   expect_equal(as.numeric(logLik(fit)), joint + marginal, tolerance = 1e-8)
   expect_error(
     drmTMB(bf(mu1 = y1 ~ x, mu2 = y2 ~ x, sigma1 = ~0 + x),

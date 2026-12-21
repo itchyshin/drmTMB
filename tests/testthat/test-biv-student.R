@@ -552,7 +552,7 @@ test_that("biv_student rejects deferred first-slice syntax and intervals", {
   expect_error(corpairs(fit, conf.int = TRUE), "not implemented")
   expect_error(summary(fit, conf.int = TRUE), "not implemented")
   expect_error(predict_parameters(fit, conf.int = TRUE), "not implemented")
-  expect_error(residuals(fit), "not implemented")
+  expect_equal(residuals(fit), cbind(y1 = dat$y1, y2 = dat$y2) - fitted(fit))
   expect_error(residuals(fit, type = "pearson"), "not implemented")
   expect_error(residuals(fit, type = "quantile"), "not implemented")
   expect_error(
@@ -584,6 +584,7 @@ test_that("biv_student scores the measured half of a partial response pair", {
     dt((dat$y2[2L] - mu2[2L]) / sigma2[2L], nu[2L], log = TRUE) - log(sigma2[2L])
   expect_equal(nobs(fit), 99L)
   expect_equal(dim(fitted(fit)), c(100L, 2L))
+  expect_equal(residuals(fit), cbind(y1 = dat$y1, y2 = dat$y2) - fitted(fit))
   expect_equal(as.numeric(logLik(fit)), joint + marginal, tolerance = 1e-8)
   dat$y2[!is.na(dat$y1)] <- NA_real_
   expect_error(
