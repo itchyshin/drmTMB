@@ -173,3 +173,43 @@ test_that("biv_lognormal rejects deferred syntax and invalid responses", {
   expect_error(drmTMB(bf(mu1 = y1 ~ x + (1 | id), mu2 = y2 ~ x), family = biv_lognormal(), data = dat), "fixed-effect")
   expect_error(drmTMB(bf(mu1 = y1 ~ x, mu2 = y2 ~ x, rho12 = ~ x), family = biv_lognormal(), data = dat), "intercept-only")
 })
+
+test_that("biv_lognormal scores the measured half of a partial response pair", {
+  set.seed(6301)
+  dat <- simulate_biv_lognormal_truth(
+    n = 80, beta1 = c(0.2, 0.3), beta2 = c(-0.1, -0.2),
+    sigma1 = 0.45, sigma2 = 0.8, rho12 = 0.35
+  )
+  dat$y1[c(2L, 7L)] <- NA_real_
+  dat$y2[c(5L, 7L)] <- NA_real_
+  formula <- bf(mu1 = y1 ~ x, mu2 = y2 ~ x, sigma1 = ~1, sigma2 = ~1, rho12 = ~1)
+  policy <- miss_control(response = "include")
+  fit <- drmTMB(formula, family = biv_lognormal(), data = dat, missing = policy)
+  mu1 <- predict(fit, dpar = "mu1")
+  mu2 <- predict(fit, dpar = "mu2")
+  sigma1 <- predict(fit, dpar = "sigma1")
+  sigma2 <- predict(fit, dpar = "sigma2")
+  paired <- complete.cases(dat[c("y1", "y2")])
+  joint <- lognormal_biv_oracle(dat$y1[paired], dat$y2[paired],
+    mu1[paired], mu2[paired], sigma1[paired], sigma2[paired], rho12(fit)[paired])
+  marginal <- dlnorm(dat$y1[5L], mu1[5L], sigma1[5L], log = TRUE) +
+    dlnorm(dat$y2[2L], mu2[2L], sigma2[2L], log = TRUE)
+  expect_equal(nobs(fit), 79L)
+  expect_equal(dim(fitted(fit)), c(80L, 2L))
+  expect_equal(as.numeric(logLik(fit)), joint + marginal, tolerance = 1e-8)
+  expect_error(
+    drmTMB(bf(mu1 = y1 ~ x, mu2 = y2 ~ x, sigma1 = ~0 + x),
+           family = biv_lognormal(), data = dat, missing = policy),
+    "intercept-only"
+  )
+  expect_error(
+    drmTMB(bf(mu1 = y1 ~ x, mu2 = y2 ~ x, rho12 = ~0 + x),
+           family = biv_lognormal(), data = dat, missing = policy),
+    "intercept-only"
+  )
+  dat$y2[!is.na(dat$y1)] <- NA_real_
+  expect_error(
+    drmTMB(formula, family = biv_lognormal(), data = dat, missing = policy),
+    "At least one complete response pair"
+  )
+})

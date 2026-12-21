@@ -43,6 +43,9 @@ biv_gaussian <- function() {
 #' `biv_lognormal()` defines an exact two-response lognormal distribution.
 #' Its `rho12` is the residual correlation on the log-response scale, not a
 #' raw-response correlation and not the frozen-margin association `eta`.
+#' Use `missing = miss_control(response = "include")`
+#' to retain one-sided observations in unweighted fixed-effect fits.
+#' Use complete predictor columns and at least one complete response pair.
 #' Fixed-effect `biv_lognormal()` models are admitted through
 #' `engine = "julia"`; see `vignette("julia-engine", package = "drmTMB")`.
 #'
@@ -78,8 +81,12 @@ biv_lognormal <- function() {
 #'
 #' The current model allows fixed effects in `mu1` and `mu2`, with
 #' intercept-only `sigma1`, `sigma2`, shared `nu`, and `rho12`. Random effects,
-#' parameter predictors outside the locations, missing response pairs, and
-#' interval inference are not supported. Fixed-effect `biv_student()` models
+#' parameter predictors outside the locations and
+#' interval inference are not supported.
+#' Use `missing = miss_control(response = "include")`
+#' to retain one-sided observations in unweighted fixed-effect fits.
+#' Use complete predictor columns and at least one complete response pair.
+#' Fixed-effect `biv_student()` models
 #' are admitted through `engine = "julia"`; see
 #' `vignette("julia-engine", package = "drmTMB")`.
 #'

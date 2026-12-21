@@ -33,7 +33,9 @@ A \code{drm_missing_control} object.
 default keeps the existing complete-case behaviour. In the current fitted
 slices, \code{response = "include"} is implemented for every current univariate
 fitted response route and for bivariate Gaussian partial-response rows
-without dense known covariance. It uses an observed-response mask: a missing
+without dense known covariance. Unweighted fixed-effect bivariate
+Lognormal and Student-t fits also support partial response pairs. An observed
+response mask ensures a missing
 response contributes no direct response likelihood. \code{predictor = "model"}
 supports one \code{mi()} missing predictor in the documented family-specific
 routes. A Gaussian response also supports two independent predictor models:

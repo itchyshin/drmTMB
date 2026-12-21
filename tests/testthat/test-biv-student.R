@@ -561,3 +561,34 @@ test_that("biv_student rejects deferred first-slice syntax and intervals", {
   )
   expect_equal(nrow(profile_targets(fit)), 0L)
 })
+
+test_that("biv_student scores the measured half of a partial response pair", {
+  set.seed(6301)
+  dat <- simulate_biv_student_truth(
+    n = 100, beta1 = c(0.2, 0.3), beta2 = c(-0.1, -0.2),
+    sigma1 = 0.45, sigma2 = 0.8, nu = 7, rho12 = 0.35
+  )
+  dat$y1[c(2L, 7L)] <- NA_real_
+  dat$y2[c(5L, 7L)] <- NA_real_
+  fit <- drmTMB(biv_student_test_formula(), family = biv_student(), data = dat,
+                missing = miss_control(response = "include"))
+  mu1 <- predict(fit, dpar = "mu1")
+  mu2 <- predict(fit, dpar = "mu2")
+  sigma1 <- predict(fit, dpar = "sigma1")
+  sigma2 <- predict(fit, dpar = "sigma2")
+  nu <- predict(fit, dpar = "nu")
+  paired <- complete.cases(dat[c("y1", "y2")])
+  joint <- biv_student_loglik_oracle(dat$y1[paired], dat$y2[paired],
+    mu1[paired], mu2[paired], sigma1[paired], sigma2[paired], nu[paired], rho12(fit)[paired])
+  marginal <- dt((dat$y1[5L] - mu1[5L]) / sigma1[5L], nu[5L], log = TRUE) - log(sigma1[5L]) +
+    dt((dat$y2[2L] - mu2[2L]) / sigma2[2L], nu[2L], log = TRUE) - log(sigma2[2L])
+  expect_equal(nobs(fit), 99L)
+  expect_equal(dim(fitted(fit)), c(100L, 2L))
+  expect_equal(as.numeric(logLik(fit)), joint + marginal, tolerance = 1e-8)
+  dat$y2[!is.na(dat$y1)] <- NA_real_
+  expect_error(
+    drmTMB(biv_student_test_formula(), family = biv_student(), data = dat,
+           missing = miss_control(response = "include")),
+    "At least one complete response pair"
+  )
+})
