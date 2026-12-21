@@ -544,6 +544,15 @@ for the unweighted fixed-effect examples.
 See the [Julia companion guide](https://itchyshin.github.io/DRModels.jl/dev/rosetta.html)
 for native Julia missing-response behavior.
 
+With a compatible DRModels.jl backend, drmTMB's `engine = "julia"`
+can retain one-sided observations in unweighted fixed-effect
+bivariate Lognormal and Student-t models. Set
+`missing = miss_control(response = "include")` and supply the original
+data. The fitted model reports the number of rows with at least one measured
+response on this Julia-backed route. Older Julia backends may require
+complete pairs for Lognormal. Use the complete-pair filter when
+comparing with the native TMB engine.
+
 The `zi` and `hu` dpars are formula terms rather than separate families.
 Write zero inflation as `bf(y ~ x, zi ~ x)` with `poisson()` or `nbinom2()`.
 Write the hurdle negative-binomial model as

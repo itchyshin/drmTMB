@@ -765,7 +765,7 @@ drmTMB_julia_bridge <- function(
   if (!drm_julia_missing_supported(missing_control, family_type)) {
     cli::cli_abort(c(
       "{.code engine = \"julia\"} does not support this {.arg missing} route yet.",
-      i = "Supported: {.code response = \"drop\"}, or {.code response = \"include\"} for Gaussian (observed-data fit, tree kept whole). Use {.code engine = \"tmb\"} for other missing-data models."
+      i = "Supported: {.code response = \"drop\"}, or {.code response = \"include\"} for the supported Gaussian, bivariate Lognormal and bivariate Student-t routes."
     ))
   }
   control_overrides <- drm_julia_translate_control(control)
@@ -903,6 +903,41 @@ drmTMB_julia_bridge <- function(
       conditional_components, data
     )
   }
+  measured <- NULL
+  if (identical(missing_control$response, "include") &&
+      family_type %in% c("biv_lognormal", "biv_student")) {
+    response_columns <- vapply(
+      Filter(function(entry) entry$dpar %in% c("mu1", "mu2"), formula$entries),
+      function(entry) entry$response,
+      character(1L)
+    )
+    if (length(response_columns) != 2L || anyDuplicated(response_columns)) {
+      cli::cli_abort("Partial bivariate responses require two distinct response columns.")
+    }
+    predictors <- unique(unlist(lapply(formula$entries, function(entry) all.vars(entry$rhs))))
+    predictor_columns <- intersect(predictors, names(data))
+    if (anyNA(data[, predictor_columns, drop = FALSE])) {
+      cli::cli_abort("Partial bivariate responses require complete predictor columns.")
+    }
+    present <- rowSums(!is.na(data[, response_columns, drop = FALSE]))
+    measured <- sum(present > 0L)
+    if (identical(family_type, "biv_lognormal") && any(present < 2L)) {
+      drm_julia_setup()
+      supports_partial_pairs <- JuliaCall::julia_eval(
+        paste0(
+          "isdefined(drmTMB_backend, :_BRIDGE_BIVARIATE_LOGNORMAL_PARTIAL_PAIRS_V1) && ",
+          "drmTMB_backend._BRIDGE_BIVARIATE_LOGNORMAL_PARTIAL_PAIRS_V1 === true"
+        )
+      )
+      if (!isTRUE(supports_partial_pairs)) {
+        cli::cli_abort(c(
+          "The Julia backend does not support Lognormal partial response pairs.",
+          i = "Use a compatible DRModels.jl build or filter to complete pairs."
+        ))
+      }
+    }
+  }
+
   result <- if (is.null(conditional_components)) {
     drm_julia_call_bridge(
       formula = bridge_payload$formula,
@@ -919,6 +954,15 @@ drmTMB_julia_bridge <- function(
       tree = bridge_payload$tree,
       options = bridge_payload$options
     )
+  }
+  if (!is.null(measured)) {
+    returned <- as.numeric(result[["nobs"]])
+    if (length(returned) != 1L || !is.finite(returned) || returned != measured) {
+      cli::cli_abort(c(
+        "The Julia backend did not retain the expected bivariate response rows.",
+        i = "Use a DRModels.jl build that supports partial response pairs for this family."
+      ))
+    }
   }
   result <- drm_julia_restore_row_order(result, bridge_payload$row_order)
   if (identical(prior_version, "v5")) {
@@ -1969,19 +2013,16 @@ drm_julia_validate_algorithm <- function(value) {
   value
 }
 
-# Missing-data routes the Julia engine supports. `response = "drop"` is always
-# allowed. `response = "include"` is allowed for Gaussian responses: DRM.jl fits
-# the OBSERVED responses while keeping the full tree / design, i.e. the Gaussian
-# observed-data likelihood (the missing rows leave the likelihood but their
-# phylogenetic positions still inform the covariance). This mirrors native TMB's
-# Gaussian-only `response = "include"` scope. `predictor` must be "fail".
+# The Julia bridge requires observed predictors. All families allow complete
+# pairs through the drop policy. Gaussian routes and the unweighted fixed-effect
+# bivariate Lognormal and Student-t routes also allow measured partial responses.
 drm_julia_missing_supported <- function(missing_control, family_type) {
   identical(missing_control$predictor, "fail") &&
     (identical(missing_control$response, "drop") ||
       (identical(missing_control$response, "include") &&
         # response="include" works for univariate Gaussian AND the bivariate q=4
         # phylo engine (per-cell observed mask threaded through the exact gradient).
-        family_type %in% c("gaussian", "biv_gaussian")))
+        family_type %in% c("gaussian", "biv_gaussian", "biv_lognormal", "biv_student")))
 }
 
 # Bridge-local family classifier. drmTMB's native `drm_family_type()` is the
