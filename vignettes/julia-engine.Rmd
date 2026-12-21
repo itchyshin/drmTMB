@@ -96,6 +96,13 @@ are on the log standard-deviation scale: exponentiating a coefficient gives a
 multiplicative change in residual standard deviation, not residual variance.
 Compare the same estimator and requested outputs when checking the two fits.
 
+For the Gaussian model above, use `fixef(fit_r, dpar = "sigma")` to
+read the residual standard-deviation coefficients as a named vector.
+The corresponding R and Julia fits in the [Julia Rosetta guide](https://itchyshin.github.io/DRModels.jl/dev/rosetta.html#the-fit-call)
+are both called `fit`. In Julia, `fixef(fit, :sigma)` returns a named
+tuple with `names` and `estimate`. Both fits report these coefficients
+on the log residual standard-deviation scale.
+
 ## Model variation between groups
 
 In a location-scale-scale model, predictors can enter the mean, residual
