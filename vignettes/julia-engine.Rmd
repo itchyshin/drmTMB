@@ -531,6 +531,16 @@ an interval.
 For a comparison between native engines, use complete response pairs
 with bivariate Student-t or Lognormal. drmTMB's native TMB route
 requires both responses on each fitted row for these families.
+Select the shared rows before fitting. Keep the original response columns
+and predictors in the filtered data.
+
+```{r bivariate-complete-pairs, eval=FALSE}
+complete_data <- data[complete.cases(data[c("y1", "y2")]), , drop = FALSE]
+```
+
+Use `complete_data` with the bivariate formula. The same filtering
+in Julia makes the likelihood and named parameter blocks comparable
+for the unweighted fixed-effect examples.
 See the [Julia companion guide](https://itchyshin.github.io/DRModels.jl/dev/rosetta.html)
 for native Julia missing-response behavior.
 
