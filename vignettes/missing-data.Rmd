@@ -286,6 +286,11 @@ known. Their residuals are `NA` because no response was observed.
 
 ## Partial bivariate response pairs
 
+Native bivariate Lognormal and Student-t fits require complete
+response pairs. To compare those fits with Julia, first select the
+same complete pairs in both languages. The
+[R and Julia guide](julia-engine.html) shows the filter.
+
 For bivariate Gaussian models, one response can be observed while the other is
 missing. A complete pair contributes the bivariate Gaussian density with
 `rho12`. A row with only `y1` observed contributes the marginal Gaussian density
