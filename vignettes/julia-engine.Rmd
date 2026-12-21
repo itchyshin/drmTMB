@@ -528,6 +528,12 @@ an interval.
 | `biv_student()` or `biv_lognormal()` | fixed effects only (bivariate residual route) |
 | Any other family | not currently available through the Julia engine |
 
+For a comparison between native engines, use complete response pairs
+with bivariate Student-t or Lognormal. drmTMB's native TMB route
+requires both responses on each fitted row for these families.
+See the [Julia companion guide](https://itchyshin.github.io/DRModels.jl/dev/rosetta.html)
+for native Julia missing-response behavior.
+
 The `zi` and `hu` dpars are formula terms rather than separate families.
 Write zero inflation as `bf(y ~ x, zi ~ x)` with `poisson()` or `nbinom2()`.
 Write the hurdle negative-binomial model as

@@ -1,0 +1,1 @@
+| 2026-12-21 | Bivariate missing-response companion guide | Local pkgdown Julia engine article plus HTML readback | The article explains complete response pairs for the native Lognormal and Student-t routes. The combined guide retained its coefficient example and Julia link. | Codex |
