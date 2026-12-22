@@ -704,7 +704,8 @@ drm_mask_missing_response_values <- function(object, value) {
       "i" = "Masking is required so the internal missing-response sentinel is never reported as data."
     ))
   }
-  value[!observed_y] <- NA_real_
+  # Plain NA keeps integer draws integer, also when no response is missing.
+  value[!observed_y] <- NA
   value
 }
 
@@ -727,8 +728,8 @@ drm_mask_biv_missing_response_values <- function(object, value) {
       "i" = "Masking is required so the internal missing-response sentinel is never reported as data."
     ))
   }
-  value[!as.logical(missing_data$observed_y1), 1L] <- NA_real_
-  value[!as.logical(missing_data$observed_y2), 2L] <- NA_real_
+  value[!as.logical(missing_data$observed_y1), 1L] <- NA
+  value[!as.logical(missing_data$observed_y2), 2L] <- NA
   value
 }
 

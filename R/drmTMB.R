@@ -10704,19 +10704,16 @@ drm_build_poisson_spec <- function(
 
   unsupported <- setdiff(dpars[!is_sd_dpar], c("mu", "zi"))
   if (length(unsupported) > 0L) {
-    msgs <- c(
-      "Poisson models only support {.code mu} and optional {.code zi}.",
-      "x" = "Unsupported parameter{?s}: {.val {unsupported}}."
-    )
-    if ("hu" %in% unsupported) {
-      msgs <- c(
-        msgs,
-        "i" = "Hurdle {.code hu} is not implemented for {.code poisson()} (twin parity: DRModels.jl may accept {.code hu}); use {.fn truncated_nbinom2} with {.code hu ~ ...} for hurdle count models."
-      )
+    hint <- if ("hu" %in% unsupported) {
+      "Hurdle {.code hu} is not implemented for {.code poisson()} (twin parity: DRModels.jl may accept {.code hu}); use {.fn truncated_nbinom2} with {.code hu ~ ...} for hurdle count models."
     } else {
-      msgs <- c(msgs, "i" = drm_unsupported_dpar_hint())
+      drm_unsupported_dpar_hint()
     }
-    cli::cli_abort(msgs)
+    cli::cli_abort(c(
+      "Poisson models only support {.code mu} and optional {.code zi}.",
+      "x" = "Unsupported parameter{?s}: {.val {unsupported}}.",
+      "i" = hint
+    ))
   }
   sd_mu_entries <- entries[is_sd_mu_dpar]
   sd_phylo_entries <- entries[is_sd_phylo_dpar]
