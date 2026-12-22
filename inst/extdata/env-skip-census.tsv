@@ -167,6 +167,7 @@ test-comparators-external-oracle.R	build-premise	build	skips	3
 test-comparators-external-oracle.R	suggests-package	environment	runs	7
 test-comparators-phase19.R	suggests-package	environment	runs	12
 test-comparators.R	suggests-package	environment	runs	18
+test-confint-dpar-shorthand.R	cran-lane	environment	runs	1
 test-control.R	cran-lane	environment	runs	4
 test-convergence-vignette-purl.R	build-premise	build	skips	1
 test-convergence-vignette-purl.R	suggests-package	environment	runs	1
@@ -185,6 +186,16 @@ test-count-structured-q2-more-providers-sd.R	cran-lane	environment	runs	11
 test-count-structured-q2-more-providers-sd.R	suggests-package	environment	runs	4
 test-count-structured-sd-missing-include.R	cran-lane	environment	runs	2
 test-count-structured-sd-missing-include.R	suggests-package	environment	runs	2
+test-cov-1125x10-mesh-guards.R	runtime-conditional	runtime	depends	4
+test-cov-1125x11-aghq-helpers.R	cran-lane	environment	runs	1
+test-cov-1125x13-adequacy-plot-helpers.R	suggests-package	environment	runs	2
+test-cov-1125x13-julia-bridge-formula.R	suggests-package	environment	runs	2
+test-cov-1125x4-provenance-sha256.R	external-tool	environment	runs	1
+test-cov-1125x6-adequacy-plot-helpers.R	suggests-package	environment	runs	1
+test-cov-1125x6-plot-surface-validators.R	runtime-conditional	runtime	depends	1
+test-cov-1125x7-postfit-corpairs-associate.R	runtime-conditional	runtime	depends	1
+test-cov-1125x7-postfit-emmeans.R	suggests-package	environment	runs	2
+test-cov-1125x8-julia-joint-methods.R	runtime-conditional	runtime	depends	1
 test-cran-lane-filter.R	cran-lane	environment	runs	1
 test-cran-lane-filter.R	engine-drm-jl	environment	skips	3
 test-cumulative-logit-disc.R	suggests-package	environment	runs	1
@@ -215,9 +226,11 @@ test-family-dpq-batchB.R	suggests-package	environment	runs	2
 test-family-dpq-batchC.R	suggests-package	environment	runs	2
 test-family-dpq-batchD.R	cran-lane	environment	runs	2
 test-family-dpq-batchD.R	suggests-package	environment	runs	3
+test-fix-1661-lrt-row-identity.R	suggests-package	environment	runs	1
 test-fix-1702-sha256-portable.R	external-tool	environment	runs	3
 test-fix-1702-sha256-portable.R	runtime-conditional	runtime	depends	3
 test-fix-1702-sha256-portable.R	suggests-package	environment	runs	2
+test-fix-1750-julia-xfam-gaussian-link.R	suggests-package	environment	runs	1
 test-fixed-priors-gaussian-ranef.R	engine-drm-jl	environment	skips	1
 test-formula-double-bar.R	cran-lane	environment	runs	2
 test-formula-grouping-guard.R	cran-lane	environment	runs	1
@@ -851,5 +864,6 @@ test-temporal-ou-profile-campaign-assessment.R	build-premise	build	skips	1
 test-tweedie-location-scale.R	suggests-package	environment	runs	1
 test-two-ri-sd-priors.R	env-var-optin	environment	skips	1
 test-two-ri-sd-priors.R	suggests-package	environment	runs	7
+test-update-drmTMB-1882.R	cran-lane	environment	runs	2
 test-xfam-bridge.R	engine-drm-jl	environment	skips	8
 test-xfam-bridge.R	suggests-package	environment	runs	14

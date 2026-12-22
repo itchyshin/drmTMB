@@ -1,0 +1,33 @@
+# Vector validators in R/meta-vcov.R (beyond bivariate construction).
+
+test_that("validate_meta_variance_vector() enforces named positive variances", {
+  expect_equal(
+    unname(drmTMB:::validate_meta_variance_vector(c(a = 1, b = 2), "v1")),
+  
+    c(1, 2)
+  )
+  expect_error(
+    drmTMB:::validate_meta_variance_vector(c("a", "b"), "v1"),
+    "numeric"
+  )
+  expect_error(
+    drmTMB:::validate_meta_variance_vector(c(a = -1), "v1"),
+    "non-negative"
+  )
+  expect_equal(unname(drmTMB:::validate_meta_variance_vector(c(a = 0), "v1")), 0)
+})
+
+test_that("validate_meta_pair_vector() matches variance length", {
+  expect_equal(
+    unname(drmTMB:::validate_meta_pair_vector(c(0.1, 0.2), "cor12", 2L)),
+    c(0.1, 0.2)
+  )
+  expect_equal(
+    unname(drmTMB:::validate_meta_pair_vector(c(0.1), "cor12", 2L)),
+    c(0.1, 0.1)
+  )
+  expect_error(
+    meta_vcov_bivariate(v1 = c(1, 1), v2 = c(1, 1), cor12 = c(1.1, 0)),
+    "-1"
+  )
+})

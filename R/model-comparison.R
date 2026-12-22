@@ -17,6 +17,10 @@
 # `drm_lrtest()` is deliberately NOT exported. `anova.drmTMB()` (R/methods.R)
 # calls it through `drm_anova_lrt()` below (#1240); `anova()` on an
 # `engine = "julia"` fit still refuses.
+#
+# `update.drmTMB()` replays the stored drmTMB() call; a new bf() replaces
+# `call$formula` directly (stats::update.default() cannot, because it routes
+# through update(formula(fit), formula.) and formula(<drmTMB>) is drm_formula).
 
 #' Corrected Akaike information criterion (AICc)
 #'
@@ -123,6 +127,60 @@ drm_aicc_from_loglik <- function(loglik, k, n, what = "object") {
   aic + 2 * k * (k + 1) / (n - k - 1)
 }
 
+# Response values that entered the likelihood, sorted so that row order, row
+# names and input class (tibbles renumber rows 1..n) do not matter. `model$y`
+# survives `keep_data = FALSE`. Unobserved responses kept by
+# `miss_control(response = "include")` are masked. Julia fits store no response
+# here and are not compared (#1661).
+drm_likelihood_response <- function(object) {
+  model <- object$model
+  mask <- function(y, observed) {
+    if (length(observed) == length(y)) {
+      y[!observed] <- NA
+    }
+    y
+  }
+  miss <- object$missing_data
+  if (!is.null(model$y1)) {
+    out <- data.frame(
+      y1 = mask(model$y1, miss$observed_y1),
+      y2 = mask(model$y2, miss$observed_y2)
+    )
+    out <- out[!is.na(out$y1) | !is.na(out$y2), , drop = FALSE]
+  } else if (!is.null(model$y)) {
+    out <- data.frame(y = mask(model$y, miss$observed_y))
+    out$trials <- model$trials
+    out <- out[!is.na(out$y), , drop = FALSE]
+  } else {
+    return(NULL)
+  }
+  out[do.call(order, unname(out)), , drop = FALSE]
+}
+
+# Different response values prove different observations. Equal values do not
+# prove the same rows (likely for binary or count responses); such a pair is
+# let through rather than refusing a valid comparison.
+drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
+  y_a <- drm_likelihood_response(a)
+  y_b <- drm_likelihood_response(b)
+  if (
+    is.null(y_a) ||
+      is.null(y_b) ||
+      !identical(names(y_a), names(y_b)) ||
+      isTRUE(all.equal(y_a, y_b, check.attributes = FALSE))
+  ) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(
+    c(
+      "{.fn {fn}}: the two fits do not use the same rows.",
+      "x" = "The response values that entered the two likelihoods differ.",
+      "i" = "A likelihood ratio needs one set of observations. Missing values must drop the same rows in both fits."
+    ),
+    class = "drmTMB_lrt_row_mismatch"
+  )
+}
+
 # Nested likelihood-ratio test for two ML fits on the same data.
 # DRM.jl comparison.jl:65-78:
 #   dof     = dof(full) - dof(reduced)          (must be > 0)
@@ -144,6 +202,8 @@ drm_lrtest <- function(reduced, full) {
       "{.fn lrtest}: the two fits use different numbers of observations ({n_reduced} vs {n_full}); a likelihood ratio needs the same data."
     )
   }
+  drm_abort_unless_same_likelihood_rows(reduced, full, "lrtest")
+  drm_lrtest_weights_guard(reduced, full)
   drm_lrtest_reml_guard(reduced, full)
   df <- as.numeric(attr(ll_full, "df")) - as.numeric(attr(ll_reduced, "df"))
   if (!isTRUE(df > 0)) {
@@ -172,6 +232,33 @@ drm_lrtest_mean_structure <- function(object) {
   coefs <- object$coefficients
   mu <- coefs[grepl("^mu", names(coefs))]
   unlist(lapply(names(mu), function(d) paste(d, names(mu[[d]]))), use.names = FALSE)
+}
+
+# Prior observation weights aligned for comparison: missing or all-one weights
+# are treated as a vector of ones (same effective likelihood as drm_weights_are_unit).
+drm_lrtest_prior_weights_vector <- function(object) {
+  w <- stats::weights(object)
+  n <- stats::nobs(object)
+  if (drm_weights_are_unit(w)) {
+    return(rep(1, n))
+  }
+  as.numeric(w)
+}
+
+# Likelihood ratios need the same row multipliers, not only the same nrow/nobs.
+drm_lrtest_weights_guard <- function(reduced, full, fn = "lrtest") {
+  w_reduced <- drm_lrtest_prior_weights_vector(reduced)
+  w_full <- drm_lrtest_prior_weights_vector(full)
+  if (identical(w_reduced, w_full)) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(
+    c(
+      "{.fn {fn}}: the two fits use different prior observation weights; a likelihood ratio needs the same weighted data.",
+      "i" = "Refit both models with the same {.arg weights}, or omit {.arg weights} on both."
+    ),
+    class = "drmTMB_lrtest_weights_error"
+  )
 }
 
 # DRM.jl `_reml_compare_guard` (comparison.jl:133-142): REML likelihoods are
@@ -523,4 +610,96 @@ BIC.drmTMB_julia <- function(object, ...) {
 #' @export
 weights.drmTMB_julia <- function(object, ...) {
   rep(1, stats::nobs(object))
+}
+
+drm_update_drmTMB_fit <- function(object, formula., extras, evaluate, envir) {
+  call <- stats::getCall(object)
+  if (is.null(call)) {
+    call <- object$call
+  }
+  if (is.null(call)) {
+    cli::cli_abort(
+      c(
+        "{.fn update} needs a fit that stores its original {.fn drmTMB} call.",
+        "i" = "This object has no {.code call} component."
+      )
+    )
+  }
+  if (!missing(formula.) && length(formula.)) {
+    if (!inherits(formula., "drm_formula")) {
+      cli::cli_abort(
+        c(
+          "{.fn update} on a {.cls drmTMB} fit expects a full {.fn bf} specification.",
+          "i" = paste0(
+            "Use {.code update(fit, bf(...))} or {.code update(fit, formula = bf(...))}; ",
+            "stats-style formula patches such as {.code . ~ . + x} are not supported."
+          )
+        )
+      )
+    }
+    call$formula <- formula.
+  }
+  if (length(extras)) {
+    existing <- !is.na(match(names(extras), names(call)))
+    for (a in names(extras)[existing]) {
+      call[[a]] <- extras[[a]]
+    }
+    if (any(!existing)) {
+      call <- as.call(c(as.list(call), extras[!existing]))
+    }
+  }
+  if (evaluate) {
+    eval(call, envir = envir)
+  } else {
+    call
+  }
+}
+
+#' Update and refit a `drmTMB` model
+#'
+#' Replays the stored [drmTMB()] call. A new [bf()] object replaces the
+#' formula; further named arguments (for example `data =`) override the
+#' original call. As in [stats::update.default()], the call is evaluated in the
+#' environment `update()` is called from, so the objects it names (such as the
+#' data) are looked up there.
+#'
+#' Stats-style formula patches such as `. ~ . + x` are not supported; pass a
+#' full `bf()` specification instead.
+#'
+#' @param object A fitted `drmTMB` model.
+#' @param formula. A new [bf()] object, or omit to refit the stored formula.
+#' @param ... Named arguments passed through to [drmTMB()].
+#' @param evaluate If `FALSE`, return the unevaluated call instead of refitting.
+#' @return A refitted `drmTMB` object, or an unevaluated call when
+#'   `evaluate = FALSE`.
+#' @export
+update.drmTMB <- function(object, formula., ..., evaluate = TRUE) {
+  # Capture ... here: forwarding `...` into drm_update_drmTMB_fit() would
+  # leave match.call() with ..1 placeholders instead of the named expressions.
+  mc <- match.call(expand.dots = FALSE)
+  extras <- as.list(mc$...)
+  drm_update_drmTMB_fit(
+    object, formula., extras = extras, evaluate = evaluate,
+    envir = parent.frame()
+  )
+}
+
+#' @describeIn update.drmTMB Refit an `engine = "julia"` fit. Formula changes are
+#'   not supported; replay the stored call or call [drmTMB()] again.
+#' @export
+update.drmTMB_julia <- function(object, formula., ..., evaluate = TRUE) {
+  if (!missing(formula.) && length(formula.)) {
+    cli::cli_abort(
+      c(
+        "{.fn update} with a new {.fn bf} formula is not implemented for {.cls drmTMB_julia} fits.",
+        "i" = "Call {.fn drmTMB} again with {.code engine = \"julia\"}, or refit on {.code engine = \"tmb\"}."
+      )
+    )
+  }
+  mc <- match.call(expand.dots = FALSE)
+  extras <- as.list(mc$...)
+  drm_update_drmTMB_fit(
+    object, formula., extras = extras, evaluate = evaluate,
+    envir = parent.frame()
+  )
 }

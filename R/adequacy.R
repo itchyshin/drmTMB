@@ -86,16 +86,7 @@ drm_quantile_residuals <- function(object, seed = NULL, nsim = 1L, response = NU
   if (!is.null(seed) && (!is.numeric(seed) || length(seed) != 1L || is.na(seed))) {
     cli::cli_abort("{.arg seed} must be {.val NULL} or a single number.")
   }
-  if (
-    !is.numeric(nsim) ||
-      length(nsim) != 1L ||
-      is.na(nsim) ||
-      nsim < 1L ||
-      nsim != round(nsim)
-  ) {
-    cli::cli_abort("{.arg nsim} must be a single positive integer.")
-  }
-  nsim <- as.integer(nsim)
+  nsim <- drm_abort_unless_positive_finite_whole(nsim)
   response <- drm_validate_fitted_distribution_response(object, response)
 
   fd <- fitted_distribution(object, response = response)
@@ -258,6 +249,19 @@ drm_reset_adequacy_warning_state <- function() {
   invisible(NULL)
 }
 
+drm_warn_adequacy_nonfinite_quantile <- function(dropped, nsim_col, model_type) {
+  key <- paste0("nonfinite:", model_type)
+  if (exists(key, envir = drm_adequacy_warn_state, inherits = FALSE)) {
+    return(invisible(FALSE))
+  }
+  assign(key, TRUE, envir = drm_adequacy_warn_state)
+  cli::cli_warn(c(
+    "Some quantile residuals with u at 0 or 1 (non-finite on the normal scale) were dropped from the qq_plot/worm_plot order statistics.",
+    "i" = "{dropped} of {nsim_col} residual(s) omitted; those points mark the worst misfit locations and no longer appear in the plot."
+  ))
+  invisible(TRUE)
+}
+
 # ---- shared order-statistic table for worm_plot()/qq_plot() ---------------
 
 # One row per (realization, rank): sorted residual, its N(0,1) order-statistic
@@ -270,8 +274,17 @@ drm_quantile_residual_qq_data <- function(object, seed = NULL, nsim = 1L, respon
   if (is.null(dim(z))) {
     z <- matrix(z, ncol = 1L)
   }
+  # Missing responses kept under response = "include" are NA by design, so
+  # they are not reported as dropped misfit points.
+  response <- drm_validate_fitted_distribution_response(object, response)
+  observed <- !is.na(drm_quantile_residual_mask(object, numeric(nrow(z)), response))
   cols <- lapply(seq_len(ncol(z)), function(j) {
-    zz <- sort(z[is.finite(z[, j]), j])
+    finite <- is.finite(z[, j])
+    dropped <- sum(observed & !finite)
+    if (dropped > 0L) {
+      drm_warn_adequacy_nonfinite_quantile(dropped, sum(observed), object$model$model_type)
+    }
+    zz <- sort(z[finite, j])
     m <- length(zz)
     data.frame(
       sim = j,

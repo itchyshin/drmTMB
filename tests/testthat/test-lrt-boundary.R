@@ -382,3 +382,26 @@ test_that("lrt_boundary reaches engine = 'julia' fits and agrees with tmb and DR
     abs(lj$statistic - lt$statistic), abs(lj$statistic - native$statistic)
   ))
 })
+
+test_that("lrt_boundary() refuses mismatched prior weights (#1888)", {
+  set.seed(1888)
+  g <- factor(rep(seq_len(12), each = 8))
+  d <- data.frame(
+    y = stats::rnorm(12)[g] + stats::rnorm(96),
+    g = g,
+    w1 = rep(c(1, 2), 48)
+  )
+  d$w0 <- rep(1, 96)
+  fit <- function(formula, w) {
+    drmTMB(formula, family = stats::gaussian(), data = d, weights = w)
+  }
+  full <- fit(bf(y ~ 1 + (1 | g), sigma ~ 1), d$w1)
+  reduced <- fit(bf(y ~ 1, sigma ~ 1), d$w0)
+  reduced_ok <- fit(bf(y ~ 1, sigma ~ 1), d$w1)
+
+  expect_error(
+    lrt_boundary(full, reduced, q = 1),
+    class = "drmTMB_lrtest_weights_error"
+  )
+  expect_s3_class(lrt_boundary(full, reduced_ok, q = 1), "drm_lrt_boundary")
+})
