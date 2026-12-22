@@ -27,9 +27,10 @@
   cumulative logit, Poisson, NB2 and truncated NB2 models now stop before the
   optimizer when a fixed-effect design value for `mu`, `sigma`, `nu`, `zoi` or
   `coi` is not finite, for example an `Inf` predictor. The message names the
-  family, the distributional parameter and the column. The `zi` and `hu`
-  formulas are not checked yet. Rows with an `NA` predictor are still dropped
-  as before (#1729, #1730).
+  family, the distributional parameter and the column. A zero-one beta fit with
+  an infinite `mu` predictor on a row whose response is exactly 0 or 1 used to
+  return; it now stops too. The `zi` and `hu` formulas are not checked yet. Rows
+  with an `NA` predictor are still dropped as before (#1729, #1730).
 
 * With `multi_start > 1`, a start that converged is no longer replaced by one
   that did not converge but reports a lower objective. Among converged starts

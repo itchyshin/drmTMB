@@ -132,3 +132,35 @@ test_that("#1730: NA in a Gamma predictor stays dropped", {
   )
   expect_equal(nobs(fit), 23L)
 })
+
+test_that("#1730: Inf in a zoi or coi predictor aborts and names the column", {
+  set.seed(1730)
+  d <- data.frame(
+    y = c(0, 1, stats::plogis(stats::rnorm(22))),
+    z = stats::rnorm(24)
+  )
+  d$z[1] <- Inf
+  formulas <- list(
+    zoi = bf(y ~ 1, sigma ~ 1, zoi ~ z, coi ~ 1),
+    coi = bf(y ~ 1, sigma ~ 1, zoi ~ 1, coi ~ z)
+  )
+  for (dpar in names(formulas)) {
+    err <- expect_error(
+      drmTMB(
+        formulas[[dpar]],
+        family = zero_one_beta(),
+        data = d,
+        control = drm_control(se = FALSE)
+      ),
+      class = "rlang_error"
+    )
+    msg <- conditionMessage(err)
+    expect_match(
+      msg,
+      "Zero-one beta models require finite fixed-effect design values",
+      fixed = TRUE
+    )
+    expect_match(msg, "\\bz\\b")
+    expect_match(msg, sprintf("dpar = \"%s\"", dpar), fixed = TRUE)
+  }
+})
