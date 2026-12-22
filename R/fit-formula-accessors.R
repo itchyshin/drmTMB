@@ -20,19 +20,28 @@ drm_formula_primary_location_entry <- function(x) {
 #'
 #' Returns the primary location formula (`mu` or `mu1`) with the response on the
 #' left-hand side, suitable for [stats::model.frame()] and related helpers.
-#' [stats::as.formula()] is not an S3 generic: it calls [stats::formula()],
-#' which dispatches [formula.drm_formula()]. There is no `formula.drmTMB()`
-#' method; `formula()` on a fitted model is unchanged.
+#' Random-effect terms are kept as written, and the formula keeps the
+#' environment in which [bf()] was called. [stats::as.formula()] gives the same
+#' result. `formula()` on a fitted model still returns the whole `drm_formula`
+#' object.
 #'
 #' @param x A `drm_formula` object (not a fitted model).
 #' @param ... Not used. [stats::as.formula()] passes `env` here.
+#'
+#' @return A two-sided `formula`.
 #' @export
+#'
+#' @examples
+#' dat <- data.frame(y = c(1.2, 0.7, 2.1), x = 1:3)
+#' form <- bf(y ~ x, sigma ~ 1)
+#' formula(form)
+#' model.frame(formula(form), data = dat)
 formula.drm_formula <- function(x, ...) {
-  drm_entry_formula(drm_formula_primary_location_entry(x), response = TRUE)
-}
-
-#' @rdname formula.drm_formula
-#' @export
-as.formula.drm_formula <- function(x, ...) {
-  formula.drm_formula(x, ...)
+  out <- drm_entry_formula(
+    drm_formula_primary_location_entry(x),
+    response = TRUE
+  )
+  # Variables are looked up where the user called bf(), not in this method.
+  environment(out) <- drm_formula_env(x, parent.frame())
+  out
 }
