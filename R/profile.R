@@ -262,13 +262,16 @@
 #' `method = "wald"` flags a row with `conf.status = "wald_at_boundary"` and warns
 #' (class `drmTMB_wald_boundary_warning`), because a symmetric Wald interval
 #' is unreliable at a variance-component boundary. That warning
-#' recommends `method = "profile"`. Non-finite Wald limits are labelled
-#' `wald_nonfinite` with class `drmTMB_wald_nonfinite_warning`. For an ordinary `(1 | g)` SD this label is
+#' recommends `method = "profile"`. For an ordinary `(1 | g)` SD this label is
 #' not limited to an estimate at zero: it is also applied when the log-scale Wald
 #' standard error exceeds 1. At the default 95% level, this makes the ratio of
 #' the upper to lower Wald endpoint exceed about 50. This width does not
 #' establish coverage. Treat any such
 #' `wald_at_boundary` SD row as unreliable.
+#'
+#' A Wald row with a non-finite limit that carries no other flag is returned
+#' with `conf.status = "wald_nonfinite"` and a warning (class
+#' `drmTMB_wald_nonfinite_warning`). The limits themselves are not changed.
 #'
 #' `method = "profile"` sets `profile.boundary = TRUE` and warns (class
 #' `drmTMB_profile_boundary_warning`) when it returns a usable interval that

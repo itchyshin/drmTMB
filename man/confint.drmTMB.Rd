@@ -324,6 +324,10 @@ the upper to lower Wald endpoint exceed about 50. This width does not
 establish coverage. Treat any such
 \code{wald_at_boundary} SD row as unreliable.
 
+A Wald row with a non-finite limit that carries no other flag is returned
+with \code{conf.status = "wald_nonfinite"} and a warning (class
+\code{drmTMB_wald_nonfinite_warning}). The limits themselves are not changed.
+
 \code{method = "profile"} sets \code{profile.boundary = TRUE} and warns (class
 \code{drmTMB_profile_boundary_warning}) when it returns a usable interval that
 reaches a boundary. \strong{A profile interval is not a repair for a boundary.}

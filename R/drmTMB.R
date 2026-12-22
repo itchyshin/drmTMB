@@ -3039,7 +3039,7 @@ drm_qgt2_staged_fit_metrics <- function(
     }
     objective <- as.numeric(fit$opt$objective)
     logLik <- tryCatch(
-      as.numeric(stats::logLik(fit)),
+      as.numeric(drm_stored_loglik(fit)),
       error = function(e) NA_real_
     )
     df <- as.numeric(fit$df)

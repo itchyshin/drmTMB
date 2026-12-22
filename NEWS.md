@@ -1,5 +1,14 @@
 # drmTMB 0.9.0
 
+* `logLik()`, `AIC()`, `BIC()` and `aicc()` now warn (class
+  `drmTMB_ic_convergence_warning`) when `convergence_status()` of a fit is not
+  `"converged"`, on both engines. Each call warns once and the values do not
+  change. `summary()`, `deviance()`, `anova()` and `lrt_boundary()` read the
+  stored log-likelihood and do not raise this warning (refs #1892).
+* `confint(method = "wald")` labels a row with a non-finite limit
+  `conf.status = "wald_nonfinite"` and warns (class
+  `drmTMB_wald_nonfinite_warning`), unless the row already has a boundary
+  label. The limits do not change (refs #1891).
 * `drmTMB()` now warns at fit time when the optimizer reports code 0 but
   `convergence_status()` is `"degenerate"`. That covers a singular Hessian
   and non-finite or inflated standard errors as well as separation, a count

@@ -11318,22 +11318,9 @@ print.summary.drmTMB_julia <- function(x, ...) {
 
 #' @export
 logLik.drmTMB_julia <- function(object, ...) {
-  if (!drm_parent_information_criterion()) {
-    drm_warn_ic_convergence_status(list(object), "logLik")
-  }
-  out <- object$logLik
-  attr(out, "df") <- object$df
-  attr(out, "nobs") <- object$nobs
-  # Same estimator attributes as logLik.drmTMB(), so code reading the logLik
-  # alone can tell a restricted likelihood from a full one (#1498).
-  if (!is.null(object$estimator)) {
-    attr(out, "estimator") <- object$estimator
-  }
-  if (isTRUE(object$REML)) {
-    attr(out, "REML") <- TRUE
-  }
-  class(out) <- "logLik"
-  out
+  drm_warn_ic_convergence_status(list(object), "logLik")
+  # Same estimator attributes as logLik.drmTMB() (#1498).
+  drm_loglik_object(object)
 }
 
 #' @export
@@ -11348,7 +11335,7 @@ df.residual.drmTMB_julia <- function(object, ...) {
 
 #' @export
 deviance.drmTMB_julia <- function(object, ...) {
-  -2 * as.numeric(stats::logLik(object))
+  -2 * as.numeric(drm_stored_loglik(object))
 }
 
 # b34: a structured relmat() / animal() / spatial() mean field on a route that
