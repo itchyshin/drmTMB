@@ -491,6 +491,77 @@ test_that("meta_V rejects length-mismatched V with a meta_V-specific error (#191
   )
 })
 
+test_that("meta_V warns once when some known sampling variances are zero (#1918)", {
+  set.seed(11270401)
+  K <- 20L
+  vi <- stats::runif(K, 0.02, 0.10)
+  yi <- stats::rnorm(K, mean = 0.30, sd = sqrt(vi + 0.10^2))
+  dat <- data.frame(yi = yi, vi = vi, vi_zero = replace(vi, 1L, 0))
+  zero_class <- "drmTMB_meta_v_zero_sampling_variance_warning"
+  count_zero_warnings <- function(expr) {
+    messages <- character()
+    withCallingHandlers(expr, warning = function(w) {
+      if (inherits(w, zero_class)) {
+        messages <<- c(messages, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    })
+    messages
+  }
+  form <- bf(yi ~ 1 + meta_V(V = vi_zero), sigma ~ 1)
+
+  messages <- count_zero_warnings(
+    fit <- drmTMB(form, family = gaussian(), data = dat)
+  )
+  expect_length(messages, 1L)
+  expect_match(messages, "1 known sampling variance is zero", fixed = TRUE)
+  expect_true(is_converged(fit))
+
+  V <- diag(dat$vi_zero)
+  V[2, 3] <- V[3, 2] <- 0.005
+  expect_length(count_zero_warnings(drmTMB(
+    bf(yi ~ 1 + meta_V(V = V), sigma ~ 1),
+    family = gaussian(),
+    data = dat
+  )), 1L)
+
+  # A zero in a row that is not used does not count.
+  dat_missing <- dat
+  dat_missing$yi[[1L]] <- NA
+  expect_length(count_zero_warnings(
+    drmTMB(form, family = gaussian(), data = dat_missing)
+  ), 0L)
+  expect_length(count_zero_warnings(drmTMB(
+    form,
+    family = gaussian(),
+    data = dat_missing,
+    missing = miss_control(response = "include")
+  )), 0L)
+
+  # Bootstrap refits do not repeat the warning.
+  expect_length(count_zero_warnings(stats::confint(
+    fit,
+    parm = "fixef:mu:(Intercept)",
+    method = "bootstrap",
+    R = 2,
+    seed = 1
+  )), 0L)
+})
+
+test_that("Gaussian fits without a zero known variance do not warn (#1918)", {
+  set.seed(11270401)
+  dat <- data.frame(vi = stats::runif(20L, 0.02, 0.10))
+  dat$yi <- stats::rnorm(20L, mean = 0.30, sd = sqrt(dat$vi + 0.10^2))
+  expect_no_warning(
+    drmTMB(bf(yi ~ 1, sigma ~ 1), family = gaussian(), data = dat)
+  )
+  expect_no_warning(drmTMB(
+    bf(yi ~ 1 + meta_V(V = vi), sigma ~ 1),
+    family = gaussian(),
+    data = dat
+  ))
+})
+
 test_that("full meta_V rejects invalid covariance matrices", {
   dat <- data.frame(yi = stats::rnorm(4), x = stats::rnorm(4))
   V <- diag(0.01, 4)
