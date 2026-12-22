@@ -20,8 +20,9 @@
 
 response_validated <- c(
   "gaussian", "biv_gaussian", "biv_lognormal", "biv_student", "student",
-  "skew_normal", "lognormal", "gamma", "tweedie", "binomial", "poisson", "nbinom2", "beta", "zero_one_beta",
-  "beta_binomial", "cumulative_logit", "truncated_nbinom2"
+  "skew_normal", "lognormal", "gamma", "tweedie", "binomial", "poisson",
+  "nbinom2", "beta", "zero_one_beta", "beta_binomial", "cumulative_logit",
+  "truncated_nbinom2"
 )
 predictor_validated <- c(
   "gaussian", "poisson", "binomial", "nbinom2", "beta", "gamma", "lognormal",

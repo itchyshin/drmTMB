@@ -75,7 +75,7 @@ for this task (each test run printed that library path) and DRModels.jl
   missing response (16), bivariate refusals (13), lognormal simulation (17),
   coverage accessors (40) and Gamma animal slopes (44).
 - A fresh comparison of native R, native Julia and the bridge on one simulated
-  data set per family, with five partly observed rows in each. All 70 checks
+  data set per family, with five missing response cells in four rows (one row has neither response). All 70 checks
   passed on both Julia versions: row counts, log-likelihood (largest gap
   1.5e-12), parameters (largest gap 5.3e-07), which cells are measured, fitted
   values, response residuals, and the complete-pair filter written in the guides.
@@ -101,7 +101,7 @@ message, so a passing test also shows that Julia was never started.
 
 ## 7a. Issue Ledger
 
-Closed: the live bridge route had no committed test. Refs #1743 for the
+Closed: the live bridge route had no committed test. See DRModels.jl pull request 1743 for the
 DRModels.jl side.
 
 Found and fixed on the way: `test-missing-data-capability-gate.R` listed the
