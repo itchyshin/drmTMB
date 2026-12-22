@@ -1,0 +1,1 @@
+* `simulate()` now works on `engine = "julia"` fixed-effect fits (before, it aborted with "Could not align the mu design matrix") and draws the structural zeros of zero-inflated Poisson and NB2 Julia fits (`zi ~`). Random-effect Julia fits outside the documented simulate routes are still refused.
