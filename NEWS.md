@@ -1,5 +1,9 @@
 # drmTMB 0.9.0
 
+* Interval functions without a bootstrap route now give the same "not
+  implemented, use profile" message for `method = "Bootstrap"` as for
+  `"bootstrap"`; upper and lower case already did not matter for the other
+  methods.
 * `summary(fit, conf.int = TRUE, method = "profile", ci_parm = "sigma")` now
   returns the intervals of the `sigma` coefficients when `sigma` has its own
   formula, as `confint()` and the Wald summary already did. It used to stop
