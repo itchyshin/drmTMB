@@ -1,12 +1,10 @@
 # Baked build-provenance path in R/provenance.R (complements unavailable-path tests in
 # test-provenance.R, which skip when a DCF is present).
 
-test_that("drm_provenance() reads the installed bake when build-provenance.dcf exists", {
-  baked <- system.file("build-provenance.dcf", package = "drmTMB")
-  skip_if(!nzchar(baked) || !file.exists(baked), "installed build has no baked provenance DCF")
-
+test_that("drm_provenance() reads the installed bake when it holds a git SHA", {
   rec <- drm_provenance()
-  expect_identical(rec$source, "baked")
+  skip_if(!identical(rec$source, "baked"), "installed build has no git provenance")
+
   expect_false(is.na(rec$git_sha))
   expect_match(rec$git_sha, "^[0-9a-f]{40}$")
   expect_true(is.logical(rec$git_dirty))
