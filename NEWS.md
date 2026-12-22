@@ -316,6 +316,10 @@
   `predict_parameters()` with `newdata` and `conf.int = TRUE`. Other unknown
   arguments still abort as reserved options (#1733).
 
+* `predict(fit, weights = w)` now says that `predict()` does not accept
+  `weights`, instead of saying only that `...` is reserved. Unit weights are
+  still ignored (#1897).
+
 * `engine = "julia"` now matches native `drmTMB()` on an ordinary mean
   `(1 | g)` with its `sd(g)` formula for `poisson()`, `nbinom2()`, `Gamma()`,
   `beta_family()`, `binomial()`, `student()` and `tweedie()` (maximum
