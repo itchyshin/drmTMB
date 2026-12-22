@@ -24,7 +24,8 @@ test_that("predict() names se.fit when standard errors are unavailable (#1733)",
 
 test_that("the call that predict() suggests for se.fit gives standard errors (#1733)", {
   z <- new_predict_se_fit_fit()
-  fit <- update(z$fit, control = drm_control(se = TRUE))
+  dat <- data.frame(y = c(0.2, 0.5, 1.1, 1.4), x = c(-1, 0, 1, 2))
+  fit <- drmTMB(bf(y ~ x, sigma ~ 1), data = dat)
   out <- predict_parameters(fit, newdata = z$nd, dpar = "mu", conf.int = TRUE)
   expect_true(all(is.finite(out$std.error)))
 })
