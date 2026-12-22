@@ -1572,7 +1572,7 @@ test_that("beta-binomial boundary row needs an intercept-only sigma and includes
   expect_null(check_beta_binomial_sigma_boundary(fit))
 })
 
-test_that("check_drm() has no beta_binomial boundary row for real overdispersion at many trials (#1273)", {
+test_that("no beta_binomial boundary row for real overdispersion at many trials (#1273)", {
   set.seed(11)
   n <- 300
   trials <- 5e7
@@ -1585,5 +1585,7 @@ test_that("check_drm() has no beta_binomial boundary row for real overdispersion
   expect_lte(log_sigma, -8)
   se <- sqrt(diag(vcov(fit)))
   expect_lt(unname(se[grepl("sigma", names(se))]), 0.5)
-  expect_false("beta_binomial_sigma_boundary" %in% check_drm(fit)$check)
+  # The row function is called directly: check_drm() also runs the residual
+  # checks, which sum the pmf over 0:trials and are slow at this many trials.
+  expect_null(check_beta_binomial_sigma_boundary(fit))
 })
