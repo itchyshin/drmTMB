@@ -3100,7 +3100,8 @@ terms.drmTMB <- function(x, ...) {
 #'   `newdata` rows at the population level. Any other value is an error.
 #' @param ... Reserved for future prediction options; any value is an error
 #'   (for example `se.fit`, which `predict()` does not compute; use
-#'   [predict_parameters()] with `conf.int = TRUE` for standard errors).
+#'   [predict_parameters()] with `newdata` and `conf.int = TRUE` for standard
+#'   errors).
 #'
 #' @return A numeric vector for `type` `"response"`/`"link"`/`"mean"`. For
 #'   `type = "quantile"`, a numeric matrix with one row per observation and
@@ -3217,7 +3218,7 @@ predict.drmTMB <- function(
     if ("se.fit" %in% names(dots)) {
       cli::cli_abort(c(
         "{.arg se.fit} is not available from {.fn predict}.",
-        "i" = "{.fn predict} does not compute standard errors. Use {.fn predict_parameters} with {.code conf.int = TRUE}."
+        "i" = "{.fn predict} does not compute standard errors. Use {.code predict_parameters(fit, newdata = ..., conf.int = TRUE)}."
       ))
     }
     cli::cli_abort("{.arg ...} is reserved for future options.")

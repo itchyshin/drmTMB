@@ -50,7 +50,8 @@ training rows are predicted conditionally on the fitted random effects and
 
 \item{...}{Reserved for future prediction options; any value is an error
 (for example \code{se.fit}, which \code{predict()} does not compute; use
-\code{\link[=predict_parameters]{predict_parameters()}} with \code{conf.int = TRUE} for standard errors).}
+\code{\link[=predict_parameters]{predict_parameters()}} with \code{newdata} and \code{conf.int = TRUE} for standard
+errors).}
 }
 \value{
 A numeric vector for \code{type} \code{"response"}/\code{"link"}/\code{"mean"}. For

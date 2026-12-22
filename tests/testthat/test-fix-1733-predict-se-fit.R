@@ -19,6 +19,14 @@ test_that("predict() names se.fit when standard errors are unavailable (#1733)",
   msg <- conditionMessage(err)
   expect_match(msg, "se.fit", fixed = TRUE)
   expect_false(grepl("reserved for future options", msg, fixed = TRUE))
+  expect_match(msg, "newdata = ..., conf.int = TRUE", fixed = TRUE)
+})
+
+test_that("the call that predict() suggests for se.fit gives standard errors (#1733)", {
+  z <- new_predict_se_fit_fit()
+  fit <- update(z$fit, control = drm_control(se = TRUE))
+  out <- predict_parameters(fit, newdata = z$nd, dpar = "mu", conf.int = TRUE)
+  expect_true(all(is.finite(out$std.error)))
 })
 
 test_that("predict() still refuses other unknown arguments (#1733)", {
