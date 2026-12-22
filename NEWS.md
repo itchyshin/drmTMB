@@ -1,5 +1,8 @@
 # drmTMB 0.9.0
 
+* `predict(fit, type = "quantile", quantile = 0.5)` now stops with an error of
+  class `drmTMB_predict_quantile_prob` that points to `prob =`, instead of saying
+  that `...` is reserved (refs #1989).
 * `print(summary(fit))` now warns when `convergence_status` is `"boundary"`,
   `"degenerate"` or `"not_converged"` even though the optimizer code is 0. The
   warning names the status and has class `drmTMB_convergence_warning`
