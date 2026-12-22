@@ -316,9 +316,9 @@
   `drmTMB::beta_binomial()` or `drmTMB::skew_normal()`. It is not fitted.
   Other unsupported names keep the generic family list (#1718).
 
-* Gaussian, Student-t, and skew-normal fits now refuse a factor or ordered
-  response and name the column, instead of modelling the integer level
-  codes. A numeric response is unchanged (#1774).
+* The error for a factor or ordered response in Gaussian, Student-t and
+  skew-normal fits now has class `drmTMB_factor_response`, so scripts can catch
+  it. The message is unchanged (refs #1481).
 
 * `engine = "julia"` now matches native `drmTMB()` on an ordinary mean
   `(1 | g)` with its `sd(g)` formula for `poisson()`, `nbinom2()`, `Gamma()`,
