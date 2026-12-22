@@ -14,7 +14,8 @@ miss_control(
 \item{response}{Response missingness policy. \code{"drop"} keeps existing
 complete-case fitting; for a bivariate Gaussian model, a row with either
 response missing is omitted. \code{"include"} keeps rows with supported missing
-responses and masks their response likelihood contribution.}
+responses and masks their response likelihood contribution. Both \code{NA} and
+\code{NaN} count as a missing response; infinite values are not accepted.}
 
 \item{predictor}{Predictor missingness policy. \code{"fail"} errors on missing
 predictors when you pass \verb{missing =} with \code{predictor = "fail"} or with no

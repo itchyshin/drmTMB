@@ -47,6 +47,98 @@ test_that("the bridge refuses a missing predictor before Julia starts", {
   }
 })
 
+# Inputs the bridge cannot keep are refused in R, before Julia starts. The
+# mocks make a call that reaches Julia fail with a different message, so a
+# passing expectation also shows that Julia was never started.
+drm_biv_partial_refusal <- function(family, data, formula = NULL, ..., missing = NULL) {
+  testthat::local_mocked_bindings(
+    drm_julia_setup = function(...) stop("Julia was started"),
+    drm_julia_call_bridge = function(...) stop("Julia was called"),
+    .env = parent.frame()
+  )
+  if (is.null(formula)) formula <- bf(mu1 = y1 ~ x, mu2 = y2 ~ x)
+  if (is.null(missing)) missing <- miss_control(response = "include")
+  drmTMB(formula, family = get(family)(), data = data, missing = missing,
+         engine = "julia", ...)
+}
+
+test_that("the bridge refuses data with no complete response pair, as native does", {
+  for (family in c("biv_lognormal", "biv_student")) {
+    dat <- drm_biv_partial_fixture(family)
+    dat$y1[1:120] <- NA_real_
+    dat$y2[121:240] <- NA_real_
+    expect_error(drm_biv_partial_refusal(family, dat),
+                 "At least one complete response pair", info = family)
+    expect_error(
+      drmTMB(bf(mu1 = y1 ~ x, mu2 = y2 ~ x), family = get(family)(), data = dat,
+             missing = miss_control(response = "include")),
+      "At least one complete response pair", info = paste(family, "native")
+    )
+    # One complete pair is enough to get past this check.
+    dat$y1[121L] <- 1
+    dat$y2[121L] <- 1
+    expect_error(drm_biv_partial_refusal(family, dat), "Julia was", info = family)
+  }
+})
+
+test_that("the bridge refuses mvbind() with partial pairs and names the mu1 and mu2 form", {
+  for (family in c("biv_lognormal", "biv_student")) {
+    expect_error(
+      drm_biv_partial_refusal(family, drm_biv_partial_fixture(family),
+                              formula = bf(mvbind(y1, y2) ~ x)),
+      "mu1 = y1 ~ x.*mu2 = y2 ~ x", info = family
+    )
+  }
+})
+
+test_that("the bridge refuses a transformed response with partial pairs", {
+  for (family in c("biv_lognormal", "biv_student")) {
+    dat <- drm_biv_partial_fixture(family)
+    dat$z <- 1
+    expect_error(
+      drm_biv_partial_refusal(family, dat,
+                              formula = bf(mu1 = log(y1 + z) ~ x, mu2 = y2 ~ x)),
+      "log\\(y1 \\+ z\\).*not a column", info = family
+    )
+  }
+})
+
+test_that("the bridge refuses infinite responses, and NaN counts as missing", {
+  for (family in c("biv_lognormal", "biv_student")) {
+    dat <- drm_biv_partial_fixture(family)
+    inf <- dat
+    inf$y1[3L] <- Inf
+    expect_error(drm_biv_partial_refusal(family, inf), "infinite", info = family)
+    nan <- dat
+    nan$y1[3L] <- NaN
+    expect_error(drm_biv_partial_refusal(family, nan), "Julia was", info = family)
+  }
+})
+
+test_that("the bridge refuses weights with partial pairs", {
+  for (family in c("biv_lognormal", "biv_student")) {
+    dat <- drm_biv_partial_fixture(family)
+    expect_error(
+      drm_biv_partial_refusal(family, dat, weights = rep(1, nrow(dat))),
+      "weights", info = family
+    )
+  }
+})
+
+test_that("native partial-pair fits refuse missing predictors in plain words", {
+  for (family in c("biv_lognormal", "biv_student")) {
+    dat <- drm_biv_partial_fixture(family)
+    dat$x[3L] <- NA_real_
+    err <- tryCatch(
+      drmTMB(bf(mu1 = y1 ~ x, mu2 = y2 ~ x), family = get(family)(), data = dat,
+             missing = miss_control(response = "include")),
+      error = function(e) conditionMessage(e)
+    )
+    expect_match(err, "predictor", info = family)
+    expect_false(grepl("Gaussian|MD2", err), info = family)
+  }
+})
+
 test_that("the bridge refuses a backend that dropped a measured half-pair", {
   # 239 of the 240 rows have a measured response. A complete-case fit has 236.
   local_mocked_bindings(drm_julia_call_bridge = function(...) list(nobs = 236L))

@@ -35,7 +35,8 @@
 #' @param response Response missingness policy. `"drop"` keeps existing
 #'   complete-case fitting; for a bivariate Gaussian model, a row with either
 #'   response missing is omitted. `"include"` keeps rows with supported missing
-#'   responses and masks their response likelihood contribution.
+#'   responses and masks their response likelihood contribution. Both `NA` and
+#'   `NaN` count as a missing response; infinite values are not accepted.
 #' @param predictor Predictor missingness policy. `"fail"` errors on missing
 #'   predictors when you pass `missing =` with `predictor = "fail"` or with no
 #'   arguments (`miss_control()`), whether written in the call or stored in an

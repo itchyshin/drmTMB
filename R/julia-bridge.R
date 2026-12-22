@@ -844,6 +844,10 @@ drmTMB_julia_bridge <- function(
   if (identical(missing_control$response, "drop")) {
     data <- drm_julia_drop_missing_rows(data, formula)
   }
+  if (identical(missing_control$response, "include") &&
+      family_type %in% c("biv_lognormal", "biv_student")) {
+    drm_julia_refuse_biv_partial_inputs(formula, data)
+  }
   bridge_payload <- drm_julia_bridge_payload(
     formula = formula,
     family_type = family_type,
@@ -2727,6 +2731,57 @@ drm_julia_narrowed_predictor_dpar_families <- function() {
     row$family
   }, character(1L))
   fams[!is.na(fams)]
+}
+
+# Partial response pairs reach Julia as the raw data columns, so the bridge can
+# keep them only when each response is a plain column with finite or missing
+# values and at least one row has both responses. Each case below is refused in
+# R, before Julia starts, in the words native `engine = "tmb"` uses where it has
+# an equivalent.
+drm_julia_refuse_biv_partial_inputs <- function(formula, data) {
+  entries <- formula$entries
+  has_mvbind <- vapply(
+    entries,
+    function(entry) identical(entry$dpar, "mu") && is_mvbind_lhs(entry$lhs),
+    logical(1L)
+  )
+  if (any(has_mvbind)) {
+    cli::cli_abort(c(
+      "{.fn mvbind} is not supported with {.code engine = \"julia\"} when partial response pairs are kept.",
+      "i" = "Write the two location formulas out, for example {.code bf(mu1 = y1 ~ x, mu2 = y2 ~ x)}."
+    ))
+  }
+  responses <- vapply(
+    Filter(function(entry) entry$dpar %in% c("mu1", "mu2"), entries),
+    function(entry) as.character(entry$response),
+    character(1L)
+  )
+  not_columns <- setdiff(responses, names(data))
+  if (length(not_columns) > 0L) {
+    cli::cli_abort(c(
+      "With {.code engine = \"julia\"} and partial response pairs, each response must be a column of {.arg data}; {.code {not_columns[[1L]]}} is not a column.",
+      "i" = "Add the transformed response to {.arg data} first, for example {.code data$log_y1 <- log(y1 + z)}, and use that column as the response."
+    ))
+  }
+  responses <- unique(responses)
+  infinite <- responses[vapply(
+    responses,
+    function(column) any(is.infinite(data[[column]])),
+    logical(1L)
+  )]
+  if (length(infinite) > 0L) {
+    cli::cli_abort(c(
+      "Responses must be finite or missing; {.code {infinite[[1L]]}} has infinite values.",
+      "i" = "{.code NA} and {.code NaN} both count as a missing response."
+    ))
+  }
+  if (length(responses) == 2L &&
+      !any(rowSums(!is.na(data[, responses, drop = FALSE])) == 2L)) {
+    cli::cli_abort(
+      "At least one complete response pair is required to estimate {.code rho12}."
+    )
+  }
+  invisible(NULL)
 }
 
 drm_julia_refuse_unadmitted_predictor_dpars <- function(formula, family_type) {
