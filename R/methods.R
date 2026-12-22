@@ -2451,13 +2451,23 @@ vcov.drmTMB <- function(object, ..., dpar = NULL, type = "model", robust = FALSE
   if (drm_has_temporal_mu(object)) {
     mean_labels <- labels[startsWith(labels, "mu:")]
     out <- out[mean_labels, mean_labels, drop = FALSE]
-    if (!is.null(dpar)) {
-      out <- drm_vcov_subset_dpar(object, out, dpar)
-    }
-    return(out)
   }
   if (!is.null(dpar)) {
     out <- drm_vcov_subset_dpar(object, out, dpar)
+  }
+  # pdHess = TRUE only says TMB built a covariance matrix. A beta fit with
+  # three points can still fill that matrix with NaN (#1987). Returning it
+  # makes summary() standard errors silently NA. Abort, as collinear fits
+  # already do when the Hessian is not positive definite (#1470).
+  if (any(is.nan(out))) {
+    cli::cli_abort(
+      c(
+        "Fixed-effect covariance contains {.code NaN} values.",
+        "x" = "{.code se = TRUE} was set and TMB reported {.code pdHess = TRUE}, but the coefficient covariance is not usable.",
+        "i" = "This often happens with sparse data, aliased predictors, or weakly identified scale parameters. See {.fn check_drm}."
+      ),
+      class = "drmTMB_vcov_nonfinite"
+    )
   }
   out
 }
@@ -2716,12 +2726,14 @@ drm_standard_error_status <- function(object) {
 #' absolute negative twice log-likelihood value, not a saturated-model GLM
 #' deviance. `vcov()` returns the fixed-effect covariance matrix from
 #' `TMB::sdreport()` when the fit contains an `sdreport` object with
-#' `pdHess = TRUE`; the same object is available as `fit$sdr` and
-#' `fit$sdreport`. If `sdreport()` was skipped, failed, or returned
-#' `pdHess = FALSE`, Wald standard errors and Wald confidence intervals are
-#' unavailable while point estimates remain usable. `vcov()` intentionally does
-#' not include random-effect conditional modes or derived response-scale
-#' quantities.
+#' `pdHess = TRUE` and the translated coefficient covariance is free of
+#' `NaN`. The same object is available as `fit$sdr` and `fit$sdreport`.
+#' If `pdHess` is `TRUE` but that covariance contains `NaN`, `vcov()`
+#' errors with class `drmTMB_vcov_nonfinite`. If `sdreport()` was skipped,
+#' failed, or returned `pdHess = FALSE`, Wald standard errors and Wald
+#' confidence intervals are unavailable while point estimates remain usable.
+#' `vcov()` intentionally does not include random-effect conditional modes or
+#' derived response-scale quantities.
 #'
 #' `terms()` stops with an error, because a fit has one formula per
 #' distributional parameter. Use `fit$model$terms$mu` for the location formula

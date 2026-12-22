@@ -1,5 +1,11 @@
 # drmTMB 0.9.0
 
+* `vcov()` errors with class `drmTMB_vcov_nonfinite` when TMB reports
+  `pdHess = TRUE` and the translated coefficient covariance contains `NaN`
+  (#1987). Before this, that call returned the all-`NaN` matrix and
+  `summary()` standard errors were `NA` with no message. `summary()` still
+  reports `NA` standard errors and now stores the `vcov()` message in
+  `std_error.message`.
 * Gaussian phylogenetic models with a formula for the group SDs, with one or
   two responses, now also list the coefficients of that formula
   (`beta_sd_mu`) in the raw TMB report, as the other families did. With
