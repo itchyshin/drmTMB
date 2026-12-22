@@ -9,6 +9,9 @@
   observation weights, instead of returning a p-value. Weights are compared
   row by row, so the same weighted rows fitted in a different order are also
   refused. Omitted and all-one weights count as equal (#1888).
+* `check_drm()` now judges the rank of a known sampling covariance matrix `V`
+  relative to the size of `V`. A well-conditioned `V` with very small variances
+  is no longer reported as rank-deficient; fits are unchanged (refs #710).
 
 * A Gamma SD-prior fit that the optimiser reports as successful is now
   judged by the scale-relative stationarity rule
