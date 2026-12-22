@@ -200,9 +200,8 @@ test_that("inflated-SE rule is unit-free: y, 1000 y and 1e-6 y agree", {
   n <- 80
   x <- stats::rnorm(n)
   dat <- data.frame(y0 = stats::rnorm(n) + x, x = x)
-  # Rank-exact alias (not noisy collinearity): near-duplicates at y * 1e-6 can
-  # make nlminb report failure before the degenerate screens run (#2021).
-  dat$x2 <- dat$x
+  dat$x2 <- x + 1e-4 * stats::rnorm(n)
+  dat$x3 <- x
   status <- function(formula, s) {
     dat$y <- dat$y0 * s
     fit <- suppressWarnings(drmTMB(bf(formula, sigma ~ 1), data = dat))
@@ -210,9 +209,31 @@ test_that("inflated-SE rule is unit-free: y, 1000 y and 1e-6 y agree", {
   }
   scales <- c(1, 1e3, 1e-6)
   good <- vapply(scales, function(s) status(y ~ x, s), character(1))
-  aliased <- vapply(scales, function(s) status(y ~ x + x2, s), character(1))
   expect_identical(good, rep("converged", 3L))
+  # A rank-exact alias is caught by the rank screen at every scale.
+  aliased <- vapply(scales, function(s) status(y ~ x + x3, s), character(1))
   expect_identical(aliased, rep("degenerate", 3L))
+
+  # Near-collinear x2 passes the rank screen, so only the inflated-SE rule can
+  # flag it. Refitting it at y * 1e-6 can make nlminb report failure first
+  # (#2021), so fit once and rescale the stored fit with y instead.
+  dat$y <- dat$y0
+  fit <- suppressWarnings(drmTMB(bf(y ~ x + x2, sigma ~ 1), data = dat))
+  expect_false(drmTMB:::drm_fixed_effect_rank_deficient(fit))
+  expect_true(drmTMB:::drm_standard_errors_pathological(fit))
+  expect_identical(convergence_status(fit), "degenerate")
+  mu_idx <- which(names(fit$opt$par) == "beta_mu")
+  for (k in c(1e3, 1e-6)) {
+    scaled <- fit
+    scaled$model$y <- fit$model$y * k
+    scale_vec <- rep(1, nrow(fit$sdr$cov.fixed))
+    scale_vec[mu_idx] <- k
+    scaled$sdr$cov.fixed <- fit$sdr$cov.fixed * tcrossprod(scale_vec)
+    expect_true(
+      drmTMB:::drm_standard_errors_pathological(scaled),
+      info = paste("k =", k)
+    )
+  }
 })
 
 test_that("RE-SD / SE reference scale is sd(y) for response-scale families and 1 otherwise (SHINICHI-0724-1120)", {
