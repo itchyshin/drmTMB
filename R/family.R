@@ -369,24 +369,18 @@ drm_foreign_stats_family_constructors <- function() {
 #' @keywords internal
 drm_stats_family_source_package <- function(family) {
   fns <- list(family$variance, family$dev.resids)
-  fns <- Filter(is.function, fns)
   for (fn in fns) {
-    env <- environment(fn)
-    depth <- 0L
-    while (!is.null(env) && depth < 20L) {
-      nm <- environmentName(env)
-      if (startsWith(nm, "namespace:")) {
-        return(sub("^namespace:", "", nm))
-      }
-      if (
-        nzchar(nm) &&
-          !nm %in% c("base", "stats", "utils", ".GlobalEnv", "R_GlobalEnv") &&
-          !startsWith(nm, "imports:")
-      ) {
+    if (!is.function(fn) || is.null(environment(fn))) {
+      next
+    }
+    # `topenv()` stops at the defining namespace or the global environment, so
+    # a user-built family is never attributed to an attached package.
+    top <- topenv(environment(fn))
+    if (isNamespace(top)) {
+      nm <- unname(getNamespaceName(top))
+      if (!nm %in% c("base", "stats")) {
         return(nm)
       }
-      env <- parent.env(env)
-      depth <- depth + 1L
     }
   }
   NULL
