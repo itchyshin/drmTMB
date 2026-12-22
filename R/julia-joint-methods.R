@@ -646,6 +646,7 @@ summary.drmTMB_julia_joint <- function(
     random = data.frame(dpar = character(), term = character(), sd = numeric()),
     sigma = object$sigma,
     logLik = object$logLik,
+    fit_failed = isTRUE(object$fit_failed),
     aic = object$aic,
     bic = object$bic,
     df = object$df,

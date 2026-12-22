@@ -173,6 +173,33 @@ test_that("joint Julia result preserves explicit blocks and transforms Gaussian 
   expect_equal(subset$lower, c(ci$lower[ci_sd], ci$lower[ci$tmb_parameter=='mu:(Intercept)']))
 })
 
+test_that("summary() marks the coefficient table of a failed joint Julia fit as not valid", {
+  fixture <- joint_methods_prepared()
+  joint_fit_from <- function(result) {
+    drmTMB:::drm_julia_joint_result(
+      result, fixture$prepared, quote(joint_fit),
+      bf(y ~ mi(x_var) + habitat_type, sigma ~ z_score), gaussian()
+    )
+  }
+  summary_text <- function(fit) {
+    paste(testthat::capture_messages(print(summary(fit))), collapse = "\n")
+  }
+  result <- joint_methods_result(fixture$prepared)
+  failed <- utils::modifyList(result, list(
+    loglik = NaN, aic = NaN, bic = NaN, converged = FALSE,
+    fit_failed = TRUE, fit_failed_message = "line search failed"
+  ))
+  expect_warning(fit <- joint_fit_from(failed), "line search failed")
+  expect_true(summary(fit)$fit_failed)
+  out <- summary_text(fit)
+  expect_match(out, "FAILED FIT")
+  expect_match(out, "Fixed effects (link scale) -- NOT VALID", fixed = TRUE)
+
+  good <- joint_fit_from(result)
+  expect_false(summary(good)$fit_failed)
+  expect_false(grepl("NOT VALID|FAILED FIT", summary_text(good)))
+})
+
 test_that("joint Julia imputed returns the native eight-column contract", {
   fixture <- joint_methods_prepared()
   fit <- drmTMB:::drm_julia_joint_result(

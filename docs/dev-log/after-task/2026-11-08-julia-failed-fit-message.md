@@ -23,3 +23,7 @@ A live failed fit showed two defects. The warning printed `"NaN"` in quotes, so 
 The cross-family route does not use `drm_bridge()`. Its helper builds its own result and sent no `fit_failed` key, so the changes above never applied to a real cross-family fit. The helper now sends `fit_failed` and `fit_failed_message`, with `loglik = NaN` and `converged = false` for a failed fit. It treats a fit as failed when the log-likelihood is non-finite, equals -1e10 (the value `fit_mixed_family()` returns for a non-finite objective), or meets the backend's `_loglik_is_failed()` rule.
 
 The new tests run the emitted helper in Julia against a stub backend; they need a `julia` binary and no packages. The helper was also run against DRModels `d6d2f09f5` in a plain Julia process on Totoro. With the Gaussian response multiplied by 1e200, the engine returned `loglik = -1.0e10`, `converged = true` and 0 iterations, and the fixed helper flagged it. JuliaCall dumped core on that host, so the R to Julia call through JuliaCall was not run.
+
+## Follow-up (2026-12-22): joint missing-predictor summary
+
+`summary.drmTMB_julia_joint()` builds its own list and did not copy `fit_failed`, so the coefficient table of a failed joint fit printed with no marking. It now copies the flag. The new test in `test-julia-joint-methods.R` uses a hand-built joint result; no real failed joint fit was run.
