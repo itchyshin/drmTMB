@@ -1,0 +1,1 @@
+* `engine = "julia"` no longer refuses a `drm_control()` setting that equals its default but is stored as an integer or an empty list (`logsigma_clamp_margin = 3L`, `logsigma_clamp = c(-12L, 12L)`, `start = list()`). Genuinely changed settings are still refused (#1471).
