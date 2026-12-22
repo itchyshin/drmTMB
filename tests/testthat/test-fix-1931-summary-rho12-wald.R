@@ -39,4 +39,20 @@ test_that("summary() Wald CI for rho12 matches confint() on the correlation scal
   expect_equal(nrow(stored), 1L)
   expect_equal(stored$lower, unname(ci$lower))
   expect_equal(stored$upper, unname(ci$upper))
+
+  # The coefficient row stays on the atanh link: its estimate is the linear
+  # predictor and its bounds map to the correlation bounds through the guarded
+  # transform rho = 0.999999 * tanh(eta).
+  coef_row <- sm$coefficients["rho12:(Intercept)", ]
+  expect_equal(coef_row$estimate, unname(fit$coefficients$rho12))
+  expect_equal(
+    0.999999 * tanh(coef_row$conf.low),
+    unname(ci$lower),
+    tolerance = 1e-10
+  )
+  expect_equal(
+    0.999999 * tanh(coef_row$conf.high),
+    unname(ci$upper),
+    tolerance = 1e-10
+  )
 })
