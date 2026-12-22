@@ -126,7 +126,9 @@
   unscaled predictor next to a log-scale intercept no longer raises a spurious
   note on a clean fit (the `airquality` Gaussian location-scale example read
   cond = 5e8, now ok). The negative-eigenvalue warning and `min_eig` are
-  unchanged (#1251).
+  unchanged. A clearly negative eigenvalue on the correlation form gives a
+  note, even when it is within the roundoff floor on the raw scale. MSPL fits
+  still use the raw Hessian scale (#1251).
 
 * `engine = "julia"` now refuses a random-effect grouping variable whose groups
   are all singletons, with the same message as `engine = "tmb"`. Before, the

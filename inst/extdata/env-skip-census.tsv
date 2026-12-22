@@ -154,7 +154,7 @@ test-biv-student.R	suggests-package	environment	runs	4
 test-bootstrap-shards.R	cran-lane	environment	runs	5
 test-bootstrap-shards.R	os	environment	runs	5
 test-boundary-surfacing.R	cran-lane	environment	runs	6
-test-check-conditioning.R	platform-numeric	runtime	depends	3
+test-check-conditioning.R	platform-numeric	runtime	depends	4
 test-check-drm.R	cran-lane	environment	runs	1
 test-check-log-d-adoption.R	build-premise	build	skips	2
 test-check-phylo-sd-shared-shift.R	suggests-package	environment	runs	5

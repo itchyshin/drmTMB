@@ -69,7 +69,9 @@ condition number at the optimum (\code{hessian_conditioning}; a comparable, but
 not numerically identical, read of the same object underlying \code{pdHess}).
 \code{hessian_conditioning} is computed from
 \code{\link[TMB:sdreport]{TMB::sdreport()}}'s already-materialized fixed-effect covariance
-(\code{sdr$cov.fixed}), never by evaluating the TMB C++ object directly, so it
+(\code{sdr$cov.fixed}; the condition number uses its correlation form, so it does
+not depend on parameter units, except for MSPL fits, which use the raw outer
+Hessian), never by evaluating the TMB C++ object directly, so it
 is available for random-effect and REML fits (where the underlying
 Hessian is Laplace-marginalized) and for a fit restored via \code{saveRDS()}/
 \code{readRDS()}, and reports a \code{note} with a stated reason, not a bare \code{NA},
