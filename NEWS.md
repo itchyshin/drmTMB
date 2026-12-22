@@ -277,7 +277,6 @@
   point by Newton steps on the central-difference score; a step that would
   raise the objective is not taken. Estimates change by about 1e-8 at most.
 
-
 * `convergence_status()` now follows the adopted converged rule. It returns
   `"converged"`, `"not_converged"`, `"boundary"` or `"degenerate"`, checked in
   that order, and every non-converged status is a warning in `check_drm()`.
