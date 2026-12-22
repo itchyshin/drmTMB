@@ -61,7 +61,8 @@ a generic default, validation, docs, and a row in the catalog below.
   penalized-fit notes). A warning is a prompt to decide: unfinished
   optimization vs weak identifiability vs an unnecessary component.
 - `mle_existence` — a warning-level `check_drm()` row, and a
-  `convergence_status() = "degenerate"` / `is_converged() = FALSE` verdict,
+  `convergence_status() = "degenerate"` / `is_converged() = FALSE` verdict
+  (`"boundary"` instead when a random-effect SD is also near zero),
   when a screened binomial, Poisson, or NB2 MLE does not exist
   or a continuous location-scale likelihood is unbounded. The screen does
   not change estimates. Fits with ordinary random effects are screened on

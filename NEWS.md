@@ -12,9 +12,10 @@
   for a maximum-likelihood estimate that does not exist, as fixed-effect fits
   already were. The screen looks at the fixed-effect design only, so a
   separated or all-zero level is found whatever the random effects are. For
-  such a fit `convergence_status()` now returns `"degenerate"`,
-  `is_converged()` returns `FALSE`, and `check_drm()` adds a warning-level
-  `mle_existence` row; before, it could read as converged. The estimates do
+  such a fit `convergence_status()` now returns `"degenerate"`, or `"boundary"`
+  when a random-effect SD is also near zero. In both cases `is_converged()`
+  returns `FALSE` and `check_drm()` adds a warning-level `mle_existence` row;
+  before, the fit could read as converged. The estimates do
   not change. Phylogenetic, `mi()` predictor and MSPL routes are still not
   screened (#1754).
 
