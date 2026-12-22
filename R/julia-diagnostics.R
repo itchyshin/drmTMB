@@ -57,11 +57,7 @@ check_drm.drmTMB_julia <- function(
     check_julia_bridge_covariance(object),
     check_julia_bridge_standard_errors(object),
     check_julia_dropped_rows(object),
-    if (identical(object$model$model_type, "skew_normal")) {
-      check_skew_normal_nu(object)
-    } else {
-      NULL
-    }
+    check_skew_normal_nu(object)
   )
   rows <- Filter(Negate(is.null), rows)
   out <- do.call(rbind, rows)

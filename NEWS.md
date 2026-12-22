@@ -1,5 +1,13 @@
 # drmTMB 0.9.0
 
+* `skew_normal()` fits now use one near-Gaussian rule on both engines. When
+  every fitted `|nu|` is below 0.5, or a 95% Wald test that the `nu`
+  coefficients are all zero does not reject, `check_drm()` gives the
+  `skew_normal_nu` row status `"warning"` and a Wald `confint()` for `nu`
+  warns. The Wald `confint()` warning used to fire for every `nu` target; it
+  now follows this rule, so a clearly skewed fit no longer gets it.
+  `check_drm()` on an `engine = "julia"` skew-normal fit now has the
+  `skew_normal_nu` row. Estimates and intervals do not change (refs #1540).
 * `logLik()`, `AIC()`, `BIC()` and `aicc()` now warn (class
   `drmTMB_ic_convergence_warning`) when `convergence_status()` of a fit is not
   `"converged"`, on both engines. Each call warns once and the values do not

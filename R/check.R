@@ -32,7 +32,8 @@
 #' (`mle_existence`), dropped rows,
 #' positive scale parameters, random-effect standard deviations near the lower
 #' boundary, bivariate residual-correlation `rho12` values near the boundary,
-#' Student-t `nu` boundary behaviour, skew-normal `nu` finite-value checks,
+#' Student-t `nu` boundary behaviour, skew-normal `nu` finite-value and
+#' near-Gaussian checks (see [skew_normal()]),
 #' a flag-only note when at least two quantile residuals and more than 1% lie
 #' beyond |3|
 #' (`residual_outliers`, a sign of a damaged response such as a sentinel code;
@@ -3164,9 +3165,84 @@ check_student_nu <- function(object) {
   )
 }
 
-# Twin threshold with DRModels.jl #1064 / #1067 for near-Gaussian slant Wald.
+# Shared near-Gaussian rule for the skew-normal slant (#1540, decision of
+# 25 Oct 2026; the cut of DRModels.jl #1064). The information matrix is
+# singular at nu = 0, so Wald inference for nu is unreliable when the fit is
+# compatible with nu = 0: every fitted |nu| is below 0.5, or a 95% Wald test
+# that the whole nu coefficient block is zero does not reject. The second half
+# is needed because on symmetric data the estimate is often near +/-1 with a
+# large standard error. As in DRModels.jl, a missing or non-finite covariance
+# leaves the Wald test unevaluated, and a singular nu-block covariance counts
+# as unreliable. Used by check_drm() on both engines and by the Wald
+# confint() warning.
 drm_skew_normal_slant_wald_abs_threshold <- function() {
   0.5
+}
+
+# Returns "all_below", "wald_not_rejected", "singular_covariance", or
+# NA_character_ when the rule does not fire.
+drm_skew_normal_nu_wald_reason <- function(
+  nu,
+  theta = numeric(),
+  V = matrix(0, 0L, 0L)
+) {
+  if (length(nu) == 0L || !all(is.finite(nu))) {
+    return(NA_character_)
+  }
+  if (max(abs(nu)) < drm_skew_normal_slant_wald_abs_threshold()) {
+    return("all_below")
+  }
+  k <- length(theta)
+  if (
+    k == 0L || !is.matrix(V) || !identical(dim(V), c(k, k)) ||
+      !all(is.finite(V)) || !all(is.finite(theta))
+  ) {
+    return(NA_character_)
+  }
+  w <- tryCatch(
+    sum(theta * solve((V + t(V)) / 2, theta)),
+    error = function(e) NULL
+  )
+  if (is.null(w)) {
+    return("singular_covariance")
+  }
+  if (is.finite(w) && w < stats::qchisq(0.95, df = k)) {
+    return("wald_not_rejected")
+  }
+  NA_character_
+}
+
+# The nu coefficients and their covariance block for a native or
+# `engine = "julia"` skew-normal fit; empty when no covariance is stored.
+drm_skew_normal_nu_block <- function(object) {
+  empty <- list(theta = numeric(), V = matrix(0, 0L, 0L))
+  theta <- tryCatch(as.numeric(stats::coef(object)[["nu"]]), error = function(e) NULL)
+  V <- tryCatch(stats::vcov(object), error = function(e) NULL)
+  if (is.null(theta) || !is.matrix(V) || is.null(rownames(V))) {
+    return(empty)
+  }
+  idx <- which(
+    startsWith(rownames(V), "nu:") | startsWith(rownames(V), "nu_")
+  )
+  if (length(idx) == 0L || length(idx) != length(theta)) {
+    return(empty)
+  }
+  list(theta = theta, V = unname(V[idx, idx, drop = FALSE]))
+}
+
+drm_skew_normal_nu_wald_fit_reason <- function(object, nu) {
+  block <- drm_skew_normal_nu_block(object)
+  drm_skew_normal_nu_wald_reason(nu, block$theta, block$V)
+}
+
+drm_skew_normal_nu_wald_reason_text <- function(reason) {
+  thr <- drm_skew_normal_slant_wald_abs_threshold()
+  switch(
+    reason,
+    all_below = paste0("every fitted |nu| is below ", thr),
+    wald_not_rejected = "a 95% Wald test that the nu coefficients are zero does not reject",
+    singular_covariance = "the covariance of the nu coefficients is singular"
+  )
 }
 
 check_skew_normal_nu <- function(object) {
@@ -3197,6 +3273,8 @@ check_skew_normal_nu <- function(object) {
   value <- paste0(
     "max_abs=",
     format_check_number(max_abs),
+    "; wald_abs_thr=",
+    format_check_number(drm_skew_normal_slant_wald_abs_threshold()),
     if (has_nu_covariates) "; nu_regression=TRUE" else ""
   )
   if (max_abs > 10) {
@@ -3205,6 +3283,20 @@ check_skew_normal_nu <- function(object) {
       "note",
       value,
       "At least one fitted skew-normal slant value is large; inspect the profile target, residual shape, and Gaussian or Student-t sensitivity models before interpreting skewness."
+    ))
+  }
+  near_gaussian <- drm_skew_normal_nu_wald_fit_reason(object, nu)
+  if (!is.na(near_gaussian)) {
+    return(check_row(
+      "skew_normal_nu",
+      "warning",
+      value,
+      paste0(
+        "The fit is compatible with the Gaussian null (nu = 0): ",
+        drm_skew_normal_nu_wald_reason_text(near_gaussian),
+        ". Wald standard errors and intervals for nu are unreliable there",
+        " because the information matrix is singular; compare a Gaussian model."
+      )
     ))
   }
   if (has_nu_covariates) {

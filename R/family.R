@@ -174,7 +174,10 @@ student <- function() {
 #' slopes are unreliable near the Gaussian null because the information matrix
 #' is singular at `nu = 0`. [check_drm()] records a note on such fits; compare
 #' a Gaussian model. Profile and likelihood-ratio inference do not reliably fix
-#' this.
+#' this. On either engine, [check_drm()] warns, and a Wald [confint()] for `nu`
+#' warns, when the fit is compatible with `nu = 0`: every fitted `|nu|` is
+#' below 0.5, or a 95% Wald test that the `nu` coefficients are all zero does
+#' not reject.
 #'
 #' Ordinary unlabelled random intercepts and independent numeric slopes such as
 #' `(1 | id)` and `(0 + x | id)` may enter `mu`. Correlated or labelled `mu`

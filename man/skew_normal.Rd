@@ -27,7 +27,10 @@ When \code{nu} carries covariates (\code{nu ~ x}), Wald standard errors on those
 slopes are unreliable near the Gaussian null because the information matrix
 is singular at \code{nu = 0}. \code{\link[=check_drm]{check_drm()}} records a note on such fits; compare
 a Gaussian model. Profile and likelihood-ratio inference do not reliably fix
-this.
+this. On either engine, \code{\link[=check_drm]{check_drm()}} warns, and a Wald \code{\link[=confint]{confint()}} for \code{nu}
+warns, when the fit is compatible with \code{nu = 0}: every fitted \verb{|nu|} is
+below 0.5, or a 95\% Wald test that the \code{nu} coefficients are all zero does
+not reject.
 
 Ordinary unlabelled random intercepts and independent numeric slopes such as
 \code{(1 | id)} and \code{(0 + x | id)} may enter \code{mu}. Correlated or labelled \code{mu}

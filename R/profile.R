@@ -2369,18 +2369,16 @@ warn_skew_normal_slant_wald <- function(object, targets) {
   }
   nu_hat <- tryCatch(
     as.numeric(stats::predict(object, dpar = "nu")),
-    error = function(e) NULL
+    error = function(e) numeric()
   )
-  thr <- drm_skew_normal_slant_wald_abs_threshold()
-  near_null <- !is.null(nu_hat) &&
-    length(nu_hat) > 0L &&
-    is.finite(thr) &&
-    all(abs(nu_hat) < thr)
-  if (!near_null) {
+  # Shared rule with check_drm() and DRModels.jl (#1540).
+  reason <- drm_skew_normal_nu_wald_fit_reason(object, nu_hat)
+  if (is.na(reason)) {
     return(invisible(NULL))
   }
+  why <- drm_skew_normal_nu_wald_reason_text(reason)
   cli::cli_warn(c(
-    "!" = "{cli::qty(slant)}Wald confidence interval{?s} for the skew-normal slant ({.val {slant}}) {?is/are} miscalibrated near {.code nu = 0} (all fitted slant magnitudes < {.val {thr}}; twin rule DRModels.jl #1064).",
+    "!" = "{cli::qty(slant)}Wald confidence interval{?s} for the skew-normal slant ({.val {slant}}) {?is/are} miscalibrated near {.code nu = 0}, where the Azzalini information is near-singular ({why}).",
     "i" = "{cli::qty(slant)}Use {.code method = \"profile\"} (or {.code method = \"bootstrap\"}) for the slant interval{?s} instead."
   ))
   invisible(NULL)
