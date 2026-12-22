@@ -85,6 +85,20 @@ test_that("Julia admits the exact Binomial animal q2 SD target pair", {
     labelled, fx$data, env, family_type = "binomial"
   )
   expect_identical(labelled_labels[["recov"]], "id:atanh_rho")
+  # The formula sent must agree with the labels sent: DRM.jl estimates the
+  # correlation, and accepts its label, only when the formula carries `p`.
+  labelled_payload <- drm_julia_structured_payload(
+    labelled, "binomial", fx$data, env
+  )
+  expect_identical(payload$formula[["mu"]], "y ~ x + animal(1 + x | id)")
+  expect_false("recov" %in% names(payload$options$coef_labels))
+  expect_identical(
+    labelled_payload$formula[["mu"]], "y ~ x + animal(1 + x | p | id)"
+  )
+  expect_identical(
+    labelled_payload$options$coef_labels[["recov"]], list("id:atanh_rho")
+  )
+  expect_identical(labelled_payload$formula[-1L], payload$formula[-1L])
   expect_identical(
     labelled_labels[setdiff(names(labelled_labels), "recov")],
     labels

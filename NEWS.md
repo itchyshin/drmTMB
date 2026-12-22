@@ -5,7 +5,8 @@
   current DRModels.jl versions refuse. This unlabelled form has independent
   intercept and slope effects: no correlation is reported, and `simulate()`
   draws the two effects independently. Write `animal(1 + x | p | id)` to
-  estimate the correlation (refs itchyshin/DRModels.jl#1401).
+  estimate the correlation; the label `p` is now passed on to DRModels.jl for
+  this model (refs itchyshin/DRModels.jl#1401).
 * The help page of `predict()` now says that, for a random-effect SD such as
   `dpar = "sd(id)"`, each `newdata` row is its own group-level scenario, so rows
   of one group may have different predictor values (refs #1922).

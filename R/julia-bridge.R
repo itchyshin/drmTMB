@@ -6950,11 +6950,12 @@ drm_julia_formula_spec <- function(formula, phylo_payload = NULL) {
   out
 }
 
-drm_julia_formula_entry <- function(entry, coupled_phylo_tag = NULL) {
+drm_julia_formula_entry <- function(entry, coupled_phylo_tag = NULL,
+                                    keep_block_label = FALSE) {
   rhs <- drm_julia_strip_phylo_tree(entry$rhs)
   if (!is.null(coupled_phylo_tag)) {
     rhs <- drm_julia_rewrite_coupled_phylo(rhs, coupled_phylo_tag)
-  } else {
+  } else if (!keep_block_label) {
     rhs <- drm_julia_collapse_phylo_block(rhs)
   }
   rhs <- deparse1(
@@ -13131,6 +13132,17 @@ drm_julia_structured_payload <- function(formula, family_type, data, env) {
     }
   }
   formula_spec <- drm_julia_formula_spec(formula)
+  if (binomial_animal_q2_sd && !is.null(term$covariance_label)) {
+    # Here the block label requests a free intercept-slope correlation; without
+    # it DRM.jl fits independent fields (DRModels.jl#1401). Other routes still
+    # drop the label.
+    mu_entry <- Filter(
+      function(entry) identical(entry$dpar, "mu"), formula$entries
+    )[[1L]]
+    formula_spec[["mu"]] <- drm_julia_formula_entry(
+      mu_entry, keep_block_label = TRUE
+    )
+  }
   matrix <- resolved$matrix
   kwarg <- resolved$kwarg
   matrix_labels <- resolved$labels
