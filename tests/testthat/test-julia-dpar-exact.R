@@ -37,10 +37,9 @@ test_that("coef.drmTMB_julia_xfam rejects abbreviated dpar names", {
 })
 
 test_that("predict() on Julia-bridge fits rejects abbreviated dpar names", {
-  expect_error(
-    predict(julia_stub_fit(), dpar = "s"),
-    class = "drmTMB_unknown_dpar"
-  )
+  fit <- julia_stub_fit()
+  fit$model <- list(model_type = "gaussian")
+  expect_error(predict(fit, dpar = "s"), class = "drmTMB_unknown_dpar")
   xfam <- structure(
     list(fitted_link = list(mu1 = 0, mu2 = 1)),
     class = "drmTMB_julia_xfam"
