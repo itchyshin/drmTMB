@@ -341,6 +341,10 @@
   the `sigma` values silently; it is now an error of class
   `drmTMB_unknown_dpar` that suggests the closest name (#1698).
 
+* On `engine = "julia"` fits, `coef()`, `fixef()` and `predict()` now also need
+  the exact `dpar` name and give the same error for a shortened one. `vcov()`
+  on these fits still ignores `dpar` (#1724).
+
 * `engine = "julia"` now matches native `drmTMB()` on an ordinary mean
   `(1 | g)` with its `sd(g)` formula for `poisson()`, `nbinom2()`, `Gamma()`,
   `beta_family()`, `binomial()`, `student()` and `tweedie()` (maximum
