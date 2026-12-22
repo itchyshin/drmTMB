@@ -86,14 +86,14 @@ test_that("drm_parse_prior_table() parses optional dpar and group columns", {
     prior = c("normal(0,2)", "gamma(0.5,3)"),
     class = c("fixef", "ranef_sd"),
     coef = c("", "g1"),
-    dpar = c("", "sigma"),
+    dpar = c("sigma", ""),
     group = c("", "g1"),
     stringsAsFactors = FALSE
   )
   rows <- drmTMB:::drm_parse_prior_table(tab)
   expect_length(rows, 2L)
-  expect_equal(rows[[1L]]$dpar, "mu")
-  expect_equal(rows[[2L]]$dpar, "sigma")
+  expect_equal(rows[[1L]]$dpar, "sigma")
+  expect_equal(rows[[2L]]$dpar, "mu")
   expect_equal(rows[[2L]]$group, "g1")
   expect_equal(rows[[2L]]$args, c(0.5, 3))
 })
@@ -120,7 +120,7 @@ test_that("drm_expand_prior_table() validates SD targets", {
   intercept$coef <- "(Intercept)"
   expect_error(
     drmTMB:::drm_expand_prior_table(list(intercept), character()),
-    "\\(Intercept\\)"
+    "use group for the random-intercept"
   )
   clash <- row
   clash$group <- "site"
@@ -133,11 +133,11 @@ test_that("drm_expand_prior_table() validates SD targets", {
   broad$coef <- ""
   expect_error(
     drmTMB:::drm_expand_prior_table(list(broad), character()),
-    "matched no random intercept"
+    "matched no random effect"
   )
   expect_error(
     drmTMB:::drm_expand_prior_table(list(row), "nope"),
-    "unknown random-intercept group"
+    "unknown random-effect group"
   )
   blank <- list(
     class = "ranef_sd",
