@@ -377,18 +377,13 @@
   dropped by the existing complete-case rule. The Gaussian wording is
   unchanged (#1710).
 
-* Foreign zero-inflated, hurdle, and truncated stats `family` objects (for
-  example `glmmTMB::ziGamma(link = "log")`) are now refused with class
-  `drmTMB_foreign_inflation_family` instead of being silently coerced to a
-  plain non-inflation family such as `Gamma(link = "log")`. There is no
-  zero-inflated Gamma family; use `Gamma(link = "log")` for a plain mean-CV
-  Gamma model, or a count family plus `zi ~ ...` / `truncated_nbinom2()` plus
-  `hu ~ ...` for inflation and hurdle counts. Foreign `glmmTMB::beta_family()`
-  and `glmmTMB::lognormal()` are refused as unsupported constructors and point
-  to `drmTMB::beta_family()` and `drmTMB::lognormal()`. String names and
-  uncalled forms of drmTMB's own `truncated_nbinom2` and `lognormal`
-  constructors hint to call `drmTMB::<name>()` instead of treating them as
-  foreign inflation families (#1716).
+* `drmTMB()` and `impute_model()` now stop, with class
+  `drmTMB_foreign_inflation_family`, on a zero-inflated, hurdle or truncated
+  stats `family` object from another package, also inside a two-family list.
+  Before, `glmmTMB::ziGamma(link = "log")` was fitted as a plain
+  `Gamma(link = "log")` model and its zero inflation was dropped without a
+  message. drmTMB has no zero-inflated Gamma family; for counts use a count
+  family plus `zi ~ ...`, or `truncated_nbinom2()` plus `hu ~ ...` (#1716).
 
 * Bivariate Gaussian `relmat(K = K)` and `relmat(Q = solve(K))` are the same
   known-relatedness likelihood. On the q = 4 location-slope block, maximised

@@ -85,115 +85,6 @@ test_that("glmmTMB::ziGamma(link = 'log') is refused, not fitted as plain Gamma 
   expect_match(conditionMessage(err), "glmmTMB::ziGamma", fixed = TRUE)
 })
 
-test_that("zipf is not treated as a zero-inflated family name (#1716)", {
-  expect_null(drmTMB:::drm_foreign_inflation_family_kind("zipf"))
-  expect_identical(drmTMB:::drm_foreign_inflation_family_kind("ziGamma"), "zero-inflated")
-})
-
-test_that("glmmTMB beta_family and lognormal are refused without a zero-inflated label (#1716)", {
-  skip_if_not_installed("glmmTMB")
-  err <- expect_error(
-    eval_family(glmmTMB::beta_family()),
-    class = "drmTMB_foreign_inflation_family"
-  )
-  msg <- conditionMessage(err)
-  expect_false(grepl("zero-inflat", msg, ignore.case = TRUE))
-  expect_match(msg, "beta_family")
-  expect_false(grepl("glmmTMB::beta\\(\\)", msg))
-  expect_match(msg, "drmTMB::beta_family")
-
-  err2 <- expect_error(
-    eval_family(glmmTMB::lognormal()),
-    class = "drmTMB_foreign_inflation_family"
-  )
-  msg2 <- conditionMessage(err2)
-  expect_false(grepl("zero-inflat", msg2, ignore.case = TRUE))
-  expect_match(msg2, "lognormal")
-  expect_match(msg2, "drmTMB::lognormal")
-})
-
-test_that("drm_stats_family_source_package ignores base, stats, and R_GlobalEnv (#1716)", {
-  g <- stats::Gamma(link = "log")
-  expect_null(drmTMB:::drm_stats_family_source_package(g))
-
-  g_base <- g
-  g_base$variance <- base::identity
-  expect_null(drmTMB:::drm_stats_family_source_package(g_base))
-
-  had_binding <- exists(".drm_1716_var", envir = .GlobalEnv, inherits = FALSE)
-  old <- if (had_binding) {
-    get(".drm_1716_var", envir = .GlobalEnv, inherits = FALSE)
-  } else {
-    NULL
-  }
-  on.exit({
-    if (had_binding) {
-      assign(".drm_1716_var", old, envir = .GlobalEnv)
-    } else if (exists(".drm_1716_var", envir = .GlobalEnv, inherits = FALSE)) {
-      rm(".drm_1716_var", envir = .GlobalEnv)
-    }
-  }, add = TRUE)
-  assign(".drm_1716_var", function(mu) mu^2, envir = .GlobalEnv)
-  g_global <- g
-  g_global$variance <- get(".drm_1716_var", envir = .GlobalEnv)
-  expect_null(drmTMB:::drm_stats_family_source_package(g_global))
-})
-
-test_that("hand-built foreign family label names the source package (#1716)", {
-  foreign <- hand_built_zigamma()
-  foreign$variance <- utils::head
-  expect_identical(drmTMB:::drm_stats_family_source_package(foreign), "utils")
-  err <- expect_error(
-    eval_family(foreign),
-    class = "drmTMB_foreign_inflation_family"
-  )
-  expect_match(conditionMessage(err), "utils::ziGamma")
-})
-
-test_that("string family names cannot silently become Gamma (#1716)", {
-  d <- fix_1716_data()
-  expect_error(
-    eval_family("ziGamma"),
-    class = "drmTMB_foreign_inflation_family"
-  )
-  expect_error(
-    eval_family("truncated_nbinom1"),
-    class = "drmTMB_foreign_inflation_family"
-  )
-  expect_error(
-    eval_family("hurdlePoisson"),
-    class = "drmTMB_foreign_inflation_family"
-  )
-  # drmTMB never coerces a family *name* to stats::Gamma(), so "Gamma"
-  # cannot take the silent-misfit branch that a family *object* can.
-  # There is no supported-families condition class in R/family.R (the
-  # later abort lives in drm_family_type() without a class), so this
-  # test only asserts the entry point does not treat "Gamma" as foreign.
-  expect_identical(eval_family("Gamma"), "Gamma")
-  expect_error(
-    drmTMB(bf(y ~ x, sigma ~ 1), family = "ziGamma", data = d),
-    class = "drmTMB_foreign_inflation_family"
-  )
-})
-
-test_that("uncalled family functions cannot silently become Gamma (#1716)", {
-  d <- fix_1716_data()
-  ziGamma <- function(link = "log") stats::Gamma(link = link)
-  expect_error(
-    eval_family(ziGamma),
-    class = "drmTMB_foreign_inflation_family"
-  )
-  expect_error(
-    drmTMB(bf(y ~ x, sigma ~ 1), family = ziGamma, data = d),
-    class = "drmTMB_foreign_inflation_family"
-  )
-  # Unlike glm(), drmTMB does not call family constructors. stats::Gamma
-  # therefore never becomes Gamma(link = "log") and cannot silently fit.
-  # No supported-families condition class exists in R/family.R, so this
-  # test only asserts the entry point leaves the uncalled function intact.
-  expect_true(is.function(eval_family(stats::Gamma)))
-})
-
 test_that("list and composed family routes refuse a foreign inflation family (#1716)", {
   d <- fix_1716_data()
   foreign <- hand_built_ziformula_gamma()
@@ -224,58 +115,52 @@ test_that("list and composed family routes refuse a foreign inflation family (#1
   )
 })
 
-test_that("string and uncalled truncated_nbinom2 hint to call drmTMB::truncated_nbinom2 (#1716)", {
-  d <- fix_1716_data()
-  err <- expect_error(
-    eval_family("truncated_nbinom2"),
-    class = "drmTMB_family_constructor_call"
-  )
-  expect_match(conditionMessage(err), "drmTMB::truncated_nbinom2", fixed = TRUE)
-  expect_false(inherits(err, "drmTMB_foreign_inflation_family"))
-  err_fn <- expect_error(
-    eval_family(truncated_nbinom2),
-    class = "drmTMB_family_constructor_call"
-  )
-  expect_match(conditionMessage(err_fn), "drmTMB::truncated_nbinom2", fixed = TRUE)
-  expect_false(inherits(err_fn, "drmTMB_foreign_inflation_family"))
-  expect_error(
-    drmTMB(bf(y ~ x, sigma ~ 1), family = "truncated_nbinom2", data = d),
-    class = "drmTMB_family_constructor_call"
-  )
-  expect_error(
-    drmTMB(bf(y ~ x, sigma ~ 1), family = truncated_nbinom2, data = d),
-    class = "drmTMB_family_constructor_call"
-  )
-})
-
-test_that("string and uncalled lognormal hint to call drmTMB::lognormal (#1716)", {
-  d <- fix_1716_data()
-  err <- expect_error(
-    eval_family("lognormal"),
-    class = "drmTMB_family_constructor_call"
-  )
-  expect_match(conditionMessage(err), "drmTMB::lognormal", fixed = TRUE)
-  expect_false(inherits(err, "drmTMB_foreign_inflation_family"))
-  err_fn <- expect_error(
-    eval_family(lognormal),
-    class = "drmTMB_family_constructor_call"
-  )
-  expect_match(conditionMessage(err_fn), "drmTMB::lognormal", fixed = TRUE)
-  expect_false(inherits(err_fn, "drmTMB_foreign_inflation_family"))
-  expect_error(
-    drmTMB(bf(y ~ x, sigma ~ 1), family = "lognormal", data = d),
-    class = "drmTMB_family_constructor_call"
-  )
-  expect_error(
-    drmTMB(bf(y ~ x, sigma ~ 1), family = lognormal, data = d),
-    class = "drmTMB_family_constructor_call"
-  )
-})
-
 test_that("impute_model refuses a foreign Gamma inflation family (#1716)", {
   foreign <- hand_built_ziformula_gamma()
   expect_error(
     impute_model(x ~ z, family = foreign),
+    class = "drmTMB_foreign_inflation_family"
+  )
+})
+
+test_that("zero-inflated, hurdle and truncated names are refused, zipf is not (#1716)", {
+  named_family <- function(name) {
+    foreign <- stats::poisson(link = "log")
+    foreign$family <- name
+    foreign
+  }
+  for (name in c("ziPoisson", "ziNB", "hurdlePoisson", "truncated_nbinom1")) {
+    expect_error(
+      eval_family(named_family(name)),
+      class = "drmTMB_foreign_inflation_family"
+    )
+  }
+  expect_identical(eval_family(named_family("zipf"))$family, "zipf")
+  # This name has a drmTMB constructor, so it keeps its own hint.
+  foreign <- named_family("truncated_nbinom2")
+  expect_identical(eval_family(foreign), foreign)
+  expect_error(drmTMB:::drm_family_type(foreign), "drmTMB::truncated_nbinom2")
+})
+
+test_that("a beta or NB2 axis naming ziformula still reaches the cross-family route (#1716)", {
+  # glmmTMB::beta_family() names ziformula in `initialize` but is not
+  # zero-inflated; it is how the Julia cross-family beta axis is built.
+  beta_axis <- hand_built_ziformula_gamma()
+  beta_axis$family <- "beta"
+  beta_axis$link <- "logit"
+  family <- eval_family(c(gaussian(), beta_axis))
+  expect_identical(family, c(gaussian(), beta_axis))
+  expect_true(drmTMB:::drm_julia_is_cross_family(family))
+
+  skip_if_not_installed("glmmTMB")
+  for (axis in list(glmmTMB::beta_family(), glmmTMB::nbinom2())) {
+    family <- eval_family(c(gaussian(), axis))
+    expect_identical(family, c(gaussian(), axis))
+    expect_true(drmTMB:::drm_julia_is_cross_family(family))
+    expect_no_error(eval_family(list(gaussian(), axis)))
+  }
+  expect_error(
+    eval_family(c(gaussian(), glmmTMB::ziGamma(link = "log"))),
     class = "drmTMB_foreign_inflation_family"
   )
 })

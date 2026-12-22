@@ -220,7 +220,6 @@ skew_normal <- function() {
 #' (never residual `rho12`).
 #'
 #' @return A `drm_family` object.
-#' @seealso [foreign-inflation-families]
 #' @export
 #'
 #' @examples
@@ -293,7 +292,6 @@ tweedie <- function() {
 #' remains fixed-effect in this first slice.
 #'
 #' @return A `drm_family` object.
-#' @seealso [foreign-inflation-families]
 #' @export
 #'
 #' @examples
