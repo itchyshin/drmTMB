@@ -261,6 +261,61 @@ test_that("poisson sd(mu) aborts when only the sd formula drops log() rows", {
   )
 })
 
+test_that("gaussian sd() aborts and names the formula when log() drops rows", {
+  set.seed(1796)
+  n_id <- 12L
+  id <- rep(seq_len(n_id), each = 5L)
+  d <- data.frame(id = factor(id), x = stats::rnorm(length(id)))
+  d$y <- 0.3 * d$x + stats::rnorm(n_id, sd = 0.6)[id] +
+    stats::rnorm(length(id), sd = 0.5)
+  g <- exp(stats::rnorm(n_id, sd = 0.4))[id]
+  # A whole group, one middle row, and only the last row of the data. The last
+  # case used to fit, with warnings, on a frame one row too short.
+  bad_rows <- list(which(id == n_id), 33L, length(id))
+  for (bad in bad_rows) {
+    d$g <- g
+    d$g[bad] <- -1
+    err <- expect_error(
+      suppressWarnings(drmTMB(
+        bf(y ~ x + (1 | id), sigma ~ 1, sd(id) ~ log(g)),
+        family = gaussian(),
+        data = d,
+        control = drm_control(se = FALSE)
+      )),
+      class = "drmTMB_model_frame_rows"
+    )
+    msg <- conditionMessage(err)
+    expect_match(msg, "sd(id)", fixed = TRUE)
+    expect_match(msg, "has 60 rows", fixed = TRUE)
+    expect_match(msg, sprintf("kept %d rows", 60L - length(bad)), fixed = TRUE)
+  }
+})
+
+test_that("phylogenetic sd() aborts when only its formula drops log() rows", {
+  skip_if_not_installed("ape")
+  set.seed(1796)
+  tree <- ape::rcoal(10L)
+  species <- rep(tree$tip.label, each = 4L)
+  d <- data.frame(species, x = stats::rnorm(length(species)))
+  d$y <- 0.3 * d$x + stats::rnorm(length(species))
+  z <- exp(stats::rnorm(10L, sd = 0.4))
+  z[3L] <- -1
+  d$z <- rep(z, each = 4L)
+  expect_error(
+    suppressWarnings(drmTMB(
+      bf(
+        y ~ x + phylo(1 | species, tree = tree),
+        sigma ~ 1,
+        sd(species, level = "phylogenetic") ~ log(z)
+      ),
+      family = gaussian(),
+      data = d,
+      control = drm_control(se = FALSE)
+    )),
+    class = "drmTMB_model_frame_rows"
+  )
+})
+
 test_that("nbinom2 sd_sigma frames follow rows dropped by log()", {
   set.seed(20261114)
   n_id <- 24L

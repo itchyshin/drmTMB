@@ -1,5 +1,13 @@
 # drmTMB 0.9.0
 
+* If a transformed predictor in an `sd()` formula, such as `log(z)`, is
+  undefined for some modelled rows, the fit now stops with an error of class
+  `drmTMB_model_frame_rows` that names the `sd()` formula and gives the row
+  counts. Before, such rows usually gave a raw "NA/NaN/Inf in foreign function
+  call" error or a misleading "varies within" error. When only the last row of
+  the data was undefined, the model could be fitted with warnings; that fit now
+  stops too (refs #1732).
+
 * A fixed-effect factor or text predictor with fewer than two levels present in
   the data now stops with an error of class `drmTMB_one_level_factor` that names
   the column, instead of `model.matrix()`'s contrasts error. This covers main

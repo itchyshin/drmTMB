@@ -21831,11 +21831,6 @@ drm_collect_model_frames <- function(frames) {
   out
 }
 
-# `complete.cases()` only sees columns named in the formula. `log(x)` or
-# `sqrt(x)` can still drop rows inside `model.frame(..., na.action = na.omit)`.
-# Those rows have to leave the weights, known sampling covariance, and the
-# data used for random effects, or the likelihood uses the first `nobs`
-# weights. Formulas that do not keep the same rows abort instead of fitting.
 drm_abort_sd_mu_model_frame_mismatch <- function(dpar, n_data, n_sd_frame) {
   cli::cli_abort(
     c(
@@ -21848,6 +21843,11 @@ drm_abort_sd_mu_model_frame_mismatch <- function(dpar, n_data, n_sd_frame) {
   )
 }
 
+# `complete.cases()` only sees columns named in the formula. `log(x)` or
+# `sqrt(x)` can still drop rows inside `model.frame(..., na.action = na.omit)`.
+# Those rows have to leave the weights, known sampling covariance, and the
+# data used for random effects, or the likelihood uses the first `nobs`
+# weights. Formulas that do not keep the same rows abort instead of fitting.
 drm_sync_model_frame_rows <- function(
   frames,
   data_model,
