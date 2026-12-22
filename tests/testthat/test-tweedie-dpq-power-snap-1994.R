@@ -59,7 +59,7 @@ test_that("check_drm() on a clean tweedie fit stays fast when nu is near 1.5 (#1
     control = fast_control
   )
   nu_hat <- predict(fit, dpar = "nu")[1]
-  expect_lt(abs(nu_hat - 1.5), 2e-4)
+  expect_lt(abs(nu_hat - 1.5), 1e-4)
   expect_gt(abs(nu_hat - 1.5), 0)
 
   mu_hat <- predict(fit, dpar = "mu")
@@ -71,10 +71,12 @@ test_that("check_drm() on a clean tweedie fit stays fast when nu is near 1.5 (#1
     dat$y, mu = mu_hat, phi = sigma_hat^2, power = nu_eval
   )
   expect_equal(fd$p(dat$y), p_at_snap)
+  # The unsnapped power is the slow path, so compare it on three rows only.
+  rows <- which(dat$y > 0)[1:3]
   p_at_fit <- tweedie::ptweedie(
-    dat$y, mu = mu_hat, phi = sigma_hat^2, power = nu_hat
+    dat$y[rows], mu = mu_hat[rows], phi = sigma_hat[rows]^2, power = nu_hat
   )
-  expect_equal(p_at_snap, p_at_fit, tolerance = 5e-5)
+  expect_equal(p_at_snap[rows], p_at_fit, tolerance = 5e-5)
 
   elapsed <- system.time({
     ck <- check_drm(fit)
