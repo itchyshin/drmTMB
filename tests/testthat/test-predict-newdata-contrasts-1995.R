@@ -54,3 +54,43 @@ test_that("options(contrasts) changes after the fit do not change prediction", {
     tolerance = 1e-10
   )
 })
+
+test_that("transformed factors reuse fitted contrasts even when column names match", {
+  d <- make_contrast_data_1995()
+  d$g <- as.character(d$f)
+  old <- options(contrasts = c("contr.sum", "contr.poly"))
+  on.exit(options(old), add = TRUE)
+
+  fit <- drmTMB(bf(y ~ factor(g), sigma ~ 1), data = d, control = drm_control(se = FALSE))
+  expect_identical(attr(fit$model$X$mu, "contrasts")[["factor(g)"]], "contr.sum")
+
+  options(contrasts = c("contr.helmert", "contr.poly"))
+  expect_identical(
+    colnames(stats::model.matrix(~ factor(g), data = d)),
+    colnames(fit$model$X$mu)
+  )
+  expect_equal(
+    as.numeric(predict(fit, newdata = d)), as.numeric(predict(fit)),
+    tolerance = 1e-10
+  )
+  # newdata without the response column also works.
+  expect_equal(
+    as.numeric(predict(fit, newdata = d["g"])), as.numeric(predict(fit)),
+    tolerance = 1e-10
+  )
+})
+
+test_that("sparse fixed-effect fits reuse fit-time contrasts in newdata prediction", {
+  d <- make_contrast_data_1995()
+  stats::contrasts(d$f) <- stats::contr.sum(3)
+  fit <- drmTMB(
+    bf(y ~ f, sigma ~ 1), data = d,
+    control = drm_control(se = FALSE, sparse_fixed = TRUE)
+  )
+  nd <- data.frame(f = factor(c("c", "a"), levels = levels(d$f)))
+  expect_equal(
+    as.numeric(predict(fit, newdata = nd)),
+    as.numeric(predict(fit))[c(31L, 1L)],
+    tolerance = 1e-10
+  )
+})
