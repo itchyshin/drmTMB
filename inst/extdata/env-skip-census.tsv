@@ -470,6 +470,8 @@ test-julia-cumulative-logit-sd-slope-parity.R	env-var-optin	environment	skips	1
 test-julia-diagnostics.R	build-premise	build	skips	1
 test-julia-diagnostics.R	engine-drm-jl	environment	skips	4
 test-julia-diagnostics.R	suggests-package	environment	runs	3
+test-julia-failed-fit-message.R	cran-lane	environment	runs	1
+test-julia-failed-fit-message.R	runtime-conditional	runtime	depends	1
 test-julia-family-beta_binomial.R	engine-drm-jl	environment	skips	1
 test-julia-family-beta_binomial.R	suggests-package	environment	runs	1
 test-julia-family-biv_lognormal.R	engine-drm-jl	environment	skips	1

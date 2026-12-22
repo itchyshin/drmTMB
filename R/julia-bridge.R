@@ -14172,7 +14172,15 @@ drm_julia_xfam_helper_source <- function() {
     "                               y2 = Float64.(vec(y2)), X2 = Float64.(X2), fam2 = _fam(fam2),",
     "                               Xsigma1 = Float64.(Xsigma1), Xsigma2 = Float64.(Xsigma2),",
     "                               profile = true, B = 0)",
+    # A non-finite objective is replaced by the penalty 1e10 inside
+    # fit_mixed_family(), so a fit that ends there returns loglik = -1e10.
+    "    failed = !isfinite(r.loglik) || r.loglik == -1.0e10 ||",
+    "        (isdefined(drmTMB_backend, :_loglik_is_failed) &&",
+    "         drmTMB_backend._loglik_is_failed(r.loglik, r.converged))",
     "    return Dict{String,Any}(",
+    "        \"fit_failed\"        => failed,",
+    "        \"fit_failed_message\" => failed ?",
+    "            \"The cross-family objective was non-finite or hit its failure value.\" : \"\",",
     "        \"rho_latent\"        => r.rho_latent,",
     "        \"rho_ci_wald_lower\" => r.rho_ci_wald[1],",
     "        \"rho_ci_wald_upper\" => r.rho_ci_wald[2],",
@@ -14186,8 +14194,8 @@ drm_julia_xfam_helper_source <- function() {
     "        \"lambda2\"           => r.\u{03bb}2,",
     "        \"sigma1\"            => r.\u{03c3}1,",
     "        \"sigma2\"            => r.\u{03c3}2,",
-    "        \"loglik\"            => r.loglik,",
-    "        \"converged\"         => r.converged,",
+    "        \"loglik\"            => failed ? NaN : r.loglik,",
+    "        \"converged\"         => failed ? false : r.converged,",
     "        \"iterations\"        => r.iterations)",
     "end",
     sep = "\n"

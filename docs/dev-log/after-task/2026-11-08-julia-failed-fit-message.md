@@ -17,3 +17,9 @@ Only hand-built bridge results were tested. The real payload from DRModels.jl #1
 ## Follow-up: two cosmetic fixes from a live bridge test
 
 A live failed fit showed two defects. The warning printed `"NaN"` in quotes, so it now uses code formatting (`logLik()` is `NaN`). `summary()` printed the coefficient table of a failed fit with no marking, so the table header now reads "NOT VALID, the fit failed" (the random-effects header likewise). The values themselves are unchanged and other methods still read them; successful-fit output is identical.
+
+## Follow-up (2026-12-22): the cross-family helper sends the flag
+
+The cross-family route does not use `drm_bridge()`. Its helper builds its own result and sent no `fit_failed` key, so the changes above never applied to a real cross-family fit. The helper now sends `fit_failed` and `fit_failed_message`, with `loglik = NaN` and `converged = false` for a failed fit. It treats a fit as failed when the log-likelihood is non-finite, equals -1e10 (the value `fit_mixed_family()` returns for a non-finite objective), or meets the backend's `_loglik_is_failed()` rule.
+
+The new tests run the emitted helper in Julia against a stub backend; they need a `julia` binary and no packages. The helper was also run against DRModels `d6d2f09f5` in a plain Julia process on Totoro. With the Gaussian response multiplied by 1e200, the engine returned `loglik = -1.0e10`, `converged = true` and 0 iterations, and the fixed helper flagged it. JuliaCall dumped core on that host, so the R to Julia call through JuliaCall was not run.
