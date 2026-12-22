@@ -29,9 +29,13 @@ condition on. The check is per fit, not per \code{dpar}, so the message can also
 appear for a \code{dpar} that has no random effects.}
 
 \item{dpar}{Distributional parameter to predict. If \code{NULL}, the first
-fitted distributional parameter is used. For \code{type = "quantile"} on a
-bivariate \code{biv_gaussian} fit, \code{dpar} instead selects which response's
-marginal quantile to compute (see Details).}
+fitted distributional parameter is used (for bivariate
+\code{biv_gaussian()}, \code{biv_student()}, and \code{biv_lognormal()} fits that is
+\code{mu1}, so default \code{predict()} returns a length-\code{n} vector, not the n x 2
+matrix from \code{\link[=fitted.drmTMB]{fitted.drmTMB()}} on the fitted rows, and says so once per
+session). For \code{type = "quantile"} on a bivariate \code{biv_gaussian} fit,
+\code{dpar} instead selects which response's marginal quantile to compute (see
+Details).}
 
 \item{type}{Prediction scale: \code{"response"}, \code{"link"}, \code{"quantile"}, or
 \code{"mean"}. \code{"mean"} returns the response mean \code{E[Y]} and takes no \code{dpar}
@@ -145,7 +149,10 @@ is its exponential. With \code{newdata = NULL} the result has one value per fitt
 group, named by group level. With \code{newdata}, each row is one group-level row
 (not an observation row): the result has one value per row, named by
 \code{rownames(newdata)}, and a structured SD for such a row is a population
-multiplier with no kernel node and no \code{sqrt(C_gg)} factor.
+multiplier with no kernel node and no \code{sqrt(C_gg)} factor. For native
+(\code{engine = "tmb"}) fits, each \code{newdata} row is its own group-level scenario,
+so rows of one group may have different predictor values and each row gets
+the SD for its own values.
 }
 \examples{
 dat <- data.frame(

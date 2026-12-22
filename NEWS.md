@@ -115,6 +115,20 @@
   intervals away from zero. `refit_message` in the bootstrap diagnostics now
   gives the convergence status of every refit that is not `"converged"`
   (refs #1458).
+* `engine = "julia"` no longer sends a correlation label for a binomial
+  `animal(1 + x | id)` term with one `sd()` formula per coefficient, which
+  current DRModels.jl versions refuse. This unlabelled form has independent
+  intercept and slope effects: no correlation is reported, and `simulate()`
+  draws the two effects independently. Write `animal(1 + x | p | id)` to
+  estimate the correlation; the label `p` is now passed on to DRModels.jl for
+  this model (refs itchyshin/DRModels.jl#1401).
+* The help page of `predict()` now says that, for a random-effect SD such as
+  `dpar = "sd(id)"`, each `newdata` row is its own group-level scenario, so rows
+  of one group may have different predictor values (refs #1922).
+* `predict()` without `dpar` on a native `biv_gaussian()`, `biv_student()` or
+  `biv_lognormal()` fit now says once per session that it returns `mu1` only.
+  Use `fitted()` for both responses or `dpar = "mu2"` for the other one. The
+  predicted values are unchanged (refs #1938).
 * `update(fit, bf(...))` now refits a `drmTMB` fit with the new formula; it
   used to stop with "need an object with call component". The stored call is
   still evaluated where `update()` is called, as before. `engine = "julia"` fits

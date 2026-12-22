@@ -5203,10 +5203,13 @@ drm_julia_ordinary_binomial_recov_label <- function(formula, family_type) {
   structured_terms <- mu_entries[[1L]]$structured
   if (length(random_terms) == 0L && length(structured_terms) == 1L) {
     term <- structured_terms[[1L]]
-    # The Binomial animal q2 fitter also estimates the correlation between
-    # its intercept and slope. DRM.jl reports this as `recov_<group>` with
-    # the same label convention as an ordinary correlated (1 + x | g) block.
+    # The labelled Binomial animal q2 form `animal(1 + x | p | id)` estimates
+    # the correlation between its intercept and slope. DRM.jl reports this as
+    # `recov_<group>` with the same label convention as an ordinary correlated
+    # (1 + x | g) block. The unlabelled form has independent fields and no
+    # `recov` block, so it gets no label (DRModels.jl#1401).
     if (identical(term$type, "animal") &&
+        !is.null(term$covariance_label) &&
         length(term$coef_names) == 2L &&
         identical(term$coef_names[[1L]], "(Intercept)") &&
         length(term$variables) == 1L &&
@@ -6993,11 +6996,12 @@ drm_julia_formula_spec <- function(formula, phylo_payload = NULL) {
   out
 }
 
-drm_julia_formula_entry <- function(entry, coupled_phylo_tag = NULL) {
+drm_julia_formula_entry <- function(entry, coupled_phylo_tag = NULL,
+                                    keep_block_label = FALSE) {
   rhs <- drm_julia_strip_phylo_tree(entry$rhs)
   if (!is.null(coupled_phylo_tag)) {
     rhs <- drm_julia_rewrite_coupled_phylo(rhs, coupled_phylo_tag)
-  } else {
+  } else if (!keep_block_label) {
     rhs <- drm_julia_collapse_phylo_block(rhs)
   }
   rhs <- deparse1(
@@ -13182,6 +13186,17 @@ drm_julia_structured_payload <- function(formula, family_type, data, env) {
     }
   }
   formula_spec <- drm_julia_formula_spec(formula)
+  if (binomial_animal_q2_sd && !is.null(term$covariance_label)) {
+    # Here the block label requests a free intercept-slope correlation; without
+    # it DRM.jl fits independent fields (DRModels.jl#1401). Other routes still
+    # drop the label.
+    mu_entry <- Filter(
+      function(entry) identical(entry$dpar, "mu"), formula$entries
+    )[[1L]]
+    formula_spec[["mu"]] <- drm_julia_formula_entry(
+      mu_entry, keep_block_label = TRUE
+    )
+  }
   matrix <- resolved$matrix
   kwarg <- resolved$kwarg
   matrix_labels <- resolved$labels

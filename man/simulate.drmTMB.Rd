@@ -49,7 +49,9 @@ Gamma fits support complete-data animal intercept SDs
 and an animal intercept-plus-numeric-slope model with separate
 coefficient-specific SD formulas. Binomial animal intercept-plus-slope
 blocks with separate coefficient-specific SD formulas use the fitted animal
-covariance and coefficient correlation for marginal simulation. For both
+covariance for marginal simulation, with independent intercept and slope
+effects for \code{animal(1 + x | id)} and the fitted coefficient correlation for
+the labelled \code{animal(1 + x | p | id)}. For both
 Gamma routes, simulation uses
 the supplied relationship matrix \code{A} at its raw scale, as the Julia fitter
 and native TMB do, including when \code{A} has a non-unit diagonal. The

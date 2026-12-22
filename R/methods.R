@@ -3063,9 +3063,13 @@ deviance.drmTMB <- function(object, ...) {
 #'   condition on. The check is per fit, not per `dpar`, so the message can also
 #'   appear for a `dpar` that has no random effects.
 #' @param dpar Distributional parameter to predict. If `NULL`, the first
-#'   fitted distributional parameter is used. For `type = "quantile"` on a
-#'   bivariate `biv_gaussian` fit, `dpar` instead selects which response's
-#'   marginal quantile to compute (see Details).
+#'   fitted distributional parameter is used (for bivariate
+#'   `biv_gaussian()`, `biv_student()`, and `biv_lognormal()` fits that is
+#'   `mu1`, so default `predict()` returns a length-`n` vector, not the n x 2
+#'   matrix from [fitted.drmTMB()] on the fitted rows, and says so once per
+#'   session). For `type = "quantile"` on a bivariate `biv_gaussian` fit,
+#'   `dpar` instead selects which response's marginal quantile to compute (see
+#'   Details).
 #' @param type Prediction scale: `"response"`, `"link"`, `"quantile"`, or
 #'   `"mean"`. `"mean"` returns the response mean `E[Y]` and takes no `dpar`
 #'   (see Details).
@@ -3137,7 +3141,10 @@ deviance.drmTMB <- function(object, ...) {
 #' group, named by group level. With `newdata`, each row is one group-level row
 #' (not an observation row): the result has one value per row, named by
 #' `rownames(newdata)`, and a structured SD for such a row is a population
-#' multiplier with no kernel node and no `sqrt(C_gg)` factor.
+#' multiplier with no kernel node and no `sqrt(C_gg)` factor. For native
+#' (`engine = "tmb"`) fits, each `newdata` row is its own group-level scenario,
+#' so rows of one group may have different predictor values and each row gets
+#' the SD for its own values.
 #' @seealso [fitted.drmTMB()], [rho12()], [stats::sigma()], [fitted_distribution()],
 #'   [exceedance()]
 #'
@@ -3212,8 +3219,18 @@ predict.drmTMB <- function(
     }
     return(drm_predict_mean(object, newdata = newdata))
   }
+  dpar_was_null <- is.null(dpar)
   if (is.null(dpar)) {
     dpar <- object$model$dpars[[1L]]
+  }
+  if (
+    dpar_was_null &&
+      type %in% c("response", "link") &&
+      object$model$model_type %in% c(
+        "biv_gaussian", "biv_student", "biv_lognormal"
+      )
+  ) {
+    drm_predict_bivariate_default_dpar_message(dpar)
   }
   # Exact match only: SD keys such as `sd(id, coef = "x")` share prefixes, so
   # partial matching could silently resolve to a different SD formula.
@@ -7614,6 +7631,22 @@ drm_is_zero_re_formula <- function(x) {
   }
   rhs <- x[[2L]]
   is.numeric(rhs) && length(rhs) == 1L && identical(as.numeric(rhs), 0)
+}
+
+# `predict()` without `dpar` on a bivariate fit returns one response's location,
+# while `fitted()` returns both; say so once per session (#1938).
+drm_predict_bivariate_default_dpar_message <- function(dpar) {
+  other_mu <- if (identical(dpar, "mu1")) "mu2" else "mu1"
+  cli::cli_inform(
+    c(
+      "{.fn predict} with {.code dpar = NULL} returns only {.field {dpar}} (the first fitted location parameter).",
+      "i" = "For both response means on the fitted rows, use {.fn fitted}.",
+      "i" = "For the other response, use {.code predict(fit, dpar = \"{other_mu}\")}."
+    ),
+    class = "drmTMB_predict_bivariate_default_dpar",
+    .frequency = "once",
+    .frequency_id = "drmTMB_predict_bivariate_default_dpar"
+  )
 }
 
 # The explicit values swapped meaning in #1487; say so once per session to

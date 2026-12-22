@@ -75,19 +75,16 @@ test_that("Binomial animal q2 Ainv targets cross the Julia bridge", {
                  unname(predict(native, dpar = dpar)), tolerance = 0.15)
   }
 
+  # The unlabelled form has independent intercept and slope fields.
+  expect_null(julia$corpars$mu)
   draws <- simulate(julia, nsim = 1L, seed = 202610296L)
   expect_equal(nrow(draws), nrow(fx$data))
   expect_true(all(draws[[1L]] %in% c(0L, 1L)))
   expected_draw <- withr::with_seed(202610296L, {
     groups <- unique(as.character(fx$data$id))
     group_index <- match(as.character(fx$data$id), groups)
-    coefficient_correlation <- unname(julia$corpars$mu[[
-      "cor((Intercept),x | id)"
-    ]])
-    R <- matrix(c(1, coefficient_correlation,
-                  coefficient_correlation, 1), nrow = 2L)
     standard <- matrix(stats::rnorm(2L * length(groups)), nrow = 2L)
-    random_effects <- t(chol(R)) %*% standard %*% chol(fx$A)
+    random_effects <- standard %*% chol(fx$A)
     sd_intercept <- as.numeric(predict(julia, dpar = dpars[[1L]]))
     sd_slope <- as.numeric(predict(julia, dpar = dpars[[2L]]))
     random_effects <- random_effects * rbind(sd_intercept, sd_slope)
