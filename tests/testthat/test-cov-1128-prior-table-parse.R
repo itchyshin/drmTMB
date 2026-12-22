@@ -14,7 +14,6 @@ test_that("drm_parse_prior_table validates columns and literal syntax", {
     parse(data.frame(prior = "normal(0,2)", class = "fixef")),
     "invalid prior table columns"
   )
-  expect_error(parse(data.frame(prior = "normal(0,2)", class = "fixef")), "invalid prior table columns")
   expect_error(parse(one_row(coef = NA_character_)), "nonmissing character")
   expect_error(parse(one_row(prior = "normal(0,2)", class = "ranef_cor")), "unsupported prior class")
   expect_error(parse(one_row(prior = "bad(0,2)")), "invalid prior syntax")
@@ -35,18 +34,18 @@ test_that("drm_expand_prior_table expands SD selectors and rejects conflicts", {
   out <- expand(rows, c("site", "observer"))
   expect_length(out, 2L)
   expect_equal(vapply(out, `[[`, character(1), "group"), c("site", "observer"))
-  expect_error(expand(rows, c("site", "site")), "ambiguous random-intercept groups")
+  expect_error(expand(rows, c("site", "site")), "ambiguous random-effect groups")
   bad_dpar <- rows
   bad_dpar[[1]]$dpar <- "sigma"
   expect_error(expand(bad_dpar, "site"), "SD priors require dpar=mu")
   intercept <- rows
   intercept[[1]]$coef <- "(Intercept)"
-  expect_error(expand(intercept, c("site")), "group for \\(Intercept\\)")
-  expect_error(expand(rows, character()), "matched no random intercept")
+  expect_error(expand(intercept, c("site")), "use group for the random-intercept grouping variable")
+  expect_error(expand(rows, character()), "matched no random effect")
   unknown <- drmTMB:::drm_parse_prior_table(one_row(
     prior = "gamma(0.5,2)", class = "ranef_sd", coef = "missing", group = ""
   ))
-  expect_error(expand(unknown, "site"), "unknown random-intercept group")
+  expect_error(expand(unknown, "site"), "unknown random-effect group")
   site_only <- drmTMB:::drm_parse_prior_table(one_row(
     prior = "gamma(0.5,2)", class = "ranef_sd", coef = "", group = "site"
   ))

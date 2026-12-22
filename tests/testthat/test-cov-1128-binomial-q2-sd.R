@@ -36,7 +36,7 @@ test_that("drm_binomial_labelled_q2_ok rejects unlabelled or malformed terms", {
   bad_coefs$coef_names <- c("(Intercept)")
   expect_false(ok(bad_coefs, two_sd, "logit"))
   expect_false(ok(term, list(list()), "logit"))
-  expect_false(ok(term, c(list(), list(), list()), "logit"))
+  expect_false(ok(term, list(list(), list(), list()), "logit"))
 })
 
 test_that("drm_binomial_labelled_q2_ok admits animal and phylo logit labelled q2 blocks", {
