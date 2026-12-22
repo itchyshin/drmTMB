@@ -1,10 +1,12 @@
 # drmTMB 0.9.0
 
-* A fixed-effect factor with fewer than two levels present in the data now
-  aborts with class `drmTMB_one_level_factor` and names the column, instead
-  of `model.matrix()`'s contrasts error. The same applies to a one-value
-  character predictor. Factors with two or more levels still drop unused
-  levels and fit (#1731).
+* A fixed-effect factor or text predictor with fewer than two levels present in
+  the data now stops with an error of class `drmTMB_one_level_factor` that names
+  the column, instead of `model.matrix()`'s contrasts error. This covers main
+  effects, interactions and formulas without an intercept. A one-level column
+  used only inside a call, such as `interaction(f, g)` or `offset()`, still
+  fits. A text predictor that is left with one value only after rows with
+  missing values are dropped still gives the old error (#1731).
 
 * Lognormal, Gamma, Tweedie, beta, zero-one beta, beta-binomial, binomial,
   cumulative logit, Poisson, NB2 and truncated NB2 models now stop before the

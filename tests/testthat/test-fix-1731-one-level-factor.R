@@ -59,3 +59,56 @@ test_that("a two-level factor still fits (#1731)", {
   expect_s3_class(fit, "drmTMB")
   expect_equal(nobs(fit), 20L)
 })
+
+test_that("a one-level column inside a function call still fits (#1731)", {
+  set.seed(1731)
+  n <- 60L
+  d <- data.frame(
+    x = stats::rnorm(n),
+    f = factor(rep("a", n)),
+    g = factor(rep(c("u", "v"), length.out = n)),
+    ch = "a"
+  )
+  d$y <- 0.3 + 0.5 * d$x + stats::rnorm(n)
+  loglik <- function(formula) {
+    fit <- drmTMB(
+      formula,
+      data = d,
+      family = gaussian(),
+      control = drm_control(se = FALSE)
+    )
+    as.numeric(stats::logLik(fit))
+  }
+  by_g <- loglik(bf(y ~ g, sigma ~ 1))
+  by_x <- loglik(bf(y ~ x, sigma ~ 1))
+  expect_equal(loglik(bf(y ~ interaction(f, g), sigma ~ 1)), by_g, tolerance = 1e-8)
+  expect_equal(loglik(bf(y ~ factor(paste(ch, g)), sigma ~ 1)), by_g, tolerance = 1e-8)
+  # A constant offset only moves the intercept.
+  expect_equal(
+    loglik(bf(y ~ x + offset(ifelse(ch == "a", 0.1, 0)), sigma ~ 1)),
+    by_x,
+    tolerance = 1e-8
+  )
+  expect_equal(
+    loglik(bf(y ~ x + offset(as.numeric(f)), sigma ~ 1)),
+    by_x,
+    tolerance = 1e-8
+  )
+})
+
+test_that("a one-level factor in an interaction or without intercept aborts (#1731)", {
+  set.seed(1731)
+  d <- data.frame(y = stats::rnorm(12), x = stats::rnorm(12), f = factor(rep("a", 12)))
+  formulas <- list(
+    bf(y ~ x:f, sigma ~ 1),
+    bf(y ~ x * f, sigma ~ 1),
+    bf(y ~ 0 + f, sigma ~ 1),
+    bf(y ~ x, sigma ~ f)
+  )
+  for (formula in formulas) {
+    expect_error(
+      drmTMB(formula, data = d, family = gaussian(), control = drm_control(se = FALSE)),
+      class = "drmTMB_one_level_factor"
+    )
+  }
+})

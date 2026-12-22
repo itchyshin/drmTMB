@@ -15921,6 +15921,9 @@ drm_abort_unused_dots <- function(
 # call whose argument set is a declared contract (`mi()`, `phylo()`,
 # `relmat()`, `spatial()`, `meta_V()`, `precision()`). Protection wins over use
 # so a variable serving both roles is never re-levelled.
+# A factor or text column that enters the design as itself needs two observed
+# levels, or `model.matrix()` stops with its contrasts error (#1731). A column
+# used only inside a call such as `interaction()` or `offset()` does not.
 drm_droplevels_fixed_predictors <- function(data, formula) {
   entries <- formula$entries
   if (is.null(entries)) {
@@ -15929,6 +15932,7 @@ drm_droplevels_fixed_predictors <- function(data, formula) {
   protected_calls <- c("mi", "phylo", "relmat", "spatial", "meta_V", "precision")
   protect <- character(0)
   use <- character(0)
+  direct <- character(0)
   for (entry in entries) {
     if (!is.null(entry$lhs)) {
       protect <- c(protect, all.vars(entry$lhs))
@@ -15942,13 +15946,14 @@ drm_droplevels_fixed_predictors <- function(data, formula) {
         protect <- c(protect, all.vars(term))
       } else {
         use <- c(use, all.vars(term))
+        direct <- c(direct, drm_direct_term_columns(term))
       }
     }
   }
   cols <- setdiff(intersect(unique(use), names(data)), unique(protect))
   for (col in cols) {
     column <- data[[col]]
-    if (is.factor(column) || is.character(column)) {
+    if (col %in% direct && (is.factor(column) || is.character(column))) {
       present <- column[!is.na(column)]
       used <- unique(as.character(present))
       if (length(used) < 2L) {
@@ -15982,6 +15987,20 @@ drm_droplevels_fixed_predictors <- function(data, formula) {
     }
   }
   data
+}
+
+# Columns that enter a fixed-effect term as themselves: names reached through
+# formula operators only, not through any other call.
+drm_direct_term_columns <- function(expr) {
+  if (is.name(expr)) {
+    return(as.character(expr))
+  }
+  operators <- c("(", "+", "-", ":", "*", "/", "^", "%in%")
+  if (is.call(expr) && is.name(expr[[1L]]) &&
+      as.character(expr[[1L]]) %in% operators) {
+    return(unlist(lapply(as.list(expr)[-1L], drm_direct_term_columns)))
+  }
+  character(0)
 }
 
 # Shared by the native TMB builders and the Julia bridge pre-check (#1776) so
