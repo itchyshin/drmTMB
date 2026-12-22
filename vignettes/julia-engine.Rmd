@@ -211,11 +211,14 @@ prediction target, such as `predict(..., dpar = "sd(species)")`.
 ## Inference and post-fit methods
 
 The bridge has methods for `summary()`, `coef()`, `vcov()`, `logLik()`,
-`predict()` and `confint()`. Availability depends on the fitted route and target;
+`predict()`, `predict_parameters()`, `simulate()` and `confint()`. Availability depends on the fitted route and target;
 a `drmTMB_julia` object does not automatically inherit every native-TMB diagnostic.
-`simulate()` and `predict_parameters()` are not available for a bridge fit yet:
-both stop with a message that points to `engine = "tmb"`. Use `vcov()` and
-`confint()` for coefficient standard errors on a bridge fit.
+`simulate()` works for fixed-effect bridge fits, including zero-inflated Poisson
+and NB2 and hurdle NB2 fits, and for the random-effect routes listed in
+`?simulate.drmTMB`. It stops with an error for fits with `meta_V()`, for hurdle
+Poisson fits and for other random-effect fits; refit with `engine = "tmb"` where
+the native engine supports the model. Use `vcov()` and `confint()` for
+coefficient standard errors on a bridge fit.
 
 ```{r julia-intervals, eval=FALSE}
 vcov(fit_julia)

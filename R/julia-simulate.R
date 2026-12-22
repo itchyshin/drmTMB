@@ -1,6 +1,10 @@
 #' @title Simulate from a fitted model
 #'
 #' @description
+#' Julia-engine fixed-effect fits, including zero-inflated Poisson and NB2 and
+#' hurdle NB2 fits, simulate from the fitted family. Fits with `meta_V()` and
+#' hurdle Poisson fits are refused.
+#'
 #' Julia-engine Binomial fits with predictor-dependent SDs support marginal
 #' simulation for independent ordinary random intercepts, coefficient-specific
 #' SDs in one correlated ordinary block, and selected structured effects.
