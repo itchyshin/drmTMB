@@ -157,3 +157,39 @@ REML, interval inference, or Pearson and quantile residuals. Weights with
 Agreement was checked on one simulated data set per family, so it is not a
 coverage or accuracy claim. drmTMB pull request 2071 edits `R/drmTMB.R` and
 `src/drmTMB.cpp`, which this branch also edits.
+
+## 10. Follow-up after main moved (22 December)
+
+This branch now contains the Gamma animal guide branch and main at
+`48505cf12`. The `NEWS.md` conflict kept both sides, each entry once, under
+the 0.9.0 heading. The other shared files (`R/family.R`, `R/julia-bridge.R`,
+`R/missing-data.R`, the skip census and `vignettes/julia-engine.Rmd`) merged
+cleanly, and each was read after the merge. The five files pinned by the
+capability receipt (`R/drmTMB.R`, `R/methods.R`, `src/drmTMB.cpp`, the
+zero-one-beta test and the receipt runner) are byte-identical to the receipt, so
+the receipt was not renewed.
+
+Gaps found while checking the earlier report, and what was done:
+
+- Native R already refuses Pearson and quantile residuals for both families
+  with a clear message, but only the Student-t family had a test, and that test
+  matched the two words "not implemented". Both families now have a test of the
+  full message for both types. `R/methods.R` is pinned by the receipt, so the
+  message itself was not touched.
+- The bridge test accepted any error, and the message was base R's generic
+  "'arg' should be" text. The bridge now says which family and engine, and that
+  only `type = "response"` is available, with its own error class. A unit test
+  needs no Julia; the live round trip checks the same message and the shapes.
+  Fits of other families keep their old message.
+- Native Julia refused both types with a clear `ArgumentError` but had no test.
+  Tests are added in DRModels.jl for both families; its source is unchanged.
+- The two guides and the Julia guide now say what each route returns. Native R
+  gives a two-column matrix with columns `y1` and `y2`. The bridge gives a list of
+  two numeric vectors named `mu1` and `mu2`. Native Julia gives a dictionary with
+  the keys `:mu1` and `:mu2`. Unmeasured cells are missing in all three.
+
+The Gamma guide note now names DRModels.jl pull request 1844 instead of "a later
+development version". A release number cannot be named because none is assigned.
+
+Receipts for the final heads are in the evidence folder under
+`rank-selection/receipts/parity-finish/P2/main2075` and `P5/main2075`.
