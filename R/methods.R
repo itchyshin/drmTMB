@@ -2643,14 +2643,19 @@ drm_standard_error_status <- function(object) {
 #' comparison helpers.
 #'
 #' `logLik()` returns a `"logLik"` object with `df` and `nobs` attributes so
-#' [stats::AIC()] and [stats::BIC()] use the fitted likelihood, optimized
-#' top-level parameter count, and fitted-row count consistently.
+#' [stats::AIC()] and [stats::BIC()] can read the fitted likelihood and the
+#' optimized top-level parameter count.
 #' For penalized / MAP fits, [stats::AIC()] and [stats::BIC()] return a
 #' warning-labeled diagnostic based on the unpenalized data log-likelihood at
 #' the penalized estimate and the nominal parameter count. Effective degrees
 #' of freedom are not estimated; refit without priors or penalties for ordinary
 #' model selection.
-#' `nobs()` returns the number of fitted rows after complete-case filtering.
+#' `nobs()` counts every likelihood row after complete-case filtering,
+#' including rows whose prior weight is zero. Those rows stay in [fitted()],
+#' [residuals()], and [weights()], and they do not change the log-likelihood
+#' or `AIC()`. `BIC()` uses the number of those rows with weight > 0, not
+#' `sum(weights)` and not `nobs()`. Weights are prior weights, not frequency
+#' weights.
 #' `df.residual()` returns `nobs - df`, where `df` is the number of optimized
 #' top-level parameters recorded in `logLik()`. `deviance()` returns
 #' `-2 * logLik`; for these likelihood-based distributional models this is an

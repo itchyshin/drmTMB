@@ -1,5 +1,12 @@
 # drmTMB 0.9.0
 
+* `BIC()` now leaves zero-weight rows out of its sample size: it uses the number
+  of likelihood rows with weight > 0, not `nobs()` and not `sum(weights)`, so it
+  matches a fit that drops those rows. Weights remain prior weights, not
+  frequency weights. `nobs()` still counts every likelihood row after
+  complete-case filtering, including zero-weight rows, and `df.residual()` and
+  `aicc()` follow `nobs()`. `BIC()` is unchanged when every weight is positive
+  (refs #1699, #1863, #1895).
 * `print(summary(fit))` now says that `rho12` coefficient rows are on the
   Fisher-z (`atanh`) link and points to `rho12()` for residual correlations.
   The numbers are unchanged (refs #1913).
