@@ -1,5 +1,11 @@
 # drmTMB 0.9.0
 
+* A fixed-effect factor with fewer than two levels present in the data now
+  aborts with class `drmTMB_one_level_factor` and names the column, instead
+  of `model.matrix()`'s contrasts error. The same applies to a one-value
+  character predictor. Factors with two or more levels still drop unused
+  levels and fit (#1731).
+
 * Lognormal, Gamma, Tweedie, beta, zero-one beta, beta-binomial, binomial,
   cumulative logit, Poisson, NB2 and truncated NB2 models now stop before the
   optimizer when a fixed-effect design value for `mu`, `sigma`, `nu`, `zoi` or
