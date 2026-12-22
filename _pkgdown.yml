@@ -219,6 +219,7 @@ reference:
       - structured_effects
       - summary.drmTMB
       - weights.drmTMB
+      - update.drmTMB
       - associate_pairs
       - association
       - biv_associate
