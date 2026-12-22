@@ -1,5 +1,11 @@
 # drmTMB 0.9.0
 
+* `anova()` on nested `drmTMB` fits and `lrt_boundary()` now stop with a
+  `drmTMB_lrtest_weights_error` when the two fits use different prior
+  observation weights, instead of returning a p-value. Weights are compared
+  row by row, so the same weighted rows fitted in a different order are also
+  refused. Omitted and all-one weights count as equal (#1888).
+
 * A Gamma SD-prior fit that the optimiser reports as successful is now
   judged by the scale-relative stationarity rule
   `max_i(|g_i| * max(1, |theta_i|)) / max(1, |objective|) > 1e-4`,

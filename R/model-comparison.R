@@ -187,7 +187,7 @@ drm_lrtest_prior_weights_vector <- function(object) {
 }
 
 # Likelihood ratios need the same row multipliers, not only the same nrow/nobs.
-drm_lrtest_weights_guard <- function(reduced, full) {
+drm_lrtest_weights_guard <- function(reduced, full, fn = "lrtest") {
   w_reduced <- drm_lrtest_prior_weights_vector(reduced)
   w_full <- drm_lrtest_prior_weights_vector(full)
   if (identical(w_reduced, w_full)) {
@@ -195,7 +195,7 @@ drm_lrtest_weights_guard <- function(reduced, full) {
   }
   cli::cli_abort(
     c(
-      "{.fn lrtest}: the two fits use different prior observation weights; a likelihood ratio needs the same weighted data.",
+      "{.fn {fn}}: the two fits use different prior observation weights; a likelihood ratio needs the same weighted data.",
       "i" = "Refit both models with the same {.arg weights}, or omit {.arg weights} on both."
     ),
     class = "drmTMB_lrtest_weights_error"
