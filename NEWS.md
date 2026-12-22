@@ -240,6 +240,11 @@
   with binary or count responses) still compare, and `engine = "julia"` fits are
   not checked (refs #1661).
 
+* `drmTMB()` now stops on `gaussian()` with a link other than `"identity"`,
+  such as `gaussian(link = "log")`, also inside a two-family list. Before, it
+  ignored the link and fitted the ordinary identity-link model, so calls that
+  used to return a fit now give an error (refs #1482).
+
 * The Julia cross-family bridge no longer tags `gaussian(link = ...)` with a
   non-identity link as an identity Gaussian axis (#1750).
 * Gaussian, Student-t and skew-normal models now abort when the response
