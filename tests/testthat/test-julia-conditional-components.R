@@ -320,4 +320,16 @@ test_that("live: sd(g) ~ x fit gives TMB-equal fitted, residuals and predict (#1
   expect_equal(as.numeric(predict(fit_julia, newdata = unseen, dpar = "mu")),
                as.numeric(predict(fit_tmb, newdata = unseen, dpar = "mu")),
                tolerance = 1e-4)
+
+  # Factor and transformed predictors keep their base-R coefficient names on
+  # the conditional entry, as they did on the ordinary bridge entry.
+  dat$f <- factor(rep(c("a", "b", "c", "a"), length.out = groups)[id_index])
+  form <- bf(y ~ x + I(x^2) + (1 | id), sigma ~ f, sd(id) ~ f)
+  fit_tmb <- drmTMB(form, family = gaussian(), data = dat, engine = "tmb")
+  fit_julia <- drmTMB(form, family = gaussian(), data = dat, engine = "julia")
+  expect_identical(names(fit_julia$coefficients$mu), c("(Intercept)", "x", "I(x^2)"))
+  expect_identical(names(fit_julia$coefficients$sigma), c("(Intercept)", "fb", "fc"))
+  expect_identical(names(fit_julia$coefficients$sd), c("(Intercept)", "fb", "fc"))
+  expect_equal(as.numeric(fitted(fit_julia)), as.numeric(fitted(fit_tmb)),
+               tolerance = 1e-4)
 })
