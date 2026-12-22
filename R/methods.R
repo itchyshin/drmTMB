@@ -3348,10 +3348,13 @@ simulate.drmTMB <- function(
     length(nsim) == 1L &&
       is.numeric(nsim) &&
       !is.na(nsim) &&
-      is.finite(nsim) &&
-      nsim != as.integer(nsim)
+      is.finite(nsim)
   ) {
-    cli::cli_abort("{.arg nsim} must be a whole number.")
+    # Tolerate floating-point noise: `0.29 * 100` is 29, not 28.999999999999996.
+    if (abs(nsim - round(nsim)) > sqrt(.Machine$double.eps)) {
+      cli::cli_abort("{.arg nsim} must be a whole number.")
+    }
+    nsim <- round(nsim)
   }
   marginal <- drm_simulate_re_form_marginal(re.form)
   if (marginal) {

@@ -1,5 +1,10 @@
 # drmTMB 0.9.0
 
+* `simulate()` now stops with an error when `nsim` is not a whole number, such
+  as `nsim = 1.5`, instead of silently truncating it. A value that is whole up
+  to floating-point error, such as `0.29 * 100`, is rounded to that whole number
+  (29 simulations; it was previously truncated to 28) (#1696).
+
 * A Gamma SD-prior fit that the optimiser reports as successful is now
   judged by the scale-relative stationarity rule
   `max_i(|g_i| * max(1, |theta_i|)) / max(1, |objective|) > 1e-4`,
