@@ -11416,8 +11416,33 @@ drm_julia_structured_retained_response <- function(object) {
   y
 }
 
+# A bivariate Lognormal or Student-t bridge fit has response residuals only.
+# Say so in plain words, and name the one type that works, instead of letting
+# `match.arg()` print its generic "'arg' should be ..." text. Any other fit
+# keeps the old behaviour.
+drm_julia_refuse_biv_residual_type <- function(object, type) {
+  if (!is.character(type) || length(type) != 1L || !type %in% c("pearson", "quantile")) {
+    return(invisible(NULL))
+  }
+  model_type <- tryCatch(
+    drm_julia_predict_model_object(object)$model$model_type,
+    error = function(cnd) NULL
+  )
+  if (!model_type %in% c("biv_lognormal", "biv_student")) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(
+    c(
+      "{.val {type}} residuals are not available for a {.val {model_type}} fit from {.code engine = \"julia\"}.",
+      "i" = "Only {.code type = \"response\"} is available. It returns a list of two named vectors, {.code mu1} and {.code mu2}, of observed minus fitted values."
+    ),
+    class = "drmTMB_julia_biv_residual_type"
+  )
+}
+
 #' @export
 residuals.drmTMB_julia <- function(object, type = c("response"), ...) {
+  drm_julia_refuse_biv_residual_type(object, type)
   match.arg(type)
   out <- drm_julia_fitted_recomputed(object)
   if (is.null(out)) {

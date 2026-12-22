@@ -577,6 +577,16 @@ data. The fitted model reports the number of rows with at least one measured
 response on this Julia-backed route. Older Julia backends may require
 complete pairs for Lognormal on this bridge route.
 
+The residuals from these two families have a different shape in each route.
+With `engine = "tmb"`, `residuals(fit, type = "response")` returns a
+two-column matrix with columns `y1` and `y2`. With `engine = "julia"`, it
+returns a list of two numeric vectors named `mu1` and `mu2`, and `fitted()`
+has the same layout. In both routes a cell with no measured response is
+missing (`is.na()` is `TRUE`), and `biv_lognormal()` values are in the
+original response units. Pearson and quantile residuals are not available for
+`biv_lognormal()` or `biv_student()` in either route. Asking for them stops
+with a message that says so. Only `type = "response"` works.
+
 The `zi` and `hu` dpars are formula terms rather than separate families.
 Write zero inflation as `bf(y ~ x, zi ~ x)` with `poisson()` or `nbinom2()`.
 Write the hurdle negative-binomial model as

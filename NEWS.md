@@ -22,6 +22,11 @@
   missing response.
   `residuals(type = "response")` now works for native fits of these two families.
   Pearson and quantile residuals remain unavailable.
+* Asking for `residuals(type = "pearson")` or `residuals(type = "quantile")`
+  on a `biv_lognormal()` or `biv_student()` fit with `engine = "julia"` now
+  stops with a message that names the family and says only
+  `type = "response"` is available. It already stopped, but with R's generic
+  "'arg' should be" text. Fits of other families are unchanged (refs #2074).
 
 * A Gamma SD-prior fit that the optimiser reports as successful is now
   judged by the scale-relative stationarity rule

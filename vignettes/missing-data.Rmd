@@ -297,8 +297,11 @@ least one complete pair to estimate the residual correlation.
 With the native R engine, `residuals(fit, type = "response")` returns
 a two-column matrix of observed minus fitted responses. Missing cells
 remain `NA`. For Lognormal fits, the subtraction uses the original
-response units. The [R and Julia guide](julia-engine.html) also shows
-a complete-pair filter.
+response units. With `engine = "julia"`, the same call returns a list of
+two numeric vectors named `mu1` and `mu2` instead of a matrix. Pearson and
+quantile residuals are not available for these two families in either route;
+asking for them stops with a message that says so. The
+[R and Julia guide](julia-engine.html) also shows a complete-pair filter.
 
 For bivariate Gaussian models, one response can be observed while the other is
 missing. A complete pair contributes the bivariate Gaussian density with

@@ -593,3 +593,28 @@ test_that("biv_student scores the measured half of a partial response pair", {
     "At least one complete response pair"
   )
 })
+
+test_that("biv_student residuals are response-only and say so for pearson and quantile", {
+  set.seed(6409)
+  dat <- simulate_biv_student_truth(
+    n = 80, beta1 = c(0.2, 0.3), beta2 = c(-0.1, -0.25),
+    sigma1 = 0.7, sigma2 = 1.1, nu = 8, rho12 = 0.2
+  )
+  fit <- suppressWarnings(
+    drmTMB(biv_student_test_formula(), family = biv_student(), data = dat)
+  )
+  res <- residuals(fit, type = "response")
+  expect_true(is.matrix(res))
+  expect_identical(dim(res), c(80L, 2L))
+  expect_identical(colnames(res), c("y1", "y2"))
+  for (type in c("pearson", "quantile")) {
+    err <- expect_error(residuals(fit, type = type))
+    expect_identical(
+      gsub("\\s+", " ", conditionMessage(err)),
+      paste0(
+        "\"", type, "\" residuals are not implemented for model type ",
+        "\"biv_student\" on this engine."
+      )
+    )
+  }
+})
