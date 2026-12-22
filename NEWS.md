@@ -345,6 +345,12 @@
   the exact `dpar` name and give the same error for a shortened one. `vcov()`
   on these fits still ignores `dpar` (#1724).
 
+* `fitted(fit, dpar = "sigma")` now stops with class
+  `drmTMB_fitted_dpar_unsupported`, on `engine = "julia"` fits as well, instead
+  of ignoring `dpar` and returning the fitted response means. Use
+  `predict(fit, dpar = ..., type = "response")` for `sigma`, `nu` and other
+  distributional parameters (#1929).
+
 * `engine = "julia"` now matches native `drmTMB()` on an ordinary mean
   `(1 | g)` with its `sd(g)` formula for `poisson()`, `nbinom2()`, `Gamma()`,
   `beta_family()`, `binomial()`, `student()` and `tweedie()` (maximum

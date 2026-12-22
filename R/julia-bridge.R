@@ -11468,6 +11468,7 @@ drm_julia_fitted_recomputed <- function(object) {
 
 #' @export
 fitted.drmTMB_julia <- function(object, ...) {
+  drm_refuse_fitted_dpar(...names())
   out <- drm_julia_fitted_recomputed(object)
   if (is.null(out)) {
     return(object$fitted)
@@ -14675,6 +14676,10 @@ summary.drmTMB_julia_xfam <- function(object, conf.int = FALSE, ...) {
 
 #' @export
 fitted.drmTMB_julia_xfam <- function(object, ...) {
+  drm_refuse_fitted_dpar(
+    ...names(),
+    hint = "Use {.code predict(fit, dpar = \"mu1\")} or {.code predict(fit, dpar = \"mu2\")} for one response."
+  )
   object$fitted
 }
 

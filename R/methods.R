@@ -2333,7 +2333,7 @@ response_name_from_model_frame <- function(object, dpar, fallback) {
 #' `rho12`.
 #'
 #' @param object A `drmTMB` fit.
-#' @param ... Reserved for future fitted-value options.
+#' @param ... Reserved for future fitted-value options; `dpar` is an error.
 #'
 #' @return A numeric vector for univariate fits, or a two-column matrix for
 #'   bivariate Gaussian, bivariate lognormal, or bivariate Student-t fits.
@@ -2344,18 +2344,29 @@ response_name_from_model_frame <- function(object, dpar, fallback) {
 #' fit <- drmTMB(bf(y ~ x, sigma ~ 1), data = dat)
 #' fitted(fit)
 fitted.drmTMB <- function(object, ...) {
-  if ("dpar" %in% ...names()) {
-    # `fitted()` returns location-scale fitted values only; a `dpar` passed
-    # through `...` used to be ignored silently (#1929).
+  drm_refuse_fitted_dpar(...names())
+  drm_fitted_response(object)
+}
+
+# `fitted()` returns response means only; a `dpar` passed through `...` used to
+# be ignored silently (#1929). Callers pass `...names()`, so no dot argument is
+# evaluated.
+drm_refuse_fitted_dpar <- function(
+  dot_names,
+  hint = "Use {.code predict(fit, dpar = ..., type = \"response\")} for a non-location distributional parameter such as {.code sigma} or {.code nu}.",
+  call = parent.frame()
+) {
+  if ("dpar" %in% dot_names) {
     cli::cli_abort(
       c(
-        "{.fn fitted} does not take {.arg dpar}; it returns the location-scale fitted values only.",
-        "i" = "Use {.code predict(fit, dpar = ..., type = \"response\")} for a non-location distributional parameter such as {.code sigma} or {.code nu}."
+        "{.fn fitted} does not take {.arg dpar}; it returns the fitted response means only.",
+        "i" = hint
       ),
-      class = "drmTMB_fitted_dpar_unsupported"
+      class = "drmTMB_fitted_dpar_unsupported",
+      call = call
     )
   }
-  drm_fitted_response(object)
+  invisible(NULL)
 }
 
 #' @rdname fixef

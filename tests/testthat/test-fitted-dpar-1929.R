@@ -32,3 +32,13 @@ test_that("fitted() checks for dpar without evaluating the other dot arguments",
     class = "drmTMB_fitted_dpar_unsupported"
   )
 })
+
+test_that("fitted() on Julia-bridge fits refuses dpar too", {
+  for (class in c("drmTMB_julia", "drmTMB_julia_xfam")) {
+    fake <- structure(list(fitted = c(1, 2)), class = c(class, "drmTMB"))
+    expect_error(
+      fitted(fake, dpar = "sigma"),
+      class = "drmTMB_fitted_dpar_unsupported"
+    )
+  }
+})
