@@ -170,6 +170,8 @@ drmTMB versions gave \code{NULL} and \code{NA} the reverse meaning (#1487).}
 \verb{2 * estimate - q*}, taken on the link scale for log-, logit- and
 atanh-linked targets. The basic interval removes the double counting of
 the ML bias described in the section \emph{Bootstrap intervals and ML bias}.
+For a fit with \code{REML = TRUE}, \code{"basic"} refits by REML; \code{"percentile"}
+still refits by ML.
 BCa is not offered (it needs \code{n} jackknife refits per target).}
 
 \item{...}{Additional arguments passed to \code{\link[TMB:tmbprofile]{TMB::tmbprofile()}} when

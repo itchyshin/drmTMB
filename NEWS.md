@@ -109,8 +109,10 @@
   and atanh-linked targets), and `?confint.drmTMB` now documents that the
   default percentile interval inherits the ML bias twice and can under-cover a
   biased target such as a `sigma` intercept at small n, recommending Wald or
-  profile there. The default is unchanged; BCa is not offered. Thanks to
-  Russell Dinnage for the report (#1315).
+  profile there. The default is unchanged; BCa is not offered. For a REML fit
+  the basic interval refits by REML, while the percentile interval still
+  refits by ML. The coverage of the basic interval has not been measured.
+  Thanks to Russell Dinnage for the report (#1315).
 
 * `engine = "julia"` now refuses a random-effect grouping variable whose groups
   are all singletons, with the same message as `engine = "tmb"`. Before, the

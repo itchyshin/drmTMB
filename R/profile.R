@@ -168,6 +168,8 @@
 #'   `2 * estimate - q*`, taken on the link scale for log-, logit- and
 #'   atanh-linked targets. The basic interval removes the double counting of
 #'   the ML bias described in the section *Bootstrap intervals and ML bias*.
+#'   For a fit with `REML = TRUE`, `"basic"` refits by REML; `"percentile"`
+#'   still refits by ML.
 #'   BCa is not offered (it needs `n` jackknife refits per target).
 #' @param bootstrap_re_form `re.form` passed through to [stats::simulate()]
 #'   when `method = "bootstrap"`, with the same lme4 meanings as
@@ -2984,7 +2986,8 @@ drm_bootstrap_confint <- function(
       simulations = simulations,
       index = index,
       target_names = target_names,
-      refit_control = refit_control
+      refit_control = refit_control,
+      reml = identical(interval_type, "basic") && isTRUE(object$REML)
     )
   }
   rows <- drm_bootstrap_retain_dead_workers(
@@ -3367,7 +3370,8 @@ bootstrap_refit_one <- function(
   simulations,
   index,
   target_names,
-  refit_control
+  refit_control,
+  reml = FALSE
 ) {
   out <- bootstrap_empty_draws(index, target_names)
   data <- bootstrap_response_data(object, simulations, index)
@@ -3380,6 +3384,11 @@ bootstrap_refit_one <- function(
         data = data,
         control = refit_control
       )
+      # The basic interval reflects the draws about the seed estimate, so a
+      # REML seed needs REML draws. The percentile path keeps its ML refits.
+      if (reml) {
+        arguments$REML <- TRUE
+      }
       if (!object$model$model_type %in% c("biv_lognormal", "biv_student")) {
         # The fitted object stores implicit unweighted rows as an all-one
         # vector. Omitting it on refit preserves the original unweighted input
@@ -3475,7 +3484,8 @@ bootstrap_percentile_interval <- function(target_draws, target, probs) {
 # seed estimate removes the shift. Taken on the link scale whenever the target
 # has one (so positive and bounded targets stay in range after back-transform),
 # else on the natural scale. Falls back to the percentile interval when the
-# seed estimate is not finite on the chosen scale.
+# seed estimate is not finite on the chosen scale, or when an exp-linked seed
+# has no finite link value (reflecting about an SD of zero would go negative).
 bootstrap_basic_interval <- function(target_draws, target, probs) {
   use_link <- !identical(target$transformation[[1L]], "linear_predictor") &&
     is.finite(target$link_estimate)
@@ -3487,7 +3497,8 @@ bootstrap_basic_interval <- function(target_draws, target, probs) {
     centre <- target$estimate
   }
   draws <- draws[is.finite(draws)]
-  if (!is.finite(centre) || length(draws) < 2L) {
+  if (!is.finite(centre) || length(draws) < 2L ||
+      (!use_link && bootstrap_uses_link_percentiles(target))) {
     return(bootstrap_percentile_interval(target_draws, target, probs))
   }
   q <- stats::quantile(draws, probs = probs, names = FALSE, type = 8)
