@@ -201,6 +201,9 @@ test-cov-1127-pr2-provenance-baked.R	runtime-conditional	runtime	depends	1
 test-cov-1127-df2-topup.R	suggests-package	environment	runs	1
 test-covr-ac2-topup.R	cran-lane	environment	runs	1
 test-covr-ac2-topup.R	suggests-package	environment	runs	2
+test-cov-1127-w5-topup.R	suggests-package	environment	runs	1
+test-cov-1127-w7-47b7-topup.R	suggests-package	environment	runs	1
+test-cov3-1128-fixed-priors-workflow.R	suggests-package	environment	runs	1
 test-cran-lane-filter.R	cran-lane	environment	runs	1
 test-cran-lane-filter.R	engine-drm-jl	environment	skips	3
 test-cumulative-logit-disc.R	suggests-package	environment	runs	1
