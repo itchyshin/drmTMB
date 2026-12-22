@@ -240,6 +240,12 @@
   with binary or count responses) still compare, and `engine = "julia"` fits are
   not checked (refs #1661).
 
+* `REML = TRUE` with `miss_control(response = "include")`, a missing response
+  and a `phylo()`, `spatial()`, `animal()` or `relmat()` effect in the location
+  formula still stops, but the message now says why and what to use instead. The
+  error has class `drmTMB_reml_structured_missing_response_unsupported`
+  (refs #1741).
+
 * `drmTMB()` now stops on `gaussian()` with a link other than `"identity"`,
   such as `gaussian(link = "log")`, also inside a two-family list. Before, it
   ignored the link and fitted the ordinary identity-link model, so calls that

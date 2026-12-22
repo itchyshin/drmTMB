@@ -27,6 +27,34 @@ test_that("REML response include refuses structured location with a named error"
   )
 })
 
+test_that("a missing predictor alone keeps the generic missing-data message", {
+  skip_on_cran()
+  set.seed(1741L)
+  n <- 24L
+  labels <- paste0("id", seq_len(n))
+  K <- outer(seq_len(n), seq_len(n), function(i, j) 0.35^abs(i - j))
+  dimnames(K) <- list(labels, labels)
+  dat <- data.frame(
+    y = stats::rnorm(n),
+    x = stats::rnorm(n),
+    id = factor(labels, levels = labels)
+  )
+  dat$x[[3L]] <- NA_real_
+  err <- expect_error(
+    drmTMB(
+      bf(y ~ x + relmat(1 | id, K = K)),
+      family = gaussian(),
+      data = dat,
+      REML = TRUE,
+      missing = miss_control(response = "include")
+    ),
+    "missing-data engine"
+  )
+  expect_false(
+    inherits(err, "drmTMB_reml_structured_missing_response_unsupported")
+  )
+})
+
 test_that("issue #1741 corpair route still hits the generic missing-data engine gate", {
   skip_on_cran()
   set.seed(1)

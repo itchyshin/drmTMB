@@ -569,7 +569,8 @@ drmTMB <- function(
   ) {
     if (
       identical(missing_control$response, "include") &&
-        drm_reml_formula_has_structured_location(formula)
+        drm_reml_formula_has_structured_location(formula) &&
+        drm_reml_response_is_missing(formula, data)
     ) {
       drm_abort_reml_structured_missing_response()
     }
@@ -3804,6 +3805,19 @@ drm_reml_formula_has_structured_location <- function(formula) {
     },
     logical(1)
   ))
+}
+
+drm_reml_response_is_missing <- function(formula, data) {
+  if (!is.data.frame(data)) {
+    return(FALSE)
+  }
+  responses <- unlist(lapply(formula$entries, function(entry) {
+    if (is.na(entry$response) || !entry$dpar %in% c("mu", "mu1", "mu2")) {
+      return(character())
+    }
+    drm_julia_expand_response_columns(entry$response)
+  }))
+  anyNA(data[, intersect(responses, names(data)), drop = FALSE])
 }
 
 drm_abort_reml_structured_missing_response <- function() {
