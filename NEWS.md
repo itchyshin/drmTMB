@@ -1,5 +1,15 @@
 # drmTMB 0.9.0
 
+* `confint(method = "bootstrap")` now drops a refit when its
+  `convergence_status()` is `"not_converged"`, not only when the optimizer
+  code is nonzero. A refit with optimizer code 0 but a non-finite likelihood or
+  gradient, or a Newton step above 1e-3 standard errors, no longer enters the
+  interval, so endpoints and `bootstrap.failed` can change. The Newton-step part
+  needs `refit_control = drm_control(se = TRUE)`. Boundary and
+  degenerate refits are kept, because dropping boundary refits can bias SD
+  intervals away from zero. `refit_message` in the bootstrap diagnostics now
+  gives the convergence status of every refit that is not `"converged"`
+  (refs #1458).
 * `update(fit, bf(...))` now refits a `drmTMB` fit with the new formula; it
   used to stop with "need an object with call component". The stored call is
   still evaluated where `update()` is called, as before. `engine = "julia"` fits

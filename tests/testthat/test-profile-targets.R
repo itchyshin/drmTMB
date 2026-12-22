@@ -1064,6 +1064,87 @@ test_that("bootstrap refit diagnostics retain refit errors", {
   )
 })
 
+test_that("bootstrap drops only refits that did not converge (#1458)", {
+  dat <- new_profile_group_data(n_id = 8, n_each = 5, seed = 202612221)
+  fit <- drmTMB(
+    bf(y ~ x + (1 | ID), sigma ~ 1),
+    family = gaussian(),
+    data = dat
+  )
+  expect_equal(convergence_status(fit), "converged")
+  simulations <- stats::simulate(fit, nsim = 1, seed = 202612222)
+  draws_for <- function(refit) {
+    local_mocked_bindings(
+      drmTMB = function(...) refit,
+      .package = "drmTMB"
+    )
+    drmTMB:::bootstrap_refit_one(
+      object = fit,
+      simulations = simulations,
+      index = 1L,
+      target_names = "sd:mu:(1 | ID)",
+      refit_control = drm_control(se = FALSE)
+    )
+  }
+
+  converged <- draws_for(fit)
+  expect_true(converged$refit_ok)
+  expect_equal(converged$refit_message, "ok")
+
+  boundary <- fit
+  boundary$sdpars$mu[] <- 1e-9
+  expect_equal(convergence_status(boundary), "boundary")
+  draws <- draws_for(boundary)
+  expect_true(draws$refit_ok)
+  expect_equal(draws$refit_status, "ok")
+  expect_equal(draws$refit_message, "convergence status: boundary")
+
+  degenerate <- fit
+  degenerate$sdr$pdHess <- FALSE
+  expect_equal(convergence_status(degenerate), "degenerate")
+  draws <- draws_for(degenerate)
+  expect_true(draws$refit_ok)
+  expect_equal(draws$refit_message, "convergence status: degenerate")
+
+  # The optimizer reports success (code 0) but the score is not finite.
+  not_converged <- fit
+  not_converged$gradient[] <- NaN
+  expect_equal(not_converged$opt$convergence, 0L)
+  expect_equal(convergence_status(not_converged), "not_converged")
+  draws <- draws_for(not_converged)
+  expect_false(draws$refit_ok)
+  expect_false(draws$refit_converged)
+  expect_equal(draws$refit_status, "refit_nonconverged")
+  expect_match(
+    draws$refit_message,
+    "convergence status: not_converged; optimizer message: ",
+    fixed = TRUE
+  )
+})
+
+test_that("bootstrap SD intervals keep boundary refits (#1458)", {
+  set.seed(202612223)
+  dat <- data.frame(ID = factor(rep(1:6, each = 5)))
+  dat$y <- stats::rnorm(30)
+  fit <- drmTMB(
+    bf(y ~ 1 + (1 | ID), sigma ~ 1),
+    family = gaussian(),
+    data = dat
+  )
+  ci <- suppressWarnings(stats::confint(
+    fit,
+    parm = "sd:mu:(1 | ID)",
+    method = "bootstrap",
+    R = 10,
+    seed = 202612224
+  ))
+  diagnostics <- attr(ci, "bootstrap.diagnostics", exact = TRUE)
+  at_boundary <- diagnostics$refit_message == "convergence status: boundary"
+  expect_gt(sum(at_boundary), 0L)
+  expect_true(all(diagnostics$draw_used[at_boundary]))
+  expect_equal(ci$bootstrap.failed, sum(!diagnostics$draw_used))
+})
+
 test_that("bootstrap percentiles use link scale for positive targets", {
   link_values <- c(-3, -1, 0.25, 1.5)
   draws <- data.frame(
