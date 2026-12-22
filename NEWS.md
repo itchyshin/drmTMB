@@ -13,12 +13,6 @@
 * `meta_V()` now reports a `V` whose length or dimensions do not match the
   data rows with an error that names `meta_V()`, the size of `V` and the
   number of rows (#1919).
-* With `multi_start > 1`, a start that converged is no longer replaced by one
-  that did not converge but reports a lower objective. Among converged starts
-  the lowest objective still wins, and if none converged the lowest finite
-  objective is kept. Estimates, standard errors and the convergence code can
-  change for such fits. The same rule applies to `temporal()` fits
-  with an AR1 or OU structure, which always try two starts (#1800).
 * The refusal of `phylo()` or `relmat()` on `beta_binomial()` now says that
   these two are deferred, that this is not a statistical limit, and that
   `animal()` intercepts and single slopes are available. Nothing new is fitted
