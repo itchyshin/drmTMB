@@ -45,8 +45,11 @@ test_that("drm_sep_constraints returns ranked constraint rows", {
     successes = c(1, 1, 1, 0, 0, 0),
     failures = c(0, 0, 0, 1, 1, 1)
   )
-  expect_true(is.matrix(cons$A) || is.null(cons$A))
-  expect_type(cons$keep, "integer")
+  # One unit-length row per observation, with failure rows sign-flipped.
+  expect_identical(dim(cons$A), c(6L, 2L))
+  expect_equal(unname(rowSums(cons$A^2)), rep(1, 6))
+  expect_identical(unname(sign(cons$A[, 1L])), c(1, 1, 1, -1, -1, -1))
+  expect_identical(cons$keep, 1:2)
 })
 
 test_that("drm_sep_nnls reaches a small residual on a separable system", {
@@ -55,7 +58,8 @@ test_that("drm_sep_nnls reaches a small residual on a separable system", {
   nn <- drmTMB:::drm_sep_nnls(A, cvec, maxiter = 50L)
   expect_type(nn$r, "double")
   expect_true(nn$converged)
-  expect_true(nn$iter >= 0L)
+  expect_equal(nn$r, c(0, 0), tolerance = 1e-8)
+  expect_gt(nn$iter, 0L)
 })
 
 test_that("drm_detect_separation flags a perfectly separated design", {
@@ -67,7 +71,7 @@ test_that("drm_detect_separation flags a perfectly separated design", {
     c(1, 1, 1, 0, 0, 0)
   )
   expect_true(det$separated)
-  expect_true(length(det$flagged) >= 0L)
+  expect_identical(det$flagged, 1:2)
   expect_true(det$conclusive)
 })
 

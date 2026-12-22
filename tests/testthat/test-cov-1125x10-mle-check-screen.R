@@ -73,7 +73,7 @@ test_that("drm_mle_nonexistent surfaces separation on binomial fixed effects", {
 test_that("drm_glm_ray_screen is NULL for mixed binomial outcomes", {
   dat <- data.frame(
     y = c(0, 1, 0, 1, 1, 0),
-    x = rnorm(6)
+    x = c(-3, -2, -1, 1, 2, 3)
   )
   fit <- drmTMB(
     bf(y ~ x),
