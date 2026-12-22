@@ -92,7 +92,7 @@ test_that("target order, penalties and replay are independent of formula order",
   expect_equal(unname(f$likelihood_gradient + f$prior_gradient), as.numeric(f$obj$gr(f$opt$par)), tolerance = 1e-9)
   expect_error(confint(f), "prior")
   expect_error(confint(f, method = "bootstrap"), "prior")
-  expect_error(AIC(f), "prior")
+  expect_warning(AIC(f), class = "drmTMB_ic_map_warning")
   replay <- suppressWarnings(update(f))
   expect_equal(replay$resolved_sd_prior, f$resolved_sd_prior)
   expect_equal(replay$sd_prior_penalties, f$sd_prior_penalties, tolerance = 1e-8)
@@ -176,7 +176,10 @@ test_that("two SD priors transform under response-unit scaling", {
 })
 
 test_that("targeted SD floor and fixed-only two-intercept fits are checked", {
-  opt <- list(par = c(log_sd_mu = -400, log_sd_mu = -1), convergence = 0L, message = "relative convergence")
+  opt <- list(
+    par = c(log_sd_mu = -400, log_sd_mu = -1), objective = 1,
+    convergence = 0L, message = "relative convergence"
+  )
   expect_identical(drmTMB:::drm_sd_prior_check_score(opt, c(0, 0), 2L)$convergence, 0L)
   expect_false(identical(drmTMB:::drm_sd_prior_check_score(opt, c(0, 0), 1L)$convergence, 0L))
   skip_if_not_installed("jsonlite")
@@ -215,7 +218,7 @@ test_that("live Julia v3 bridge returns both named SD contributions", {
   expect_equal(sum(j$sd_prior_penalties), j$sd_prior_penalty, tolerance = 1e-10)
   expect_equal(j$sd_prior_penalties, r$sd_prior_penalties, tolerance = 1e-5)
   expect_equal(j$penalized_objective, r$penalized_objective, tolerance = 1e-7)
-  expect_error(AIC(j), "prior")
+  expect_warning(AIC(j), class = "drmTMB_ic_map_warning")
   replay <- suppressWarnings(update(j))
   expect_equal(replay$resolved_sd_prior, j$resolved_sd_prior)
   expect_equal(replay$penalized_objective, j$penalized_objective, tolerance = 1e-7)
