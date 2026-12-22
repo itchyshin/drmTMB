@@ -1,5 +1,11 @@
 # drmTMB 0.9.0
 
+* `engine = "julia"` now refuses, in R and with a classed drmTMB message, an
+  `sd()` regression combined with a `sigma` predictor for beta, Gamma and
+  NB2 models. Native `engine = "tmb"` fits these models; DRM.jl needs
+  `sigma ~ 1` there and previously raised a raw Julia `ArgumentError`
+  (#2012).
+
 * `corpairs()`, and `predict()` on an `engine = "julia"` fit, now report an
   unused extra argument with their own message even when evaluating that
   argument would fail (refs #2041).
@@ -266,6 +272,7 @@
 
 * The Julia cross-family bridge no longer tags `gaussian(link = ...)` with a
   non-identity link as an identity Gaussian axis (#1750).
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
