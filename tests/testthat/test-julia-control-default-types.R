@@ -119,3 +119,21 @@ test_that("a non-default value in the default's integer, double or list form is 
     "iter.max"
   )
 })
+
+test_that("the default-only gate refuses unknown fields and malformed optimizers", {
+  empty_entry <- drm_control(optimizer = list(g_tol = list()))
+  expect_identical(drm_julia_nondefault_control_fields(empty_entry), "optimizer$g_tol")
+  expect_false(drm_julia_default_control(empty_entry))
+
+  extra <- drm_control()
+  extra$startt <- list(mu = 1)
+  expect_identical(drm_julia_nondefault_control_fields(extra), "startt")
+  expect_false(drm_julia_default_control(extra))
+
+  for (value in list(1, list(1))) {
+    scalar <- drm_control()
+    scalar$optimizer <- value
+    expect_identical(drm_julia_nondefault_control_fields(scalar), "optimizer")
+    expect_false(drm_julia_default_control(scalar))
+  }
+})

@@ -1825,7 +1825,13 @@ drm_julia_nondefault_control_fields <- function(control) {
       changed <- c(changed, field)
     }
   }
+  # A field `drm_control()` does not have can only come from editing the object.
+  changed <- c(changed, setdiff(names(control), names(default)))
   optimizer <- control$optimizer
+  if (!is.null(optimizer) &&
+      (!is.list(optimizer) || length(names(optimizer)) != length(optimizer))) {
+    changed <- c(changed, "optimizer")
+  }
   if (!is.list(optimizer)) {
     optimizer <- list()
   }
@@ -1834,7 +1840,8 @@ drm_julia_nondefault_control_fields <- function(control) {
     default_optimizer <- list()
   }
   for (name in names(optimizer)) {
-    if (!drm_julia_same_setting(optimizer[[name]], default_optimizer[[name]])) {
+    if (!name %in% names(default_optimizer) ||
+        !drm_julia_same_setting(optimizer[[name]], default_optimizer[[name]])) {
       changed <- c(changed, paste0("optimizer$", name))
     }
   }
