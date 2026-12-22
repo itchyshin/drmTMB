@@ -555,11 +555,22 @@ test_that("Gaussian fits without a zero known variance do not warn (#1918)", {
   expect_no_warning(
     drmTMB(bf(yi ~ 1, sigma ~ 1), family = gaussian(), data = dat)
   )
-  expect_no_warning(drmTMB(
-    bf(yi ~ 1 + meta_V(V = vi), sigma ~ 1),
-    family = gaussian(),
-    data = dat
-  ))
+  # The heterogeneity SD of this fit is estimated at zero, so the fit is
+  # "degenerate" and drmTMB() says so at fit time (#1996). Only the
+  # zero-variance warning is asserted absent here.
+  expect_no_warning(
+    withCallingHandlers(
+      drmTMB(
+        bf(yi ~ 1 + meta_V(V = vi), sigma ~ 1),
+        family = gaussian(),
+        data = dat
+      ),
+      drmTMB_degenerate_status_warning = function(w) {
+        invokeRestart("muffleWarning")
+      }
+    ),
+    class = "drmTMB_meta_v_zero_sampling_variance_warning"
+  )
 })
 
 test_that("full meta_V rejects invalid covariance matrices", {
