@@ -20,6 +20,7 @@ test_that("check_drm notes when the skew-normal nu submodel has covariates (#133
   expect_equal(shape$status, "note")
   expect_match(shape$message, "Wald standard errors on nu slopes", fixed = TRUE)
   expect_match(shape$message, "Gaussian null", fixed = TRUE)
+  expect_match(shape$message, "do not reliably fix this", fixed = TRUE)
   expect_match(shape$value, "nu_regression=TRUE", fixed = TRUE)
 })
 

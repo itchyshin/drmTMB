@@ -2992,8 +2992,8 @@ check_skew_normal_nu <- function(object) {
         "The nu submodel has covariates beyond the intercept.",
         "Wald standard errors on nu slopes are unreliable near the Gaussian null",
         "(nu = 0) because the information matrix is singular there;",
-        "treat them as descriptive, compare a Gaussian model, and prefer",
-        "profile- or likelihood-ratio-based intervals if nu uncertainty matters."
+        "treat them as descriptive and compare a Gaussian model.",
+        "Profile and likelihood-ratio inference do not reliably fix this."
       )
     ))
   }
