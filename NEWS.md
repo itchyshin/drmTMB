@@ -1,5 +1,11 @@
 # drmTMB 0.9.0
 
+* `qq_plot()` and `worm_plot()` now place the points that remain after infinite
+  quantile residuals are dropped at the theoretical quantiles of the full
+  observed sample. The quantiles used to come from the reduced sample, which
+  moved the remaining points sideways and, with `nsim > 1`, mixed different
+  quantiles at one rank of the envelope. Plots without infinite residuals, and
+  all fits, are unchanged (refs #1460).
 * With `multi_start > 1`, a start that converged is no longer replaced by one
   that did not converge but reports a lower objective. Among converged starts
   the lowest objective still wins, and if none converged the lowest finite

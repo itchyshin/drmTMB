@@ -249,7 +249,7 @@ drm_reset_adequacy_warning_state <- function() {
   invisible(NULL)
 }
 
-drm_warn_adequacy_nonfinite_quantile <- function(dropped, nsim_col, model_type) {
+drm_warn_adequacy_nonfinite_quantile <- function(dropped, nsim_col, model_type, undefined = 0L) {
   key <- paste0("nonfinite:", model_type)
   if (exists(key, envir = drm_adequacy_warn_state, inherits = FALSE)) {
     return(invisible(FALSE))
@@ -257,7 +257,10 @@ drm_warn_adequacy_nonfinite_quantile <- function(dropped, nsim_col, model_type) 
   assign(key, TRUE, envir = drm_adequacy_warn_state)
   cli::cli_warn(c(
     "Some quantile residuals with u at 0 or 1 (non-finite on the normal scale) were dropped from the qq_plot/worm_plot order statistics.",
-    "i" = "{dropped} of {nsim_col} residual(s) omitted; those points mark the worst misfit locations and no longer appear in the plot."
+    "i" = "{dropped} of {nsim_col} residual(s) omitted; those points mark the worst misfit locations and no longer appear in the plot.",
+    if (undefined > 0L) {
+      c("i" = "{undefined} of these {?is/are} undefined (NaN) and {?has/have} no rank; the other points are ranked without {?it/them}.")
+    }
   ))
   invisible(TRUE)
 }
@@ -268,7 +271,9 @@ drm_warn_adequacy_nonfinite_quantile <- function(dropped, nsim_col, model_type) 
 # theoretical quantile (stats::ppoints()), and their difference. Both plots
 # and their tests read this table rather than re-deriving it, so a numeric
 # "does the trend depart from flat" assertion in tests uses exactly the data
-# the plot draws.
+# the plot draws. Infinite residuals are ranked with the others and only then
+# left out, so the points that remain keep the theoretical quantiles of the full
+# observed sample (#1460). NaN residuals have no rank and are not counted.
 drm_quantile_residual_qq_data <- function(object, seed = NULL, nsim = 1L, response = NULL) {
   z <- drm_quantile_residuals(object, seed = seed, nsim = nsim, response = response)
   if (is.null(dim(z))) {
@@ -282,15 +287,21 @@ drm_quantile_residual_qq_data <- function(object, seed = NULL, nsim = 1L, respon
     finite <- is.finite(z[, j])
     dropped <- sum(observed & !finite)
     if (dropped > 0L) {
-      drm_warn_adequacy_nonfinite_quantile(dropped, sum(observed), object$model$model_type)
+      drm_warn_adequacy_nonfinite_quantile(
+        dropped,
+        sum(observed),
+        object$model$model_type,
+        undefined = sum(observed & is.na(z[, j]))
+      )
     }
-    zz <- sort(z[finite, j])
+    zz <- sort(z[, j])
     m <- length(zz)
+    keep <- is.finite(zz)
     data.frame(
-      sim = j,
-      rank = seq_len(m),
-      theoretical = stats::qnorm(stats::ppoints(m)),
-      sample = zz
+      sim = rep(j, sum(keep)),
+      rank = seq_len(m)[keep],
+      theoretical = stats::qnorm(stats::ppoints(m))[keep],
+      sample = zz[keep]
     )
   })
   out <- do.call(rbind, cols)
