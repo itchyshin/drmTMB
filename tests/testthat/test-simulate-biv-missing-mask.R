@@ -1,20 +1,11 @@
 # Issue #1906: bivariate simulate() must mask missing-response rows like residuals().
 
-missing_response_biv_gaussian_data_local <- function() {
-  x <- seq(-1.5, 1.7, length.out = 36)
-  i <- seq_along(x)
-  y1 <- 0.4 + 0.8 * x + 0.16 * sin(0.7 * i)
-  y2 <- -0.2 - 0.5 * x + 0.14 * cos(0.5 * i) + 0.04 * sin(0.9 * i)
-  dat <- data.frame(y1 = y1, y2 = y2, x = x)
-  dat$y1[c(5, 14, 29)] <- NA_real_
-  dat$y2[c(8, 14, 31)] <- NA_real_
-  dat
-}
-
 expect_biv_simulate_masks <- function(fit, observed_y1, observed_y2, seed) {
   sims <- stats::simulate(fit, nsim = 2L, seed = seed, re.form = NULL)
   y1_cols <- grep("_y1$", names(sims), value = TRUE)
   y2_cols <- grep("_y2$", names(sims), value = TRUE)
+  expect_length(y1_cols, 2L)
+  expect_length(y2_cols, 2L)
   for (col in y1_cols) {
     expect_true(all(is.na(sims[!observed_y1, col])))
     expect_true(all(!is.na(sims[observed_y1, col])))
@@ -38,6 +29,8 @@ test_that("#1906: biv_lognormal simulate() masks missing y1 and y2", {
   observed_y2 <- rep(TRUE, n)
   observed_y1[c(3L, 11L)] <- FALSE
   observed_y2[c(7L, 11L)] <- FALSE
+  dat$y1[!observed_y1] <- NA_real_
+  dat$y2[!observed_y2] <- NA_real_
   fit <- drmTMB(
     bf(
       mu1 = y1 ~ x,
@@ -48,12 +41,8 @@ test_that("#1906: biv_lognormal simulate() masks missing y1 and y2", {
     ),
     family = biv_lognormal(),
     data = dat,
+    missing = miss_control(response = "include"),
     control = drm_control(se = FALSE)
-  )
-  fit$missing_data <- list(
-    response_policy = "include",
-    observed_y1 = observed_y1,
-    observed_y2 = observed_y2
   )
   expect_biv_simulate_masks(fit, observed_y1, observed_y2, seed = 1906L)
 })
@@ -71,6 +60,8 @@ test_that("#1906: biv_student simulate() masks missing y1 and y2", {
   observed_y2 <- rep(TRUE, n)
   observed_y1[c(4L, 18L)] <- FALSE
   observed_y2[c(9L, 18L)] <- FALSE
+  dat$y1[!observed_y1] <- NA_real_
+  dat$y2[!observed_y2] <- NA_real_
   fit <- drmTMB(
     bf(
       mu1 = y1 ~ x,
@@ -82,12 +73,8 @@ test_that("#1906: biv_student simulate() masks missing y1 and y2", {
     ),
     family = biv_student(),
     data = dat,
+    missing = miss_control(response = "include"),
     control = drm_control(se = FALSE)
-  )
-  fit$missing_data <- list(
-    response_policy = "include",
-    observed_y1 = observed_y1,
-    observed_y2 = observed_y2
   )
   expect_biv_simulate_masks(fit, observed_y1, observed_y2, seed = 19063L)
 })

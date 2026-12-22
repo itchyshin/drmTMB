@@ -1,5 +1,9 @@
 # drmTMB 0.9.0
 
+* `simulate()` on bivariate fits (`biv_gaussian()`, `biv_lognormal()`,
+  `biv_student()`) now returns `NA` for a first or second response that was
+  missing under `miss_control(response = "include")`, as documented and as
+  univariate fits already did (refs #1906).
 * `simulate()` now works on `engine = "julia"` fixed-effect fits (before, it
   aborted with "Could not align the mu design matrix") and draws the structural
   zeros of zero-inflated Poisson and NB2 Julia fits (`zi ~`) and the hurdle
