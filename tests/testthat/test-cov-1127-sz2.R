@@ -47,6 +47,7 @@ test_that("drm_sparse_fixed_tmb_data switches sparse mu payload for TMB", {
 })
 
 test_that("drm_fixed_effect_is_sparse reads the fitted sparse_fixed flag", {
+  set.seed(2715)
   dat <- data.frame(y = rnorm(8), x = rnorm(8))
   dense <- drmTMB(
     bf(y ~ x, sigma ~ 1),
@@ -133,6 +134,7 @@ test_that("temporal formula helpers and empty structures are wired consistently"
 })
 
 test_that("validate_temporal_wald_parm rejects deferred OU mean intervals", {
+  set.seed(2716)
   dat <- data.frame(
     id = rep(c("a", "b"), each = 4L),
     elapsed = rep(c(0, 0.5, 1.5, 3), 2L),
