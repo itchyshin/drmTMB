@@ -19,12 +19,6 @@
   (`logsigma_clamp_margin = 3L`, `logsigma_clamp = c(-12L, 12L)`, `start =
   list()`). Genuinely changed settings are still refused (#1471).
 
-* `predict()` on an `engine = "julia"` fit now defaults `dpar` to `"mu"`,
-  matching the native engine. It previously took the first coefficient block
-  the bridge listed, which is `hu` for a hurdle NB2 fit, so the default call
-  returned hu probabilities instead of the mean. An explicit `dpar =` is
-  unchanged.
-
 * On `engine = "julia"`, a Gaussian fit of `y ~ x + (1 | g), sd(g) ~ z` now
   uses the exported conditional modes in `fitted()`, `residuals()` and
   `predict()`. Before, `fitted()` and `residuals()` silently fell back to the
