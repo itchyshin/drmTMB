@@ -1,5 +1,10 @@
 # drmTMB 0.9.0
 
+* `summary(fit, conf.int = TRUE, method = "profile", ci_parm = "sigma")` now
+  returns the intervals of the `sigma` coefficients when `sigma` has its own
+  formula, as `confint()` and the Wald summary already did. It used to stop
+  with "Unknown profile target". `profile(fit, parm = "sigma")` still stops for
+  such a fit, but the error now names the coefficients to use (refs #1939).
 * With `multi_start > 1`, a start that converged is no longer replaced by one
   that did not converge but reports a lower objective. Among converged starts
   the lowest objective still wins, and if none converged the lowest finite

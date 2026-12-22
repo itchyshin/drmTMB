@@ -4780,7 +4780,9 @@ round.drmTMB_biv_sigma <- function(x, digits = 0) {
 #' @param ci_parm Optional character or integer vector selecting confidence
 #'   interval targets. For `method = "wald"` and `method = "profile"`, targets
 #'   use the [profile_targets()] namespace, such as `"sigma"`, `"rho12"`,
-#'   `"sd:mu:(1 | id)"`, or `"cor:mu:cor((Intercept),x | id)"`. `NULL` selects
+#'   `"sd:mu:(1 | id)"`, or `"cor:mu:cor((Intercept),x | id)"`. The name of a
+#'   parameter with its own formula, such as `"sigma"` with `sigma ~ x`, selects
+#'   the coefficients of that formula. `NULL` selects
 #'   all direct Wald-ready targets for Wald intervals and currently ready direct
 #'   non-fixed targets for profile intervals. This keeps large profile runs
 #'   focused on scale, variance-component, and correlation rows unless
@@ -5943,6 +5945,8 @@ drm_summary_profile_confint <- function(
       return(empty_summary_confint())
     }
     ci_parm <- targets$parm
+  } else {
+    ci_parm <- profile_expand_confint_target_sets(targets, ci_parm)
   }
   profile_args <- profile_precision_args(profile_precision, list(...))
   do.call(

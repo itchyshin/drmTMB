@@ -540,7 +540,7 @@ test_that("profile target inventory lists fixed effects", {
   expect_true(all(targets$target_type == "direct"))
 })
 
-test_that("confint rejects bare sigma profile target for sigma regression (refs #1939)", {
+test_that("bare sigma selects the sigma coefficients in profile intervals (refs #1939)", {
   set.seed(1127)
   x <- stats::rnorm(50)
   dat <- data.frame(
@@ -549,50 +549,37 @@ test_that("confint rejects bare sigma profile target for sigma regression (refs 
   )
   fit <- drmTMB(bf(y ~ x, sigma ~ x), family = gaussian(), data = dat)
   stopifnot(is_converged(fit), diff(range(sigma(fit))) > 0.1)
+  sigma_targets <- c("fixef:sigma:(Intercept)", "fixef:sigma:x")
 
-  err <- tryCatch(
-    stats::confint(
-      fit,
-      parm = "sigma",
-      method = "profile",
-      profile_precision = "fast",
-      trace = FALSE
-    ),
-    error = function(e) e
-  )
-  expect_s3_class(err, "drmTMB_confint_scale_alias_error")
-  expect_match(
-    conditionMessage(err),
-    "constant response-scale residual SD",
-    fixed = TRUE
-  )
-  expect_match(
-    conditionMessage(err),
-    "fixef:sigma:x",
-    fixed = TRUE
-  )
-
-  err_summary <- tryCatch(
-    summary(
-      fit,
-      conf.int = TRUE,
-      method = "profile",
-      ci_parm = "sigma",
-      profile_precision = "fast"
-    ),
-    error = function(e) e
-  )
-  expect_s3_class(err_summary, "drmTMB_confint_scale_alias_error")
-
-  ok <- stats::confint(
+  ci <- stats::confint(
     fit,
-    parm = "fixef:sigma:x",
+    parm = "sigma",
     method = "profile",
     profile_precision = "fast",
     trace = FALSE
   )
-  expect_true(all(is.finite(ok$lower)))
-  expect_true(all(is.finite(ok$upper)))
+  expect_identical(ci$parm, sigma_targets)
+  expect_true(all(is.finite(ci$lower) & is.finite(ci$upper)))
+
+  coefs <- summary(
+    fit,
+    conf.int = TRUE,
+    method = "profile",
+    ci_parm = "sigma",
+    profile_precision = "fast"
+  )$coefficients
+  sigma_rows <- match(sub("^fixef:", "", sigma_targets), row.names(coefs))
+  expect_equal(coefs$conf.low[sigma_rows], ci$lower)
+  expect_equal(coefs$conf.high[sigma_rows], ci$upper)
+  expect_true(all(is.na(coefs$conf.low[-sigma_rows])))
+
+  # profile() keeps one curve per named target, so it names the coefficients.
+  err <- expect_error(
+    stats::profile(fit, parm = "sigma"),
+    class = "drmTMB_confint_scale_alias_error"
+  )
+  expect_match(conditionMessage(err), "fixef:sigma:x", fixed = TRUE)
+  expect_match(conditionMessage(err), "newdata", fixed = TRUE)
 
   dat4 <- data.frame(
     y = c(0.2, 0.5, 1.1, 1.4),

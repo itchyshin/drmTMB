@@ -31,7 +31,9 @@ bootstrap route.}
 \item{ci_parm}{Optional character or integer vector selecting confidence
 interval targets. For \code{method = "wald"} and \code{method = "profile"}, targets
 use the \code{\link[=profile_targets]{profile_targets()}} namespace, such as \code{"sigma"}, \code{"rho12"},
-\code{"sd:mu:(1 | id)"}, or \code{"cor:mu:cor((Intercept),x | id)"}. \code{NULL} selects
+\code{"sd:mu:(1 | id)"}, or \code{"cor:mu:cor((Intercept),x | id)"}. The name of a
+parameter with its own formula, such as \code{"sigma"} with \code{sigma ~ x}, selects
+the coefficients of that formula. \code{NULL} selects
 all direct Wald-ready targets for Wald intervals and currently ready direct
 non-fixed targets for profile intervals. This keeps large profile runs
 focused on scale, variance-component, and correlation rows unless
