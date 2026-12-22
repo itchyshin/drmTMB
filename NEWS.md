@@ -1,5 +1,14 @@
 # drmTMB 0.9.0
 
+* `biv_lognormal()` and `biv_student()` now accept rows where only one of the
+  two responses was measured. Use `missing = miss_control(response = "include")`
+  in an unweighted fixed-effect fit with complete predictors and at least one
+  complete response pair. A one-sided row adds the marginal density of its
+  measured response. Both `engine = "tmb"` and `engine = "julia"` support this;
+  the Julia engine needs a DRModels.jl version with partial-pair support.
+  `residuals(type = "response")` now works for native fits of these two families.
+  Pearson and quantile residuals remain unavailable.
+
 * A Gamma SD-prior fit that the optimiser reports as successful is now
   judged by the scale-relative stationarity rule
   `max_i(|g_i| * max(1, |theta_i|)) / max(1, |objective|) > 1e-4`,
