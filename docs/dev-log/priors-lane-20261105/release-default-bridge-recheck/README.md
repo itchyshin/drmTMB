@@ -1,5 +1,25 @@
 # Current phylogenetic label receipt
 
+## 2026-12-01 merged-main source refresh
+
+The existing no-prior Gaussian phylogenetic location-scale bridge fixture was
+rerun against drmTMB main `209c61abbc913ce286348dde16d60ff56df6a270` and DRM.jl
+`5b5b7e25ea228d3f1ed121045e493f656d99dba3`. Under R 4.6.0 and Julia 1.13.4,
+the runner passed all eight checks for 12 labels and 72 rows. The receipt checker
+also rejected all 12 deliberate mutations and verified the R and Julia source
+hashes against the exact checkouts. The previous receipt is preserved as
+`pre-prior-table-recert-20261201.json`; `current.json` contains this refresh.
+
+The refreshed receipt makes the current-source guard pass: 68 recorded R files
+and the runner match, with no stale or missing exercised files. The CI runner
+does not mount DRM.jl, so it reports its 127 Julia entries as unverified; the
+local `--current` verification checked those entries against the pinned clone.
+The older receipt used R 4.6.1. Across those patch versions, fixture inputs
+differ by at most `4.45e-16`, and the largest change among recorded fitted
+outputs is `7.11e-14`. This remains evidence for one no-prior bridge fixture,
+not evidence of broad parity or Psi-prior support. Run details are in
+`refresh-20261201-run.json`.
+
 ## Current feature receipt after Windows wrapper correction
 
 The no-prior receipt uses R `0ec98933b228e4e37c2952d1950318e2f119bde6` and Julia `5b5b7e25ea228d3f1ed121045e493f656d99dba3`. Eight checks passed and 12 deliberate mutations were rejected. The 68 R and 127 Julia source hashes and runner matched. This fixture does not establish prior support or interval calibration. See `docs/dev-log/priors-receipt-phylo-j5b-perl-20261117/README.md`.
