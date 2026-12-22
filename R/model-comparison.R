@@ -648,6 +648,12 @@ drm_update_drmTMB_fit <- function(object, formula., extras, evaluate, envir) {
     call$formula <- formula.
   }
   if (length(extras)) {
+    if (is.null(names(extras)) || any(!nzchar(names(extras)))) {
+      cli::cli_abort("Extra arguments to {.fn update} must be named.")
+    }
+    if (anyDuplicated(names(extras))) {
+      cli::cli_abort("Extra arguments to {.fn update} must have unique names.")
+    }
     existing <- !is.na(match(names(extras), names(call)))
     for (a in names(extras)[existing]) {
       call[[a]] <- extras[[a]]

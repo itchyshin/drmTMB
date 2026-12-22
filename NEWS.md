@@ -1,5 +1,8 @@
 # drmTMB 0.9.0
 
+* `update()` on a fit now stops when an extra argument has no name, as in
+  `update(fit, bf(y ~ 1), 5)`, or when the same argument is given twice.
+  Before, the extra value was ignored or passed on by position (refs #1882).
 * `vcov()` now stops, with class `drmTMB_vcov_nonfinite`, when TMB reports a
   positive-definite Hessian but the coefficient covariance contains `NaN`. It
   used to return that matrix with no message. With `dpar`, only the requested
