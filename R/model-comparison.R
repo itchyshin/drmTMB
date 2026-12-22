@@ -127,11 +127,10 @@ drm_aicc_from_loglik <- function(loglik, k, n, what = "object") {
   aic + 2 * k * (k + 1) / (n - k - 1)
 }
 
-# Response values that entered the likelihood, sorted so that row order, row
-# names and input class (tibbles renumber rows 1..n) do not matter. `model$y`
-# survives `keep_data = FALSE`. Unobserved responses kept by
-# `miss_control(response = "include")` are masked. Julia fits store no response
-# here and are not compared (#1661).
+# Response values that entered the likelihood, one row per observation.
+# `model$y` survives `keep_data = FALSE`. Unobserved responses kept by
+# `miss_control(response = "include")` are masked and dropped. Julia fits store
+# no response here and are not compared (#1661).
 drm_likelihood_response <- function(object) {
   model <- object$model
   mask <- function(y, observed) {
@@ -146,35 +145,87 @@ drm_likelihood_response <- function(object) {
       y1 = mask(model$y1, miss$observed_y1),
       y2 = mask(model$y2, miss$observed_y2)
     )
-    out <- out[!is.na(out$y1) | !is.na(out$y2), , drop = FALSE]
+    keep <- !is.na(out$y1) | !is.na(out$y2)
   } else if (!is.null(model$y)) {
     out <- data.frame(y = mask(model$y, miss$observed_y))
     out$trials <- model$trials
-    out <- out[!is.na(out$y), , drop = FALSE]
+    keep <- !is.na(out$y)
   } else {
     return(NULL)
   }
-  out[do.call(order, unname(out)), , drop = FALSE]
+  list(
+    response = out[keep, , drop = FALSE],
+    columns = lapply(drm_likelihood_columns(model, nrow(out)), `[`, keep)
+  )
 }
 
-# Different response values prove different observations. Equal values do not
-# prove the same rows (likely for binary or count responses); such a pair is
-# let through rather than refusing a valid comparison.
+# Plain model-frame columns by name, pooled over the distributional parameters.
+# Group-level `sd()` and correlation frames are left out (their rows are not
+# observations), and so are matrix columns such as poly(). Factors become
+# character so that unused levels do not matter. Empty when
+# `keep_model_frame = FALSE`.
+drm_likelihood_columns <- function(model, n) {
+  frames <- model$model_frame
+  row_level <- grepl("^(mu|sigma|nu|zi|hu|zoi|coi|rho)[0-9]*$", names(frames))
+  out <- list()
+  for (frame in frames[row_level]) {
+    if (!is.data.frame(frame) || nrow(frame) != n) {
+      next
+    }
+    for (name in setdiff(names(frame), names(out))) {
+      x <- frame[[name]]
+      if (is.atomic(x) && is.null(dim(x))) {
+        out[[name]] <- if (is.factor(x)) as.character(x) else as.vector(x)
+      }
+    }
+  }
+  out
+}
+
+# Different values prove different observations. The response is compared
+# together with every model-frame column that both fits hold, because responses
+# alone often match for binary or count data (#1661). Rows are sorted, so row
+# order, row names and input class (tibbles renumber rows 1..n) do not matter.
+# A column held as a number in one fit and as a factor in the other is skipped.
+# Equal values do not prove the same rows; such a pair is let through rather
+# than refusing a valid comparison.
 drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
-  y_a <- drm_likelihood_response(a)
-  y_b <- drm_likelihood_response(b)
+  a <- drm_likelihood_response(a)
+  b <- drm_likelihood_response(b)
   if (
-    is.null(y_a) ||
-      is.null(y_b) ||
-      !identical(names(y_a), names(y_b)) ||
-      isTRUE(all.equal(y_a, y_b, check.attributes = FALSE))
+    is.null(a) ||
+      is.null(b) ||
+      !identical(names(a$response), names(b$response))
   ) {
+    return(invisible(NULL))
+  }
+  shared <- intersect(names(a$columns), names(b$columns))
+  shared <- shared[vapply(
+    shared,
+    function(name) mode(a$columns[[name]]) == mode(b$columns[[name]]),
+    logical(1L)
+  )]
+  same <- function(x, y) {
+    sorted <- function(values) {
+      values <- unname(as.list(values))
+      rows <- do.call(order, values)
+      lapply(values, `[`, rows)
+    }
+    isTRUE(all.equal(sorted(x), sorted(y), check.attributes = FALSE))
+  }
+  reason <- if (!same(a$response, b$response)) {
+    "The response values that entered the two likelihoods differ."
+  } else if (
+    !same(c(a$response, a$columns[shared]), c(b$response, b$columns[shared]))
+  ) {
+    "The response values match, but the predictor values that go with them differ."
+  } else {
     return(invisible(NULL))
   }
   cli::cli_abort(
     c(
       "{.fn {fn}}: the two fits do not use the same rows.",
-      "x" = "The response values that entered the two likelihoods differ.",
+      "x" = reason,
       "i" = "A likelihood ratio needs one set of observations. Missing values must drop the same rows in both fits."
     ),
     class = "drmTMB_lrt_row_mismatch"
