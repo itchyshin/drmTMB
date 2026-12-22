@@ -155,7 +155,7 @@ test_that("drm_anova_boundary() detects chi-bar eligibility and extra-parameter 
   expect_equal(two$q, 2L)
 
   corr_change <- list(
-    sdpars = list(mu = c("(1 | g)" = 1)),
+    sdpars = list(mu = c("(1 | g)" = 1, x = 0.2)),
     corpars = list(rho12 = c("(Intercept)" = 0)),
     df = 5
   )
