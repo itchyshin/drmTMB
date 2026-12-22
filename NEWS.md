@@ -397,6 +397,13 @@
   marks the coefficient table of a failed fit as not valid. Successful fits
   print as before.
 
+* Cross-family Julia fits (`drmTMB_julia_xfam`) now report
+  `convergence_status()` `"converged"` and `is_converged()` `TRUE` when the
+  optimizer succeeds and the log-likelihood is finite. They were always
+  reported `"degenerate"` because the route is point-estimate only and has no
+  covariance matrix. The status does not imply that standard errors exist, and
+  `is_converged(include_hessian = TRUE)` stays `FALSE`.
+
 * Added internal `sha256_file_portable()` so parity-evidence scripts and tests can
   compute file SHA-256 digests on every R version in `Depends`, using
   `tools::sha256sum()` when exported (R 4.5+) and otherwise Suggested
