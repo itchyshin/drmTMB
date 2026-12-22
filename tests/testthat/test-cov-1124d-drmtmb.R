@@ -17,9 +17,9 @@ test_that("drmTMB rejects a bare formula and a non-data-frame", {
   )
 })
 
-test_that("missing-response and imputation routes name the unsupported family", {
+test_that("missing-predictor and imputation routes name the unsupported family", {
   dat <- data.frame(
-    y1 = c(1, 2, NA),
+    y1 = c(1, 2, 3),
     y2 = c(1, 2, 3),
     x = c(0, 1, 2)
   )
@@ -28,7 +28,7 @@ test_that("missing-response and imputation routes name the unsupported family", 
       bf(mu1 = y1 ~ x, mu2 = y2 ~ x, sigma1 = ~ 1, sigma2 = ~ 1, rho12 = ~ 1),
       family = biv_lognormal(),
       data = dat,
-      missing = miss_control(response = "include")
+      missing = miss_control(predictor = "model")
     ),
     "not implemented for the"
   )
