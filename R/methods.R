@@ -3214,6 +3214,12 @@ predict.drmTMB <- function(
         "i" = "Try {.code predict(fit, type = \"quantile\", prob = 0.5, dpar = \"mu\")}."
       ), class = "drmTMB_predict_quantile_prob")
     }
+    if ("se.fit" %in% names(dots)) {
+      cli::cli_abort(c(
+        "{.arg se.fit} is not available from {.fn predict}.",
+        "i" = "{.fn predict} does not compute standard errors. Use {.fn predict_parameters} with {.code conf.int = TRUE}."
+      ))
+    }
     cli::cli_abort("{.arg ...} is reserved for future options.")
   }
   type_choices <- c("response", "link", "quantile", "mean")
