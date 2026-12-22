@@ -228,3 +228,86 @@ test_that("stored multi-component sigma follows the DRM clamp after payload vali
   default_sigma$formula$entries <- default_sigma$formula$entries[1L]
   expect_equal(predict(default_sigma, dpar = "sigma", type = "link"), rep(-0.2, nrow(data)))
 })
+
+test_that("a plain sd(g) ~ x entry keeps the conditional payload in use (#1757)", {
+  data <- data.frame(y = 1:4, x = c(-1, 0, 1, 2), zg = c(1, 2, 1, 2), g = c("b", "a", "b", "a"))
+  fit <- conditional_component_fit(
+    quote(x + (1 | g)), data,
+    c("(Intercept)" = 0.5, x = 0.2),
+    conditional_component_payload(list(list(
+      kind = "scalar", group = "g", loading_source = "(Intercept)",
+      levels = c("b", "a"), gidx = c(1L, 2L, 1L, 2L),
+      loading = rep(1, 4), modes = c(0.6, -0.25)
+    )))
+  )
+  sd_entry <- drm_formula(y ~ x + (1 | g), sd(g) ~ zg)$entries[[2L]]
+  fit$formula$entries <- c(fit$formula$entries[1L], list(sd_entry))
+  fixed_only <- 0.5 + 0.2 * data$x
+  conditional <- fixed_only + c(0.6, -0.25, 0.6, -0.25)
+  fit$fitted <- fixed_only
+  fit$residuals <- data$y - fixed_only
+
+  expect_false(is.null(drm_julia_conditional_gaussian_components_spec(fit$formula, "gaussian")))
+  expect_equal(unname(fitted(fit)), conditional)
+  expect_equal(unname(predict(fit, dpar = "mu")), conditional)
+  expect_equal(unname(residuals(fit)), data$y - conditional)
+
+  # An sd() entry for a group with no mean random effect is not admitted.
+  other <- drm_formula(y ~ x + (1 | g), sd(h) ~ zg)$entries[[2L]]
+  fit$formula$entries <- c(fit$formula$entries[1L], list(other))
+  expect_null(drm_julia_conditional_gaussian_components_spec(fit$formula, "gaussian"))
+})
+
+# Live: the same sd(g) ~ x fit on both engines. fitted(), residuals() and
+# predict() must use the exported conditional modes and so agree with TMB;
+# newdata (seen and unseen levels) stays population-level on both engines.
+test_that("live: sd(g) ~ x fit gives TMB-equal fitted, residuals and predict (#1757)", {
+  skip_if_not_installed("JuliaCall")
+  drm_skip_live_julia()
+  jl_path <- drm_test_drmjl_path("DRM_JL_PATH")
+  skip_if(!nzchar(jl_path) || !dir.exists(jl_path), "DRM_JL_PATH not available")
+  drm_test_local_drmjl_path(jl_path)
+  drm_test_local_julia_home()
+
+  set.seed(202610241)
+  groups <- 80L
+  repeats <- 12L
+  id_index <- rep(seq_len(groups), each = repeats)
+  id <- factor(id_index)
+  z_group <- rep(c(-1, 1), each = groups / 2L)
+  z <- z_group[id_index]
+  x <- stats::rnorm(length(id))
+  b <- exp(-0.55 + 0.4 * z_group) * stats::rnorm(groups)
+  y <- 0.35 + 0.3 * x + b[id_index] + 0.45 * stats::rnorm(length(id))
+  dat <- data.frame(y, x, z, id)
+  form <- bf(y ~ x + (1 | id), sigma ~ 1, sd(id) ~ z)
+
+  fit_tmb <- drmTMB(form, family = gaussian(), data = dat, engine = "tmb")
+  fit_julia <- drmTMB(form, family = gaussian(), data = dat, engine = "julia")
+  expect_true(is_converged(fit_tmb))
+  expect_true(is_converged(fit_julia))
+
+  # conditional, not the fixed-effects-only fit stored on the bridge object
+  # (that value was 2.2 away from TMB before the fix)
+  expect_gt(max(abs(fit_julia$fitted - as.numeric(fitted(fit_tmb)))), 0.5)
+  expect_equal(as.numeric(fitted(fit_julia)), as.numeric(fitted(fit_tmb)),
+               tolerance = 1e-4)
+  expect_equal(as.numeric(residuals(fit_julia)), as.numeric(residuals(fit_tmb)),
+               tolerance = 1e-4)
+  expect_equal(as.numeric(predict(fit_julia, dpar = "mu")),
+               as.numeric(predict(fit_tmb, dpar = "mu")), tolerance = 1e-4)
+
+  # newdata path: seen levels, population-level on both engines
+  seen <- dat[c(1L, 13L, 500L), ]
+  expect_equal(as.numeric(predict(fit_julia, newdata = seen, dpar = "mu")),
+               as.numeric(predict(fit_tmb, newdata = seen, dpar = "mu")),
+               tolerance = 1e-4)
+  # unseen-level path: a level absent from training, and a seen level
+  unseen <- data.frame(
+    x = c(0.2, -0.5), z = c(1, -1),
+    id = factor(c("new", "1"), levels = c(levels(id), "new"))
+  )
+  expect_equal(as.numeric(predict(fit_julia, newdata = unseen, dpar = "mu")),
+               as.numeric(predict(fit_tmb, newdata = unseen, dpar = "mu")),
+               tolerance = 1e-4)
+})
