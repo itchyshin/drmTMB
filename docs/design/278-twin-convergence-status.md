@@ -116,10 +116,19 @@ example a log phylogenetic SD) that the R object's fixed-effect `vcov`
 drops. Step 9 is not applied. A bridge `"not_converged"` is read as `"not_converged"`, and a bridge `"boundary"` outranks an R-side `"degenerate"`. A DRModels.jl without the key leaves step 5
 empty, as before drmTMB #1564. For a bridge fit the response is not stored, so the random-effect SD cut keeps reference scale 1 until DRModels.jl ships the same unit-free rule.
 
-Dispersion or shape parameters that run to a limit (NB2 Poisson limit,
-Student `nu -> infinity`) are still classified by the covariance steps (6 to
-8), not by a boundary kind. The adopted rule lists "dispersion at its limit"
-under boundary; that part is not implemented yet and is tracked in #1535.
+The adopted rule lists "dispersion at its limit" under boundary. On the R
+engine one case is implemented: a fixed-effect `nbinom2` fit whose `sigma`
+design is one column of ones (no offset) is `"boundary"`, with a
+`boundary_params` row named `sigma` of kind `dispersion`, when the estimated
+log-sigma is at or below -8 and the excess variance over Poisson,
+`sigma^2 * mu`, is below 1e-3 at the largest fitted mean. The second
+condition keeps a large-count fit with a small but well-estimated sigma
+`"converged"`. A rank-deficient design and a non-existent MLE stay
+`"degenerate"`. Limits: a fit that stops short of -8, `sigma` predictors
+(#1496), `sigma` random effects, Student `nu -> infinity` and every
+`engine = "julia"` fit are still classified by the covariance steps (6 to
+8). The Poisson-equal location standard errors and the missing sigma
+standard error asked for in #1535 are not implemented.
 
 ## Print, summary, and `check_drm()`
 

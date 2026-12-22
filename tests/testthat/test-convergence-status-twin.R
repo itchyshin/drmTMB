@@ -421,6 +421,9 @@ test_that("nbinom2 at the Poisson limit is boundary, not degenerate (#1535)", {
   chk <- check_drm(nb)
   expect_identical(chk$status[chk$check == "convergence_status"], "note")
   expect_identical(chk$value[chk$check == "convergence_status"], "boundary")
+  bp <- convergence_info(nb)$boundary_params
+  expect_identical(bp$name, "sigma")
+  expect_identical(bp$kind, "dispersion")
   # The Poisson fit stays interior.
   expect_identical(convergence_status(pois), "converged")
 })
@@ -432,4 +435,56 @@ test_that("nbinom2 with real overdispersion stays converged (#1535 guard)", {
   fit <- drmTMB(drm_formula(y ~ x), family = nbinom2(), data = data.frame(y = y, x = x))
   expect_identical(convergence_status(fit), "converged")
   expect_true(is_converged(fit))
+})
+
+test_that("underdispersed nbinom2 counts are boundary with a dispersion row (#1535)", {
+  set.seed(1535)
+  dat <- data.frame(y = rbinom(200, 10, 0.5), x = rnorm(200))
+  fit <- suppressWarnings(drmTMB(bf(y ~ x, sigma ~ 1), family = nbinom2(), data = dat))
+  expect_lte(unname(fit$opt$par[names(fit$opt$par) == "beta_sigma"]), -8)
+  expect_true(drm_nb2_poisson_limit(fit))
+  expect_identical(convergence_status(fit), "boundary")
+  bp <- convergence_info(fit)$boundary_params
+  expect_identical(bp$name, "sigma")
+  expect_identical(bp$kind, "dispersion")
+
+  # One sigma coefficient that is a slope is not log(sigma).
+  slope <- fit
+  slope$model$X$sigma[, 1L] <- rep(c(-1, 1), 100)
+  expect_false(drm_nb2_poisson_limit(slope))
+  # A sigma offset moves log(sigma) away from the coefficient.
+  offset <- fit
+  offset$model$offset$sigma <- rep(2, 200)
+  expect_false(drm_nb2_poisson_limit(offset))
+  # Same sigma at a large mean: sigma^2 * mu is above 1, not negligible.
+  large <- fit
+  large$model$offset$mu <- rep(
+    -2 * unname(fit$opt$par[names(fit$opt$par) == "beta_sigma"]),
+    200
+  )
+  expect_false(drm_nb2_poisson_limit(large))
+  # Just above the cut.
+  above <- fit
+  above$opt$par[names(above$opt$par) == "beta_sigma"] <- -8 + 1e-6
+  expect_false(drm_nb2_poisson_limit(above))
+  at <- fit
+  at$opt$par[names(at$opt$par) == "beta_sigma"] <- -8
+  expect_true(drm_nb2_poisson_limit(at))
+})
+
+test_that("large-count nbinom2 with small real overdispersion is not boundary (#1535)", {
+  # True log(sigma) is -8.2 at a mean of 1e7: the variance is 1.75 times the
+  # Poisson variance, so log(sigma) <= -8 alone must not read as the limit.
+  set.seed(1)
+  x <- rnorm(400)
+  y <- rnbinom(400, mu = 1e7 * exp(0.2 * x), size = exp(2 * 8.2))
+  fit <- suppressWarnings(
+    drmTMB(bf(y ~ x, sigma ~ 1), family = nbinom2(), data = data.frame(y = y, x = x))
+  )
+  log_sigma <- unname(fit$opt$par[names(fit$opt$par) == "beta_sigma"])
+  expect_lte(log_sigma, -8)
+  expect_gt(log_sigma, -9)
+  expect_false(drm_nb2_poisson_limit(fit))
+  expect_equal(nrow(convergence_info(fit)$boundary_params), 0L)
+  expect_identical(convergence_status(fit), "converged")
 })

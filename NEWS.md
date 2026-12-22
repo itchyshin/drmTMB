@@ -1,5 +1,16 @@
 # drmTMB 0.9.0
 
+* A fixed-effect `nbinom2()` fit with `sigma ~ 1` that is at the Poisson
+  limit now reports `convergence_status()` `"boundary"` instead of
+  `"degenerate"`, and `convergence_info()$boundary_params` has a row named
+  `sigma` of the new kind `"dispersion"`. The limit needs `log(sigma) <= -8`
+  and an excess variance over Poisson, `sigma^2 * mu`, below 1e-3 at the
+  largest fitted mean, so a large-count fit with a small but real
+  overdispersion keeps its status. `is_converged()` stays `FALSE`. Estimates
+  and standard errors do not change; the printed sigma standard error is still
+  the Wald value. Fits that stop short of -8, fits with `sigma` predictors or
+  random effects, and `engine = "julia"` fits are classified as before
+  (refs #1535).
 * `check_drm()` adds a `beta_binomial_sigma_boundary` note when a
   `beta_binomial()` fit is near the binomial limit. It needs a sigma model
   that is one intercept (no offset, no sigma random effect), `log(sigma) <= -8`
@@ -281,14 +292,6 @@
   parameter with no covariance rows (such as `sigma` on a temporal fit) is now
   an error. `vcov(fit)` is unchanged, and the `engine = "julia"` methods still
   ignore `dpar` (#1914).
-
-* A plain fixed-effect `nbinom2()` fit with intercept-only `sigma` now
-  reports `convergence_status()` `"boundary"` when the estimated log-sigma
-  is at or below -8. That is the Poisson limit: the negative binomial
-  likelihood matches a Poisson fit with no overdispersion. `is_converged()`
-  stays `FALSE`, and `check_drm()` records the status as a note. The
-  printed sigma standard error is still the Wald value from `sdreport()`
-  (refs #1535).
 
 * Tweedie `nu` models now apply a C1-soft clamp to the logit link linear
   predictor before calling `dtweedie()`, so interior fits are unchanged while

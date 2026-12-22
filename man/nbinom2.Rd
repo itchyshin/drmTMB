@@ -34,8 +34,12 @@ remain unsupported.
 NB2 models overdispersion only: \code{sigma} is positive, so the variance
 cannot fall below the Poisson limit \code{Var(y) = mu}. Counts that are
 underdispersed (variance smaller than the mean) push \code{sigma} to that
-boundary (limit), and the fit returns a degenerate result rather than a
-sub-Poisson variance. drmTMB has no underdispersed count family. For such
+boundary (limit) rather than to a sub-Poisson variance. A fixed-effect fit
+with \code{sigma ~ 1} that reaches it (\code{log(sigma)} at or below -8 and
+negligible excess variance) reports \code{\link[=convergence_status]{convergence_status()}} \code{"boundary"};
+a fit that stops short of -8, or has predictors or random effects on
+\code{sigma}, can still read \code{"degenerate"}. drmTMB has no underdispersed
+count family. For such
 data use \code{glmmTMB::compois()} (Conway-Maxwell-Poisson) or
 \code{glmmTMB::genpois()} (generalised Poisson).
 }
