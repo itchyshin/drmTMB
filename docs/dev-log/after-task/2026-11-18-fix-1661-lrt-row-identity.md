@@ -29,10 +29,11 @@ keep their current behaviour.
 
 ## Consistency
 
-The count messages are unchanged. Row names come from `fit$data`, which is
-the data frame after the complete-case filter. Same names in a different
-order are accepted. A fit with no data frame is not compared, so a bridge
-object that does not store one keeps the count-only guard.
+The count messages are unchanged. Review showed that row names are not a row
+identity (tibbles renumber, and a filtered copy of the same rows was
+refused), so the guard now compares the sorted likelihood response stored on
+`fit$model`, which survives `keep_data = FALSE`. Julia fits store no response
+there and keep the count-only guard.
 
 ## Tests of the tests
 
@@ -53,5 +54,5 @@ No design-doc or pkgdown change. The issue stays open (`refs #1661`).
 
 ## Limits
 
-Row identity is the row-name set. Two data frames that were rebuilt with
-rownames `1:n` after dropping different positions still look alike.
+Different rows with the same response values (common for binary or count
+responses) are not detected.

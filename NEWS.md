@@ -11,9 +11,13 @@
   still set convergence code 1. `convergence_status()` is unchanged: it
   still cuts the Newton step in standard-error units at 1e-3 (#2067).
 
-* `anova()` and `lrt_boundary()` now refuse two fits that used different
-  rows, even when both report the same number of observations. A different
-  observation count still reports that count (refs #1661).
+* `anova()` and `lrt_boundary()` now refuse two fits whose likelihood
+  response values differ, even when both report the same number of
+  observations. A different observation count still reports that count. This
+  also works for tibble input and with `keep_data = FALSE`. It is not a
+  complete row check: different rows that carry the same response values (common
+  with binary or count responses) still compare, and `engine = "julia"` fits are
+  not checked (refs #1661).
 
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level

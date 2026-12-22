@@ -7,9 +7,8 @@
 
 `drm_lrtest()` and `lrt_boundary()` compared only `nobs`. Two fits that drop
 different rows but the same number of rows produced a likelihood-ratio
-statistic. Both now compare the row names stored on `fit$data` after
-complete-case filtering and abort with class `drmTMB_lrt_row_mismatch` when
-the sets differ. A different count still uses the existing count message.
+statistic. Both now compare the sorted response values that entered the
+likelihood and abort with class `drmTMB_lrt_row_mismatch` when they differ. A different count still uses the existing count message.
 
 ## Verification
 

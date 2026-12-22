@@ -215,6 +215,7 @@ test-family-dpq-batchB.R	suggests-package	environment	runs	2
 test-family-dpq-batchC.R	suggests-package	environment	runs	2
 test-family-dpq-batchD.R	cran-lane	environment	runs	2
 test-family-dpq-batchD.R	suggests-package	environment	runs	3
+test-fix-1661-lrt-row-identity.R	suggests-package	environment	runs	1
 test-fix-1702-sha256-portable.R	external-tool	environment	runs	3
 test-fix-1702-sha256-portable.R	runtime-conditional	runtime	depends	3
 test-fix-1702-sha256-portable.R	suggests-package	environment	runs	2

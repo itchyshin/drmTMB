@@ -123,40 +123,54 @@ drm_aicc_from_loglik <- function(loglik, k, n, what = "object") {
   aic + 2 * k * (k + 1) / (n - k - 1)
 }
 
-# Row names of the observations that entered the likelihood. Native fits store
-# that data frame on `$data` after complete-case filtering, so two fits that
-# drop different rows of one source keep different names even when `nobs`
-# matches (#1661). Fits without a data frame (nothing to compare) are skipped.
-drm_likelihood_row_names <- function(object) {
-  data <- object$data
-  if (!is.data.frame(data)) {
+# Response values that entered the likelihood, sorted so that row order, row
+# names and input class (tibbles renumber rows 1..n) do not matter. `model$y`
+# survives `keep_data = FALSE`. Unobserved responses kept by
+# `miss_control(response = "include")` are masked. Julia fits store no response
+# here and are not compared (#1661).
+drm_likelihood_response <- function(object) {
+  model <- object$model
+  mask <- function(y, observed) {
+    if (length(observed) == length(y)) {
+      y[!observed] <- NA
+    }
+    y
+  }
+  miss <- object$missing_data
+  if (!is.null(model$y1)) {
+    out <- data.frame(
+      y1 = mask(model$y1, miss$observed_y1),
+      y2 = mask(model$y2, miss$observed_y2)
+    )
+    out <- out[!is.na(out$y1) | !is.na(out$y2), , drop = FALSE]
+  } else if (!is.null(model$y)) {
+    out <- data.frame(y = mask(model$y, miss$observed_y))
+    out$trials <- model$trials
+    out <- out[!is.na(out$y), , drop = FALSE]
+  } else {
     return(NULL)
   }
-  rownames(data)
+  out[do.call(order, unname(out)), , drop = FALSE]
 }
 
+# Different response values prove different observations. Equal values do not
+# prove the same rows (likely for binary or count responses); such a pair is
+# let through rather than refusing a valid comparison.
 drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
-  rows_a <- drm_likelihood_row_names(a)
-  rows_b <- drm_likelihood_row_names(b)
-  if (is.null(rows_a) || is.null(rows_b)) {
-    return(invisible(NULL))
-  }
-  if (identical(rows_a, rows_b)) {
-    return(invisible(NULL))
-  }
+  y_a <- drm_likelihood_response(a)
+  y_b <- drm_likelihood_response(b)
   if (
-    !anyDuplicated(rows_a) &&
-      !anyDuplicated(rows_b) &&
-      identical(sort(rows_a), sort(rows_b))
+    is.null(y_a) ||
+      is.null(y_b) ||
+      !identical(names(y_a), names(y_b)) ||
+      isTRUE(all.equal(y_a, y_b, check.attributes = FALSE))
   ) {
     return(invisible(NULL))
   }
-  only_a <- length(setdiff(rows_a, rows_b))
-  only_b <- length(setdiff(rows_b, rows_a))
   cli::cli_abort(
     c(
       "{.fn {fn}}: the two fits do not use the same rows.",
-      "x" = "{only_a} row name{?s} appear only in one fit and {only_b} only in the other.",
+      "x" = "The response values that entered the two likelihoods differ.",
       "i" = "A likelihood ratio needs one set of observations. Missing values must drop the same rows in both fits."
     ),
     class = "drmTMB_lrt_row_mismatch"
