@@ -244,10 +244,18 @@ test_that("drm_validate_binomial_q2_context() gates REML and missing responses",
 })
 
 test_that("drm_mspl_vcov_names() uniquifies duplicated TMB names", {
-  fit <- mspl_like(wald_spd = TRUE)
+  fit <- mspl_like()
+  fit$opt$par <- c(beta_mu = 0, beta_mu = 0.1, log_sd_mu = -1, log_sd_mu = -2)
+  expect_identical(
+    drmTMB:::drm_mspl_vcov_names(fit),
+    c("beta_mu", "beta_mu.1", "log_sd_mu", "log_sd_mu.1")
+  )
+  # Coefficient labels replace beta_mu; other duplicates are still suffixed.
   fit$coefficients <- list(mu = c(`(Intercept)` = 0, x = 0.1))
-  names <- drmTMB:::drm_mspl_vcov_names(fit)
-  expect_true(any(grepl("beta_mu", names, fixed = TRUE)) || any(names == "(Intercept)"))
+  expect_identical(
+    drmTMB:::drm_mspl_vcov_names(fit),
+    c("mu:(Intercept)", "mu:x", "log_sd_mu", "log_sd_mu.1")
+  )
 })
 
 test_that("drm_mspl_summary_coefficients() reports NA se when the SPD gate fails", {
