@@ -13019,7 +13019,7 @@ drm_build_biv_gaussian_spec <- function(
   keep <- stats::complete.cases(drm_subset_model_columns(data, vars))
   if (include_missing_response && any(!keep)) {
     cli::cli_abort(c(
-      "A row with a missing predictor, grouping variable, or structured-effect input cannot be kept when partial response pairs are kept.",
+      "Missing predictors, grouping variables, or structured-effect inputs are not supported when partial response pairs are kept.",
       "i" = "Use complete predictors with {.code missing = miss_control(response = \"include\")}, or keep the default complete-case response policy."
     ))
   }
