@@ -2928,16 +2928,36 @@ check_tweedie_eta_nu_cap <- function(object) {
   )
 }
 
-# Flag-only (#1273): a beta-binomial fit with an intercept-only sigma whose
-# log-scale estimate has run to the binomial limit (log sigma -> -Inf). The
-# likelihood is flat in that direction, so the sigma estimate is not
-# engine-portable. Emitted only when the boundary is hit; no estimate or
-# likelihood is changed. Same threshold as the nbinom2 Poisson-limit rule
-# (log sigma <= -8).
+# Flag-only (#1273): a beta-binomial fit with an intercept-only sigma that is
+# near the binomial limit (log sigma -> -Inf), where engines can stop at
+# different points. The extra-binomial variance factor is about
+# (trials - 1) * sigma^2, so a small sigma alone is not the limit: with many
+# trials it can be real, well-estimated overdispersion. The row therefore
+# needs both log sigma <= -8 (the nbinom2 Poisson-limit cut) and a negligible
+# excess at the largest number of trials. No estimate or likelihood is
+# changed.
 drm_betabinom_log_sigma_boundary <- -8
+drm_betabinom_excess_variance_boundary <- 1e-3
 
 check_beta_binomial_sigma_boundary <- function(object) {
-  if (!identical(object$model$model_type, "beta_binomial")) {
+  model <- object$model
+  if (!identical(model$model_type, "beta_binomial")) {
+    return(NULL)
+  }
+  # The single coefficient is log(sigma) only when the sigma design is one
+  # column of ones with no offset and no sigma random effect.
+  X_sigma <- model$X[["sigma"]]
+  if (
+    !is.matrix(X_sigma) || ncol(X_sigma) != 1L || nrow(X_sigma) == 0L ||
+      !isTRUE(all(X_sigma[, 1L] == 1))
+  ) {
+    return(NULL)
+  }
+  sigma_offset <- model$offset[["sigma"]]
+  if (length(sigma_offset) > 0L && !isTRUE(all(sigma_offset == 0))) {
+    return(NULL)
+  }
+  if (isTRUE(model$random$sigma$n_re > 0L)) {
     return(NULL)
   }
   par_names <- names(object$opt$par)
@@ -2946,6 +2966,14 @@ check_beta_binomial_sigma_boundary <- function(object) {
   }
   log_sigma <- unname(object$opt$par[par_names == "beta_sigma"])
   if (!isTRUE(is.finite(log_sigma) && log_sigma <= drm_betabinom_log_sigma_boundary)) {
+    return(NULL)
+  }
+  trials <- model$trials
+  if (length(trials) == 0L || !all(is.finite(trials))) {
+    return(NULL)
+  }
+  excess <- (max(trials) - 1) * exp(2 * log_sigma)
+  if (!isTRUE(excess < drm_betabinom_excess_variance_boundary)) {
     return(NULL)
   }
   check_row(
@@ -2958,9 +2986,9 @@ check_beta_binomial_sigma_boundary <- function(object) {
       format_check_number(drm_betabinom_log_sigma_boundary)
     ),
     paste(
-      "The beta-binomial sigma is at the binomial limit (no overdispersion);",
-      "the likelihood is flat in log(sigma) here, so the sigma estimate and",
-      "its standard error are not interpretable. Consider a binomial() fit."
+      "The beta-binomial sigma is near the binomial limit: the extra-binomial",
+      "variance is negligible at the largest number of trials.",
+      "Compare with a binomial() fit."
     )
   )
 }

@@ -1,5 +1,13 @@
 # drmTMB 0.9.0
 
+* `check_drm()` adds a `beta_binomial_sigma_boundary` note when a
+  `beta_binomial()` fit is near the binomial limit. It needs a sigma model
+  that is one intercept (no offset, no sigma random effect), `log(sigma) <= -8`
+  and a negligible extra-binomial variance,
+  `(max(trials) - 1) * sigma^2 < 1e-3`, so a small sigma that is real
+  overdispersion with many trials gets no note. The note suggests a comparison
+  with a `binomial()` fit. No estimate, likelihood or `convergence_status()`
+  changes (refs #1273).
 * With `multi_start > 1`, a start that converged is no longer replaced by one
   that did not converge but reports a lower objective. Among converged starts
   the lowest objective still wins, and if none converged the lowest finite
@@ -298,12 +306,6 @@
   unchanged. A clearly negative eigenvalue on the correlation form gives a
   note, even when it is within the roundoff floor on the raw scale. MSPL fits
   still use the raw Hessian scale (#1251).
-
-* `check_drm()` adds a flag-only `beta_binomial_sigma_boundary` note when a
-  `beta_binomial()` fit with an intercept-only sigma has `log(sigma) <= -8`,
-  the binomial (no-overdispersion) limit where the likelihood is flat in sigma
-  and engines can stop at different points. No estimate, likelihood or
-  `convergence_status()` changes (#1273).
 
 * `engine = "julia"` now refuses a random-effect grouping variable whose groups
   are all singletons, with the same message as `engine = "tmb"`. Before, the
