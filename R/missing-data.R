@@ -342,6 +342,19 @@ drm_abort_foreign_impute_family <- function(family) {
     return(invisible(NULL))
   }
   fname <- family$family
+  near_name <- drm_foreign_near_name_constructor(fname)
+  if (identical(near_name, "skew_normal")) {
+    # drmTMB::skew_normal() is itself refused as a predictor-model family, so
+    # the message must not point there (#1718).
+    cli::cli_abort(
+      c(
+        "Received a stats {.code family} object with {.code family = \"{fname}\"}, which is not a {.pkg drmTMB} family.",
+        "x" = "Skew-normal models are not available for missing predictors.",
+        "i" = "See {.fn impute_model} for the predictor-model families that can be fitted."
+      ),
+      class = "drmTMB_foreign_impute_family"
+    )
+  }
   constructors <- c(
     nbinom2 = "nbinom2",
     truncated_nbinom2 = "truncated_nbinom2",
@@ -349,15 +362,18 @@ drm_abort_foreign_impute_family <- function(family) {
     beta = "beta_family",
     lognormal = "lognormal"
   )
-  if (
-    !is.character(fname) ||
-      length(fname) != 1L ||
-      is.na(fname) ||
-      !fname %in% names(constructors)
+  if (!is.null(near_name)) {
+    drm_fun <- near_name
+  } else if (
+    is.character(fname) &&
+      length(fname) == 1L &&
+      !is.na(fname) &&
+      fname %in% names(constructors)
   ) {
+    drm_fun <- unname(constructors[[fname]])
+  } else {
     return(invisible(NULL))
   }
-  drm_fun <- unname(constructors[[fname]])
   cli::cli_abort(
     c(
       "Received a stats {.code family} object with {.code family = \"{fname}\"}, which is not a {.pkg drmTMB} family.",

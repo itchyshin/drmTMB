@@ -315,6 +315,9 @@
   family. The message names `drmTMB::nbinom2()` (or `beta_family()`,
   `tweedie()`, `lognormal()`, `truncated_nbinom2()`) instead of listing that
   constructor as a supported family. `nbinom2()` itself is unchanged (#1772).
+  A `betabinomial` family, such as `glmmTMB::betabinomial()`, is now pointed to
+  `drmTMB::beta_binomial()`, and for a `skewnormal` family the message says that
+  skew-normal models are not available for missing predictors (refs #1718).
 
 * A stats family named `betabinomial` or `skewnormal` now aborts with class
   `drmTMB_foreign_near_name_family` and tells you to use
