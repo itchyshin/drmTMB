@@ -120,7 +120,7 @@ test_that("drm_o3_optim_control and drm_o3_check_optim warn on failure", {
   expect_silent(drmTMB:::drm_o3_check_optim(ok, "unit"))
 })
 
-test_that("drm_o3_cr_negll returns profile psi and nonnegative value", {
+test_that("drm_o3_cr_negll returns the adjusted value at the profiled psi", {
   set.seed(112512L)
   g <- rep(1:3, each = 4L)
   X <- cbind(1, stats::rnorm(12))
@@ -142,8 +142,17 @@ test_that("drm_o3_cr_negll returns profile psi and nonnegative value", {
     nodes = nd,
     psi_start = psi0
   )
-  expect_true(is.finite(out$value))
   expect_equal(length(out$psi), 2L)
+  nll <- function(psi) {
+    -drmTMB:::drm_o3_marginal_ll(
+      psi, NULL, 0.4, "binomial", X, z, y, idx, trials, nd
+    )
+  }
+  half_logdet <- 0.5 * as.numeric(
+    determinant(stats::optimHess(out$psi, nll), logarithm = TRUE)$modulus
+  )
+  expect_equal(out$value, nll(out$psi) + half_logdet, tolerance = 1e-8)
+  expect_lte(nll(out$psi), nll(psi0))
 })
 
 test_that("drm_o3_profile_ci requires llR and respects bounds", {
@@ -154,8 +163,18 @@ test_that("drm_o3_profile_ci requires llR and respects bounds", {
     sd_bounds = c(1e-3, 2)
   )
   ci <- drmTMB:::drm_o3_profile_ci(fit, level = 0.90)
-  expect_true(is.finite(ci$estimate))
+  expect_equal(ci$estimate, 1)
   expect_equal(ci$level, 0.90)
+  # llR = -logsd^2, so the profile roots are at logsd = -/+ half_width.
+  half_width <- sqrt(stats::qchisq(0.90, 1) / 2)
+  expect_equal(ci$lower, exp(-half_width), tolerance = 1e-5)
+  # The upper root lies above sd_bounds[2] = 2, so it is not reported.
+  expect_true(is.na(ci$upper))
+  expect_false(ci$finite)
+  fit$sd_bounds <- c(1e-3, 5)
+  wide <- drmTMB:::drm_o3_profile_ci(fit, level = 0.90)
+  expect_equal(wide$upper, exp(half_width), tolerance = 1e-5)
+  expect_true(wide$finite)
   expect_error(drmTMB:::drm_o3_profile_ci(list(sd = 1)), "llR")
 })
 

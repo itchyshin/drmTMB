@@ -40,30 +40,25 @@ test_that("drm_optim_adapter maps optim results to nlminb shape", {
 })
 
 test_that("drm_optimize_multistart picks the lowest objective", {
-  calls <- 0L
   obj <- list(
     par = c(0, 0),
-    fn = function(p) {
-      calls <<- calls + 1L
-      sum((p - calls)^2)
-    },
-    gr = function(p) 2 * (p - calls)
+    fn = function(p) sum((p - c(5, 5))^2),
+    gr = function(p) 2 * (p - c(5, 5))
   )
   optimizer <- function(start, objective, gradient, control) {
     list(par = start, objective = objective(start), convergence = 0L, message = NA_character_)
   }
+  # The best start is in the middle, so neither "first" nor "last" passes.
   opt <- drmTMB:::drm_optimize_multistart(
-    obj = obj,
-    optimizer = optimizer,
-    control_opt = list(),
-    n_start = 3L
+    obj, optimizer, list(), n_start = 3L,
+    starts = list(c(0, 0), c(5, 5), c(9, 9))
   )
-  expect_equal(length(opt$par), 2L)
-  expect_true(is.finite(opt$objective))
-  explicit <- drmTMB:::drm_optimize_multistart(
-    obj, optimizer, list(), n_start = 2L, starts = list(c(0, 0), c(5, 5))
+  expect_equal(opt$par, c(5, 5))
+  expect_equal(opt$objective, 0)
+  expect_identical(
+    attr(opt, "drm_start_attempts")$selected,
+    c(FALSE, TRUE, FALSE)
   )
-  expect_true(!is.null(attr(explicit, "drm_start_attempts")))
 })
 
 test_that("drm_perturbed_starts does not advance the global RNG stream", {
