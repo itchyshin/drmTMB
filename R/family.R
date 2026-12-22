@@ -220,6 +220,7 @@ skew_normal <- function() {
 #' (never residual `rho12`).
 #'
 #' @return A `drm_family` object.
+#' @seealso [foreign-inflation-families]
 #' @export
 #'
 #' @examples
@@ -292,6 +293,7 @@ tweedie <- function() {
 #' remains fixed-effect in this first slice.
 #'
 #' @return A `drm_family` object.
+#' @seealso [foreign-inflation-families]
 #' @export
 #'
 #' @examples
@@ -462,6 +464,96 @@ drm_maybe_abort_foreign_near_name_family <- function(family) {
   )
 }
 
+#' Foreign zero-inflated, hurdle, and truncated families
+#'
+#' `drmTMB()` and [impute_model()] refuse stats `family` objects from other
+#' packages that encode zero inflation, a hurdle, or truncation in the family
+#' itself. The usual example is `glmmTMB::ziGamma()`, whose `family` component
+#' is `"Gamma"`: without this check, that object would be fitted as a plain
+#' `Gamma(link = "log")` model and the zero inflation would be dropped without
+#' a message.
+#'
+#' Zero-inflated counts use a supported count family plus a `zi ~ ...`
+#' formula. Hurdle counts use [truncated_nbinom2()] plus `hu ~ ...`. There
+#' is no zero-inflated or hurdle Gamma family; for a plain Gamma mean-CV
+#' model use `Gamma(link = "log")`.
+#'
+#' The error has class `drmTMB_foreign_inflation_family`.
+#'
+#' @name foreign-inflation-families
+#' @seealso [truncated_nbinom2()], [nbinom2()]
+NULL
+
+# glmmTMB::ziGamma() keeps `family = "Gamma"`; only its `initialize` expression
+# names `ziformula`. glmmTMB::beta_family() and glmmTMB::lognormal() name it too
+# without being zero-inflated, so callers must also check the family name.
+#' @keywords internal
+drm_initialize_references_ziformula <- function(family) {
+  "ziformula" %in% all.names(family$initialize)
+}
+
+#' @keywords internal
+drm_foreign_zi_family_name <- function(fname) {
+  grepl("^zi([A-Z_])", fname) ||
+    grepl("^zi(pois|nb|bin|gamma)", fname, ignore.case = TRUE)
+}
+
+# Refuse a stats `family` object that carries zero inflation, a hurdle or
+# truncation, alone or inside a two-family list (#1716). Names that have a
+# drmTMB constructor, such as "truncated_nbinom2", pass through here and get
+# their hint from drm_maybe_abort_foreign_stats_family().
+#' @keywords internal
+drm_maybe_abort_foreign_inflation_family <- function(family) {
+  composed <- drm_composed_families(family)
+  if (!is.null(composed)) {
+    lapply(composed, drm_maybe_abort_foreign_inflation_family)
+    return(invisible(NULL))
+  }
+  if (!is_r_family_object(family) || inherits(family, "drm_family")) {
+    return(invisible(NULL))
+  }
+  fname <- family$family
+  if (is.na(fname)) {
+    return(invisible(NULL))
+  }
+  zi_gamma <- identical(fname, "Gamma") &&
+    drm_initialize_references_ziformula(family)
+  zero_inflated <- drm_foreign_zi_family_name(fname)
+  hurdle <- grepl("^hurdle", fname, ignore.case = TRUE)
+  truncated <- grepl("^truncated_", fname) &&
+    !fname %in% names(drm_foreign_stats_family_constructors())
+  if (!zi_gamma && !zero_inflated && !hurdle && !truncated) {
+    return(invisible(NULL))
+  }
+  received <- if (zi_gamma) {
+    cli::format_inline(
+      "a zero-inflated Gamma {.code family} object, such as {.code glmmTMB::ziGamma()}"
+    )
+  } else {
+    cli::format_inline(
+      "a stats {.code family} object with {.code family = \"{fname}\"}"
+    )
+  }
+  hints <- if (zi_gamma || grepl("gamma", fname, ignore.case = TRUE)) {
+    c(
+      "i" = "{.pkg drmTMB} has no zero-inflated or hurdle Gamma family.",
+      "i" = "Use {.code Gamma(link = \"log\")} for a plain Gamma model without zero inflation."
+    )
+  } else if (zero_inflated) {
+    c("i" = "For zero-inflated counts use {.code poisson(link = \"log\")} or {.fn nbinom2} plus a {.code zi ~ ...} formula.")
+  } else {
+    c("i" = "For zero-truncated counts use {.fn truncated_nbinom2}; for hurdle counts add a {.code hu ~ ...} formula to it.")
+  }
+  cli::cli_abort(
+    c(
+      "Received {received}, which is not supported in {.pkg drmTMB}.",
+      "x" = "{.pkg drmTMB} does not accept zero inflation, a hurdle or truncation built into another package's {.code family} object.",
+      hints
+    ),
+    class = "drmTMB_foreign_inflation_family"
+  )
+}
+
 drm_eval_family_arg <- function(expr, env) {
   if (drm_is_bare_euler_beta_call(expr)) {
     drm_abort_base_beta_as_family()
@@ -480,6 +572,7 @@ drm_eval_family_arg <- function(expr, env) {
   if (is.function(family) && identical(family, base::beta)) {
     drm_abort_base_beta_as_family()
   }
+  drm_maybe_abort_foreign_inflation_family(family)
   family
 }
 
@@ -707,6 +800,7 @@ cumulative_logit <- function() {
 #' `glmmTMB::genpois()` (generalised Poisson).
 #'
 #' @return A `drm_family` object.
+#' @seealso [foreign-inflation-families]
 #' @export
 #'
 #' @examples
@@ -747,6 +841,7 @@ nbinom2 <- function() {
 #' overdispersion-side random effects are not supported.
 #'
 #' @return A `drm_family` object.
+#' @seealso [foreign-inflation-families]
 #' @export
 #'
 #' @examples
