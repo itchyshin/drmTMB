@@ -3182,9 +3182,9 @@ terms.drmTMB <- function(x, ...) {
 #' set.seed(20261110)
 #' n <- 120
 #' x <- seq(-1.5, 1.5, length.out = n)
-#' sigma <- exp(-0.35 + 0.2 * x)
+#' sigma_true <- exp(-0.35 + 0.2 * x)
 #' dat <- data.frame(
-#'   y = 0.4 + 0.7 * x + stats::rnorm(n, sd = sigma),
+#'   y = 0.4 + 0.7 * x + stats::rnorm(n, sd = sigma_true),
 #'   x = x
 #' )
 #' fit <- drmTMB(bf(y ~ x, sigma ~ x), data = dat)

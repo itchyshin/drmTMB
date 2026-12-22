@@ -1,5 +1,8 @@
 # drmTMB 0.9.0
 
+* The examples in `?predict.drmTMB` and `?sigma.drmTMB` now fit 120 simulated
+  rows. The old six-row and four-row examples did not converge (refs #1707).
+
 * `?weights.drmTMB` now says that likelihood weights are not frequency weights:
   a weight of 2 on every row matches repeated rows for `logLik()` and `AIC()`,
   but not for `nobs()` or `BIC()` (refs #1863).
