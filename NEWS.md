@@ -1,3 +1,61 @@
+# drmTMB 0.9.0
+
+* A Gamma SD-prior fit that the optimiser reports as successful is now
+  judged by the scale-relative stationarity rule
+  `max_i(|g_i| * max(1, |theta_i|)) / max(1, |objective|) > 1e-4`,
+  the same cut as DRModels.jl. The previous absolute cutoff
+  `max|g| > 1e-6` rejected some of those fits. With `max|g| = 1e-5`,
+  `|theta_i| <= 1` and `|objective| = 100`, the relative gradient is
+  `1e-7` and the convergence code stays 0. A non-finite or empty score,
+  and a non-finite or underflowed `exp(2 * eta)` random-effect variance,
+  still set convergence code 1. `convergence_status()` is unchanged: it
+  still cuts the Newton step in standard-error units at 1e-3 (#2067).
+
+* Gaussian, Student-t and skew-normal models now abort when the response
+  column is a factor or ordered factor, instead of fitting integer level
+  codes silently (#1481).
+
+* `convergence_status()` now follows the adopted converged rule. It returns
+  `"converged"`, `"not_converged"`, `"boundary"` or `"degenerate"`, checked in
+  that order, and every non-converged status is a warning in `check_drm()`.
+  `"not_converged"` (optimiser failure, non-finite log-likelihood or a Newton
+  step above 1e-3 standard errors, `max_i |(H^-1 g)_i| / SE_i`) is no longer folded into `"degenerate"`. `"boundary"` is
+  tested before the Hessian, so a boundary fit with a flat Hessian reads
+  `"boundary"`, not `"degenerate"`; a collapsed residual SD (the Heywood case)
+  is a boundary kind. The random-effect SD cut-off is now relative to the
+  response SD for identity-link location terms, so rescaling `y` no longer
+  turns an interior SD into a false boundary (#1751). New
+  `convergence_info()` returns `converged`, `convergence_status`,
+  `boundary_params` (name and kind), `pd_hessian`, `max_gradient` (the Newton step in SE units) and the
+  optimiser code and message; `summary()` carries the same fields.
+  `is_converged()` is unchanged: `TRUE` only for `"converged"` (#1452).
+
+* Tweedie `nu` models now apply a C1-soft clamp to the logit link linear
+  predictor before calling `dtweedie()`, so interior fits are unchanged while
+  extreme `eta_nu` saturate smoothly instead of hitting a hard plateau
+  (#1468). `check_drm()` reports `tweedie_eta_nu_cap` when the optimum lies in
+  the saturated tail. DRModels.jl's `_logit12` link has no matching guard yet
+  (twin gap).
+
+* `engine = "julia"` now refuses a random-effect grouping variable whose groups
+  are all singletons, with the same message as `engine = "tmb"`. Before, the
+  Julia route fitted such a model, reported convergence, and gave a precise
+  residual SD although only the sum of the group and residual variances is
+  identified (#1776).
+
+* `engine = "julia"` now matches native `drmTMB()` on an ordinary mean
+  `(1 | g)` with its `sd(g)` formula for `poisson()`, `nbinom2()`, `Gamma()`,
+  `beta_family()`, `binomial()`, `student()` and `tweedie()` (maximum
+  likelihood). The bridge asks DRM.jl for its Laplace route, the approximation
+  native drmTMB uses, instead of DRM.jl's default adaptive quadrature, so
+  switching `engine` no longer shifts the log-likelihood by about 0.01 to 0.05.
+  DRM.jl's own default is unchanged. Routes with no Julia Laplace option
+  (`beta_binomial()`, `cumulative_logit()` and the other families), REML fits
+  and models with an offset or other random-effect shapes keep their current
+  behaviour.
+
+* The prior table now extends beyond the fixed-effect and Gaussian random-intercept SD targets introduced in 0.8.2. It supports Normal and Student-t coefficient priors, ridge penalties, Gamma priors for supported random-effect and residual SDs, and LKJ priors for supported residual and random-slope correlations. `drm_resolve_priors()` previews the resolved targets; unsupported model combinations are refused explicitly.
+
 # drmTMB 0.8.2
 
 * The native Gaussian mean random-intercept route accepts an optional Gamma prior on one named group SD, with explicit shape and rate on the SD scale. Active-prior fits report the data likelihood separately from the penalized objective.

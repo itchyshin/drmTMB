@@ -1,0 +1,40 @@
+{
+  "checked_utc": "2026-12-01T02:40:00Z",
+  "claim": "Refresh the existing phylogenetic label bridge receipt against merged drmTMB source; this is one Gaussian workflow, not general prior support or broad parity.",
+  "drmTMB": {
+    "source_commit": "209c61abbc913ce286348dde16d60ff56df6a270",
+    "R_version": "4.6.0",
+    "package_version": "0.8.2"
+  },
+  "DRModels": {
+    "source_commit": "5b5b7e25ea228d3f1ed121045e493f656d99dba3",
+    "Julia_version": "1.13.4",
+    "project_sha256": "509f8dbaa3cac2a4d79b19625f69f19ba4f658c41e3dc801af3d3d0eac988a93",
+    "manifest_sha256": "819ac92ea59052177b46fb37c605b373b3672d8356c50769e177bc74dd135105",
+    "checkout": "/Users/z3437171/.codex/evidence/psi-validation-20261201/drmjl-source-5b5b7e25"
+  },
+  "execution": {
+    "julia_threads": 1,
+    "openblas_threads": 1,
+    "runner_exit": 0,
+    "runner_output": "PHYLO_LABEL_PUBLIC_PASS elapsed=57.159",
+    "receipt_check_command": "Rscript tools/check-julia-phylo-labels-receipt.R <receipt> --current --self-test",
+    "receipt_check_exit": 0,
+    "required_checks": 8,
+    "deliberate_mutations_rejected": 12
+  },
+  "independent_prior_receipt_comparison": {
+    "labels_order_tree_edges_and_permutation": "identical",
+    "R_generated_fixture_values_max_absolute_difference": 4.440892098500626e-16,
+    "group_covariate_max_absolute_difference": 2.220446049250313e-16,
+    "native_fit_outputs_max_absolute_difference": 7.105427357601002e-14,
+    "bridge_fit_outputs_max_absolute_difference": 2.1316282072803006e-14,
+    "direct_fit_outputs_max_absolute_difference": 2.1316282072803006e-14,
+    "difference_context": "Prior receipt used R 4.6.1; this run used R 4.6.0. These are roundoff-scale differences."
+  },
+  "preservation": {
+    "prior_current_receipt": "pre-prior-table-recert-20261201.json",
+    "historical_receipts": "unchanged",
+    "source_code": "unchanged"
+  }
+}
