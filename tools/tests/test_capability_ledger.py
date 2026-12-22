@@ -66,7 +66,7 @@ class CapabilityLedgerTests(unittest.TestCase):
         # 702 -> 703: Wave 3 adds mc-0720, the ordinary lognormal correlated
         # (1 + x | g) ML-Laplace point_fit_recovery cell.
         self.assertEqual(len(model), 703)
-        self.assertEqual(len(missing), 18)
+        self.assertEqual(len(missing), 20)
         self.assertEqual(len(association), 6)
         by_association = {row["cell_id"]: row for row in association}
         self.assertEqual(
@@ -139,6 +139,12 @@ class CapabilityLedgerTests(unittest.TestCase):
         self.assertEqual(
             {row["family_route"] for row in missing if row["test_gate"] == "G0"},
             {route for _, route, _, _, _ in ledger.ROUTES} - ledger.ADMITTED,
+        )
+        # Partial pairs are implemented but have no recovery evidence, so these
+        # two rows must not carry a verified tick.
+        self.assertEqual(
+            {row["family_route"] for row in missing if row["test_gate"] == "G1"},
+            {"biv_lognormal", "biv_student"},
         )
         by_route = {row["family_route"]: row for row in missing}
         self.assertEqual(by_route["zi_poisson"]["test_gate"], "G5")
@@ -1798,7 +1804,7 @@ class CapabilityLedgerTests(unittest.TestCase):
             self.assertIn("not supported", boundary)
 
     def test_missing_data_vignette_matrix_matches_the_ledger_routes(self):
-        # `missing-data.Rmd` restates the 18 response-missingness routes by hand.
+        # `missing-data.Rmd` restates the 20 response-missingness routes by hand.
         # `--check` compares only the generated include, so without this guard a
         # demotion would self-correct in `capability-and-limits.Rmd` while the
         # vignette kept its tick -- drift in the over-claiming direction, on the
@@ -1811,6 +1817,8 @@ class CapabilityLedgerTests(unittest.TestCase):
         expected = {
             "`gaussian()`",
             "bivariate Gaussian",
+            "`biv_lognormal()`",
+            "`biv_student()`",
             "`binomial()`",
             "`poisson()`",
             "`nbinom2()`",
@@ -1831,7 +1839,7 @@ class CapabilityLedgerTests(unittest.TestCase):
         self.assertEqual(labels, expected)
         missing = [row for row in self.cells if row["axis"] == "missing_response"]
         self.assertEqual(len(rows), len(missing))
-        self.assertEqual(len(rows), len(ledger.ADMITTED))
+        self.assertEqual(len(rows), len(ledger.MISSING_RESPONSE_ROUTES))
 
     def test_reader_surfaces_do_not_erase_structured_sigma_slope_support(self):
         surfaces = {

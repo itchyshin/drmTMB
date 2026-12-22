@@ -25,8 +25,8 @@ cells <- utils::read.delim(
 )
 routes <- cells[cells$axis == "missing_response", , drop = FALSE]
 
-if (nrow(routes) != 18L) {
-  stop("Expected 18 missing-response routes; found ", nrow(routes), call. = FALSE)
+if (nrow(routes) != 20L) {
+  stop("Expected 20 missing-response routes; found ", nrow(routes), call. = FALSE)
 }
 
 runtime_allow <- getFromNamespace("drm_missing_response_families", "drmTMB")()

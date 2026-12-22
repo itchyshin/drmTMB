@@ -1,6 +1,6 @@
 # drmTMB capability surface
 
-_Generated 2026-08-27 from `capability-ledger/` by `tools/capability_ledger.py`; do not hand-edit this file._
+_Generated 2026-12-22 from `capability-ledger/` by `tools/capability_ledger.py`; do not hand-edit this file._
 
 The model surface, staged-association surface, and missing-response execution axis answer different questions. Model cells describe direct drmTMB fits; association cells describe post-fit associate_pairs() estimators; missing-response cells describe response handling. Evidence never transfers automatically between axes.
 
@@ -13,7 +13,7 @@ The model surface, staged-association surface, and missing-response execution ax
 - ML and REML are separate estimators. An ML implementation does not automatically supply REML; REML cells require a valid restricted-likelihood objective and their own validation.
 - Evidence: **0 supported**, **28 inference-ready**, **159 interval-feasible**, **4 legacy fit-supported (no interval permission)**, **81 recovery-grade**.
 - Location checks among the 187 interval-claiming cells (`location_checked`; tiers claim interval shape only; see the [interval-tier design note](https://github.com/itchyshin/drmTMB/blob/main/docs/design/255-interval-feasible-tier-contract.md)): **164 passed**, **20 unchecked**, **3 failed**, **0 not applicable**.
-- Missing-response board: **18 routes; 0 G0; 0 G1; 0 G2; 18 verified (G3+)**.
+- Missing-response board: **20 routes; 0 G0; 2 G1; 0 G2; 18 verified (G3+)**.
 
 ## Staged association capability
 
@@ -32,7 +32,7 @@ The evidence ladder is diagnostic-only, legacy fit-supported, point-fit recovery
 
 G0 = rejected; G1 = implemented; G2 = masking validated; G3 = recovery; G4 = interval feasible; G5 = inference-ready. The verified tick begins at G3.
 
-> **Current G4/G5 evidence (target-rung grain):** G4 framework ready for all 18 routes: 295 of 306 frozen target-rung records are feasible and 11 ineligible records are retained. G5 has eight reconciled cohorts: 98 of 130 exact cells pass and 32 fail; binomial is 6/6. This is target-rung calibration evidence, not a route-wide G5 or model-inference promotion.
+> **Current G4/G5 evidence (target-rung grain):** G4 framework ready for 18 of the 20 routes: 295 of 306 frozen target-rung records are feasible and 11 ineligible records are retained. G5 has eight reconciled cohorts: 98 of 130 exact cells pass and 32 fail; binomial is 6/6. This is target-rung calibration evidence, not a route-wide G5 or model-inference promotion.
 
 | Route | Runtime state | Evidence gate | Work state | Next gate |
 |---|---|---:|---|---|
@@ -54,6 +54,8 @@ G0 = rejected; G1 = implemented; G2 = masking validated; G3 = recovery; G4 = int
 | `tweedie` | implemented | G5 ✓ | verified | G5 is the ceiling of this axis's ladder (README: G0-G5). Extending this claim to additional `cumulative_logit` targets or any other missing_response route requires its own exhaustive, defect-free G5 reconciliation and a fresh D-43 panel. |
 | `skew_normal` | implemented | G5 ✓ | verified | G5 is the ceiling of this axis's ladder (README: G0-G5). Extending this claim to additional `cumulative_logit` targets or any other missing_response route requires its own exhaustive, defect-free G5 reconciliation and a fresh D-43 panel. |
 | `binomial` | implemented | G5 ✓ | verified | G5 is the ceiling of this axis's ladder (README: G0-G5). Extending this claim to additional `cumulative_logit` targets or any other missing_response route requires its own exhaustive, defect-free G5 reconciliation and a fresh D-43 panel. |
+| `biv_lognormal` | implemented | G1 | implemented unverified | Show that the value stored in a missing cell cannot affect the fit (G2), then test parameter recovery (G3) for partial pairs. |
+| `biv_student` | implemented | G1 | implemented unverified | Show that the value stored in a missing cell cannot affect the fit (G2), then test parameter recovery (G3) for partial pairs. |
 
 ### Route-level evidence rule
 
@@ -90,7 +92,7 @@ Use the generated HTML surface for filters, route anchors, claim boundaries, nex
 
 ## Per-family capability reference
 
-This table is projected from the current model-surface cells. Its missing-response column is joined separately from the 18-route ledger, and its missing-predictor column follows the live R runtime gate.
+This table is projected from the current model-surface cells. Its missing-response column is joined separately from the 20-route ledger, and its missing-predictor column follows the live R runtime gate.
 
 | Response | dpars | Fixed | Random (int/slope) | Structured (phylo/spatial/animal/relmat/phylo_interaction) | REML | Highest evidence (exact scope) | Miss-response | Miss-predictor mi() |
 |---|---|---|---|---|---|---|---|---|

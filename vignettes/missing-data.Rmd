@@ -100,6 +100,8 @@ family-specific error rather than silently using a different likelihood.
 | --- | :---: | :---: |
 | `gaussian()` | ✓ | ✓ (broad predictor-family catalogue; one predictor, two independent Gaussian predictors, or one Gaussian plus one binary predictor, with fixed-effect predictor models) |
 | bivariate Gaussian | ✓ (partial `y1`/`y2` pairs) | — |
+| `biv_lognormal()` | available (partial `y1`/`y2` pairs; unweighted fixed effects; no recovery study yet) | — |
+| `biv_student()` | available (partial `y1`/`y2` pairs; unweighted fixed effects; no recovery study yet) | — |
 | `binomial()` | ✓ | ✓ (one binary predictor) |
 | `poisson()` | ✓ | ✓ (one binary predictor) |
 | `nbinom2()` | ✓ | ✓ (one binary or one Gaussian predictor) |
