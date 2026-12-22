@@ -216,8 +216,9 @@ a `drmTMB_julia` object does not automatically inherit every native-TMB diagnost
 `simulate()` works for fixed-effect bridge fits, including zero-inflated Poisson
 and NB2 and hurdle NB2 fits, and for the random-effect routes listed in
 `?simulate.drmTMB`. It stops with an error for fits with `meta_V()`, for hurdle
-Poisson fits and for other random-effect fits; refit with `engine = "tmb"` where
-the native engine supports the model. Use `vcov()` and `confint()` for
+Poisson fits and for other random-effect fits; models with `offset()` are
+refused already at fitting. Refit with `engine = "tmb"` where the native engine
+supports the model. Use `vcov()` and `confint()` for
 coefficient standard errors on a bridge fit.
 
 ```{r julia-intervals, eval=FALSE}

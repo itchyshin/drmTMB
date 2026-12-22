@@ -1,9 +1,33 @@
+# Bridge fits keep the rows with a missing response in `object$data` under
+# miss_control(response = "include") but store no `missing_data`. Rebuild the
+# response masks from that data, in the form the drm_mask_*() helpers read.
+drm_julia_simulate_missing_data <- function(object) {
+  observed <- function(dpar) {
+    for (entry in object$formula$entries) {
+      if (identical(entry$dpar, dpar) && length(entry$response) == 1L) {
+        columns <- drm_julia_expand_response_columns(entry$response)
+        if (all(columns %in% names(object$data))) {
+          return(stats::complete.cases(object$data[, columns, drop = FALSE]))
+        }
+      }
+    }
+    NULL
+  }
+  list(
+    response_policy = "include",
+    observed_y = observed("mu"),
+    observed_y1 = observed("mu1"),
+    observed_y2 = observed("mu2")
+  )
+}
+
 #' @title Simulate from a fitted model
 #'
 #' @description
 #' Julia-engine fixed-effect fits, including zero-inflated Poisson and NB2 and
 #' hurdle NB2 fits, simulate from the fitted family. Fits with `meta_V()` and
-#' hurdle Poisson fits are refused.
+#' hurdle Poisson fits are refused. Models with `offset()` cannot be simulated
+#' either, because `engine = "julia"` refuses them.
 #'
 #' Julia-engine Binomial fits with predictor-dependent SDs support marginal
 #' simulation for independent ordinary random intercepts, coefficient-specific
@@ -41,6 +65,10 @@ simulate.drmTMB_julia <- function(
   marginal <- drm_simulate_re_form_marginal(re.form)
   if (!inherits(object, "drmTMB_julia")) {
     cli::cli_abort("{.arg object} must be a Julia-engine drmTMB fit.")
+  }
+  # Local to this call: the draws are masked where the stored response is NA.
+  if (is.null(object$missing_data)) {
+    object$missing_data <- drm_julia_simulate_missing_data(object)
   }
   if (!identical(object$model$model_type, "binomial")) {
     if (drm_julia_simulation_has_random_terms(object$formula)) {

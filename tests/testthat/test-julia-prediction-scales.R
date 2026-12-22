@@ -415,3 +415,76 @@ test_that("simulate() on live Julia fixed-effect and zero-inflated fits has the 
     mean(unlist(simulate(fits$poisson, nsim = 50L, seed = 7L)) == 0)
   )
 })
+
+test_that("simulate() on a stored Julia fit is NA where the response was missing", {
+  n <- 40L
+  dat <- data.frame(y = rep(0, n), x = seq(-1, 1, length.out = n))
+  fit <- julia_prediction_scale_fixture(
+    drmTMB::bf(y ~ x, sigma ~ 1), "gaussian", dat,
+    coefficients = list(mu = c("(Intercept)" = 0.3, x = 0.4),
+                        sigma = c("(Intercept)" = -0.2))
+  )
+  complete <- simulate(fit, nsim = 2L, seed = 1L)
+  expect_false(anyNA(complete))
+
+  gone <- c(3L, 17L)
+  fit$data$y[gone] <- NA
+  expected <- complete
+  expected[gone, ] <- NA
+  expect_identical(simulate(fit, nsim = 2L, seed = 1L), expected)
+  expect_identical(simulate(fit, nsim = 2L, seed = 1L, re.form = NA), expected)
+
+  # A mask the fit already carries (joint mi() fits) is not rebuilt.
+  fit$missing_data <- list(
+    response_policy = "include", observed_y = seq_len(n) != 5L
+  )
+  expect_identical(which(is.na(simulate(fit, seed = 1L)[[1L]])), 5L)
+})
+
+test_that("simulate() on a stored bivariate Julia fit masks each response separately", {
+  n <- 40L
+  dat <- data.frame(
+    y1 = rep(0, n), y2 = rep(0, n), x = seq(-1, 1, length.out = n)
+  )
+  fit <- julia_prediction_scale_fixture(
+    drmTMB::bf(
+      mu1 = y1 ~ x, mu2 = y2 ~ x, sigma1 = ~1, sigma2 = ~1, rho12 = ~1
+    ),
+    "biv_gaussian", dat,
+    coefficients = list(
+      mu1 = c("(Intercept)" = 0.1, x = 0.2),
+      mu2 = c("(Intercept)" = 0.3, x = -0.2),
+      sigma1 = c("(Intercept)" = -0.3), sigma2 = c("(Intercept)" = -0.1),
+      rho12 = c("(Intercept)" = 0.2)
+    )
+  )
+  complete <- simulate(fit, nsim = 2L, seed = 1L)
+  expect_false(anyNA(complete))
+
+  fit$data$y1[c(2L, 9L)] <- NA
+  fit$data$y2[c(9L, 30L)] <- NA
+  expected <- complete
+  expected[c(2L, 9L), c("sim_1_y1", "sim_2_y1")] <- NA
+  expected[c(9L, 30L), c("sim_1_y2", "sim_2_y2")] <- NA
+  expect_identical(simulate(fit, nsim = 2L, seed = 1L), expected)
+})
+
+test_that("simulate() on a stored Julia cbind() fit is NA where either count was missing", {
+  n <- 20L
+  dat <- data.frame(s = rep(2, n), f = rep(3, n), x = seq(-1, 1, length.out = n))
+  fit <- julia_prediction_scale_fixture(
+    drmTMB::bf(cbind(s, f) ~ x), "binomial", dat,
+    coefficients = list(mu = c("(Intercept)" = 0.1, x = 0.2))
+  )
+  fit$family <- stats::binomial()
+  fit$model$trials <- rep(5, n)
+  complete <- simulate(fit, nsim = 2L, seed = 1L)
+  expect_false(anyNA(complete))
+
+  fit$data$s[4L] <- NA
+  fit$data$f[11L] <- NA
+  expected <- complete
+  expected[c(4L, 11L), ] <- NA
+  # replicate() returns integer counts; masking with NA_real_ makes them double.
+  expect_equal(simulate(fit, nsim = 2L, seed = 1L), expected)
+})
