@@ -1030,6 +1030,10 @@ drm_fit_spec <- function(
     control,
     starts = temporal_starts
   )
+  if (length(temporal_starts) > 1L || isTRUE(control$multi_start > 1L)) {
+    drm_restore_start_state(obj, optimizer$opt)
+  }
+  attr(optimizer$opt, "drm_start_state") <- NULL
   if (!is.null(temporal_starts) && is.data.frame(optimizer$start_attempts)) {
     temporal_structure <- spec$structured$temporal_mu$structure
     theta_position <- match("theta_temporal", names(obj$par))
@@ -1373,13 +1377,18 @@ drm_perturbed_starts <- function(par, n_start) {
 }
 
 # Run a single optimizer preset from `n_start` starting points and return the
-# result with the lowest finite objective. With n_start == 1 this is exactly the
+# converged result with the lowest objective, or the lowest finite objective
+# when no start converged. With n_start == 1 this is exactly the
 # single-start call, so the default fit is unchanged. If every start errors, the
 # last error is re-raised for the caller's tryCatch to record. The per-start
 # table (with wall-clock timings) is attached as the `drm_start_attempts`
 # attribute only when the caller supplied explicit `starts` (temporal fits), so
 # every other fit's `opt` stays exactly as before. Explicit starts always run
 # serially so the recorded timings stay per-start wall-clock times.
+# For a TMB object, the full parameter vector (random effects included) at the
+# chosen start's lowest objective is attached as `drm_start_state`. TMB's own
+# `last.par.best` keeps the lowest objective over all starts, which can belong
+# to a start that was not chosen; see `drm_restore_start_state()`.
 drm_optimize_multistart <- function(
   obj,
   optimizer,
@@ -1394,15 +1403,29 @@ drm_optimize_multistart <- function(
   }
   run_start <- function(start) {
     elapsed_start <- proc.time()[["elapsed"]]
+    objective <- obj$fn
+    state <- NULL
+    if (is.environment(obj$env)) {
+      state_value <- Inf
+      objective <- function(...) {
+        value <- obj$fn(...)
+        if (is.finite(value) && value < state_value) {
+          state_value <<- value
+          state <<- obj$env$last.par
+        }
+        value
+      }
+    }
     res <- tryCatch(
       optimizer(
         start = start,
-        objective = obj$fn,
+        objective = objective,
         gradient = obj$gr,
         control = control_opt
       ),
       error = function(e) e
     )
+    attr(res, "drm_start_state") <- state
     attr(res, "drm_elapsed") <- proc.time()[["elapsed"]] - elapsed_start
     res
   }
@@ -1455,7 +1478,9 @@ drm_optimize_multistart <- function(
     # A converged start is never displaced by a non-converged one, however
     # low its objective: a failed inner solve can fake a better logLik
     # (issue #1800). Among equally (non-)converged starts, lowest objective.
-    res_ok <- isTRUE(as.integer(res$convergence) == 0L)
+    # A start with a non-finite objective does not count as converged.
+    res_ok <- is.finite(obj_value) &&
+      isTRUE(as.integer(res$convergence) == 0L)
     if (
       is.null(best) ||
         (res_ok && !best$ok) ||
@@ -1479,6 +1504,20 @@ drm_optimize_multistart <- function(
     attr(best$opt, "drm_start_attempts") <- do.call(rbind, start_rows)
   }
   best$opt
+}
+
+# Put the full parameter vector of the chosen start back into the TMB object.
+# Without this the fixed effects come from the chosen start and the random
+# effects from whichever start had the lowest objective (issue #1800).
+drm_restore_start_state <- function(obj, opt) {
+  state <- attr(opt, "drm_start_state")
+  if (is.null(state)) {
+    return(invisible(FALSE))
+  }
+  obj$env$last.par <- state
+  obj$env$last.par.best <- state
+  obj$env$value.best <- as.numeric(opt$objective)
+  invisible(TRUE)
 }
 
 drm_temporal_persistence_starts <- function(obj, temporal) {
@@ -1667,11 +1706,11 @@ drm_optimize_with_preset_retry <- function(
     fb_control <- list(maxit = 1000L)
     fb_start <- proc.time()[["elapsed"]]
     fb_res <- tryCatch(
-      drm_optim_adapter(fallback, fallback_fn)(
-        start = obj$par,
-        objective = obj$fn,
-        gradient = obj$gr,
-        control = fb_control
+      drm_optimize_multistart(
+        obj,
+        drm_optim_adapter(fallback, fallback_fn),
+        fb_control,
+        n_start = 1L
       ),
       error = function(e) e
     )

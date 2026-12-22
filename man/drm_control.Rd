@@ -139,8 +139,9 @@ unpolished. The same polish applies to direct \code{optim()} methods; set
 \item{multi_start}{Whole number \verb{>= 1} (default \code{1}). With \code{multi_start > 1},
 each \code{nlminb()} preset or the directly selected \code{optim()} method is run
 from \code{multi_start} starting points -- the
-principled start plus reproducibly perturbed starts -- and the lowest-
-objective result is kept. Opt-in robustness for weakly identified models;
+principled start plus reproducibly perturbed starts -- and the
+converged result with the lowest objective is kept, or the lowest-objective
+result when no start converged. Opt-in robustness for weakly identified models;
 \code{multi_start = 1} is the single-start fit and is unchanged. Joint models
 with both scale and zero-inflation predictors (for example \code{sigma ~ ...}
 together with \code{zi ~ ...} on Poisson or \code{nbinom2()} families) can admit

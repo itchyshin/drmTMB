@@ -1,5 +1,12 @@
 # drmTMB 0.9.0
 
+* With `multi_start > 1`, a start that converged is no longer replaced by one
+  that did not converge but reports a lower objective. Among converged starts
+  the lowest objective still wins, and if none converged the lowest finite
+  objective is kept. The random effects are taken from the same start as the
+  fixed effects. Estimates, standard errors and the convergence code can
+  change for such fits. The same rule applies to `temporal()` fits
+  with an AR1 or OU structure, which always try two starts (#1800).
 * `check_drm()` and quantile residuals on `tweedie()` fits no longer take
   minutes when the fitted power is very close to 1.5. The Tweedie density,
   distribution and quantile functions behind `fitted_distribution()` now
