@@ -106,7 +106,6 @@ test_that("sha256 forced backends error cleanly when a backend is unavailable", 
 })
 
 test_that("register_foreign_s3_methods succeeds when nlme is available", {
-  skip_if_not(requireNamespace("nlme", quietly = TRUE), "nlme is not installed")
   expect_true(isTRUE(drmTMB:::register_foreign_s3_methods()))
 })
 
