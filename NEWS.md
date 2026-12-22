@@ -1,5 +1,9 @@
 # drmTMB 0.9.0
 
+* `?weights.drmTMB` now says that likelihood weights are not frequency weights:
+  a weight of 2 on every row matches repeated rows for `logLik()` and `AIC()`,
+  but not for `nobs()` or `BIC()` (refs #1863).
+
 * `?predict.drmTMB`, `?exceedance` and `?residuals.drmTMB` now say what the code
   does: on the fitted rows (`newdata = NULL`) of a random-effect fit,
   `predict(type = "quantile")`, `exceedance()` and

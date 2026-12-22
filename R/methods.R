@@ -765,13 +765,11 @@ structured_effects_integer <- function(x) {
 #' log-likelihood contributions. They are not known sampling variances or known
 #' sampling covariance; use [meta_V()] for that meta-analytic role.
 #'
-#' These weights are **not** R-style frequency weights. A uniform weight such as
-#' `2` doubles each row's log-likelihood contribution (so `logLik()` and `AIC()`
-#' can match a fit on physically duplicated rows), but it does **not** act like
-#' repeating the row in `data`. [`nobs()`] counts every likelihood row, including
-#' a zero weight. [`BIC()`] uses the number of rows with weight > 0, not
-#' `sum(weights)`. A weight of 2 therefore matches replication on `logLik()`
-#' and `AIC()`, and it does not match replication on `nobs()` or `BIC()`.
+#' These weights are **not** frequency weights. With weight `2` on every row,
+#' `logLik()` and `AIC()` match a fit with each row of `data` repeated twice,
+#' but `nobs()` and `BIC()` do not. `nobs()` counts every likelihood row once,
+#' including a row with weight zero, and `BIC()` uses the number of rows with
+#' weight > 0, not `sum(weights)`. See [model-fit-extractors].
 #'
 #' @param object A `drmTMB` fit.
 #' @param ... Reserved for future extractor options.

@@ -23,13 +23,11 @@ currently expose implicit unit weights only.
 log-likelihood contributions. They are not known sampling variances or known
 sampling covariance; use \code{\link[=meta_V]{meta_V()}} for that meta-analytic role.
 
-These weights are \strong{not} R-style frequency weights. A uniform weight such as
-\code{2} doubles each row's log-likelihood contribution (so \code{logLik()} and \code{AIC()}
-can match a fit on physically duplicated rows), but it does \strong{not} act like
-repeating the row in \code{data}. \code{\link[=nobs]{nobs()}} counts every likelihood row, including
-a zero weight. \code{\link[=BIC]{BIC()}} uses the number of rows with weight > 0, not
-\code{sum(weights)}. A weight of 2 therefore matches replication on \code{logLik()}
-and \code{AIC()}, and it does not match replication on \code{nobs()} or \code{BIC()}.
+These weights are \strong{not} frequency weights. With weight \code{2} on every row,
+\code{logLik()} and \code{AIC()} match a fit with each row of \code{data} repeated twice,
+but \code{nobs()} and \code{BIC()} do not. \code{nobs()} counts every likelihood row once,
+including a row with weight zero, and \code{BIC()} uses the number of rows with
+weight > 0, not \code{sum(weights)}. See \link{model-fit-extractors}.
 }
 \examples{
 dat <- data.frame(
