@@ -81,7 +81,10 @@ test_that("SD prior bridge weights are evaluated and validated in the data", {
 })
 
 test_that("a nonstationary or numerically underflowed SD is not successful", {
-  opt <- list(par = c(log_sd_mu = -30), convergence = 0L, message = "relative convergence")
+  opt <- list(
+    par = c(log_sd_mu = -30), objective = 1,
+    convergence = 0L, message = "relative convergence"
+  )
   checked <- drmTMB:::drm_sd_prior_check_score(opt, c(-1))
   expect_false(identical(as.integer(checked$convergence), 0L))
   expect_match(checked$message, "score")
@@ -131,7 +134,7 @@ test_that("SD and fixed penalties compose and keep likelihood separate", {
   expect_equal(f$penalized_objective, -f$logLik + f$fixed_prior_penalty + f$sd_prior_penalty, tolerance = 1e-8)
   expect_equal(f$estimator, "MAP")
   expect_error(confint(f), "prior")
-  expect_error(AIC(f), "prior")
+  expect_warning(AIC(f), class = "drmTMB_ic_map_warning")
   expect_error(drmTMB:::drm_abort_fixed_prior_inference(f, "bootstrap"), "prior")
   sd_only <- f
   sd_only$resolved_priors <- NULL
