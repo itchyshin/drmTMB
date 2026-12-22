@@ -1,10 +1,10 @@
 # drmTMB 0.9.0
 
 * `engine = "julia"` now refuses, in R and with a classed drmTMB message, an
-  `sd()` regression combined with a `sigma` predictor for beta, Gamma and
-  NB2 models. Native `engine = "tmb"` fits these models; DRM.jl needs
-  `sigma ~ 1` there and previously raised a raw Julia `ArgumentError`
-  (#2012).
+  `sd()` regression on a random effect in `mu` combined with a `sigma`
+  predictor for beta, Gamma and NB2 models. Native `engine = "tmb"` fits these
+  models; DRM.jl needs `sigma ~ 1` there and previously raised a raw Julia
+  `ArgumentError` (#2012).
 
 * `corpairs()`, and `predict()` on an `engine = "julia"` fit, now report an
   unused extra argument with their own message even when evaluating that

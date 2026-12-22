@@ -2870,16 +2870,31 @@ drm_julia_refuse_unadmitted_predictor_dpars <- function(formula, family_type) {
 # NB2, but DRM.jl requires `sigma ~ 1` whenever an independent random-effect
 # `sd()` formula is present and raised a raw Julia ArgumentError. Probed on the
 # Mac: beta, Gamma and NB2 raise it; Gaussian fits and is not fenced.
+# An `sd(g, dpar = "sigma")` target belongs to the sigma-side SD routes, where
+# `sigma` carries the random effect itself, so it is not fenced either.
 drm_julia_refuse_sd_with_sigma_predictor <- function(formula, family_type) {
   if (!(family_type %in% c("beta", "gamma", "nbinom2"))) {
     return(invisible(NULL))
   }
   entries <- formula$entries
   dpars <- vapply(entries, `[[`, character(1L), "dpar")
-  has_sd <- any(startsWith(dpars, "sd("))
+  has_mean_sd <- any(vapply(
+    entries[startsWith(dpars, "sd(")],
+    function(entry) {
+      target <- tryCatch(parse_sd_lhs(entry$lhs), error = function(e) NULL)
+      !identical(target$target_dpar, "sigma")
+    },
+    logical(1L)
+  ))
   sigma_idx <- which(dpars == "sigma")
-  if (!has_sd || length(sigma_idx) == 0L ||
-      drm_julia_rhs_is_intercept_only(entries[[sigma_idx[[1L]]]]$rhs)) {
+  if (!has_mean_sd || length(sigma_idx) == 0L) {
+    return(invisible(NULL))
+  }
+  sigma_fixed <- rebuild_plus_terms(Filter(
+    Negate(is_random_bar_call),
+    flatten_plus_terms(entries[[sigma_idx[[1L]]]]$rhs)
+  ))
+  if (drm_julia_rhs_is_intercept_only(sigma_fixed)) {
     return(invisible(NULL))
   }
   cli::cli_abort(

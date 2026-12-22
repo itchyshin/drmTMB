@@ -96,3 +96,24 @@ test_that("native engine = tmb still fits sd() with a sigma predictor", {
                 family = beta_family(), data = d)
   expect_s3_class(fit, "drmTMB")
 })
+
+test_that("the sd()/sigma guard leaves the sigma-side sd() routes alone", {
+  intercept <- bf(y ~ x, sigma ~ 1 + (1 | id), sd(id, dpar = "sigma") ~ w)
+  slope <- bf(
+    y ~ x, sigma ~ 1 + (0 + x | id),
+    sd(id, dpar = "sigma", coef = "x") ~ w
+  )
+  covariate <- bf(y ~ x, sigma ~ x + (1 | id), sd(id, dpar = "sigma") ~ w)
+  for (f in list(intercept, slope, covariate)) {
+    expect_true(drm_julia_gamma_sigma_sd_route_admitted(f))
+    expect_true(drm_julia_negbin2_sigma_sd_route_admitted(f))
+    expect_null(drm_julia_refuse_sd_with_sigma_predictor(f, "gamma"))
+    expect_null(drm_julia_refuse_sd_with_sigma_predictor(f, "nbinom2"))
+  }
+  # An explicit mean-side target is still refused.
+  expect_error(
+    drm_julia_refuse_sd_with_sigma_predictor(
+      bf(y ~ x + (1 | id), sigma ~ w, sd(id, dpar = "mu") ~ w), "gamma"),
+    class = "drmTMB_julia_sd_sigma_predictor_unsupported"
+  )
+})
