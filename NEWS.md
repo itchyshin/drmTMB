@@ -1,5 +1,10 @@
 # drmTMB 0.9.0
 
+* `simulate()` works again on `engine = "julia"` Gamma fits with a formula for
+  the animal-effect SD; it stopped with "Julia Gamma SD predictions do not
+  align with animal groups". `predict()` on such an SD keeps the `dpar:group`
+  names that `simulate()` matches, for example `sd_animal(id):animal_01`; the
+  values do not change (refs #1745).
 * `update()` on a fit now stops when an extra argument has no name, as in
   `update(fit, bf(y ~ 1), 5)`, or when the same argument is given twice.
   Before, the extra value was ignored or passed on by position (refs #1882).
