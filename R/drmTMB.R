@@ -4448,12 +4448,13 @@ drm_degenerate_status_geometry_hint <- function(fit) {
     return(switch(
       hit$reason,
       binomial_separation = paste(
-        "Binomial / Bernoulli fixed-effect fit has (quasi-)complete separation;",
+        "Binomial / Bernoulli fixed-effect design has (quasi-)complete separation;",
         "the maximum-likelihood estimate does not exist."
       ),
       count_mle_nonexistent = paste(
-        "Poisson / NB2 fixed-effect maximum-likelihood estimate does not exist",
-        "(all-zero counts, or positives only on a face of the covariate cone)."
+        "The Poisson / NB2 maximum-likelihood estimate does not exist for this",
+        "fixed-effect design (all-zero counts, or positives only on a face of",
+        "the covariate cone)."
       ),
       unbounded_location_scale = paste(
         "A scale predictor drives an exactly fitted observation to the lower",

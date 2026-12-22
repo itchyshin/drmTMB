@@ -53,7 +53,7 @@ test_that("degenerate-status geometry hint keeps its info bullet name (#1996)", 
   )
   bullets <- degenerate_status_bullets(captured)
   geometry <- paste(
-    "Binomial / Bernoulli fixed-effect fit has (quasi-)complete separation;",
+    "Binomial / Bernoulli fixed-effect design has (quasi-)complete separation;",
     "the maximum-likelihood estimate does not exist."
   )
   expect_identical(names(bullets), c("", "i", "i"))
@@ -87,4 +87,24 @@ test_that("degenerate-status geometry hint keeps its info bullet name (#1996)", 
     "Treat the estimates and standard errors with caution",
     fixed = TRUE
   )
+})
+
+test_that("bootstrap replicates of a degenerate fit do not repeat the warning (#1996)", {
+  set.seed(1996)
+  d <- data.frame(y = rnorm(40), x = rnorm(40))
+  d$x2 <- 2 * d$x
+  expect_warning(
+    fit <- drmTMB(bf(y ~ x + x2, sigma ~ 1), family = gaussian(), data = d),
+    class = "drmTMB_degenerate_status_warning"
+  )
+  replicate_warnings <- 0L
+  ci <- withCallingHandlers(
+    suppressMessages(confint(fit, method = "bootstrap", R = 4, seed = 1)),
+    drmTMB_degenerate_status_warning = function(w) {
+      replicate_warnings <<- replicate_warnings + 1L
+      invokeRestart("muffleWarning")
+    },
+    warning = function(w) invokeRestart("muffleWarning")
+  )
+  expect_identical(replicate_warnings, 0L)
 })

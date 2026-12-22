@@ -1,9 +1,11 @@
 # drmTMB 0.9.0
 
 * `drmTMB()` now warns at fit time when the optimizer reports code 0 but
-  `convergence_status()` is `"degenerate"`, naming separation, count-ray, or
-  rank-deficient geometry when the existing screens already detect it
-  (#1996).
+  `convergence_status()` is `"degenerate"`. That covers a singular Hessian
+  and non-finite or inflated standard errors as well as separation, a count
+  model with no finite estimate and a rank-deficient design; the warning
+  names the last three when the existing screens detect them. Estimates do
+  not change. Bootstrap replicates do not repeat the warning (refs #1996).
 
 * Cross-family Julia fits (`drmTMB_julia_xfam`) now report
   `convergence_status()` `"converged"` and `is_converged()` `TRUE` when the

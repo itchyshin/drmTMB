@@ -3414,9 +3414,14 @@ bootstrap_refit_one <- function(
         arguments$missing <- refit_missing
       }
       # The original fit already warned about zero known sampling variances.
+      # A degenerate replicate is recorded in `refit_convergence_status`, so
+      # the fit-time degenerate warning is not repeated per replicate (#1996).
       withCallingHandlers(
         do.call(drmTMB, arguments),
         drmTMB_meta_v_zero_sampling_variance_warning = function(w) {
+          invokeRestart("muffleWarning")
+        },
+        drmTMB_degenerate_status_warning = function(w) {
           invokeRestart("muffleWarning")
         }
       )
