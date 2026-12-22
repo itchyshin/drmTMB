@@ -994,7 +994,7 @@ corpairs.drmTMB <- function(
       "{.fn corpairs} profile intervals are not implemented for model type {.val {object$model$model_type}}; interval and profile claims are deferred."
     )
   }
-  if (!conf.int && length(list(...)) > 0L) {
+  if (!conf.int && ...length() > 0L) {
     cli::cli_abort(
       "Additional arguments in {.arg ...} are only used when {.code conf.int = TRUE}."
     )
