@@ -11,6 +11,12 @@
   still set convergence code 1. `convergence_status()` is unchanged: it
   still cuts the Newton step in standard-error units at 1e-3 (#2067).
 
+* `check_drm()` no longer counts the `(Intercept)` member of a correlated
+  random-effect block as a random slope. `mu_random_effect_design` and
+  `sigma_random_effect_design` stop listing it under `min_unique`, so a fit
+  whose only weak entry was that constant column now reads `"ok"` instead of
+  `"note"`. Estimates and convergence are unchanged (#1853).
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
