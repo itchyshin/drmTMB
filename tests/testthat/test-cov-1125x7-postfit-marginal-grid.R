@@ -33,7 +33,7 @@ test_that("marginal_parameters() averages mu across a focal by-column", {
   avg <- marginal_parameters(fit, newdata = grid, dpar = "mu", by = "g")
   expect_equal(nrow(avg), 2L)
   expect_true(all(avg$dpar == "mu"))
-  expect_true(all(is.finite(avg$estimate)))
+  expect_equal(avg$estimate, unname(predict(fit, newdata = grid)))
 })
 
 test_that("predict_parameters() tracks grid rows for sigma on the response scale", {
@@ -60,5 +60,5 @@ test_that("prediction_grid() preserves factor levels from the fit", {
   expect_equal(length(levels(grid$g)), 2L)
   pred <- predict_parameters(fit, newdata = grid, dpar = "mu", type = "response")
   expect_equal(nrow(pred), nrow(grid))
-  expect_true(all(is.finite(pred$estimate)))
+  expect_equal(pred$estimate, unname(predict(fit, newdata = grid)))
 })

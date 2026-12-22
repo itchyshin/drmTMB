@@ -25,23 +25,40 @@ test_that("summary() with conf.int reports interval metadata", {
   sm <- summary(fit, conf.int = TRUE)
   expect_s3_class(sm, "summary.drmTMB")
   expect_true(isTRUE(sm$conf.int))
-  expect_true(is.data.frame(sm$coefficients))
-  expect_true(nrow(sm$coefficients) >= 2L)
-  expect_true(!is.null(sm$confint) || "conf.low" %in% names(sm$coefficients))
+  co <- sm$coefficients
+  expect_true(nrow(co) >= 2L)
+  half <- stats::qnorm(0.975) * co$std_error
+  expect_equal(co$conf.low, co$estimate - half, tolerance = 1e-8)
+  expect_equal(co$conf.high, co$estimate + half, tolerance = 1e-8)
+  slope <- sm$confint[sm$confint$parm == "fixef:mu:x", ]
+  expect_equal(slope$lower, co$conf.low[[2L]], tolerance = 1e-8)
+  expect_equal(slope$upper, co$conf.high[[2L]], tolerance = 1e-8)
 })
 
 test_that("vcov() matches the Wald covariance for fixed effects", {
   fit <- cov_1125x7_wald()
   V <- vcov(fit)
-  expect_true(is.matrix(V) || inherits(V, "Matrix"))
-  expect_true(nrow(V) >= 2L)
-  expect_true(all(is.finite(diag(as.matrix(V)))))
+  # For the mean block the ML covariance is sigma^2 (X'X)^-1.
+  X <- cbind(1, fit$data$x)
+  sigma_hat <- exp(coef(fit)$sigma[[1L]])
+  mu_rows <- c("mu:(Intercept)", "mu:x")
+  expect_equal(
+    unname(as.matrix(V)[mu_rows, mu_rows]),
+    sigma_hat^2 * solve(crossprod(X)),
+    tolerance = 1e-5
+  )
 })
 
 test_that("confint() on sigma reports a positive upper Wald bound", {
   fit <- cov_1125x7_wald()
   ci_sig <- confint(fit, method = "wald", parm = "fixef:sigma:(Intercept)")
   expect_equal(nrow(ci_sig), 1L)
-  expect_gt(ci_sig$upper, 0)
+  half <- stats::qnorm(0.975) *
+    sqrt(vcov(fit)["sigma:(Intercept)", "sigma:(Intercept)"])
+  expect_equal(
+    c(ci_sig$lower, ci_sig$upper),
+    coef(fit)$sigma[[1L]] + c(-half, half),
+    tolerance = 1e-8
+  )
   expect_equal(ci_sig$parm, "fixef:sigma:(Intercept)")
 })

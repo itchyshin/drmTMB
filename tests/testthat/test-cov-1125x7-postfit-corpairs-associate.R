@@ -36,6 +36,8 @@ test_that("corpairs() summarises group-level correlations for a bivariate Gaussi
   expect_s3_class(cp, "data.frame")
   expect_true(nrow(cp) >= 1L)
   expect_true(all(c("estimate", "class", "parameter") %in% names(cp)))
+  rho <- predict_parameters(fits$bivariate, dpar = "rho12", type = "response")
+  expect_equal(cp$estimate[[1L]], rho$estimate[[1L]])
 })
 
 test_that("plot_corpairs() accepts corpairs rows when ggplot2 is available", {

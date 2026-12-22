@@ -45,5 +45,5 @@ test_that("drm_bootstrap_combine() merges shards that share headers", {
   )
   combined <- drmTMB:::drm_bootstrap_combine(s1, s2)
   expect_s3_class(combined, "drm_bootstrap_shard")
-  expect_equal(length(combined$indices), 2L)
+  expect_identical(combined$indices, c(1L, 2L))
 })

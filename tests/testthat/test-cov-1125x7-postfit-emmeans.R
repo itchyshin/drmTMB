@@ -24,6 +24,7 @@ test_that("drm_emmeans_mu_basis() returns a design matrix for mu", {
 })
 
 test_that("emm_basis.drmTMB() exposes coefficients and vcov for emmeans", {
+  skip_if_not_installed("emmeans")
   fit <- cov_1125x7_emm()
   grid <- data.frame(trt = factor("A", levels = levels(fit$data$trt)), x = 0)
   recovered <- drmTMB:::drm_emmeans_recover_data(fit, dpar = "mu")
@@ -36,6 +37,7 @@ test_that("emm_basis.drmTMB() exposes coefficients and vcov for emmeans", {
 })
 
 test_that("recover_data.drmTMB() rebuilds the model frame", {
+  skip_if_not_installed("emmeans")
   fit <- cov_1125x7_emm()
   rec <- recover_data.drmTMB(fit, dpar = "mu")
   expect_s3_class(rec, "data.frame")

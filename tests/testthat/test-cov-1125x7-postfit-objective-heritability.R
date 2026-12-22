@@ -37,9 +37,11 @@ test_that("heritability(), icc(), and repeatability() return drm_heritability ta
   expect_s3_class(icc_val, "drm_heritability")
   expect_s3_class(rep_val, "drm_heritability")
   expect_true(all(c("estimate", "component") %in% names(h2)))
-  expect_true(is.finite(h2$estimate))
-  expect_true(is.finite(icc_val$estimate))
-  expect_true(is.finite(rep_val$estimate))
+  var_g <- unname(fit$sdpars$mu[[1L]])^2
+  ratio <- var_g / (var_g + exp(coef(fit)$sigma[[1L]])^2)
+  expect_equal(h2$estimate, ratio, tolerance = 1e-8)
+  expect_equal(icc_val$estimate, ratio, tolerance = 1e-8)
+  expect_equal(rep_val$estimate, ratio, tolerance = 1e-8)
   expect_equal(nrow(h2), 1L)
 })
 

@@ -9,16 +9,27 @@ test_that("meta_V Gaussian fits support predict_parameters for each study row", 
   )
   V <- diag(dat$se^2)
   fit <- drmTMB(
-    bf(y ~ 1, sigma ~ 1),
+    bf(y ~ 1 + meta_V(V = V), sigma ~ 1),
     family = gaussian(),
-    meta_V(V = V),
     data = dat,
     control = drm_control(se = FALSE)
   )
   pp <- predict_parameters(fit, dpar = "mu", type = "response")
   expect_equal(nrow(pp), 3L)
-  expect_true(all(is.finite(pp$estimate)))
   expect_equal(length(fitted(fit)), 3L)
+  # The known sampling variances must enter the likelihood and the weights.
+  tau <- predict_parameters(fit, dpar = "sigma", type = "response")$estimate
+  total_sd <- sqrt(dat$se^2 + tau^2)
+  expect_equal(
+    pp$estimate,
+    rep(stats::weighted.mean(dat$y, total_sd^-2), 3L),
+    tolerance = 1e-5
+  )
+  expect_equal(
+    as.numeric(logLik(fit)),
+    sum(stats::dnorm(dat$y, pp$estimate, total_sd, log = TRUE)),
+    tolerance = 1e-8
+  )
 })
 
 test_that("Gamma predict_parameters returns positive response-scale scale", {

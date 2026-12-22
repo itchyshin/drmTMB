@@ -24,9 +24,9 @@ test_that("summary(), coef(), and nobs() stay consistent", {
   expect_true(nrow(sm$coefficients) >= 3L)
   expect_true(is.numeric(coef(fit)$mu))
   expect_length(coef(fit)$mu, 3L)
-  expect_true(is.finite(as.numeric(logLik(fit))))
-  expect_true(is.finite(AIC(fit)))
-  expect_true(is.finite(BIC(fit)))
+  ll <- as.numeric(logLik(fit))
+  expect_equal(AIC(fit), -2 * ll + 2 * fit$df)
+  expect_equal(BIC(fit), -2 * ll + log(20) * fit$df)
 })
 
 test_that("fit$data retains the response and predictors used in the fit", {
@@ -56,17 +56,23 @@ test_that("is_converged() and check_drm() agree for a simple converged fit", {
   expect_true(nrow(chk) >= 3L)
 })
 
-test_that("lognormal and Poisson fits keep finite predictive surfaces", {
+test_that("lognormal and Poisson fits keep consistent predictive surfaces", {
   set.seed(112593)
   dat <- data.frame(y = exp(stats::rnorm(16)), x = stats::rnorm(16))
   ln <- drmTMB(bf(y ~ x, sigma ~ 1), family = lognormal(), data = dat, control = drm_control(se = FALSE))
-  expect_true(all(is.finite(predict(ln, newdata = dat[1:3, ]))))
+  expect_equal(
+    unname(predict(ln, newdata = dat[1:3, ])),
+    unname(drop(cbind(1, dat$x[1:3]) %*% coef(ln)$mu))
+  )
   sig <- predict_parameters(ln, dpar = "sigma", type = "response", newdata = dat[1, ])
   expect_equal(nrow(sig), 1L)
   expect_gt(sig$estimate, 0)
   dat2 <- data.frame(y = stats::rpois(16, 2), x = stats::rnorm(16))
   pois <- drmTMB(bf(y ~ x), family = poisson(), data = dat2, control = drm_control(se = FALSE))
   expect_length(fitted(pois), 16L)
-  expect_true(all(is.finite(predict(pois, type = "response", newdata = dat2[1:2, ]))))
+  expect_equal(
+    unname(predict(pois, type = "response", newdata = dat2[1:2, ])),
+    exp(unname(drop(cbind(1, dat2$x[1:2]) %*% coef(pois)$mu)))
+  )
   expect_gt(predict_parameters(pois, dpar = "mu", type = "response")$estimate[1], 0)
 })

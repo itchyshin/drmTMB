@@ -16,7 +16,7 @@ test_that("predict() returns numeric vectors for newdata rows", {
   pred <- predict(fit, newdata = nd)
   expect_length(pred, 4L)
   expect_type(pred, "double")
-  expect_true(all(is.finite(pred)))
+  expect_equal(pred, unname(drop(cbind(1, nd$x) %*% coef(fit)$mu)))
   expect_equal(length(fitted(fit)), fit$nobs)
 })
 
@@ -34,7 +34,7 @@ test_that("predict(type = 'link') tracks predict_parameters() on the link scale"
   expect_equal(link_pred, params$estimate, tolerance = 1e-9)
 })
 
-test_that("Poisson predict() returns finite link-scale values", {
+test_that("Poisson predict() and logLik() agree with the fitted coefficients", {
   set.seed(112572)
   dat <- data.frame(y = stats::rpois(16, exp(0.2)), x = stats::rnorm(16))
   fit <- drmTMB(
@@ -44,13 +44,13 @@ test_that("Poisson predict() returns finite link-scale values", {
     control = drm_control(se = FALSE)
   )
   pred <- predict(fit, type = "link", newdata = dat[1:3, ])
-  expect_length(pred, 3L)
-  expect_true(all(is.finite(pred)))
-  expect_equal(length(fitted(fit)), 16L)
-  ll <- as.numeric(logLik(fit))
-  expect_true(is.finite(ll))
-  expect_lt(ll, 0)
+  expect_equal(unname(pred), unname(drop(cbind(1, dat$x[1:3]) %*% coef(fit)$mu)))
+  rate <- as.numeric(fitted(fit))
+  expect_equal(rate, exp(unname(drop(cbind(1, dat$x) %*% coef(fit)$mu))))
+  expect_equal(
+    as.numeric(logLik(fit)),
+    sum(stats::dpois(dat$y, rate, log = TRUE)),
+    tolerance = 1e-8
+  )
   expect_equal(attr(logLik(fit), "nobs"), fit$nobs)
-  expect_true(all(is.finite(fitted(fit))))
-  expect_gt(mean(fitted(fit)), 0)
 })

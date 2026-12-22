@@ -12,12 +12,16 @@ test_that("truncated NB2 models return positive fitted counts", {
   )
   expect_true(all(fitted(zt) > 0))
   expect_length(predict(zt, newdata = pos[1:3, ]), 3L)
-  expect_equal(length(residuals(zt, type = "response")), nrow(pos))
-  expect_true(is.finite(logLik(zt)))
-  expect_true(all(is.finite(residuals(zt, type = "pearson"))))
+  expect_equal(
+    unname(residuals(zt, type = "response")),
+    unname(pos$y - fitted(zt))
+  )
+  expect_equal(AIC(zt), -2 * as.numeric(logLik(zt)) + 2 * zt$df)
+  pearson <- unname(residuals(zt, type = "pearson"))
+  expect_equal(sign(pearson), sign(unname(pos$y - fitted(zt))))
 })
 
-test_that("zero-one beta and student models keep finite residuals", {
+test_that("zero-one beta and student models keep consistent surfaces", {
   set.seed(112596)
   dat <- data.frame(y = runif(18, 0.05, 0.95), x = stats::rnorm(18))
   zo <- drmTMB(
@@ -26,7 +30,10 @@ test_that("zero-one beta and student models keep finite residuals", {
     data = dat,
     control = drm_control(se = FALSE)
   )
-  expect_true(all(is.finite(residuals(zo, type = "pearson"))))
+  expect_equal(
+    sign(unname(residuals(zo, type = "pearson"))),
+    sign(unname(dat$y - fitted(zo)))
+  )
   expect_gt(predict_parameters(zo, dpar = "mu", type = "response", newdata = dat[1, ])$estimate, 0)
   expect_length(fitted(zo), 18L)
   st <- drmTMB(
@@ -36,7 +43,10 @@ test_that("zero-one beta and student models keep finite residuals", {
     control = drm_control(se = FALSE)
   )
   expect_equal(length(fitted(st)), 16L)
-  expect_true(all(is.finite(predict(st, newdata = st$data[1:2, ]))))
-  expect_true(is.finite(AIC(st)))
+  expect_equal(
+    unname(predict(st, newdata = st$data[1:2, ])),
+    unname(drop(cbind(1, st$data$x[1:2]) %*% coef(st)$mu))
+  )
+  expect_equal(AIC(st), -2 * as.numeric(logLik(st)) + 2 * st$df)
   expect_equal(attr(logLik(st), "nobs"), 16L)
 })

@@ -22,7 +22,9 @@ test_that("residuals() exposes response, pearson, and quantile types", {
   expect_equal(length(r_resp), fit$nobs)
   expect_equal(length(r_pearson), fit$nobs)
   expect_equal(length(r_quant), fit$nobs)
-  expect_true(all(is.finite(r_pearson)))
+  expect_equal(unname(r_resp), unname(fit$data$y - fitted(fit)))
+  sigma_hat <- exp(coef(fit)$sigma[[1L]])
+  expect_equal(unname(r_pearson), unname(r_resp) / sigma_hat)
 })
 
 test_that("simulate() returns nsim columns with correct dimensions", {
@@ -41,7 +43,7 @@ test_that("simulate() honors re.form = NULL for conditional random effects", {
   expect_true(all(is.finite(unlist(sim))))
 })
 
-test_that("binomial residuals stay finite for a tiny logistic fit", {
+test_that("binomial Pearson residuals match the fitted probabilities", {
   set.seed(112574)
   dat <- data.frame(
     y = stats::rbinom(24, 1, 0.4),
@@ -55,5 +57,6 @@ test_that("binomial residuals stay finite for a tiny logistic fit", {
   )
   r <- residuals(fit, type = "pearson")
   expect_equal(length(r), 24L)
-  expect_true(all(is.finite(r)))
+  prob <- unname(fitted(fit))
+  expect_equal(unname(r), (dat$y - prob) / sqrt(prob * (1 - prob)))
 })

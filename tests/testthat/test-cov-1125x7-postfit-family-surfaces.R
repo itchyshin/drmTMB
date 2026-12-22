@@ -15,9 +15,8 @@ test_that("Student-t fits support predict_parameters and fitted()", {
   fit <- cov_1125x7_family(student(), dat, bf(y ~ x, sigma ~ 1, nu ~ 1))
   pp <- predict_parameters(fit, dpar = "mu", newdata = dat[1, ])
   expect_equal(nrow(pp), 1L)
-  expect_true(is.finite(pp$estimate))
   expect_equal(length(fitted(fit)), 18L)
-  expect_true(all(is.finite(fitted(fit))))
+  expect_equal(pp$estimate, unname(fitted(fit))[[1L]])
 })
 
 test_that("negative binomial fits return positive response means", {
@@ -44,7 +43,7 @@ test_that("beta fits expose link-scale predict_parameters", {
   expect_equal(length(qr), 18L)
 })
 
-test_that("ordinal cumulative-logit fits return finite fitted counts", {
+test_that("ordinal cumulative-logit fits return expected categories", {
   set.seed(112591)
   y <- factor(stats::rnorm(20), ordered = TRUE, levels = sort(unique(stats::rnorm(20))))
   dat <- data.frame(y = factor(sample(1:4, 20, replace = TRUE), ordered = TRUE), x = stats::rnorm(20))
@@ -55,10 +54,10 @@ test_that("ordinal cumulative-logit fits return finite fitted counts", {
     control = drm_control(se = FALSE)
   )
   expect_equal(length(fitted(fit)), 20L)
-  expect_true(all(is.finite(fitted(fit))))
+  expect_true(all(fitted(fit) >= 1 & fitted(fit) <= 4))
   pp <- predict_parameters(fit, dpar = "mu", newdata = dat[1, ])
   expect_equal(nrow(pp), 1L)
-  expect_true(is.finite(pp$estimate))
+  expect_equal(pp$estimate, dat$x[[1L]] * coef(fit)$mu[["x"]])
   chk <- check_drm(fit)
   expect_s3_class(chk, "data.frame")
 })
