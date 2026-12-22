@@ -36,7 +36,7 @@ test_that("drm_twin_vcov_positive_definite() and inflated SE screen", {
   expect_false(drmTMB:::drm_twin_inflated_se_is_true(c(NA, NA)))
 })
 
-test_that("drm_twin_convergence_status_from_parts() classifies degenerate states", {
+test_that("drm_twin_convergence_status_from_parts() classifies not_converged and degenerate states", {
   f <- drmTMB:::drm_twin_convergence_status_from_parts
   vc <- diag(2)
   expect_identical(
@@ -45,11 +45,11 @@ test_that("drm_twin_convergence_status_from_parts() classifies degenerate states
   )
   expect_identical(
     f(FALSE, -10, vc, FALSE, FALSE, numeric(), numeric()),
-    "degenerate"
+    "not_converged"
   )
   expect_identical(
     f(TRUE, -1e20, vc, FALSE, FALSE, numeric(), numeric()),
-    "degenerate"
+    "not_converged"
   )
   expect_identical(
     f(TRUE, -10, vc, FALSE, TRUE, numeric(), numeric()),

@@ -29,7 +29,10 @@ test_that("print.drm_heritability() formats delta-method output", {
     ),
     class = "drm_heritability"
   )
-  expect_invisible(print(obj))
+  out <- paste(capture_messages(expect_invisible(print(obj))), collapse = "")
+  expect_match(out, "<heritability> component = \"phylo(species)\"", fixed = TRUE)
+  expect_match(out, "estimate: 0.42", fixed = TRUE)
+  expect_match(out, "se: 0.05 95% CI: [0.32, 0.52]", fixed = TRUE)
   bare <- structure(
     list(
       quantity = "icc",
@@ -43,5 +46,7 @@ test_that("print.drm_heritability() formats delta-method output", {
     ),
     class = "drm_heritability"
   )
-  expect_invisible(print(bare))
+  out <- paste(capture_messages(expect_invisible(print(bare))), collapse = "")
+  expect_match(out, "estimate: 0.1", fixed = TRUE)
+  expect_no_match(out, "CI:", fixed = TRUE)
 })
