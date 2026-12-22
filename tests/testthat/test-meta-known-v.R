@@ -480,6 +480,15 @@ test_that("meta_V rejects length-mismatched V with a meta_V-specific error (#191
     ),
     "length 4"
   )
+  V <- diag(vi)
+  expect_error(
+    drmTMB(
+      bf(yi ~ 1 + meta_V(V = V), sigma ~ 1),
+      family = gaussian(),
+      data = dat
+    ),
+    "4 by 4"
+  )
 })
 
 test_that("full meta_V rejects invalid covariance matrices", {
