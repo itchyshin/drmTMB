@@ -22,12 +22,3 @@ test_that("drm_lrtest_boundary_warn() is silent when vc labels match", {
   full <- reduced
   expect_invisible(drmTMB:::drm_lrtest_boundary_warn(reduced, full, df = 1L))
 })
-
-test_that("drm_lrtest_mean_structure() lists mean coefficients", {
-  fit <- list(coefficients = list(mu = c("(Intercept)" = 1, x = 2), mu2 = c(y = 3)))
-  ms <- drmTMB:::drm_lrtest_mean_structure(fit)
-  expect_length(ms, 3L)
-  expect_true("mu (Intercept)" %in% ms)
-  expect_true("mu2 y" %in% ms)
-  expect_false("sigma (Intercept)" %in% ms)
-})

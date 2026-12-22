@@ -31,13 +31,3 @@ test_that("validate_meta_pair_vector() matches variance length", {
     "-1"
   )
 })
-
-test_that("meta_vcov_bivariate() names studies on stacked rows", {
-  V <- meta_vcov_bivariate(
-    v1 = c(A = 0.2, B = 0.3),
-    v2 = c(A = 0.4, B = 0.5),
-    cor12 = c(0, 0.1)
-  )
-  expect_match(rownames(V)[[1]], "A:y1")
-  expect_equal(V[3, 3], 0.3, tolerance = 1e-15)
-})

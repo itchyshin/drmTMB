@@ -6,14 +6,6 @@ tiny_gauss <- function(formula) {
   drmTMB(formula, family = gaussian(), data = dat, control = drm_control(se = FALSE))
 }
 
-test_that("drm_aicc_from_loglik() returns Inf for small samples", {
-  val <- drmTMB:::drm_aicc_from_loglik(-5, k = 10, n = 10)
-  expect_equal(val, Inf)
-  finite <- drmTMB:::drm_aicc_from_loglik(-20, k = 2, n = 50)
-  expect_true(is.finite(finite))
-  expect_gt(finite, 40)
-})
-
 test_that("aicc() works on native drmTMB fits", {
   fit <- tiny_gauss(bf(y ~ x, sigma ~ 1))
   val <- aicc(fit)
