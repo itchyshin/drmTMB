@@ -38,6 +38,36 @@
   random slope beside `sd(g)`, and Student-t fits, still behave as before
   (refs #1757).
 
+* Two refusals now say what to use instead. `spatial(mesh = )` on a route that
+  does not fit a mesh points to `relmat(K = )` or `spatial(coords = )`, and
+  `hu` on `poisson()` points to `truncated_nbinom2()` with `hu ~ ...`.
+  `?cumulative_logit` now states that at least three ordered categories are
+  needed. Fitted models are unchanged (#968, #1267, #1714).
+* `drmTMB()` now stops with a `drmTMB_formula_marker_dots_error` when
+  `meta_V()` or `meta_known_V()` is passed as an argument of `drmTMB()`, outside
+  `bf()`. Before, the known sampling variances were silently dropped and the
+  model was fitted without them. Write the marker in the location formula, as
+  in `bf(yi ~ x + meta_V(V = vi), sigma ~ 1)` (refs #1900).
+* `meta_V()` now reports a `V` whose length or dimensions do not match the
+  data rows with an error that names `meta_V()`, the size of `V` and the
+  number of rows (#1919).
+* The refusal of `phylo()` or `relmat()` on `beta_binomial()` now says that
+  these two are deferred, that this is not a statistical limit, and that
+  `animal()` intercepts and single slopes are available. Nothing new is fitted
+  (#1282).
+* `engine = "julia"` now treats a supplied `weights = NULL` (the formal
+  default) as no weights instead of refusing it, also when a random-effect or
+  residual SD has a prior. Fits without an SD prior still refuse any other
+  `weights`, and fits with one still need unit weights (#1450).
+* A censored response now fails early with one classed error
+  (`drmTMB_censoring_unsupported`). A `Surv()` response or a `cens()` marker
+  used to give an internal model-frame mismatch, `Ops.Surv`, or `could not find
+  function "cens"`. The message states that censored responses are not
+  supported and points to `survival::survreg()` or `brms`. The capability
+  page and README list the same not-supported row. The check is by name, so
+  any function called `cens()` or `Surv()` anywhere in a model formula is
+  refused, including your own; rename such a function, or compute the column
+  first. Estimates of other models do not change (#1455).
 * `update(fit, bf(...))` now refits a `drmTMB` fit with the new formula; it
   used to stop with "need an object with call component". The stored call is
   still evaluated where `update()` is called, as before. `engine = "julia"` fits

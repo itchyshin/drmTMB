@@ -53,6 +53,14 @@ infer whether those numbers represent the scientific ordering the analyst
 intended. Use an ordered factor when labels carry the biological ordering.
 }
 
+\section{Twin note (minimum category count)}{
+
+\code{drmTMB} requires at least three ordered categories (\eqn{K \ge 3}). For
+two ordered levels, use \code{\link[stats:binomial]{stats::binomial()}} (or an equivalent binary logit model).
+The Julia twin DRModels.jl accepts \eqn{K = 2} on integer-coded
+cumulative-logit routes; see issue #1714 for the documented divergence.
+}
+
 \examples{
 cumulative_logit()
 
