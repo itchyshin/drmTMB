@@ -50,3 +50,37 @@ test_that("beta n = 3 does not return a silent all-NaN vcov", {
     expect_false(any(is.nan(result)))
   }
 })
+
+test_that("a NaN in one block leaves the other coefficients usable", {
+  dat <- data.frame(
+    y = c(0.2, 0.5, 1.1, 1.4),
+    x = c(-1, 0, 1, 2)
+  )
+  fit <- drmTMB(bf(y ~ x, sigma ~ 1), data = dat)
+  healthy <- summary(fit)$coefficients
+  expect_null(attr(healthy, "std_error.message"))
+  mu_vcov <- stats::vcov(fit, dpar = "mu")
+  basis_vcov <- drmTMB:::drm_fixed_effect_basis_covariance
+  mu_basis <- basis_vcov(fit, "mu", c("(Intercept)", "x"))
+
+  sigma_cell <- which(names(fit$opt$par) == "beta_sigma")
+  expect_length(sigma_cell, 1L)
+  fit$sdr$cov.fixed[sigma_cell, sigma_cell] <- NaN
+
+  expect_error(stats::vcov(fit), class = "drmTMB_vcov_nonfinite")
+  expect_error(stats::vcov(fit, dpar = "sigma"), class = "drmTMB_vcov_nonfinite")
+  expect_equal(stats::vcov(fit, dpar = "mu"), mu_vcov)
+  expect_equal(basis_vcov(fit, "mu", c("(Intercept)", "x")), mu_basis)
+  expect_error(basis_vcov(fit, "sigma", "(Intercept)"), "unavailable entries")
+
+  broken <- summary(fit)$coefficients
+  mu_rows <- startsWith(row.names(broken), "mu:")
+  expect_equal(broken$std_error[mu_rows], healthy$std_error[mu_rows])
+  expect_true(all(is.na(broken$std_error[!mu_rows])))
+  expect_match(attr(broken, "std_error.message"), "NaN", fixed = TRUE)
+
+  check <- check_drm(fit)
+  row <- check[check$check == "standard_errors_finite", ]
+  expect_identical(row$status, "warning")
+  expect_match(row$message, "non-finite", fixed = TRUE)
+})

@@ -2466,10 +2466,20 @@ vcov.drmTMB <- function(object, ..., dpar = NULL, type = "model", robust = FALSE
         "x" = "{.code se = TRUE} was set and TMB reported {.code pdHess = TRUE}, but the coefficient covariance is not usable.",
         "i" = "This often happens with sparse data, aliased predictors, or weakly identified scale parameters. See {.fn check_drm}."
       ),
-      class = "drmTMB_vcov_nonfinite"
+      class = "drmTMB_vcov_nonfinite",
+      vcov = out
     )
   }
   out
+}
+
+# For summaries and checks that judge each entry themselves: the matrix with its
+# NaN cells, so one bad cell does not remove the usable standard errors.
+drm_vcov_allow_nan <- function(object) {
+  tryCatch(
+    stats::vcov(object),
+    drmTMB_vcov_nonfinite = function(e) e$vcov
+  )
 }
 
 drm_vcov_subset_dpar <- function(object, vcov, dpar) {
@@ -5277,6 +5287,12 @@ drm_summary_coefficients <- function(object) {
     return(drm_mspl_summary_coefficients(object, labels, est))
   }
   vcov <- tryCatch(stats::vcov(object), error = function(e) e)
+  vcov_message <- if (inherits(vcov, "error")) conditionMessage(vcov)
+  if (
+    inherits(vcov, "drmTMB_vcov_nonfinite") && any(is.finite(diag(vcov$vcov)))
+  ) {
+    vcov <- vcov$vcov
+  }
   if (inherits(vcov, "error")) {
     out <- data.frame(
       estimate = est,
@@ -5285,7 +5301,7 @@ drm_summary_coefficients <- function(object) {
       check.names = FALSE
     )
     out$std_error.status <- drm_standard_error_status(object)
-    attr(out, "std_error.message") <- conditionMessage(vcov)
+    attr(out, "std_error.message") <- vcov_message
     return(out)
   }
   variances <- rep(NA_real_, length(est))
@@ -5299,12 +5315,14 @@ drm_summary_coefficients <- function(object) {
   se <- rep(NA_real_, length(variances))
   ok <- is.finite(variances) & variances >= 0
   se[ok] <- sqrt(variances[ok])
-  data.frame(
+  out <- data.frame(
     estimate = est,
     std_error = se,
     row.names = labels,
     check.names = FALSE
   )
+  attr(out, "std_error.message") <- vcov_message
+  out
 }
 
 drm_summary_parameters <- function(object) {
@@ -6859,7 +6877,7 @@ validate_fixed_effect_basis_covariance <- function(covariance) {
 
 drm_fixed_effect_basis_covariance <- function(object, dpar, terms) {
   labels <- paste0(dpar, ":", terms)
-  V <- vcov(object)
+  V <- drm_vcov_allow_nan(object)
   missing <- setdiff(labels, row.names(V))
   if (length(missing) > 0L) {
     cli::cli_abort(c(

@@ -1991,7 +1991,7 @@ drm_check_covariance <- function(object) {
   # OU fits refuse vcov() by design (Wald inference is deferred); only that
   # call is skipped, and the same full covariance feeds the checks.
   if (!drm_has_temporal_mu(object)) {
-    return(stats::vcov(object))
+    return(drm_vcov_allow_nan(object))
   }
   cov_fixed <- drm_sdreport_cov_fixed(object)
   labels <- make.unique(names(object$opt$par), sep = "_")
