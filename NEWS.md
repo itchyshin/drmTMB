@@ -1,5 +1,9 @@
 # drmTMB 0.9.0
 
+* `print(summary(fit))` now warns when `convergence_status` is `"boundary"`,
+  `"degenerate"` or `"not_converged"` even though the optimizer code is 0. The
+  warning names the status and has class `drmTMB_convergence_warning`
+  (refs #1951).
 * `summary(conf.int = TRUE, method = "wald")` with `ci_parm` naming a
   distributional parameter, such as `"rho12"` or `"sigma"`, now also fills the
   Wald bounds of that parameter's coefficient rows. They used to stay `NA`

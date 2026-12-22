@@ -65,8 +65,18 @@ test_that("print(summary) warns when convergence_status is not converged at code
   expect_identical(s$convergence_status, "degenerate")
   expect_warning(
     out <- cli::cli_fmt(print(s)),
-    "did not converge",
+    "is degenerate",
     class = "drmTMB_convergence_warning"
   )
   expect_true(any(grepl("convergence_status is degenerate", out)))
+  expect_false(any(grepl("not converged", out)))
+})
+
+test_that("print(summary) stays quiet for a sound fit without standard errors (#1951)", {
+  set.seed(1)
+  d <- data.frame(y = rnorm(60), x = rnorm(60))
+  fit <- drmTMB(
+    bf(y ~ x, sigma ~ 1), data = d, control = drm_control(se = FALSE)
+  )
+  expect_no_warning(cli::cli_fmt(print(summary(fit))))
 })

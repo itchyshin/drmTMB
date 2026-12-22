@@ -5030,12 +5030,16 @@ print.summary.drmTMB <- function(x, ...) {
       !is.null(x$convergence_status) &&
       !identical(x$convergence_status, "converged")
   ) {
-    convergence_label <- sprintf(
-      "convergence_status is %s (optimizer code 0)",
-      x$convergence_status
+    # The optimizer finished, but the fit is boundary, degenerate, or stopped
+    # short of a stationary point (#1951).
+    cli::cli_text(
+      "convergence: {x$convergence} (convergence_status is {x$convergence_status}; see {.fn check_drm})"
     )
-  }
-  if (is.null(convergence_label)) {
+    cli::cli_warn(
+      "{.code convergence_status} is {x$convergence_status}. Treat estimates and standard errors with caution.",
+      class = "drmTMB_convergence_warning"
+    )
+  } else if (is.null(convergence_label)) {
     cli::cli_text("convergence: {x$convergence}")
   } else {
     cli::cli_text(
