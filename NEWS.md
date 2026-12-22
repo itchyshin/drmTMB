@@ -1,5 +1,15 @@
 # drmTMB 0.9.0
 
+* Binomial, Poisson and NB2 fits with ordinary random effects are now screened
+  for a maximum-likelihood estimate that does not exist, as fixed-effect fits
+  already were. The screen looks at the fixed-effect design only, so a
+  separated or all-zero level is found whatever the random effects are. For
+  such a fit `convergence_status()` now returns `"degenerate"`,
+  `is_converged()` returns `FALSE`, and `check_drm()` adds a warning-level
+  `mle_existence` row; before, it could read as converged. The estimates do
+  not change. Phylogenetic, `mi()` predictor and MSPL routes are still not
+  screened (#1754).
+
 * `engine = "julia"` no longer refuses a `drm_control()` setting that equals
   its default but is stored as an integer or an empty list
   (`logsigma_clamp_margin = 3L`, `logsigma_clamp = c(-12L, 12L)`, `start =
