@@ -1,5 +1,9 @@
 # drmTMB 0.9.0
 
+* `predict()` without `dpar` on a native `biv_gaussian()`, `biv_student()` or
+  `biv_lognormal()` fit now says once per session that it returns `mu1` only.
+  Use `fitted()` for both responses or `dpar = "mu2"` for the other one. The
+  predicted values are unchanged (refs #1938).
 * `update(fit, bf(...))` now refits a `drmTMB` fit with the new formula; it
   used to stop with "need an object with call component". The stored call is
   still evaluated where `update()` is called, as before. `engine = "julia"` fits

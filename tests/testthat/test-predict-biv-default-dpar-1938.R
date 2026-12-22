@@ -1,7 +1,7 @@
 # Issue #1938: default predict() on biv_gaussian returns mu1-only vector;
-# fitted() is n x 2. Pins today's shape contract and the proposed one-time hint.
+# fitted() is n x 2. Pins the shape contract and the once-per-session note.
 
-test_that("biv_gaussian #1938: one-time hint when dpar is omitted (pending owner decision)", {
+test_that("biv_gaussian #1938: one-time hint when dpar is omitted", {
   set.seed(1127)
   n <- 12L
   dat <- data.frame(
@@ -15,10 +15,19 @@ test_that("biv_gaussian #1938: one-time hint when dpar is omitted (pending owner
     family = biv_gaussian()
   )
 
+  # "verbose" shows the message even if an earlier test already used it up.
+  withr::local_options(rlib_message_verbosity = "verbose")
+  expect_no_message(predict(fit, dpar = "mu2"))
+  expect_no_message(fitted(fit))
   expect_message(
     predict(fit),
-    "returns only mu1|first fitted location"
+    "returns only mu1",
+    class = "drmTMB_predict_bivariate_default_dpar"
   )
+
+  withr::local_options(rlib_message_verbosity = "default")
+  suppressMessages(predict(fit))
+  expect_no_message(predict(fit))
 })
 
 test_that("biv_gaussian #1938: default predict() matches mu1 only; fitted() is n x 2", {

@@ -3004,10 +3004,11 @@ deviance.drmTMB <- function(object, ...) {
 #' @param dpar Distributional parameter to predict. If `NULL`, the first
 #'   fitted distributional parameter is used (for bivariate
 #'   `biv_gaussian()`, `biv_student()`, and `biv_lognormal()` fits that is
-#'   typically `mu1`, so default `predict()` returns a length-`n` vector, not the
-#'   `n \times 2` matrix from [fitted.drmTMB()] on the fitted rows). For
-#'   `type = "quantile"` on a bivariate `biv_gaussian` fit, `dpar` instead
-#'   selects which response's marginal quantile to compute (see Details).
+#'   `mu1`, so default `predict()` returns a length-`n` vector, not the n x 2
+#'   matrix from [fitted.drmTMB()] on the fitted rows, and says so once per
+#'   session). For `type = "quantile"` on a bivariate `biv_gaussian` fit,
+#'   `dpar` instead selects which response's marginal quantile to compute (see
+#'   Details).
 #' @param type Prediction scale: `"response"`, `"link"`, `"quantile"`, or
 #'   `"mean"`. `"mean"` returns the response mean `E[Y]` and takes no `dpar`
 #'   (see Details).
@@ -3154,12 +3155,12 @@ predict.drmTMB <- function(
   }
   if (
     dpar_was_null &&
-    type %in% c("response", "link") &&
-    object$model$model_type %in% c(
-      "biv_gaussian", "biv_student", "biv_lognormal"
-    )
+      type %in% c("response", "link") &&
+      object$model$model_type %in% c(
+        "biv_gaussian", "biv_student", "biv_lognormal"
+      )
   ) {
-    drm_predict_bivariate_default_dpar_message(object, dpar)
+    drm_predict_bivariate_default_dpar_message(dpar)
   }
   # Exact match only: SD keys such as `sd(id, coef = "x")` share prefixes, so
   # partial matching could silently resolve to a different SD formula.
@@ -7472,9 +7473,9 @@ drm_is_zero_re_formula <- function(x) {
   is.numeric(rhs) && length(rhs) == 1L && identical(as.numeric(rhs), 0)
 }
 
-# The explicit values swapped meaning in #1487; say so once per session to
-# anyone who passes `re.form` explicitly.
-drm_predict_bivariate_default_dpar_message <- function(object, dpar) {
+# `predict()` without `dpar` on a bivariate fit returns one response's location,
+# while `fitted()` returns both; say so once per session (#1938).
+drm_predict_bivariate_default_dpar_message <- function(dpar) {
   other_mu <- if (identical(dpar, "mu1")) "mu2" else "mu1"
   cli::cli_inform(
     c(
@@ -7488,6 +7489,8 @@ drm_predict_bivariate_default_dpar_message <- function(object, dpar) {
   )
 }
 
+# The explicit values swapped meaning in #1487; say so once per session to
+# anyone who passes `re.form` explicitly.
 drm_simulate_re_form_semantics_message <- function() {
   cli::cli_inform(
     c(

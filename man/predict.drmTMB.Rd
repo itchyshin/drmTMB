@@ -31,10 +31,11 @@ appear for a \code{dpar} that has no random effects.}
 \item{dpar}{Distributional parameter to predict. If \code{NULL}, the first
 fitted distributional parameter is used (for bivariate
 \code{biv_gaussian()}, \code{biv_student()}, and \code{biv_lognormal()} fits that is
-typically \code{mu1}, so default \code{predict()} returns a length-\code{n} vector, not the
-\verb{n \\times 2} matrix from \code{\link[=fitted.drmTMB]{fitted.drmTMB()}} on the fitted rows). For
-\code{type = "quantile"} on a bivariate \code{biv_gaussian} fit, \code{dpar} instead
-selects which response's marginal quantile to compute (see Details).}
+\code{mu1}, so default \code{predict()} returns a length-\code{n} vector, not the n x 2
+matrix from \code{\link[=fitted.drmTMB]{fitted.drmTMB()}} on the fitted rows, and says so once per
+session). For \code{type = "quantile"} on a bivariate \code{biv_gaussian} fit,
+\code{dpar} instead selects which response's marginal quantile to compute (see
+Details).}
 
 \item{type}{Prediction scale: \code{"response"}, \code{"link"}, \code{"quantile"}, or
 \code{"mean"}. \code{"mean"} returns the response mean \code{E[Y]} and takes no \code{dpar}
