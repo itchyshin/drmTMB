@@ -534,6 +534,10 @@ drm_control_flag <- function(x, name) {
 
 drm_match_control_parallel <- function(parallel) {
   choices <- c("none", "multicore", "cluster")
+  # NULL has always meant the default, as in match.arg().
+  if (is.null(parallel)) {
+    return("none")
+  }
   if (length(parallel) > 1L && identical(parallel, choices)) {
     return(match.arg(parallel, choices))
   }
