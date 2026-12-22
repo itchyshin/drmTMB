@@ -1,6 +1,6 @@
 # refs coverage — mle-existence.R fixed-effect separation screen (27 Nov).
 
-test_that("drm_fe_mle_screen_applicable() is false outside plain fixed-effect GLMs", {
+test_that("drm_fe_mle_screen_applicable() admits random effects and refuses MSPL, phylo, and mi()", {
   ok_spec <- list(
     estimator = "ml",
     random = list(mu = list(n_re = 0L)),
@@ -14,7 +14,8 @@ test_that("drm_fe_mle_screen_applicable() is false outside plain fixed-effect GL
   expect_false(drmTMB:::drm_fe_mle_screen_applicable(mspl))
   with_re <- ok_spec
   with_re$random$mu$n_re <- 3L
-  expect_false(drmTMB:::drm_fe_mle_screen_applicable(with_re))
+  # Ordinary random effects are screened on the fixed-effect design (#1754).
+  expect_true(drmTMB:::drm_fe_mle_screen_applicable(with_re))
   with_phylo <- ok_spec
   with_phylo$structured$phylo_mu$has <- TRUE
   expect_false(drmTMB:::drm_fe_mle_screen_applicable(with_phylo))
