@@ -3413,7 +3413,13 @@ bootstrap_refit_one <- function(
       if (!is.null(refit_missing)) {
         arguments$missing <- refit_missing
       }
-      do.call(drmTMB, arguments)
+      # The original fit already warned about zero known sampling variances.
+      withCallingHandlers(
+        do.call(drmTMB, arguments),
+        drmTMB_meta_v_zero_sampling_variance_warning = function(w) {
+          invokeRestart("muffleWarning")
+        }
+      )
     },
     error = function(err) err
   )

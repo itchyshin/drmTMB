@@ -51,6 +51,10 @@
 * `meta_V()` now reports a `V` whose length or dimensions do not match the
   data rows with an error that names `meta_V()`, the size of `V` and the
   number of rows (#1919).
+* A univariate Gaussian fit with `meta_V()` now warns once when one or more of
+  the known sampling variances it uses are zero, because such a row is fitted
+  as having no sampling error. The estimates do not change. Bivariate fits and
+  `engine = "julia"` do not give this warning yet (refs #1918).
 * The refusal of `phylo()` or `relmat()` on `beta_binomial()` now says that
   these two are deferred, that this is not a statistical limit, and that
   `animal()` intercepts and single slopes are available. Nothing new is fitted

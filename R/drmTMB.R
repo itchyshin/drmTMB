@@ -5385,6 +5385,7 @@ drm_build_gaussian_ls_spec <- function(
       "Gaussian models require finite observed response values."
     )
   }
+  warn_zero_known_v(V_known, observed_y)
   response_sentinel <- if (include_missing_response) {
     drm_missing_response_sentinel()
   } else {
@@ -21972,19 +21973,26 @@ validate_known_v_diag <- function(value) {
   if (any(!is.finite(value) | is.na(value))) {
     cli::cli_abort("{.arg V} must contain finite known sampling variances.")
   }
-  n_zero <- sum(value == 0)
-  if (n_zero > 0L) {
-    cli::cli_warn(c(
-      "{.fn meta_V}: {n_zero} known sampling variance{?s} {?is/are} zero.",
-      "i" = "Observations with zero known sampling variance are treated as known exactly; check that this matches the meta-analysis sampling model."
-    ), class = "drmTMB_meta_v_zero_sampling_variance_warning")
-  }
   if (any(value < 0)) {
     cli::cli_abort(
       "{.arg V} must contain non-negative known sampling variances."
     )
   }
   invisible(value)
+}
+
+warn_zero_known_v <- function(V_known, observed) {
+  if (identical(V_known$type, "none")) {
+    return(invisible(NULL))
+  }
+  n_zero <- sum(V_known$diag[observed] == 0)
+  if (n_zero > 0L) {
+    cli::cli_warn(c(
+      "{.fn meta_V}: {n_zero} known sampling variance{?s} {?is/are} zero.",
+      "i" = "An observation with zero known sampling variance is fitted as having no sampling error; check that this is intended."
+    ), class = "drmTMB_meta_v_zero_sampling_variance_warning")
+  }
+  invisible(NULL)
 }
 
 validate_known_v_matrix <- function(value) {
