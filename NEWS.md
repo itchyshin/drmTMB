@@ -9,6 +9,16 @@
   observation weights, instead of returning a p-value. Weights are compared
   row by row, so the same weighted rows fitted in a different order are also
   refused. Omitted and all-one weights count as equal (#1888).
+* `heritability()`, `icc()` and `repeatability()` now stop when `level` is not a
+  single number between 0 and 1, instead of returning `NaN` or inverted
+  intervals (refs #1480).
+* `formula()` and `as.formula()` on a `bf()` object now return its location
+  formula (`mu`, or `mu1` for a bivariate model) as an ordinary formula, so it
+  can be passed to `model.frame()`; they used to stop with "invalid formula".
+  `formula(fit)` still returns the whole `bf()` object (refs #1949).
+* `check_drm()` now judges the rank of a known sampling covariance matrix `V`
+  relative to the size of `V`. A well-conditioned `V` with very small variances
+  is no longer reported as rank-deficient; fits are unchanged (refs #710).
 
 * A Gamma SD-prior fit that the optimiser reports as successful is now
   judged by the scale-relative stationarity rule
