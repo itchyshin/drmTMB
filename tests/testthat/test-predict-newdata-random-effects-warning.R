@@ -1,4 +1,8 @@
-test_that("predict(newdata) warns once per session that random effects are omitted (#1870)", {
+# rlang records `.frequency = "once"` ids for the whole session, so an earlier
+# test file may already have used up this message. Forcing "verbose" shows it
+# regardless; "default" restores the once-per-session behaviour.
+
+test_that("predict(newdata) says once per session that random effects are omitted (#1870)", {
   skip_on_cran()
   skip_if_not_installed("lme4")
   data(sleepstudy, package = "lme4")
@@ -8,20 +12,24 @@ test_that("predict(newdata) warns once per session that random effects are omitt
     data = sleepstudy,
     control = drm_control(se = FALSE, parallel = "none")
   )
-  expect_equal(
-    length(capture_messages(predict(fit, dpar = "mu"))),
-    0L
+  withr::local_options(rlib_message_verbosity = "verbose")
+  expect_length(capture_messages(predict(fit, dpar = "mu")), 0L)
+  expect_message(
+    predict(fit, newdata = sleepstudy, dpar = "mu"),
+    "omit fitted random effects",
+    class = "drmTMB_predict_newdata_random_effects_message"
   )
-  msgs <- capture_messages(predict(fit, newdata = sleepstudy, dpar = "mu"))
-  expect_length(msgs, 1L)
-  expect_match(msgs[[1]], "omit fitted random effects")
-  expect_equal(
-    length(capture_messages(predict(fit, newdata = sleepstudy, dpar = "mu"))),
+
+  withr::local_options(rlib_message_verbosity = "default")
+  # The first call shows the message only if nothing has shown it yet.
+  suppressMessages(predict(fit, newdata = sleepstudy, dpar = "mu"))
+  expect_length(
+    capture_messages(predict(fit, newdata = sleepstudy, dpar = "mu")),
     0L
   )
 })
 
-test_that("predict(newdata) warns when RE grouping columns are omitted (#1916, option B)", {
+test_that("predict(newdata) without the grouping column gets the same message", {
   skip_on_cran()
   set.seed(331127)
   n <- 80
@@ -36,11 +44,21 @@ test_that("predict(newdata) warns when RE grouping columns are omitted (#1916, o
     data = dat,
     control = drm_control(se = FALSE, parallel = "none")
   )
-  pred <- predict(fit, newdata = data.frame(x = 0))
-  expect_true(is.finite(pred))
-  msgs <- capture_messages(
-    predict(fit, newdata = data.frame(x = c(0, 1)))
+  withr::local_options(rlib_message_verbosity = "verbose")
+  expect_message(
+    pred <- predict(fit, newdata = data.frame(x = 0)),
+    class = "drmTMB_predict_newdata_random_effects_message"
   )
-  expect_length(msgs, 1L)
-  expect_match(msgs[[1]], "omit fitted random effects")
+  expect_true(is.finite(pred))
+
+  fixed <- drmTMB(
+    drm_formula(y ~ x, sigma ~ 1),
+    family = gaussian(),
+    data = dat,
+    control = drm_control(se = FALSE, parallel = "none")
+  )
+  expect_length(
+    capture_messages(predict(fixed, newdata = data.frame(x = 0))),
+    0L
+  )
 })

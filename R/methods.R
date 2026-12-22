@@ -2967,7 +2967,8 @@ deviance.drmTMB <- function(object, ...) {
 #'   evaluate to finite design-matrix values. `newdata` rows always omit fitted
 #'   random effects; the first such request in a session emits a one-time
 #'   message when the fit includes random effects that `newdata = NULL` would
-#'   condition on.
+#'   condition on. The check is per fit, not per `dpar`, so the message can also
+#'   appear for a `dpar` that has no random effects.
 #' @param dpar Distributional parameter to predict. If `NULL`, the first
 #'   fitted distributional parameter is used. For `type = "quantile"` on a
 #'   bivariate `biv_gaussian` fit, `dpar` instead selects which response's
