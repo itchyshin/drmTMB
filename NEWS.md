@@ -95,6 +95,26 @@
   Julia fits, and random-effect Julia fits outside the documented simulate
   routes are refused with an error. Draws are `NA` where the response was
   missing under `miss_control(response = "include")` (refs #1807).
+* `BIC()` now leaves zero-weight rows out of its sample size: it uses the number
+  of likelihood rows with weight > 0, not `nobs()` and not `sum(weights)`, so it
+  matches a fit that drops those rows. Weights remain prior weights, not
+  frequency weights. `nobs()` still counts every likelihood row after
+  complete-case filtering, including zero-weight rows, and `df.residual()` and
+  `aicc()` follow `nobs()`. `BIC()` is unchanged when every weight is positive
+  (refs #1699, #1863, #1895).
+* `print(summary(fit))` now says that `rho12` coefficient rows are on the
+  Fisher-z (`atanh`) link and points to `rho12()` for residual correlations.
+  The numbers are unchanged (refs #1913).
+* `confint(method = "bootstrap")` now drops a refit when its
+  `convergence_status()` is `"not_converged"`, not only when the optimizer
+  code is nonzero. A refit with optimizer code 0 but a non-finite likelihood or
+  gradient, or a Newton step above 1e-3 standard errors, no longer enters the
+  interval, so endpoints and `bootstrap.failed` can change. The Newton-step part
+  needs `refit_control = drm_control(se = TRUE)`. Boundary and
+  degenerate refits are kept, because dropping boundary refits can bias SD
+  intervals away from zero. `refit_message` in the bootstrap diagnostics now
+  gives the convergence status of every refit that is not `"converged"`
+  (refs #1458).
 * `update(fit, bf(...))` now refits a `drmTMB` fit with the new formula; it
   used to stop with "need an object with call component". The stored call is
   still evaluated where `update()` is called, as before. `engine = "julia"` fits
@@ -225,6 +245,14 @@
   the basic interval refits by REML, while the percentile interval still
   refits by ML. The coverage of the basic interval has not been measured.
   Thanks to Russell Dinnage for the report (#1315).
+* `check_drm()`'s `hessian_conditioning` condition number is now unit-free: it
+  is computed on the correlation form of the fixed-effect covariance, so an
+  unscaled predictor next to a log-scale intercept no longer raises a spurious
+  note on a clean fit (the `airquality` Gaussian location-scale example read
+  cond = 5e8, now ok). The negative-eigenvalue warning and `min_eig` are
+  unchanged. A clearly negative eigenvalue on the correlation form gives a
+  note, even when it is within the roundoff floor on the raw scale. MSPL fits
+  still use the raw Hessian scale (#1251).
 
 * `engine = "julia"` now refuses a random-effect grouping variable whose groups
   are all singletons, with the same message as `engine = "tmb"`. Before, the

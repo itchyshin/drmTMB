@@ -156,7 +156,7 @@ test-biv-student.R	suggests-package	environment	runs	4
 test-bootstrap-shards.R	cran-lane	environment	runs	5
 test-bootstrap-shards.R	os	environment	runs	5
 test-boundary-surfacing.R	cran-lane	environment	runs	6
-test-check-conditioning.R	platform-numeric	runtime	depends	3
+test-check-conditioning.R	platform-numeric	runtime	depends	4
 test-check-drm.R	cran-lane	environment	runs	1
 test-check-log-d-adoption.R	build-premise	build	skips	2
 test-check-phylo-sd-shared-shift.R	suggests-package	environment	runs	5
@@ -882,6 +882,8 @@ test-structured-sd-nonunit-k-and-missing.R	suggests-package	environment	runs	1
 test-structured-sd-q-ainv-quickwins.R	cran-lane	environment	runs	7
 test-student-large-nu.R	cran-lane	environment	runs	2
 test-summary-nonconverged.R	cran-lane	environment	runs	3
+test-summary-nonconverged.R	cran-lane	environment	runs	2
+test-summary-rho12-link-label-1913.R	cran-lane	environment	runs	1
 test-temporal-homtoep-identifiability.R	build-premise	build	skips	1
 test-temporal-homtoep-map.R	build-premise	build	skips	1
 test-temporal-homtoep-parser.R	build-premise	build	skips	1
