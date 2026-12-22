@@ -333,6 +333,42 @@ test_that("stored Julia zero-inflated NB2 simulate() draws structural zeros", {
   expect_lt(abs(mean(draws == 0) - (0.4 + 0.6 * q)), 0.03)
 })
 
+test_that("simulate() refuses a stored Julia meta_V() fit without a known variance", {
+  dat <- data.frame(y = c(-1, 0, 1), x = c(-1, 0, 1), v = c(1, 4, 9))
+  fit <- julia_prediction_scale_fixture(
+    drmTMB::bf(y ~ x + meta_V(V = v), sigma ~ 1), "gaussian", dat,
+    coefficients = list(mu = c("(Intercept)" = 0.2, x = 0.5),
+                        sigma = c("(Intercept)" = 0)),
+    dpars = list(mu = 0.2 + 0.5 * dat$x, sigma = rep(1, 3L))
+  )
+  expect_error(simulate(fit, seed = 1L), "does not retain the known sampling variance")
+})
+
+test_that("simulate() on stored Julia hurdle fits draws the NB2 hurdle and refuses Poisson", {
+  n <- 4000L
+  dat <- data.frame(y = rep(0, n), x = seq(-1, 1, length.out = n))
+  mu <- exp(0.5 + 0.3 * dat$x)
+  nb2 <- julia_prediction_scale_fixture(
+    drmTMB::bf(y ~ x, sigma ~ 1, hu ~ 1), "nbinom2", dat,
+    coefficients = list(mu = c("(Intercept)" = 0.5, x = 0.3),
+                        sigma = c("(Intercept)" = log(0.5)),
+                        hu = c("(Intercept)" = stats::qlogis(0.6))),
+    dpars = list(mu = mu, sigma = rep(0.5, n), hu = rep(0.6, n))
+  )
+  nb2$family <- drmTMB::nbinom2()
+  draws <- simulate(nb2, nsim = 1L, seed = 1L)[[1L]]
+  # In a hurdle model the zero share is hu itself.
+  expect_lt(abs(mean(draws == 0) - 0.6), 0.03)
+
+  pois <- julia_prediction_scale_fixture(
+    drmTMB::bf(y ~ x, hu ~ 1), "poisson", dat,
+    coefficients = list(mu = c("(Intercept)" = 0.5, x = 0.3),
+                        hu = c("(Intercept)" = stats::qlogis(0.6))),
+    dpars = list(mu = mu, hu = rep(0.6, n))
+  )
+  expect_error(simulate(pois, seed = 1L), "hurdle Poisson")
+})
+
 test_that("simulate() still refuses Julia random-effect fits outside the supported routes", {
   re_stub <- function(model_type, rhs) {
     structure(

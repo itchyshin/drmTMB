@@ -1,5 +1,11 @@
 # drmTMB 0.9.0
 
+* `simulate()` now works on `engine = "julia"` fixed-effect fits (before, it
+  aborted with "Could not align the mu design matrix") and draws the structural
+  zeros of zero-inflated Poisson and NB2 Julia fits (`zi ~`) and the hurdle
+  zeros of hurdle NB2 fits (`hu ~`). Julia fits with `meta_V()`, hurdle Poisson
+  Julia fits, and random-effect Julia fits outside the documented simulate
+  routes are refused with an error (refs #1807).
 * `update(fit, bf(...))` now refits a `drmTMB` fit with the new formula; it
   used to stop with "need an object with call component". The stored call is
   still evaluated where `update()` is called, as before. `engine = "julia"` fits

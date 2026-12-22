@@ -78,20 +78,38 @@ simulate.drmTMB_julia <- function(
     if (!is.na(zi_type) && drm_julia_formula_has_dpar(object$formula, "zi")) {
       object$model$model_type <- unname(zi_type)
     }
+    # Likewise the bridge accepts `hu ~` with nbinom2() and poisson() but keeps
+    # the plain count model type, which would ignore the hurdle.
+    if (drm_julia_formula_has_dpar(object$formula, "hu")) {
+      if (identical(object$model$model_type, "poisson")) {
+        cli::cli_abort(c(
+          "{.fn simulate} is not implemented for Julia hurdle Poisson fits.",
+          "x" = "{.fn poisson} with {.code hu ~} has no native hurdle simulator."
+        ))
+      }
+      if (identical(object$model$model_type, "nbinom2")) {
+        object$model$model_type <- "hurdle_nbinom2"
+      }
+    }
     # Bridge fits keep no known-variance slot; with no meta_V() term that
     # means zero known variance. (Not done in known_v_diag(): quantile
     # prediction relies on NULL there, see drm_julia_quantile_refuse_meta_v.)
-    if (
-      is.null(object$model$V_known_diag) && is.null(object$model$V_known) &&
-        !any(vapply(
-          object$formula$entries,
-          function(entry) {
-            formula_contains_call(entry$rhs, "meta_V") ||
-              formula_contains_call(entry$rhs, "meta_known_V")
-          },
-          logical(1L)
+    if (is.null(object$model$V_known_diag) && is.null(object$model$V_known)) {
+      has_meta_v <- any(vapply(
+        object$formula$entries,
+        function(entry) {
+          formula_contains_call(entry$rhs, "meta_V") ||
+            formula_contains_call(entry$rhs, "meta_known_V")
+        },
+        logical(1L)
+      ))
+      if (has_meta_v) {
+        cli::cli_abort(c(
+          "{.fn simulate} is not implemented for Julia fits with {.fn meta_V}.",
+          "x" = "The Julia bridge does not retain the known sampling variance.",
+          "i" = "Refit with {.code engine = \"tmb\"} to simulate."
         ))
-    ) {
+      }
       object$model$V_known_diag <- 0
     }
     if (base::missing(re.form)) {
