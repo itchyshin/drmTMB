@@ -1,5 +1,13 @@
 # drmTMB 0.9.0
 
+* `summary()` of a `REML` fit now says how the standard errors of the mean
+  coefficients were computed (`summary(fit)$se_convention`, also printed). With
+  `engine = "tmb"` they are `"sdreport-inflated"`: they include the uncertainty
+  of the variance parameters. With `engine = "julia"` they are
+  `"canonical GLS"`, `(Xmu' Vhat^-1 Xmu)^-1` at the estimated variances. The
+  label is `NA` for ML fits, for Julia fits without usable standard errors, and
+  for the four-axis (q4) phylogenetic Julia route. No standard error changes
+  (refs #1201).
 * Interval functions without a bootstrap route now give the same "not
   implemented, use profile" message for `method = "Bootstrap"` as for
   `"bootstrap"`; upper and lower case already did not matter for the other
@@ -1456,15 +1464,6 @@ parity or calibrated intervals.
   not `mu`), and Gaussian `(1 | g)` (includes the fitted modes, so `fitted()`
   now agrees with `predict(dpar = "mu")`). They are recomputed R-side from the
   bridged distributional parameters (#1566).
-* `summary()` of a `REML` fit now labels the mean-block standard-error
-  convention (`summary(fit)$se_convention`, printed under the estimator line).
-  Native `engine = "tmb"` REML SEs are `"sdreport-inflated"` (TMB `sdreport`
-  over a random set that contains `beta_mu`, so variance-parameter uncertainty
-  is propagated into the mean block); `engine = "julia"` REML SEs are
-  `"canonical GLS"` (DRM.jl's closed-form `(Xmu' Vhat^-1 Xmu)^-1`). Neither
-  engine changes its convention (owner decision, 2026-10-11), and the
-  mean-block REML SE comparison is no longer a cross-engine parity gate; the
-  DRM.jl-vs-oracle check stays. `summary()` of ML fits is unchanged (#1201).
 * `drmTMB()` now warns (class `drmTMB_scale_spread_warning`) at fit time when the
   fitted `log(sigma)` spans more than `log(1e4)` across observations, the same
   bare unit-free rule as DRModels.jl#1066, whether or not the `log(sigma)` clamp

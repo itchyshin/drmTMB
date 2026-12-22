@@ -2546,7 +2546,22 @@ drm_reml_se_convention <- function(object) {
   if (!identical(object$estimator, "REML")) {
     return(NA_character_)
   }
-  if (inherits(object, "drmTMB_julia")) "canonical GLS" else "sdreport-inflated"
+  if (!inherits(object, "drmTMB_julia")) {
+    return("sdreport-inflated")
+  }
+  # The q4 phylogenetic route finite-differences its objective instead of
+  # computing the GLS form, and a point-only fit has no SEs to label.
+  if (
+    !is.null(object$formula) &&
+      identical(drm_julia_biv_phylo_dimension(object$formula), "q4")
+  ) {
+    return(NA_character_)
+  }
+  coefs <- drm_julia_summary_coefficients(object)
+  if (!any(startsWith(coefs$dpar, "mu") & is.finite(coefs$std.error))) {
+    return(NA_character_)
+  }
+  "canonical GLS"
 }
 
 drm_reml_se_convention_note <- function(convention) {

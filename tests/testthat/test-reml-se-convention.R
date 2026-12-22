@@ -15,15 +15,31 @@ reml_se_convention_messages <- function(x) {
   paste(testthat::capture_messages(print(x)), collapse = " ")
 }
 
+# A Julia-engine stand-in: two coefficients and, optionally, their variances.
+reml_se_convention_julia_stub <- function(
+  variances = c(0.01, 0.02),
+  names = c("mu_(Intercept)", "sigma_(Intercept)")
+) {
+  vcov <- if (!is.null(variances)) {
+    matrix(diag(variances), 2L, 2L, dimnames = list(names, names))
+  }
+  structure(
+    list(
+      estimator = "REML",
+      coef_vector = stats::setNames(c(0.3, -0.4), names),
+      vcov = vcov
+    ),
+    class = "drmTMB_julia"
+  )
+}
+
 test_that("the label helper names each engine's REML convention and nothing else", {
   expect_identical(
     drmTMB:::drm_reml_se_convention(list(estimator = "REML")),
     "sdreport-inflated"
   )
   expect_identical(
-    drmTMB:::drm_reml_se_convention(
-      structure(list(estimator = "REML"), class = "drmTMB_julia")
-    ),
+    drmTMB:::drm_reml_se_convention(reml_se_convention_julia_stub()),
     "canonical GLS"
   )
   expect_true(is.na(drmTMB:::drm_reml_se_convention(list(estimator = "ML"))))
@@ -31,6 +47,35 @@ test_that("the label helper names each engine's REML convention and nothing else
     structure(list(estimator = "ML"), class = "drmTMB_julia")
   )))
   expect_true(is.na(drmTMB:::drm_reml_se_convention(list(estimator = NULL))))
+})
+
+test_that("a Julia REML fit without GLS mean-block SEs is not labelled", {
+  # No covariance at all, and a covariance with SEs for sigma only.
+  expect_true(is.na(drmTMB:::drm_reml_se_convention(
+    reml_se_convention_julia_stub(variances = NULL)
+  )))
+  expect_true(is.na(drmTMB:::drm_reml_se_convention(
+    reml_se_convention_julia_stub(variances = c(NaN, 0.02))
+  )))
+
+  # The q4 phylogenetic route has finite SEs that are not the GLS form.
+  tree <- NULL
+  q4 <- reml_se_convention_julia_stub(
+    names = c("mu1_(Intercept)", "sigma1_(Intercept)")
+  )
+  q4$formula <- bf(
+    mu1 = y1 ~ phylo(1 | p | species, tree = tree),
+    mu2 = y2 ~ phylo(1 | p | species, tree = tree),
+    sigma1 = ~ phylo(1 | p | species, tree = tree),
+    sigma2 = ~ phylo(1 | p | species, tree = tree),
+    rho12 = ~ 1
+  )
+  expect_identical(
+    drmTMB:::drm_julia_biv_phylo_dimension(q4$formula), "q4"
+  )
+  expect_true(is.na(drmTMB:::drm_reml_se_convention(q4)))
+  q4$formula <- NULL
+  expect_identical(drmTMB:::drm_reml_se_convention(q4), "canonical GLS")
 })
 
 test_that("native REML summary carries and prints the sdreport-inflated label", {
