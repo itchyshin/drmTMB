@@ -363,7 +363,8 @@ check_mle_existence <- function(object) {
   message <- switch(
     hit$reason,
     binomial_separation = paste(
-      "Binomial / Bernoulli fixed-effect fit has (quasi-)complete separation;",
+      "The fixed-effect design of this binomial / Bernoulli fit has",
+      "(quasi-)complete separation;",
       "the maximum-likelihood estimate does not exist. Reported coefficients",
       "are an arbitrary optimiser stop. Affected terms:",
       flagged,
@@ -371,8 +372,8 @@ check_mle_existence <- function(object) {
       "penalised estimator = \"mspl\" fit."
     ),
     count_mle_nonexistent = paste(
-      "Poisson / NB2 fixed-effect maximum-likelihood estimate does not exist",
-      "(all-zero counts, or positives only on a face of the covariate cone;",
+      "The fixed-effect design of this Poisson / NB2 fit has no finite",
+      "maximum-likelihood estimate (all-zero counts, or positives only on a face of the covariate cone;",
       "Haberman 1974; Santos Silva and Tenreyro 2010). Affected terms:",
       flagged,
       "."

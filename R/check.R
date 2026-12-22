@@ -24,8 +24,9 @@
 #' `drm_control(se = FALSE)`, or a failed `sdreport()`), finite fixed-effect standard errors, standard errors that
 #' are finite but inflated relative to the others despite a positive-definite
 #' Hessian (a weakly identified, near-flat direction such as a boundary
-#' correlation), whether a fixed-effect binomial, Poisson, or NB2 MLE exists
-#' and whether a continuous location-scale likelihood is unbounded
+#' correlation), whether a finite binomial, Poisson, or NB2 MLE exists
+#' (screened on the fixed-effect design, including for fits with ordinary
+#' random effects) and whether a continuous location-scale likelihood is unbounded
 #' (`mle_existence`), dropped rows,
 #' positive scale parameters, random-effect standard deviations near the lower
 #' boundary, bivariate residual-correlation `rho12` values near the boundary,
