@@ -1,5 +1,10 @@
 # drmTMB 0.9.0
 
+* `drmTMB()` now stops with a `drmTMB_formula_marker_dots_error` when
+  `meta_V()` or `meta_known_V()` is passed as an argument of `drmTMB()`, outside
+  `bf()`. Before, the known sampling variances were silently dropped and the
+  model was fitted without them. Write the marker in the location formula, as
+  in `bf(yi ~ x + meta_V(V = vi), sigma ~ 1)` (refs #1900).
 * `meta_V()` now reports a `V` whose length or dimensions do not match the
   data rows with an error that names `meta_V()`, the size of `V` and the
   number of rows (#1919).
