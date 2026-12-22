@@ -3164,6 +3164,11 @@ check_student_nu <- function(object) {
   )
 }
 
+# Twin threshold with DRModels.jl #1064 / #1067 for near-Gaussian slant Wald.
+drm_skew_normal_slant_wald_abs_threshold <- function() {
+  0.5
+}
+
 check_skew_normal_nu <- function(object) {
   if (!identical(object$model$model_type, "skew_normal")) {
     return(NULL)
