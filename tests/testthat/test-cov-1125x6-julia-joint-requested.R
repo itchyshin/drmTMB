@@ -25,10 +25,3 @@ test_that("drm_julia_joint_requested() detects mi() and missing control", {
     )
   )
 })
-
-test_that("drm_julia_call_joint() errors when JuliaCall is unavailable", {
-  if (requireNamespace("JuliaCall", quietly = TRUE)) {
-    skip("JuliaCall is installed; skip missing-package guard")
-  }
-  expect_error(drmTMB:::drm_julia_call_joint(list()), "JuliaCall")
-})

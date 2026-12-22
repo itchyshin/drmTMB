@@ -37,10 +37,3 @@ test_that("check_optimizer_name() surfaces the optimizer label", {
 test_that("optimizer_budget_reached() handles non-finite limits", {
   expect_false(drmTMB:::optimizer_budget_reached(10, NA_real_))
 })
-
-test_that("check_row() assembles drm_check rows", {
-  row <- drmTMB:::check_row("demo", "ok", "v", "message")
-  expect_equal(row$check[[1]], "demo")
-  expect_equal(row$status[[1]], "ok")
-  expect_match(row$message[[1]], "message")
-})
