@@ -442,7 +442,10 @@ drmTMB <- function(
     has_prior_sd_target <- !is.null(priors) && any(vapply(priors, function(p) {
       inherits(p, c("drm_sd_prior", "drm_residual_sd_prior"))
     }, logical(1)))
-    if (has_prior_sd_target && !base::missing(weights)) {
+    weights_absent <- drm_julia_weights_absent(
+      base::missing(weights), substitute(weights), data, parent.frame()
+    )
+    if (has_prior_sd_target && !weights_absent) {
       bridge_weights <- drm_julia_sd_prior_weights(substitute(weights), data, parent.frame())
       return(drmTMB_julia_bridge(
         formula = formula, family = family, data = data, env = formula_env,
@@ -456,9 +459,7 @@ drmTMB <- function(
       family = family,
       data = data,
       env = formula_env,
-      weights_missing = drm_julia_weights_absent(
-        base::missing(weights), substitute(weights), data, parent.frame()
-      ),
+      weights_missing = weights_absent,
       control = control,
       impute = impute,
       missing = missing,

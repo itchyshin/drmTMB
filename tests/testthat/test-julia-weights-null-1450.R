@@ -33,6 +33,36 @@ test_that("drmTMB(engine = 'julia') hands the bridge weights_missing = TRUE for 
   expect_false(fit_args(weights = nonexistent_weights_object))
 })
 
+test_that("weights = NULL with an SD prior reaches the bridge as no weights (#1450)", {
+  dat <- data.frame(
+    y = c(0.1, 0.4, 0.2, 0.9, 0.5, 0.7),
+    site = factor(rep(1:2, each = 3)),
+    unit = 1
+  )
+  priors <- drm_priors(drm_prior_sd_gamma(group = "site", shape = 2, rate = 3))
+  testthat::local_mocked_bindings(
+    drmTMB_julia_bridge = function(..., weights_missing, weights = NULL) {
+      list(weights_missing = weights_missing, weights = weights)
+    }
+  )
+  fit <- function(...) {
+    drmTMB(
+      bf(y ~ 1 + (1 | site)), data = dat, engine = "julia", priors = priors, ...
+    )
+  }
+  none <- list(weights_missing = TRUE, weights = NULL)
+  null_weights <- NULL
+  expect_identical(fit(), none)
+  expect_identical(fit(weights = NULL), none)
+  expect_identical(fit(weights = null_weights), none)
+  # Unit weights still travel to the bridge; other weights are still refused.
+  expect_identical(
+    fit(weights = unit),
+    list(weights_missing = FALSE, weights = dat$unit)
+  )
+  expect_error(fit(weights = rep(2, 6)), "unit weights")
+})
+
 test_that("non-NULL weights are still refused by the bridge gate before Julia starts", {
   dat <- data.frame(y = c(0.1, 0.4, 0.2, 0.9, 0.5), x = c(-1, 0, 1, 2, 3), wt = 1:5)
   for (w in list(quote(wt), quote(rep(1, 5)), quote(rep(2, 5)))) {

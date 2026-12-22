@@ -1,5 +1,9 @@
 # drmTMB 0.9.0
 
+* `engine = "julia"` now treats a supplied `weights = NULL` (the formal
+  default) as no weights instead of refusing it, also when a random-effect or
+  residual SD has a prior. Fits without an SD prior still refuse any other
+  `weights`, and fits with one still need unit weights (#1450).
 * A censored response now fails early with one classed error
   (`drmTMB_censoring_unsupported`). A `Surv()` response or a `cens()` marker
   used to give an internal model-frame mismatch, `Ops.Surv`, or `could not find
