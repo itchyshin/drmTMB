@@ -3389,12 +3389,6 @@ simulate.drmTMB <- function(
   if (length(dots) > 0L) {
     cli::cli_abort("{.arg ...} is reserved for future options.")
   }
-  if (length(nsim) != 1L || is.na(nsim) || nsim < 1L) {
-    cli::cli_abort("{.arg nsim} must be one positive whole number.")
-  }
-  if (!base::missing(re.form)) {
-    drm_simulate_re_form_semantics_message()
-  }
   if (
     length(nsim) == 1L &&
       is.numeric(nsim) &&
@@ -3406,6 +3400,12 @@ simulate.drmTMB <- function(
       cli::cli_abort("{.arg nsim} must be a whole number.")
     }
     nsim <- round(nsim)
+  }
+  if (length(nsim) != 1L || is.na(nsim) || nsim < 1L || nsim == Inf) {
+    cli::cli_abort("{.arg nsim} must be one positive whole number.")
+  }
+  if (!base::missing(re.form)) {
+    drm_simulate_re_form_semantics_message()
   }
   marginal <- drm_simulate_re_form_marginal(re.form)
   if (marginal) {

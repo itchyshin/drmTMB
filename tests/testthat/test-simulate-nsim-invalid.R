@@ -7,4 +7,8 @@ test_that("simulate() aborts when nsim is not a positive whole number", {
   expect_error(simulate(fit, nsim = 0), "positive whole number")
   expect_error(simulate(fit, nsim = -1), "positive whole number")
   expect_error(simulate(fit, nsim = NA), "positive whole number")
+  expect_error(simulate(fit, nsim = Inf), "positive whole number")
+  expect_error(simulate(fit, nsim = 1e-12), "positive whole number")
+  # Ten times 0.1 falls just below 1.
+  expect_identical(ncol(simulate(fit, nsim = sum(rep(0.1, 10)), seed = 1)), 1L)
 })
