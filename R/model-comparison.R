@@ -127,6 +127,60 @@ drm_aicc_from_loglik <- function(loglik, k, n, what = "object") {
   aic + 2 * k * (k + 1) / (n - k - 1)
 }
 
+# Response values that entered the likelihood, sorted so that row order, row
+# names and input class (tibbles renumber rows 1..n) do not matter. `model$y`
+# survives `keep_data = FALSE`. Unobserved responses kept by
+# `miss_control(response = "include")` are masked. Julia fits store no response
+# here and are not compared (#1661).
+drm_likelihood_response <- function(object) {
+  model <- object$model
+  mask <- function(y, observed) {
+    if (length(observed) == length(y)) {
+      y[!observed] <- NA
+    }
+    y
+  }
+  miss <- object$missing_data
+  if (!is.null(model$y1)) {
+    out <- data.frame(
+      y1 = mask(model$y1, miss$observed_y1),
+      y2 = mask(model$y2, miss$observed_y2)
+    )
+    out <- out[!is.na(out$y1) | !is.na(out$y2), , drop = FALSE]
+  } else if (!is.null(model$y)) {
+    out <- data.frame(y = mask(model$y, miss$observed_y))
+    out$trials <- model$trials
+    out <- out[!is.na(out$y), , drop = FALSE]
+  } else {
+    return(NULL)
+  }
+  out[do.call(order, unname(out)), , drop = FALSE]
+}
+
+# Different response values prove different observations. Equal values do not
+# prove the same rows (likely for binary or count responses); such a pair is
+# let through rather than refusing a valid comparison.
+drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
+  y_a <- drm_likelihood_response(a)
+  y_b <- drm_likelihood_response(b)
+  if (
+    is.null(y_a) ||
+      is.null(y_b) ||
+      !identical(names(y_a), names(y_b)) ||
+      isTRUE(all.equal(y_a, y_b, check.attributes = FALSE))
+  ) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(
+    c(
+      "{.fn {fn}}: the two fits do not use the same rows.",
+      "x" = "The response values that entered the two likelihoods differ.",
+      "i" = "A likelihood ratio needs one set of observations. Missing values must drop the same rows in both fits."
+    ),
+    class = "drmTMB_lrt_row_mismatch"
+  )
+}
+
 # Nested likelihood-ratio test for two ML fits on the same data.
 # DRM.jl comparison.jl:65-78:
 #   dof     = dof(full) - dof(reduced)          (must be > 0)
@@ -148,6 +202,7 @@ drm_lrtest <- function(reduced, full) {
       "{.fn lrtest}: the two fits use different numbers of observations ({n_reduced} vs {n_full}); a likelihood ratio needs the same data."
     )
   }
+  drm_abort_unless_same_likelihood_rows(reduced, full, "lrtest")
   drm_lrtest_weights_guard(reduced, full)
   drm_lrtest_reml_guard(reduced, full)
   df <- as.numeric(attr(ll_full, "df")) - as.numeric(attr(ll_reduced, "df"))

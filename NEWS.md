@@ -35,6 +35,13 @@
   quantile residuals, pair-association `simulate()` and the Julia
   random-effect simulation routes now gives one clear error. `simulate()` on
   an ordinary `drmTMB` fit is unchanged (#1719).
+* `anova()` and `lrt_boundary()` now refuse two fits whose likelihood
+  response values differ, even when both report the same number of
+  observations. A different observation count still reports that count. This
+  also works for tibble input and with `keep_data = FALSE`. It is not a
+  complete row check: different rows that carry the same response values (common
+  with binary or count responses) still compare, and `engine = "julia"` fits are
+  not checked (refs #1661).
 
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
