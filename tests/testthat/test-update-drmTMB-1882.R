@@ -45,3 +45,44 @@ test_that("update(fit, bf(...)) refits univariate, bivariate, and meta_V models"
     "bf\\(\\)"
   )
 })
+test_that("update() evaluates the stored call where update() is called", {
+  skip_on_cran()
+  ctl <- drm_control(parallel = "none", se = FALSE)
+  set.seed(4)
+  d <- data.frame(y = rnorm(30), x = rnorm(30))
+
+  # Data local to a function, which the formula's scope cannot see.
+  fit <- drmTMB(bf(y ~ x), family = gaussian(), data = d, control = ctl)
+  refit_on_local <- function(object) {
+    local_d <- d[1:25, ]
+    update(object, data = local_d)
+  }
+  expect_identical(nobs(refit_on_local(fit)), 25L)
+
+  # bf() built in another scope, which holds same-named objects.
+  build <- function() {
+    d <- data.frame(y = rnorm(12), x = rnorm(12))
+    local_d <- d
+    bf(y ~ x)
+  }
+  form <- build()
+  fit_built <- drmTMB(form, family = gaussian(), data = d, control = ctl)
+  expect_identical(nobs(update(fit_built)), 30L)
+  expect_identical(nobs(refit_on_local(fit_built)), 25L)
+  local_d <- d[1:20, ]
+  expect_identical(nobs(update(fit_built, data = local_d)), 20L)
+})
+
+test_that("update() on a Julia-engine fit evaluates where it is called", {
+  # A stand-in object: replaying the call needs no Julia.
+  fit <- structure(
+    list(call = quote(list(data = d)), formula = list(env = baseenv())),
+    class = "drmTMB_julia"
+  )
+  refit <- function(object) {
+    d <- "caller data"
+    update(object)
+  }
+  expect_identical(refit(fit), list(data = "caller data"))
+  expect_error(update(fit, bf(y ~ 1)), "not implemented")
+})

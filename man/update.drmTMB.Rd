@@ -25,7 +25,9 @@ A refitted \code{drmTMB} object, or an unevaluated call when
 \description{
 Replays the stored \code{\link[=drmTMB]{drmTMB()}} call. A new \code{\link[=bf]{bf()}} object replaces the
 formula; further named arguments (for example \verb{data =}) override the
-original call. Evaluates in the \code{bf()} environment captured at fit time.
+original call. As in \code{\link[stats:update]{stats::update.default()}}, the call is evaluated in the
+environment \code{update()} is called from, so the objects it names (such as the
+data) are looked up there.
 }
 \details{
 Stats-style formula patches such as \code{. ~ . + x} are not supported; pass a

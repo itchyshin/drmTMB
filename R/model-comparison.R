@@ -529,7 +529,7 @@ weights.drmTMB_julia <- function(object, ...) {
   rep(1, stats::nobs(object))
 }
 
-drm_update_drmTMB_fit <- function(object, formula., extras = list(), evaluate = TRUE) {
+drm_update_drmTMB_fit <- function(object, formula., extras, evaluate, envir) {
   call <- stats::getCall(object)
   if (is.null(call)) {
     call <- object$call
@@ -566,10 +566,6 @@ drm_update_drmTMB_fit <- function(object, formula., extras = list(), evaluate = 
     }
   }
   if (evaluate) {
-    envir <- object$formula$env
-    if (!is.environment(envir)) {
-      envir <- parent.frame(2)
-    }
     eval(call, envir = envir)
   } else {
     call
@@ -580,7 +576,9 @@ drm_update_drmTMB_fit <- function(object, formula., extras = list(), evaluate = 
 #'
 #' Replays the stored [drmTMB()] call. A new [bf()] object replaces the
 #' formula; further named arguments (for example `data =`) override the
-#' original call. Evaluates in the `bf()` environment captured at fit time.
+#' original call. As in [stats::update.default()], the call is evaluated in the
+#' environment `update()` is called from, so the objects it names (such as the
+#' data) are looked up there.
 #'
 #' Stats-style formula patches such as `. ~ . + x` are not supported; pass a
 #' full `bf()` specification instead.
@@ -597,7 +595,10 @@ update.drmTMB <- function(object, formula., ..., evaluate = TRUE) {
   # leave match.call() with ..1 placeholders instead of the named expressions.
   mc <- match.call(expand.dots = FALSE)
   extras <- as.list(mc$...)
-  drm_update_drmTMB_fit(object, formula., extras = extras, evaluate = evaluate)
+  drm_update_drmTMB_fit(
+    object, formula., extras = extras, evaluate = evaluate,
+    envir = parent.frame()
+  )
 }
 
 #' @describeIn update.drmTMB Refit an `engine = "julia"` fit. Formula changes are
@@ -614,5 +615,8 @@ update.drmTMB_julia <- function(object, formula., ..., evaluate = TRUE) {
   }
   mc <- match.call(expand.dots = FALSE)
   extras <- as.list(mc$...)
-  drm_update_drmTMB_fit(object, formula., extras = extras, evaluate = evaluate)
+  drm_update_drmTMB_fit(
+    object, formula., extras = extras, evaluate = evaluate,
+    envir = parent.frame()
+  )
 }

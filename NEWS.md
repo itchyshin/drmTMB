@@ -1,5 +1,10 @@
 # drmTMB 0.9.0
 
+* `update(fit, bf(...))` now refits a `drmTMB` fit with the new formula; it
+  used to stop with "need an object with call component". The stored call is
+  still evaluated where `update()` is called, as before. `engine = "julia"` fits
+  refuse a new formula (refs #1882).
+
 * A Gamma SD-prior fit that the optimiser reports as successful is now
   judged by the scale-relative stationarity rule
   `max_i(|g_i| * max(1, |theta_i|)) / max(1, |objective|) > 1e-4`,
