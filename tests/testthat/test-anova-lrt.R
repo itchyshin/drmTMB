@@ -82,6 +82,8 @@ test_that("anova() names different nobs when parameter counts match (#1899)", {
     "different numbers of observations",
     fixed = TRUE
   )
+  # Every distinct count is named, not only the first and the last.
+  expect_error(anova(m_full, m_sub, m_full), "(60 and 40)", fixed = TRUE)
 })
 
 test_that("anova() uses the chi-bar-square p-value when one SD is added (#1240)", {

@@ -456,7 +456,7 @@ drm_anova_lrt <- function(fits, labels, test = NULL) {
   if (any(diff(npar) <= 0)) {
     if (length(unique(nobs_vec)) > 1L) {
       cli::cli_abort(c(
-        "{.fn anova}: the fits use different numbers of observations ({nobs_vec[[1L]]} vs {nobs_vec[[length(nobs_vec)]]}).",
+        "{.fn anova}: the fits use different numbers of observations ({unique(nobs_vec)}).",
         "i" = "A likelihood-ratio test needs the same data; did you subset rows between nested models?"
       ))
     }

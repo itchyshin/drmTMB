@@ -1,5 +1,9 @@
 # drmTMB 0.9.0
 
+* `anova()` on fits with equal numbers of parameters but different numbers of
+  rows now stops with a message that gives the observation counts. Before, it
+  said only that the models have equal numbers of parameters (refs #1899).
+
 * Binomial, Poisson and NB2 fits with ordinary random effects are now screened
   for a maximum-likelihood estimate that does not exist, as fixed-effect fits
   already were. The screen looks at the fixed-effect design only, so a
