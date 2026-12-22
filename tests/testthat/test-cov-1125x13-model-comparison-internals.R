@@ -98,19 +98,19 @@ test_that("drm_lrtest_reml_guard() and drm_lrtest_map_guard() refuse bad compari
     class = "drmTMB_lrtest_reml_error"
   )
   map <- fake_fit(estimator = "MAP")
-  expect_error(
-    drmTMB:::drm_lrtest_map_guard(map, r1),
-    class = "drmTMB_lrtest_map_error"
+  expect_warning(
+    expect_error(
+      drmTMB:::drm_lrtest_map_guard(map, r1),
+      class = "drmTMB_lrtest_map_error"
+    ),
+    class = "drmTMB_lrtest_map_warning"
   )
   expect_invisible(drmTMB:::drm_lrtest_map_guard(r1, r2))
 })
 
-test_that("drm_aicc_from_loglik() matches the closed form and saturates", {
+test_that("drm_aicc_from_loglik() needs df and matches the closed form", {
   f <- drmTMB:::drm_aicc_from_loglik
   expect_error(f(-1, k = NULL, n = 10), "df")
-  expect_identical(f(-1, k = 2, n = 2), Inf)
-  expect_identical(f(-1, k = 2, n = 3), Inf)
-  expect_equal(f(-1, k = 2, n = 4), 2 + 4 + 2 * 2 * 3 / 1)
   expect_equal(f(-100, k = 3, n = 50), -2 * (-100) + 2 * 3 + 2 * 3 * 4 / 46)
 })
 

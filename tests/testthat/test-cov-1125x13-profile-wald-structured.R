@@ -33,6 +33,10 @@ test_that("structured_sd_term_matches_label() compares signatures and suffixes",
   expect_false(f("x", ""))
   term <- "phylo(1 | species)"
   expect_true(f(term, term))
+  # Suffix match: the term carries a prefix before the label.
+  expect_true(f(paste0("mu:", term), term))
+  # Signature match: same type and group, neither string a suffix of the other.
+  expect_true(f("phylo(1 + x | species)", term))
   expect_false(f("phylo(1 | a)", "phylo(1 | b)"))
   expect_false(f("spatial(1 | x)", "animal(1 | x)"))
 })
