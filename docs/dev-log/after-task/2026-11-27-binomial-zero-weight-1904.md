@@ -1,4 +1,4 @@
-# After-task — binomial zero-weight likelihood (#1904)
+# After-task: binomial zero-weight likelihood (#1904)
 
 ## Problem
 

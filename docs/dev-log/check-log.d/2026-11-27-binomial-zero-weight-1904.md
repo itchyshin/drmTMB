@@ -1,4 +1,4 @@
-# Check log — 2026-11-27 — binomial weight 0 off AD tape (#1904)
+# Check log, 2026-11-27: binomial weight 0 off AD tape (#1904)
 
 ## Change
 
