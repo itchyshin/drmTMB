@@ -1532,8 +1532,9 @@ validate_interval_method <- function(method, choices, caller) {
     cli::cli_abort("{.arg method} must be a single character value.")
   }
 
+  method_lc <- tolower(method)
   if (
-    method %in% c("bootstrap", "parametric_bootstrap") && !method %in% choices
+    method_lc %in% c("bootstrap", "parametric_bootstrap") && !method_lc %in% choices
   ) {
     cli::cli_abort(c(
       "{.arg method} = {.val {method}} is not implemented for {.fn {caller}} intervals yet.",
@@ -1542,7 +1543,7 @@ validate_interval_method <- function(method, choices, caller) {
     ))
   }
 
-  matched <- pmatch(tolower(method), choices, duplicates.ok = FALSE)
+  matched <- pmatch(method_lc, choices, duplicates.ok = FALSE)
   if (is.na(matched)) {
     cli::cli_abort(
       "{.arg method} must be one of {.val {choices}}."
