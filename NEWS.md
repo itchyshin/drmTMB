@@ -1,5 +1,8 @@
 # drmTMB 0.9.0
 
+* `print(summary(fit))` now says that `rho12` coefficient rows are on the
+  Fisher-z (`atanh`) link and points to `rho12()` for residual correlations.
+  The numbers are unchanged (refs #1913).
 * `confint(method = "bootstrap")` now drops a refit when its
   `convergence_status()` is `"not_converged"`, not only when the optimizer
   code is nonzero. A refit with optimizer code 0 but a non-finite likelihood or

@@ -13,7 +13,17 @@ test_that("summary() labels rho12 fixed effects as Fisher-z link (#1913)", {
     data = dat,
     control = drm_control(se = FALSE, parallel = "none")
   )
-  out <- capture.output(summary(fit))
-  expect_true(any(grepl("Fisher-z", out, fixed = TRUE)))
-  expect_true(any(grepl("atanh", out, fixed = TRUE)))
+  out <- paste(cli::cli_fmt(print(summary(fit))), collapse = " ")
+  expect_match(out, "Fisher-z", fixed = TRUE)
+  expect_match(out, "atanh", fixed = TRUE)
+
+  # A fit without rho12 coefficients does not print the note.
+  fit_uni <- drmTMB(
+    bf(y1 ~ x, sigma ~ 1),
+    family = gaussian(),
+    data = dat,
+    control = drm_control(se = FALSE)
+  )
+  out_uni <- paste(cli::cli_fmt(print(summary(fit_uni))), collapse = " ")
+  expect_no_match(out_uni, "Fisher-z", fixed = TRUE)
 })

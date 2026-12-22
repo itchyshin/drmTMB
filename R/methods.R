@@ -4946,7 +4946,7 @@ print.summary.drmTMB <- function(x, ...) {
   }
   if (
     is.data.frame(x$coefficients) &&
-      any(grepl("^rho12:", rownames(x$coefficients), fixed = TRUE))
+      any(startsWith(rownames(x$coefficients), "rho12:"))
   ) {
     cli::cli_text(
       "rho12 coefficient rows are on the Fisher-z ({.code atanh}) link; use {.fn rho12} for Pearson residual correlations on [-1, 1]."
