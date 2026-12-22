@@ -1660,7 +1660,7 @@ drm_julia_conditional_gaussian_components_spec <- function(formula, family_type,
   dpars <- vapply(entries, `[[`, character(1L), "dpar")
   mu_pos <- which(dpars == "mu")
   # A plain `sd(g) ~ x` entry scales the ordinary random effect of group g; it
-  # is admitted here (and checked against the mu groups below) so the exported
+  # is admitted here (and checked against a lone `(1 | g)` below) so the exported
   # conditional modes are used for fitted()/residuals()/predict() (#1757).
   sd_groups <- lapply(entries, drm_julia_plain_sd_group)
   is_sd <- !vapply(sd_groups, is.null, logical(1L))
@@ -1716,7 +1716,12 @@ drm_julia_conditional_gaussian_components_spec <- function(formula, family_type,
       (any(kinds == "correlated") && length(components) != 1L)) {
     return(NULL)
   }
-  if (any(is_sd) && !all(unlist(sd_groups[is_sd]) %in% groups)) {
+  # DRM.jl keeps conditional modes for the single `(1 | g)` route only; its
+  # multi-component `sd()` route has none, so asking for them would stop a fit
+  # that otherwise runs.
+  if (any(is_sd) && (length(components) != 1L ||
+      !identical(components[[1L]]$loading_source, "(Intercept)") ||
+      !all(unlist(sd_groups[is_sd]) %in% groups))) {
     return(NULL)
   }
   list(dpar = "mu", components = unname(components))

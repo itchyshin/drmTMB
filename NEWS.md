@@ -1,5 +1,13 @@
 # drmTMB 0.9.0
 
+* On `engine = "julia"`, a Gaussian fit of `y ~ x + (1 | g), sd(g) ~ z` now
+  uses the exported conditional modes in `fitted()`, `residuals()` and
+  `predict()`. Before, `fitted()` and `residuals()` silently fell back to the
+  fixed-effects-only values (about 2 units from the TMB engine in the
+  reproducer) and `predict()` aborted. Fits with a second random effect or a
+  random slope beside `sd(g)`, and Student-t fits, still behave as before
+  (refs #1757).
+
 * `update(fit, bf(...))` now refits a `drmTMB` fit with the new formula; it
   used to stop with "need an object with call component". The stored call is
   still evaluated where `update()` is called, as before. `engine = "julia"` fits

@@ -256,6 +256,16 @@ test_that("a plain sd(g) ~ x entry keeps the conditional payload in use (#1757)"
   other <- drm_formula(y ~ x + (1 | g), sd(h) ~ zg)$entries[[2L]]
   fit$formula$entries <- c(fit$formula$entries[1L], list(other))
   expect_null(drm_julia_conditional_gaussian_components_spec(fit$formula, "gaussian"))
+
+  # Nor is one beside a second random effect or a random slope: DRM.jl returns
+  # no conditional modes there, so requesting them would stop the fit.
+  for (form in list(
+    drm_formula(y ~ x + (1 | g) + (1 | h), sd(g) ~ zg),
+    drm_formula(y ~ x + (0 + x | g), sd(g) ~ zg),
+    drm_formula(y ~ x + (1 + x | g), sd(g) ~ zg)
+  )) {
+    expect_null(drm_julia_conditional_gaussian_components_spec(form, "gaussian"))
+  }
 })
 
 # Live: the same sd(g) ~ x fit on both engines. fitted(), residuals() and
