@@ -16,6 +16,17 @@
 * `terms(fit)` on an `engine = "tmb"` fit still stops, but the error now points
   to `fit$model$terms$mu` (`fit$model$terms$mu1` for a bivariate fit). It used
   to say only "no terms component nor attribute" (refs #1948).
+* With the default TMB engine, the phylogenetic covariance of `phylo()` and
+  `phylo_interaction()` is now divided by the largest root-to-tip distance of
+  the tree, as DRModels.jl does, and no longer by the distance of whichever tip
+  comes first. Reordering the tips of a tree that is ultrametric only up to
+  rounding therefore no longer changes the covariance. Trees with equal tip
+  depths give the same values as before. For trees of height 1 or more, the
+  covariance changes by at most about 1.5e-8 in relative terms at the default
+  tolerance; for trees much shorter than 1 the change can be larger, because
+  the ultrametric check is absolute there. Which trees are accepted has not
+  changed (refs #2066).
+
 * `drm_provenance()` no longer reports the word `HEAD` as the commit when
   drmTMB was installed from a folder inside a git repository that has no
   commits yet. It now reports `source = "baked-without-git"` and a missing
