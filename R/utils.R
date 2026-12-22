@@ -44,3 +44,26 @@ drm_nlminb_control_names <- function() {
 drm_optimizer_julia_bridge_names <- function() {
   c("g_tol", "algorithm", "q4_vcov")
 }
+
+# Reject non-finite, non-integer, and non-positive whole-number counts.
+drm_abort_unless_positive_finite_whole <- function(x, arg = deparse(substitute(x))) {
+  if (
+    !is.numeric(x) ||
+      length(x) != 1L ||
+      !is.finite(x) ||
+      x < 1L ||
+      x > .Machine$integer.max ||
+      x != as.integer(x)
+  ) {
+    cli::cli_abort("{.arg {arg}} must be one positive whole number.")
+  }
+  as.integer(x)
+}
+
+# The Julia simulate routes have always accepted nsim = TRUE or "2".
+drm_julia_nsim <- function(nsim) {
+  if (is.logical(nsim) || is.character(nsim)) {
+    nsim <- suppressWarnings(as.numeric(nsim))
+  }
+  drm_abort_unless_positive_finite_whole(nsim)
+}

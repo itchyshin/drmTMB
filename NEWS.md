@@ -26,6 +26,11 @@
   carries covariates beyond the intercept, warning that Wald standard errors on
   those slopes are unreliable near the Gaussian null (`nu = 0`). `?skew_normal`
   states the same caveat (Dinnage audit A-6, #1336).
+* A non-finite or too large `nsim` (such as `Inf`, `NaN` or `1e10`) on
+  quantile residuals, pair-association `simulate()` and the Julia
+  random-effect simulation routes now gives one clear error. `simulate()` on
+  an ordinary `drmTMB` fit is unchanged (#1719).
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
