@@ -816,6 +816,13 @@ test_that("summary(conf.int = TRUE, ci_parm = 'rho12') fills rho12 fixed-effect 
     "not_requested"
   )
   expect_true(is.finite(sel_ci$parameters["rho12", "conf.low"]))
+
+  sigma_ci <- summary(fit, conf.int = TRUE, ci_parm = "sigma1")
+  sigma_row <- "sigma1:(Intercept)"
+  expect_equal(
+    sigma_ci$coefficients[sigma_row, c("conf.low", "conf.high", "conf.status")],
+    all_ci$coefficients[sigma_row, c("conf.low", "conf.high", "conf.status")]
+  )
 })
 
 test_that("summary() validates confidence interval arguments", {

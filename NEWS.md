@@ -1,5 +1,9 @@
 # drmTMB 0.9.0
 
+* `summary(conf.int = TRUE, method = "wald")` with `ci_parm` naming a
+  distributional parameter, such as `"rho12"` or `"sigma"`, now also fills the
+  Wald bounds of that parameter's coefficient rows. They used to stay `NA`
+  while the parameter table was filled (refs #1932).
 * `simulate()` on bivariate fits (`biv_gaussian()`, `biv_lognormal()`,
   `biv_student()`) now returns `NA` for a first or second response that was
   missing under `miss_control(response = "include")`, as documented and as
