@@ -675,11 +675,11 @@ cumulative_logit <- function() {
 #' cannot fall below the Poisson limit `Var(y) = mu`. Counts that are
 #' underdispersed (variance smaller than the mean) push `sigma` to that
 #' boundary (limit) rather than to a sub-Poisson variance. A fixed-effect fit
-#' with `sigma ~ 1` that reaches it (`log(sigma)` at or below -8 and
-#' negligible excess variance) reports [convergence_status()] `"boundary"`;
-#' a fit that stops short of -8, or has predictors or random effects on
-#' `sigma`, can still read `"degenerate"`. drmTMB has no underdispersed
-#' count family. For such
+#' that reaches it (`log(sigma)` at or below -8 and negligible excess
+#' variance, for all rows or for the rows of one `sigma` group) reports
+#' [convergence_status()] `"boundary"`; a fit that stops short of -8, or has
+#' random effects on `sigma`, can still read `"degenerate"`. drmTMB has no
+#' underdispersed count family. For such
 #' data use `glmmTMB::compois()` (Conway-Maxwell-Poisson) or
 #' `glmmTMB::genpois()` (generalised Poisson).
 #'

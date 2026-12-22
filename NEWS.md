@@ -1,5 +1,15 @@
 # drmTMB 0.9.0
 
+* A fixed-effect `nbinom2()` fit in which one `sigma` group has no
+  overdispersion, such as `count ~ spray, sigma ~ spray` on `InsectSprays`,
+  now reports `convergence_status()` `"boundary"` instead of `"degenerate"`.
+  `convergence_info()$boundary_params` names the `sigma` coefficients that
+  the other rows do not determine (`sigma:sprayE` there; every `sigma`
+  coefficient under sum contrasts), with kind `"dispersion"`, and
+  `confint(method = "wald")` labels those rows `wald_at_boundary` and warns.
+  A row counts as at the Poisson limit when `log(sigma) <= -8` and
+  `sigma^2 * mu < 1e-3`. Estimates, standard errors and interval limits do
+  not change. A group of all zeros stays `"degenerate"` (refs #1496).
 * `skew_normal()` fits now use one near-Gaussian rule on both engines. When
   every fitted `|nu|` is below 0.5, or a 95% Wald test that the `nu`
   coefficients are all zero does not reject, `check_drm()` gives the
@@ -41,8 +51,8 @@
   largest fitted mean, so a large-count fit with a small but real
   overdispersion keeps its status. `is_converged()` stays `FALSE`. Estimates
   and standard errors do not change; the printed sigma standard error is still
-  the Wald value. Fits that stop short of -8, fits with `sigma` predictors or
-  random effects, and `engine = "julia"` fits are classified as before
+  the Wald value. Fits that stop short of -8, fits with `sigma` random
+  effects, and `engine = "julia"` fits are classified as before
   (refs #1535).
 * `check_drm()` adds a `beta_binomial_sigma_boundary` note when a
   `beta_binomial()` fit is near the binomial limit. It needs a sigma model

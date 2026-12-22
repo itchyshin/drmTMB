@@ -269,6 +269,11 @@
 #' establish coverage. Treat any such
 #' `wald_at_boundary` SD row as unreliable.
 #'
+#' The `wald_at_boundary` label and warning are also given to a `sigma`
+#' coefficient of a fixed-effect `nbinom2()` fit that is at the Poisson limit,
+#' for example the coefficient of a group with no overdispersion; see
+#' [convergence_status()].
+#'
 #' A Wald row with a non-finite limit that carries no other flag is returned
 #' with `conf.status = "wald_nonfinite"` and a warning (class
 #' `drmTMB_wald_nonfinite_warning`). The limits themselves are not changed.
@@ -2549,6 +2554,23 @@ drm_wald_confint <- function(
       c(
         "{cli::qty(n_boundary)}Wald interval{?s} for {.val {targets$parm[at_boundary_rho12]}} {?is/are} at a residual-correlation boundary.",
         "i" = "{cli::qty(n_boundary)}Profile intervals for residual rho12 at this boundary are usually identical to Wald; read {.field conf.status} on the returned table instead of switching method."
+      ),
+      class = "drmTMB_wald_boundary_warning"
+    )
+  }
+
+  # A sigma coefficient of an nbinom2 fit at the Poisson limit is on a
+  # boundary too (#1496): the likelihood is flat in it, so its Wald interval
+  # is only as wide as a near-zero curvature makes it.
+  at_dispersion_limit <- interval_ready & !bias_applied &
+    targets$parm %in% paste0("fixef:", drm_nb2_poisson_limit_params(object))
+  if (any(at_dispersion_limit)) {
+    out$conf.status[at_dispersion_limit] <- "wald_at_boundary"
+    n_boundary <- sum(at_dispersion_limit)
+    cli::cli_warn(
+      c(
+        "{cli::qty(n_boundary)}Wald interval{?s} for {.val {targets$parm[at_dispersion_limit]}} {?is/are} for {?a/} {.code sigma} coefficient{?s} at the Poisson limit of {.fn nbinom2}.",
+        "i" = "{cli::qty(n_boundary)}The data do not determine {?this coefficient/these coefficients}, so the Wald interval{?s} {?is/are} not reliable; read {.field conf.status} and {.code convergence_info(fit)$boundary_params}."
       ),
       class = "drmTMB_wald_boundary_warning"
     )

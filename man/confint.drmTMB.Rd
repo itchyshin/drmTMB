@@ -324,6 +324,11 @@ the upper to lower Wald endpoint exceed about 50. This width does not
 establish coverage. Treat any such
 \code{wald_at_boundary} SD row as unreliable.
 
+The \code{wald_at_boundary} label and warning are also given to a \code{sigma}
+coefficient of a fixed-effect \code{nbinom2()} fit that is at the Poisson limit,
+for example the coefficient of a group with no overdispersion; see
+\code{\link[=convergence_status]{convergence_status()}}.
+
 A Wald row with a non-finite limit that carries no other flag is returned
 with \code{conf.status = "wald_nonfinite"} and a warning (class
 \code{drmTMB_wald_nonfinite_warning}). The limits themselves are not changed.

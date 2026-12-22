@@ -321,11 +321,12 @@ is_converged.drmTMB <- function(object, include_hessian = FALSE, ...) {
 #'     This is tested before the Hessian, so a boundary fit never reads
 #'     `"degenerate"`. Random-effect SDs on the response scale are compared
 #'     with the response SD, so the cut-off does not depend on the units of
-#'     `y`. A fixed-effect `nbinom2()` fit with `sigma ~ 1` is also a
-#'     boundary fit when it is at the Poisson limit: `log(sigma)` is at or
+#'     `y`. A fixed-effect `nbinom2()` fit is also a boundary fit when
+#'     `sigma`, or a `sigma` coefficient such as the one of a group, is at
+#'     the Poisson limit: in the rows it describes `log(sigma)` is at or
 #'     below -8 and the excess variance over Poisson, `sigma^2 * mu`, is
-#'     below 1e-3 at the largest fitted mean. This step is not applied to
-#'     `engine = "julia"` fits.}
+#'     below 1e-3, and the other rows do not determine it. This step is not
+#'     applied to `engine = "julia"` fits.}
 #'   \item{`"degenerate"`}{The Hessian is singular, a standard error is
 #'     non-finite or inflated, the fixed-effect design is aliased, or the
 #'     likelihood has no finite maximiser (separation, Poisson / NB2 rays,
@@ -852,9 +853,10 @@ drm_native_boundary_params <- function(object) {
       stringsAsFactors = FALSE
     ))
   }
-  if (drm_nb2_poisson_limit(object)) {
+  nb2_limit <- drm_nb2_poisson_limit_params(object)
+  if (length(nb2_limit) > 0L) {
     out <- rbind(out, data.frame(
-      name = "sigma",
+      name = nb2_limit,
       kind = "dispersion",
       stringsAsFactors = FALSE
     ))
@@ -863,62 +865,109 @@ drm_native_boundary_params <- function(object) {
   out
 }
 
-# NB2 Poisson limit (#1535; rule of 18 Nov 2026 on #1554: a dispersion at its
-# limit is boundary, tested before the Hessian). Var(y) = mu + sigma^2 * mu^2,
-# so the excess over Poisson is the factor sigma^2 * mu. A small sigma alone
-# is not the limit: with large counts it can be real, well-estimated
-# overdispersion. The rule therefore needs log sigma <= -8 and a negligible
-# excess at the largest fitted mean. It reads the single sigma coefficient as
-# log(sigma), so the sigma design must be one column of ones with no offset,
-# and the fit must be fixed-effect only. A rank-deficient design and a
-# non-existent MLE stay "degenerate": boundary is tested first, so they are
-# excluded here.
+# NB2 Poisson limit (#1535, #1496; rule of 18 Nov 2026 on #1554: a dispersion
+# at its limit is boundary, tested before the Hessian). Var(y) = mu +
+# sigma^2 * mu^2, so the excess over Poisson is the factor sigma^2 * mu. A
+# small sigma alone is not the limit: with large counts it can be real,
+# well-estimated overdispersion. A row is therefore at the limit only when
+# log sigma <= -8 and the excess is negligible at its fitted mean.
 drm_nb2_poisson_limit_log_sigma <- -8
 drm_nb2_poisson_limit_excess <- 1e-3
 
-drm_nb2_poisson_limit <- function(object) {
+drm_nb2_poisson_limit_rows <- function(eta_sigma, eta_mu) {
+  out <- eta_sigma <= drm_nb2_poisson_limit_log_sigma &
+    exp(2 * eta_sigma + eta_mu) < drm_nb2_poisson_limit_excess
+  out[is.na(out)] <- FALSE
+  out
+}
+
+# Columns of X that its rows do not determine: those with a non-zero entry in
+# the null space of X. With no rows, every column.
+drm_design_undetermined_columns <- function(X) {
+  p <- ncol(X)
+  if (nrow(X) == 0L) {
+    return(rep(TRUE, p))
+  }
+  decomposition <- svd(X, nu = 0L, nv = p)
+  d <- c(decomposition$d, rep(0, p - length(decomposition$d)))
+  null <- d <= drm_twin_rank_tol * max(d)
+  if (!any(null)) {
+    return(rep(FALSE, p))
+  }
+  rowSums(abs(decomposition$v[, null, drop = FALSE]) > drm_twin_rank_tol) > 0
+}
+
+# Names of the sigma coefficients of a fixed-effect nbinom2 fit that sit at
+# the Poisson limit: the coefficients that the rows away from the limit do
+# not determine. With `sigma ~ 1` that is the whole dispersion (name
+# "sigma") when every row is at the limit; with `sigma ~ group` it is the
+# coefficient of a group at the limit under treatment coding, and can be
+# every sigma coefficient under sum coding. Rows at the limit that leave all
+# coefficients determined (a continuous sigma predictor, say) name nothing.
+# The sigma predictor is read as X %*% beta, so a sigma offset or a random
+# effect gives no rows. A rank-deficient design and a non-existent MLE stay
+# "degenerate": boundary is tested first, so they are excluded here.
+drm_nb2_poisson_limit_params <- function(object) {
   model <- object$model
   if (!identical(model$model_type, "nbinom2")) {
-    return(FALSE)
+    return(character())
   }
   par <- object$opt$par
   par_names <- names(par)
   if (
     is.null(par_names) ||
-      !all(par_names %in% c("beta_mu", "beta_sigma")) ||
-      sum(par_names == "beta_sigma") != 1L
+      !all(par_names %in% c("beta_mu", "beta_sigma"))
   ) {
-    return(FALSE)
+    return(character())
   }
+  beta_sigma <- unname(par[par_names == "beta_sigma"])
+  beta_mu <- unname(par[par_names == "beta_mu"])
   X_sigma <- model$X[["sigma"]]
+  X_mu <- model$X[["mu"]]
   if (
-    !is.matrix(X_sigma) || ncol(X_sigma) != 1L || nrow(X_sigma) == 0L ||
-      !isTRUE(all(X_sigma[, 1L] == 1))
+    !is.matrix(X_sigma) || !is.matrix(X_mu) || nrow(X_sigma) == 0L ||
+      nrow(X_mu) != nrow(X_sigma) ||
+      length(beta_sigma) == 0L || ncol(X_sigma) != length(beta_sigma) ||
+      ncol(X_mu) != length(beta_mu) || !all(is.finite(c(beta_sigma, beta_mu)))
   ) {
-    return(FALSE)
+    return(character())
   }
   sigma_offset <- model$offset[["sigma"]]
   if (length(sigma_offset) > 0L && !isTRUE(all(sigma_offset == 0))) {
-    return(FALSE)
+    return(character())
   }
-  log_sigma <- unname(par[par_names == "beta_sigma"])
-  if (!isTRUE(is.finite(log_sigma) && log_sigma <= drm_nb2_poisson_limit_log_sigma)) {
-    return(FALSE)
-  }
-  X_mu <- model$X[["mu"]]
-  beta_mu <- unname(par[par_names == "beta_mu"])
-  if (!is.matrix(X_mu) || nrow(X_mu) == 0L || ncol(X_mu) != length(beta_mu)) {
-    return(FALSE)
-  }
+  eta_sigma <- as.numeric(X_sigma %*% beta_sigma)
   eta_mu <- as.numeric(X_mu %*% beta_mu)
   offset_mu <- model$offset[["mu"]]
   if (length(offset_mu) == length(eta_mu)) {
     eta_mu <- eta_mu + offset_mu
   }
-  excess <- exp(2 * log_sigma + max(eta_mu))
-  isTRUE(excess < drm_nb2_poisson_limit_excess) &&
-    !drm_fixed_effect_rank_deficient(object) &&
-    !drm_mle_nonexistent_is_true(object)
+  at_limit <- drm_nb2_poisson_limit_rows(eta_sigma, eta_mu)
+  if (!any(at_limit)) {
+    return(character())
+  }
+  undetermined <- drm_design_undetermined_columns(
+    X_sigma[!at_limit, , drop = FALSE]
+  )
+  if (
+    !any(undetermined) ||
+      drm_fixed_effect_rank_deficient(object) ||
+      drm_mle_nonexistent_is_true(object)
+  ) {
+    return(character())
+  }
+  if (ncol(X_sigma) == 1L && isTRUE(all(X_sigma[, 1L] == 1))) {
+    return("sigma")
+  }
+  labels <- colnames(X_sigma)
+  if (is.null(labels)) {
+    labels <- as.character(seq_len(ncol(X_sigma)))
+  }
+  paste0("sigma:", labels[undetermined])
+}
+
+drm_nb2_poisson_limit <- function(object) {
+  length(drm_nb2_poisson_limit_params(object)) > 0L
 }
 
 # Newton step in SE units (CONV-GRADIENT-CUT, Shinichi 19 Nov 2026):

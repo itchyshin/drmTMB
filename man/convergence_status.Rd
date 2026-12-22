@@ -44,11 +44,12 @@ is at its limit, or the residual SD has collapsed (the Heywood case).
 This is tested before the Hessian, so a boundary fit never reads
 \code{"degenerate"}. Random-effect SDs on the response scale are compared
 with the response SD, so the cut-off does not depend on the units of
-\code{y}. A fixed-effect \code{nbinom2()} fit with \code{sigma ~ 1} is also a
-boundary fit when it is at the Poisson limit: \code{log(sigma)} is at or
+\code{y}. A fixed-effect \code{nbinom2()} fit is also a boundary fit when
+\code{sigma}, or a \code{sigma} coefficient such as the one of a group, is at
+the Poisson limit: in the rows it describes \code{log(sigma)} is at or
 below -8 and the excess variance over Poisson, \code{sigma^2 * mu}, is
-below 1e-3 at the largest fitted mean. This step is not applied to
-\code{engine = "julia"} fits.}
+below 1e-3, and the other rows do not determine it. This step is not
+applied to \code{engine = "julia"} fits.}
 \item{\code{"degenerate"}}{The Hessian is singular, a standard error is
 non-finite or inflated, the fixed-effect design is aliased, or the
 likelihood has no finite maximiser (separation, Poisson / NB2 rays,
