@@ -110,6 +110,17 @@ already counted, so it failed on this branch's base commit (`ca16dbb53`) with
 one failure before any change here. It now lists them. It was not run on the
 current main branch; main's family list does not yet have those two names.
 
+Found after the pull request opened, by another session's full test run: three
+older tests still expected partial pairs to be refused, and the capability
+ledger had no rows for the two families, so the runtime ledger check would have
+failed. The tests now match the new behaviour. The ledger has two new
+missing-response rows at G1 (implemented, no recovery evidence), and the
+missing-data guide lists both families without a tick. The number of
+missing-response routes went from 18 to 20. The 18 verified routes are
+unchanged. After this change, 116 test files covering missing data, the
+bivariate families and the ledger passed on Totoro (6416 assertions, no
+failures), as did the runtime, profile-manifest and profile-fence checks.
+
 ## 8. Consistency Audit
 
 The family help pages, missing-data help, residual help and both articles
