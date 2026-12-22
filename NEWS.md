@@ -1,5 +1,15 @@
 # drmTMB 0.9.0
 
+* `update(fit, bf(...))` now refits a `drmTMB` fit with the new formula; it
+  used to stop with "need an object with call component". The stored call is
+  still evaluated where `update()` is called, as before. `engine = "julia"` fits
+  refuse a new formula (refs #1882).
+* `anova()` on nested `drmTMB` fits and `lrt_boundary()` now stop with a
+  `drmTMB_lrtest_weights_error` when the two fits use different prior
+  observation weights, instead of returning a p-value. Weights are compared
+  row by row, so the same weighted rows fitted in a different order are also
+  refused. Omitted and all-one weights count as equal (#1888).
+
 * A Gamma SD-prior fit that the optimiser reports as successful is now
   judged by the scale-relative stationarity rule
   `max_i(|g_i| * max(1, |theta_i|)) / max(1, |objective|) > 1e-4`,
@@ -11,6 +21,30 @@
   still set convergence code 1. `convergence_status()` is unchanged: it
   still cuts the Newton step in standard-error units at 1e-3 (#2067).
 
+* `check_drm()` no longer counts the `(Intercept)` member of a correlated
+  random-effect block as a random slope. `mu_random_effect_design` and
+  `sigma_random_effect_design` stop listing it under `min_unique`, so a fit
+  whose only weak entry was that constant column now reads `"ok"` instead of
+  `"note"`. Estimates and convergence are unchanged (#1853).
+
+* `check_drm()` now records a note for `skew_normal()` fits whose `nu` submodel
+  carries covariates beyond the intercept, warning that Wald standard errors on
+  those slopes are unreliable near the Gaussian null (`nu = 0`). `?skew_normal`
+  states the same caveat (Dinnage audit A-6, #1336).
+* A non-finite or too large `nsim` (such as `Inf`, `NaN` or `1e10`) on
+  quantile residuals, pair-association `simulate()` and the Julia
+  random-effect simulation routes now gives one clear error. `simulate()` on
+  an ordinary `drmTMB` fit is unchanged (#1719).
+* `anova()` and `lrt_boundary()` now refuse two fits whose likelihood
+  response values differ, even when both report the same number of
+  observations. A different observation count still reports that count. This
+  also works for tibble input and with `keep_data = FALSE`. It is not a
+  complete row check: different rows that carry the same response values (common
+  with binary or count responses) still compare, and `engine = "julia"` fits are
+  not checked (refs #1661).
+
+* The Julia cross-family bridge no longer tags `gaussian(link = ...)` with a
+  non-identity link as an identity Gaussian axis (#1750).
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
