@@ -145,8 +145,9 @@
 #' @param multi_start Whole number `>= 1` (default `1`). With `multi_start > 1`,
 #'   each `nlminb()` preset or the directly selected `optim()` method is run
 #'   from `multi_start` starting points -- the
-#'   principled start plus reproducibly perturbed starts -- and the lowest-
-#'   objective result is kept. Opt-in robustness for weakly identified models;
+#'   principled start plus reproducibly perturbed starts -- and the
+#'   converged result with the lowest objective is kept, or the lowest-objective
+#'   result when no start converged. Opt-in robustness for weakly identified models;
 #'   `multi_start = 1` is the single-start fit and is unchanged. Joint models
 #'   with both scale and zero-inflation predictors (for example `sigma ~ ...`
 #'   together with `zi ~ ...` on Poisson or `nbinom2()` families) can admit
