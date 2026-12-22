@@ -8,6 +8,15 @@ mini_pedigree <- function() {
   )
 }
 
+# Full-sib mating: "inbred" has inbreeding coefficient 0.25.
+full_sib_pedigree <- function() {
+  data.frame(
+    id = c("base1", "base2", "sib1", "sib2", "inbred"),
+    sire = c(NA_character_, NA_character_, "base1", "base1", "sib1"),
+    dam = c(NA_character_, NA_character_, "base2", "base2", "sib2")
+  )
+}
+
 test_that("drm_pedigree_inbreeding_parent_index() orders ancestors before descendants", {
   ped <- mini_pedigree()
   idx <- drmTMB:::drm_pedigree_inbreeding_parent_index(ped)
@@ -23,21 +32,22 @@ test_that("drm_pedigree_inbreeding_parent_index() orders ancestors before descen
 })
 
 test_that("Meuwissen-Luo inbreeding agrees between R and compiled walks", {
-  ped <- mini_pedigree()
+  ped <- full_sib_pedigree()
   F_r <- drmTMB:::drm_pedigree_inbreeding_meuwissen_luo_r(ped)
   F_c <- drmTMB:::drm_pedigree_inbreeding_meuwissen_luo(ped)
   expect_named(F_r, ped$id)
   expect_named(F_c, ped$id)
   expect_equal(F_r, F_c, tolerance = 1e-10)
-  expect_equal(as.numeric(F_r["offspring"]), 0)
-  expect_true(all(F_r >= 0 & F_r <= 1))
+  expect_equal(unname(F_r), c(0, 0, 0, 0, 0.25))
+  expect_equal(unname(F_c), c(0, 0, 0, 0, 0.25))
 })
 
 test_that("drm_pedigree_additive_relationship() matches inbreeding diagonal adjustment", {
-  ped <- mini_pedigree()
+  ped <- full_sib_pedigree()
   A <- drmTMB:::drm_pedigree_additive_relationship(ped)
   expect_equal(rownames(A), ped$id)
   expect_equal(A, t(A), tolerance = 1e-12)
   expect_true(all(diag(A) >= 1))
-  expect_equal(A["offspring", "offspring"], 1)
+  expect_equal(A["sib1", "sib1"], 1)
+  expect_equal(A["inbred", "inbred"], 1.25)
 })

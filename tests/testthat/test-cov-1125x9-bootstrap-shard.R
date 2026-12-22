@@ -28,17 +28,16 @@ test_that("drm_bootstrap_shard_header() records fit fingerprint fields", {
 })
 
 test_that("drm_bootstrap_replicate_simulation() restores caller RNG state", {
+  set.seed(11250903L)
   dat <- data.frame(y = stats::rnorm(12), x = 1:12)
   fit <- drmTMB(bf(y ~ x, sigma ~ 1), data = dat, family = gaussian(),
                 control = drm_control(se = FALSE))
-  saved <- if (exists(".Random.seed", inherits = FALSE)) get(".Random.seed") else NULL
+  saved <- get(".Random.seed", envir = globalenv())
   kind <- RNGkind()
   y1 <- drmTMB:::drm_bootstrap_replicate_simulation(fit, seed = 11L, index = 3L, re_form = NULL)
   y2 <- drmTMB:::drm_bootstrap_replicate_simulation(fit, seed = 11L, index = 3L, re_form = NULL)
   expect_equal(y1, y2)
   expect_length(y1, 1L)
   expect_equal(RNGkind(), kind)
-  if (!is.null(saved)) {
-    expect_equal(get(".Random.seed", inherits = FALSE), saved)
-  }
+  expect_identical(get(".Random.seed", envir = globalenv()), saved)
 })

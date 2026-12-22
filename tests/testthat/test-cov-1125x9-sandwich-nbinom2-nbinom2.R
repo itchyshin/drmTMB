@@ -2,6 +2,7 @@
 
 test_that("drm_pair_nbinom2_nbinom2_sandwich_margin_block() builds score and bread matrices", {
   n <- 9L
+  set.seed(11250905L)
   y <- stats::rnbinom(n, size = 3, mu = 2)
   mu <- rep(2.2, n)
   sigma <- rep(0.7, n)

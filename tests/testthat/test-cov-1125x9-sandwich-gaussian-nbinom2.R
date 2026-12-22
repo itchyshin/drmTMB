@@ -2,6 +2,7 @@
 
 test_that("drm_pair_gaussian_nbinom2_sandwich_margin_blocks() returns finite scores", {
   n <- 7L
+  set.seed(11250904L)
   gaussian_y <- stats::rnorm(n)
   nbinom2_y <- stats::rnbinom(n, size = 2, mu = 3)
   gaussian_mu <- rep(0.1, n)
@@ -73,5 +74,5 @@ test_that("drm_pair_gaussian_nbinom2_sandwich_row_logprob() returns a finite sca
   )
   expect_type(lp, "double")
   expect_length(lp, 1L)
-  expect_true(is.finite(lp) || is.na(lp))
+  expect_true(is.finite(lp))
 })

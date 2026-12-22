@@ -2,6 +2,7 @@
 
 test_that("drm_pair_bernoulli_bernoulli_sandwich_margin_blocks() shapes scores and breads", {
   n <- 8L
+  set.seed(11250906L)
   y_l <- sample(0:1, n, replace = TRUE)
   y_r <- sample(0:1, n, replace = TRUE)
   x_l <- cbind(`(Intercept)` = 1, x = seq_len(n) / n)

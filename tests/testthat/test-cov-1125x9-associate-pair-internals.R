@@ -5,9 +5,9 @@ test_that("drm_pair_bernoulli_rectangle_probability() stays in [0, 1] for symmet
   p <- 0.4
   for (eta in c(0, 0.3, -0.25)) {
     val <- f(1L, p, 1L, p, eta)
-    expect_true(is.na(val) || (val >= 0 && val <= 1))
+    expect_true(is.finite(val) && val >= 0 && val <= 1)
     val00 <- f(0L, p, 0L, p, eta)
-    expect_true(is.na(val00) || (val00 >= 0 && val00 <= 1))
+    expect_true(is.finite(val00) && val00 >= 0 && val00 <= 1)
   }
 })
 
