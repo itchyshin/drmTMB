@@ -22,4 +22,6 @@ Documentation-led triage only; no R or test edits.
 Rscript -e 'testthat::test_file("tests/testthat/test-predict-mean.R")'
 ```
 
-Run on branch tip after doc-only commits (sanity: existing contract unchanged).
+Not run on the branch: the machine that wrote this note had no R. The command above
+was run later, on 22 December 2026 on Totoro, on the merge branch: 18 expectations,
+0 failures (existing contract unchanged).
