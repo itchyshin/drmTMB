@@ -1,5 +1,14 @@
 # drmTMB 0.9.0
 
+* A censored response now fails early with one classed error
+  (`drmTMB_censoring_unsupported`). A `Surv()` response or a `cens()` marker
+  used to give an internal model-frame mismatch, `Ops.Surv`, or `could not find
+  function "cens"`. The message states that censored responses are not
+  supported and points to `survival::survreg()` or `brms`. The capability
+  page and README list the same not-supported row. The check is by name, so
+  any function called `cens()` or `Surv()` anywhere in a model formula is
+  refused, including your own; rename such a function, or compute the column
+  first. Estimates of other models do not change (#1455).
 * `update(fit, bf(...))` now refits a `drmTMB` fit with the new formula; it
   used to stop with "need an object with call component". The stored call is
   still evaluated where `update()` is called, as before. `engine = "julia"` fits
@@ -1344,12 +1353,6 @@ parity or calibrated intervals.
   run the full Julia fit and then abort at a missing `resd` coefficient
   label. Use `engine = "tmb"` for this shape. Gaussian `(1 | g)` is
   unchanged (#1551).
-* A censored response now fails early with one classed error
-  (`drmTMB_censoring_unsupported`). A `Surv()` response or a `cens()` marker
-  used to give an internal model-frame mismatch, `Ops.Surv`, or `could not find
-  function "cens"`. The message states that censored responses are not
-  supported and points to `survival::survreg()` or `brms`. The capability
-  page and README list the same not-supported row. No estimate changes (#1455).
 
 * `engine = "julia"` now refuses a Gaussian ordinary mean `(1 | g)` when
   the mean formula has a factor, character, or logical predictor. Those
