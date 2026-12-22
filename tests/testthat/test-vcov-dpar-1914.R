@@ -35,9 +35,34 @@ test_that("vcov(..., dpar) matches sigma block on Gaussian mu and sigma slopes",
   fit <- drmTMB(bf(y ~ x, sigma ~ x), data = dat, control = drm_control(se = TRUE))
 
   full <- vcov(fit)
-  for (dpar in names(coef(fit))) {
+  expected <- list(
+    mu = c("mu:(Intercept)", "mu:x"),
+    sigma = c("sigma:(Intercept)", "sigma:x")
+  )
+  for (dpar in names(expected)) {
+    rows <- expected[[dpar]]
     block <- vcov(fit, dpar = dpar)
-    keep <- rownames(block)
-    expect_equal(block, full[keep, keep, drop = FALSE])
+    expect_identical(dimnames(block), list(rows, rows))
+    expect_equal(block, full[rows, rows, drop = FALSE])
   }
+
+  expect_error(vcov(fit, dpar = "nu"), "should be")
+  expect_error(vcov(fit, dpar = c("mu", "sigma")), "single distributional")
+})
+
+test_that("vcov(..., dpar) errors clearly for a block a temporal fit drops", {
+  set.seed(12)
+  dat <- expand.grid(occasion = c(0L, 1L, 2L, 5L, 9L), id = sprintf("id_%02d", 1:30))
+  dat$x <- stats::rnorm(nrow(dat))
+  dat$y <- 0.3 * dat$x + stats::rnorm(nrow(dat))
+  fit <- suppressWarnings(drmTMB(
+    bf(y ~ x + temporal(1 | id, time = occasion, structure = "ar1"), sigma ~ 1),
+    data = dat, family = gaussian(), REML = FALSE
+  ))
+
+  expect_identical(
+    rownames(vcov(fit, dpar = "mu")),
+    c("mu:(Intercept)", "mu:x")
+  )
+  expect_error(vcov(fit, dpar = "sigma"), "No covariance rows")
 })

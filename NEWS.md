@@ -30,6 +30,13 @@
   optimiser code and message; `summary()` carries the same fields.
   `is_converged()` is unchanged: `TRUE` only for `"converged"` (#1452).
 
+* `vcov(fit, dpar = )` on a native (`engine = "tmb"`) fit now returns only that
+  parameter's fixed-effect covariance block. `dpar` was previously ignored and
+  the whole matrix returned. An unknown name, more than one name, or a
+  parameter with no covariance rows (such as `sigma` on a temporal fit) is now
+  an error. `vcov(fit)` is unchanged, and the `engine = "julia"` methods still
+  ignore `dpar` (#1914).
+
 * Tweedie `nu` models now apply a C1-soft clamp to the logit link linear
   predictor before calling `dtweedie()`, so interior fits are unchanged while
   extreme `eta_nu` saturate smoothly instead of hitting a hard plateau

@@ -57,7 +57,7 @@ compatibility and currently ignore it.}
 \value{
 \code{coef()} and \code{fixef()} return named coefficient vectors or named
 lists of coefficient blocks. \code{vcov()} returns the retained covariance
-value. \code{logLik()} returns a \code{logLik} object with \code{df} and \code{nobs}
+value; it ignores \code{dpar}. \code{logLik()} returns a \code{logLik} object with \code{df} and \code{nobs}
 attributes. \code{nobs()}, \code{df.residual()}, and \code{deviance()} return scalars;
 \code{df.residual} is \code{nobs - df} and \code{deviance} is \code{-2 * logLik}. \code{fitted()}
 and \code{residuals()} return stored fitted values and response residuals.

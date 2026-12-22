@@ -2463,8 +2463,17 @@ vcov.drmTMB <- function(object, ..., dpar = NULL, type = "model", robust = FALSE
 }
 
 drm_vcov_subset_dpar <- function(object, vcov, dpar) {
+  if (!is.character(dpar) || length(dpar) != 1L || is.na(dpar)) {
+    cli::cli_abort("{.arg dpar} must be a single distributional-parameter name.")
+  }
   dpar <- match.arg(dpar, names(object$coefficients))
   keep <- paste0(dpar, ":", names(object$coefficients[[dpar]]))
+  if (!all(keep %in% rownames(vcov))) {
+    cli::cli_abort(c(
+      "No covariance rows are available for {.code dpar = {.val {dpar}}}.",
+      "i" = "Temporal fits report covariance for the {.code mu} coefficients only."
+    ))
+  }
   vcov[keep, keep, drop = FALSE]
 }
 
@@ -2659,7 +2668,8 @@ drm_standard_error_status <- function(object) {
 #' @param dpar For `vcov()`, an optional distributional-parameter name, such
 #'   as `"mu"`, `"sigma"`, or `"sd(id)"`. When supplied, only the
 #'   fixed-effect covariance block for that parameter is returned. The names
-#'   must match those used by [coef.drmTMB()].
+#'   must match those used by [coef.drmTMB()]. Native `engine = "tmb"` fits
+#'   only: `engine = "julia"` fits ignore `dpar` and return their whole matrix.
 #' @param ... Reserved for future extractor options.
 #' @param k Numeric penalty per parameter for `AIC()`; the default is `2`.
 #' @param type For `vcov()`, `"model"` (the default) for the model-based
