@@ -15,16 +15,36 @@ test_that("REML response include refuses structured location with a named error"
     id = factor(labels, levels = labels)
   )
   dat$y[[3L]] <- NA_real_
-  expect_error(
-    drmTMB(
-      bf(y ~ x + relmat(1 | id, K = K)),
-      family = gaussian(),
-      data = dat,
-      REML = TRUE,
-      missing = miss_control(response = "include")
+  coords <- cbind(e = stats::runif(n), n = stats::runif(n))
+  rownames(coords) <- labels
+  tree <- structure(
+    list(
+      edge = cbind(n + 1L, seq_len(n)),
+      edge.length = rep(1, n),
+      Nnode = 1L,
+      tip.label = labels
     ),
-    class = "drmTMB_reml_structured_missing_response_unsupported"
+    class = "phylo"
   )
+  formulas <- list(
+    relmat = bf(y ~ x + relmat(1 | id, K = K)),
+    animal = bf(y ~ x + animal(1 | id, A = K)),
+    spatial = bf(y ~ x + spatial(1 | id, coords = coords)),
+    phylo = bf(y ~ x + phylo(1 | id, tree = tree))
+  )
+  for (provider in names(formulas)) {
+    expect_error(
+      drmTMB(
+        formulas[[provider]],
+        family = gaussian(),
+        data = dat,
+        REML = TRUE,
+        missing = miss_control(response = "include")
+      ),
+      class = "drmTMB_reml_structured_missing_response_unsupported",
+      info = provider
+    )
+  }
 })
 
 test_that("a missing predictor alone keeps the generic missing-data message", {

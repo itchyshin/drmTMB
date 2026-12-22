@@ -3791,7 +3791,7 @@ drm_reml_missing_engine_engages <- function(missing_control, formula, data) {
 
 drm_reml_formula_has_structured_location <- function(formula) {
   location_dpars <- c("mu", "mu1", "mu2")
-  marker_types <- drm_julia_structured_marker_types()
+  marker_types <- c("phylo", "spatial", "animal", "relmat")
   any(vapply(
     formula$entries,
     function(entry) {
