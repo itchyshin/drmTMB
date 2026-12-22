@@ -1,5 +1,10 @@
 # drmTMB 0.9.0
 
+* Lognormal models now abort before starting-value or optimizer code when a
+  fixed-effect design value is non-finite. `Inf` in a `mu` or `sigma`
+  predictor names the column. `NA` predictors are still dropped by the
+  existing complete-case rule (#1729).
+
 * With `multi_start > 1`, a start that converged is no longer replaced by one
   that did not converge but reports a lower objective. Among converged starts
   the lowest objective still wins, and if none converged the lowest finite
