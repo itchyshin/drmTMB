@@ -64,13 +64,15 @@ recover variances should filter on the status rather than drop them.
 DRModels.jl (\code{docs/design/278-twin-convergence-status.md}).
 For prior fits, the gradient and covariance describe the penalized
 objective. Unpenalized curvature is reported separately.
-}
-\details{
+
 Cross-family Julia fits (\code{drmTMB_julia_xfam}) are point-estimate only and
 carry no covariance matrix, so the standard-error rules do not apply to
-them. Their status is \code{"converged"} when the optimizer code is \code{0} and the
-log-likelihood is finite, and \code{"degenerate"} otherwise. It never means
-that standard errors or intervals exist; \code{is_converged(include_hessian = TRUE)} stays \code{FALSE} for these fits.
+them. Their status is \code{"not_converged"} when the optimizer failed or the
+log-likelihood is not finite, \code{"boundary"} when the latent correlation is
+beyond +/-0.98 or DRModels.jl reports a boundary, \code{"degenerate"} when
+DRModels.jl flags the likelihood geometry, and \code{"converged"} otherwise.
+\code{"converged"} never means that standard errors or intervals exist;
+\code{is_converged(include_hessian = TRUE)} stays \code{FALSE} for these fits.
 }
 \examples{
 set.seed(20260916)

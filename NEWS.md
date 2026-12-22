@@ -1,5 +1,14 @@
 # drmTMB 0.9.0
 
+* Cross-family Julia fits (`drmTMB_julia_xfam`) now report
+  `convergence_status()` `"converged"` and `is_converged()` `TRUE` when the
+  optimizer succeeds and the log-likelihood is finite. They were always
+  reported `"degenerate"` because the route is point-estimate only and has no
+  covariance matrix. A failed optimizer or a non-finite log-likelihood reads
+  `"not_converged"`, a latent correlation beyond +/-0.98 reads `"boundary"`,
+  and `"degenerate"` is kept for a likelihood geometry flagged by DRModels.jl.
+  The status does not imply that standard errors exist, and
+  `is_converged(include_hessian = TRUE)` stays `FALSE`.
 * A fixed-effect `nbinom2()` fit with `sigma ~ 1` that is at the Poisson
   limit now reports `convergence_status()` `"boundary"` instead of
   `"degenerate"`, and `convergence_info()$boundary_params` has a row named
@@ -396,13 +405,6 @@
   flagged `fit_failed`, and prints a FAILED FIT line. The warning shows `logLik()` is `NaN`, and `summary()`
   marks the coefficient table of a failed fit as not valid. Successful fits
   print as before.
-
-* Cross-family Julia fits (`drmTMB_julia_xfam`) now report
-  `convergence_status()` `"converged"` and `is_converged()` `TRUE` when the
-  optimizer succeeds and the log-likelihood is finite. They were always
-  reported `"degenerate"` because the route is point-estimate only and has no
-  covariance matrix. The status does not imply that standard errors exist, and
-  `is_converged(include_hessian = TRUE)` stays `FALSE`.
 
 * Added internal `sha256_file_portable()` so parity-evidence scripts and tests can
   compute file SHA-256 digests on every R version in `Depends`, using
