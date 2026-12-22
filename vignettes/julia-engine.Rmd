@@ -99,7 +99,9 @@ read the residual standard-deviation coefficients as a named vector.
 The corresponding R and Julia fits in the [Julia Rosetta guide](https://itchyshin.github.io/DRModels.jl/dev/rosetta.html#The-fit-call)
 are both called `fit`. In Julia, `fixef(fit, :sigma)` returns a named
 tuple with `names` and `estimate`. Both fits report these coefficients
-on the log residual standard-deviation scale.
+on the log residual standard-deviation scale. The Julia call is not in
+DRModels.jl 0.9.0; the version you need is given at the end of
+[Fitted means for a Gamma animal model](#fitted-means-for-a-gamma-animal-model).
 
 ## Model variation between groups
 
@@ -315,8 +317,19 @@ Compare the same prediction target across packages.
 | Fitted means with animal effects set to zero | `predict(fit_r, data, type = "response")` | `fitted(fit_j; re = :zero)` |
 
 The conditional fitted means include the estimated animal effects.
-On the paired example with 512 observations, they agreed within
-`3.79e-8`. The zero-effect fitted means agreed within `1.85e-9`.
+On this one simulated dataset of 512 observations, the two packages
+agreed to about `1e-7` or better for both targets. Other datasets,
+machines or package versions may give different gaps.
+
+The table compares the two packages used directly. If you fit this model
+from R with `engine = "julia"`, `fitted()` currently returns the
+zero-effect means, not the conditional ones.
+
+The Julia calls `fixef(fit, :sigma)` and
+`fitted(fit_j)` for this model are not in DRModels.jl 0.9.0. They need the
+development version from revision `720767f32` onwards. That version may
+still report itself as 0.9.0, so check the revision of your checkout, for
+example with `git log -1`.
 
 ### Which interval routes can I use?
 
