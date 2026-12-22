@@ -49,12 +49,13 @@ test_that("drm_eval_call_weights() reads scalar and per-row weights from the cal
 })
 
 test_that("drm_julia_call_joint() refuses when JuliaCall is not installed", {
+  real <- base::requireNamespace
   local_mocked_bindings(
     requireNamespace = function(pkg, ...) {
       if (identical(pkg, "JuliaCall")) {
         return(FALSE)
       }
-      base::requireNamespace(pkg, ...)
+      real(pkg, ...)
     },
     .package = "base"
   )
@@ -175,8 +176,10 @@ test_that("drm_gaussian_aggregation_parity() uses the large-intercept default fo
   X <- cbind(intercept = 1, x = rep(c(0, 1), each = n / 2L))
   Xs <- cbind(intercept = rep(1, n))
   out <- drmTMB:::drm_gaussian_aggregation_parity(y, X, Xs)
-  expect_lt(abs(out$difference), 1e-6)
-  expect_true(is.finite(out$aggregated_loglik))
+  # Relative comparison: one rounding step is about 0.002 at this magnitude.
+  expect_equal(out$aggregated_loglik, out$full_loglik, tolerance = 1e-12)
+  # Only the large default intercept (1e6) gives a log-likelihood this low.
+  expect_lt(out$full_loglik, -1e12)
 })
 
 test_that("objective_at() requires a retained TMB object", {
