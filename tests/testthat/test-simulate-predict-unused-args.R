@@ -32,6 +32,14 @@ test_that("simulate() refuses unused arguments in ...", {
 test_that("predict() refuses unused arguments in ...", {
   z <- new_unused_args_fit()
   expect_error(
+    predict(z$fit, type = "quantile", quantile = 0.5),
+    class = "drmTMB_predict_quantile_prob"
+  )
+  expect_error(
+    predict(z$fit, type = "quantile", quantile = 0.5),
+    "prob"
+  )
+  expect_error(
     predict(z$fit, newdata = z$nd, dpar = "mu", not_an_arg = 1),
     "reserved for future"
   )

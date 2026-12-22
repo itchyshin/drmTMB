@@ -1,6 +1,34 @@
+# Bridge fits keep the rows with a missing response in `object$data` under
+# miss_control(response = "include") but store no `missing_data`. Rebuild the
+# response masks from that data, in the form the drm_mask_*() helpers read.
+drm_julia_simulate_missing_data <- function(object) {
+  observed <- function(dpar) {
+    for (entry in object$formula$entries) {
+      if (identical(entry$dpar, dpar) && length(entry$response) == 1L) {
+        columns <- drm_julia_expand_response_columns(entry$response)
+        if (all(columns %in% names(object$data))) {
+          return(stats::complete.cases(object$data[, columns, drop = FALSE]))
+        }
+      }
+    }
+    NULL
+  }
+  list(
+    response_policy = "include",
+    observed_y = observed("mu"),
+    observed_y1 = observed("mu1"),
+    observed_y2 = observed("mu2")
+  )
+}
+
 #' @title Simulate from a fitted model
 #'
 #' @description
+#' Julia-engine fixed-effect fits, including zero-inflated Poisson and NB2 and
+#' hurdle NB2 fits, simulate from the fitted family. Fits with `meta_V()` and
+#' hurdle Poisson fits are refused. Models with `offset()` cannot be simulated
+#' either, because `engine = "julia"` refuses them.
+#'
 #' Julia-engine Binomial fits with predictor-dependent SDs support marginal
 #' simulation for independent ordinary random intercepts, coefficient-specific
 #' SDs in one correlated ordinary block, and selected structured effects.
@@ -38,6 +66,10 @@ simulate.drmTMB_julia <- function(
   if (!inherits(object, "drmTMB_julia")) {
     cli::cli_abort("{.arg object} must be a Julia-engine drmTMB fit.")
   }
+  # Local to this call: the draws are masked where the stored response is NA.
+  if (is.null(object$missing_data)) {
+    object$missing_data <- drm_julia_simulate_missing_data(object)
+  }
   if (!identical(object$model$model_type, "binomial")) {
     if (drm_julia_simulation_has_random_terms(object$formula)) {
       if (identical(object$model$model_type, "gamma")) {
@@ -68,6 +100,49 @@ simulate.drmTMB_julia <- function(
         "Marginal simulation is not implemented for this Julia random-effect model.",
         "i" = "The current routes are the documented Binomial SD cases, complete-data Gamma animal intercept or intercept-plus-slope SD models, and the NB2 animal slope-only SD model."
       ))
+    }
+    # The bridge keeps model_type "poisson"/"nbinom2" for a `zi ~` fit (zero
+    # inflation is a dpar, not a family), so simulate.drmTMB() would draw plain
+    # counts. Give it the native zero-inflated model type.
+    zi_type <- c(poisson = "zi_poisson", nbinom2 = "zi_nbinom2")[
+      object$model$model_type
+    ]
+    if (!is.na(zi_type) && drm_julia_formula_has_dpar(object$formula, "zi")) {
+      object$model$model_type <- unname(zi_type)
+    }
+    # Likewise the bridge accepts `hu ~` with nbinom2() and poisson() but keeps
+    # the plain count model type, which would ignore the hurdle.
+    if (drm_julia_formula_has_dpar(object$formula, "hu")) {
+      if (identical(object$model$model_type, "poisson")) {
+        cli::cli_abort(c(
+          "{.fn simulate} is not implemented for Julia hurdle Poisson fits.",
+          "x" = "{.fn poisson} with {.code hu ~} has no native hurdle simulator."
+        ))
+      }
+      if (identical(object$model$model_type, "nbinom2")) {
+        object$model$model_type <- "hurdle_nbinom2"
+      }
+    }
+    # Bridge fits keep no known-variance slot; with no meta_V() term that
+    # means zero known variance. (Not done in known_v_diag(): quantile
+    # prediction relies on NULL there, see drm_julia_quantile_refuse_meta_v.)
+    if (is.null(object$model$V_known_diag) && is.null(object$model$V_known)) {
+      has_meta_v <- any(vapply(
+        object$formula$entries,
+        function(entry) {
+          formula_contains_call(entry$rhs, "meta_V") ||
+            formula_contains_call(entry$rhs, "meta_known_V")
+        },
+        logical(1L)
+      ))
+      if (has_meta_v) {
+        cli::cli_abort(c(
+          "{.fn simulate} is not implemented for Julia fits with {.fn meta_V}.",
+          "x" = "The Julia bridge does not retain the known sampling variance.",
+          "i" = "Refit with {.code engine = \"tmb\"} to simulate."
+        ))
+      }
+      object$model$V_known_diag <- 0
     }
     if (base::missing(re.form)) {
       return(simulate.drmTMB(object, nsim = nsim, seed = seed, ...))

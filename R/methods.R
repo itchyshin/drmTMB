@@ -3120,6 +3120,12 @@ predict.drmTMB <- function(
     dots[["weights"]] <- NULL
   }
   if (length(dots) > 0L) {
+    if ("quantile" %in% names(dots)) {
+      cli::cli_abort(c(
+        "{.code type = \"quantile\"} uses {.arg prob}, not {.arg quantile}.",
+        "i" = "Try {.code predict(fit, type = \"quantile\", prob = 0.5, dpar = \"mu\")}."
+      ), class = "drmTMB_predict_quantile_prob")
+    }
     cli::cli_abort("{.arg ...} is reserved for future options.")
   }
   type_choices <- c("response", "link", "quantile", "mean")
@@ -3481,7 +3487,7 @@ simulate.drmTMB <- function(
       out[[paste0("sim_", j, "_y2")]] <-
         mu2 + sigma2 * z2 * shared_scale
     }
-    return(as.data.frame(out))
+    return(drm_mask_biv_simulate_data_frame(object, as.data.frame(out)))
   }
 
   if (identical(object$model$model_type, "skew_normal")) {
@@ -3983,7 +3989,7 @@ simulate.drmTMB <- function(
       out[[paste0("sim_", j, "_y1")]] <- sim_j[, "y1"]
       out[[paste0("sim_", j, "_y2")]] <- sim_j[, "y2"]
     }
-    return(as.data.frame(out))
+    return(drm_mask_biv_simulate_data_frame(object, as.data.frame(out)))
   }
   out <- vector("list", nsim * 2L)
   names(out) <- as.vector(rbind(
@@ -4017,7 +4023,7 @@ simulate.drmTMB <- function(
       out[[paste0("sim_", j, "_y2")]] <- log_y2
     }
   }
-  as.data.frame(out)
+  drm_mask_biv_simulate_data_frame(object, as.data.frame(out))
 }
 
 rskew_normal_public <- function(n, mu, sigma, nu) {
@@ -4786,8 +4792,13 @@ summary.drmTMB <- function(
         ci_unavailable_status <- "wald_unavailable"
         ci <- empty_summary_confint()
       }
-      coefficient_ci <- ci
       parameter_ci <- ci
+      coefficient_ci <- summary_wald_coefficient_confint(
+        object,
+        ci,
+        ci_parm = ci_parm,
+        level = level
+      )
     } else {
       parameter_ci <- drm_summary_profile_confint(
         object,
@@ -5020,7 +5031,21 @@ print.summary.drmTMB <- function(x, ...) {
     x$convergence,
     x$convergence_message
   )
-  if (is.null(convergence_label)) {
+  if (
+    is.null(convergence_label) &&
+      !is.null(x$convergence_status) &&
+      !identical(x$convergence_status, "converged")
+  ) {
+    # The optimizer finished, but the fit is boundary, degenerate, or stopped
+    # short of a stationary point (#1951).
+    cli::cli_text(
+      "convergence: {x$convergence} (convergence_status is {x$convergence_status}; see {.fn check_drm})"
+    )
+    cli::cli_warn(
+      "{.code convergence_status} is {x$convergence_status}. Treat estimates and standard errors with caution.",
+      class = "drmTMB_convergence_warning"
+    )
+  } else if (is.null(convergence_label)) {
     cli::cli_text("convergence: {x$convergence}")
   } else {
     cli::cli_text(
@@ -5859,6 +5884,54 @@ empty_summary_confint <- function() {
   )
 }
 
+summary_ci_parm_fixef_targets <- function(object, ci_parm) {
+  if (is.null(ci_parm) || !is.character(ci_parm)) {
+    return(character(0))
+  }
+  coeff_dpars <- names(object$coefficients)
+  if (!length(coeff_dpars)) {
+    return(character(0))
+  }
+  targets <- drm_profile_targets(object)
+  targets <- targets[targets$target_class == "fixed-effect", , drop = FALSE]
+  if (!nrow(targets)) {
+    return(character(0))
+  }
+  out <- unlist(
+    lapply(unique(ci_parm), function(one) {
+      if (!one %in% coeff_dpars) {
+        return(character(0))
+      }
+      targets$parm[targets$dpar == one]
+    }),
+    use.names = FALSE
+  )
+  unique(out)
+}
+
+summary_wald_coefficient_confint <- function(object, ci, ci_parm, level) {
+  if (is.null(ci) || nrow(ci) == 0L) {
+    return(ci)
+  }
+  fixef_parms <- summary_ci_parm_fixef_targets(object, ci_parm)
+  missing_fixef <- setdiff(fixef_parms, ci$parm)
+  if (!length(missing_fixef)) {
+    return(ci)
+  }
+  if (!drm_has_sdreport_covariance(object)) {
+    return(ci)
+  }
+  fixef_ci <- drm_wald_confint(object, parm = missing_fixef, level = level)
+  if (is.null(fixef_ci) || nrow(fixef_ci) == 0L) {
+    return(ci)
+  }
+  fixef_ci <- fixef_ci[!fixef_ci$parm %in% ci$parm, , drop = FALSE]
+  if (nrow(fixef_ci) == 0L) {
+    return(ci)
+  }
+  rbind(ci, fixef_ci)
+}
+
 drm_summary_add_coefficient_ci <- function(
   coefficients,
   ci,
@@ -6350,10 +6423,25 @@ drm_prediction_matrix <- function(object, newdata, dpar) {
   ) {
     return(ordinal_mu_model_matrix(object$model$terms[[dpar]], newdata))
   }
+  # Reuse the coding the fit used (sum-to-zero, Helmert, or an options()
+  # default at fit time) so newdata columns match the coefficient names (#1995).
+  # Contrast names are model-frame columns, such as "factor(g)", so evaluate the
+  # model frame before matching them.
+  terms <- object$model$terms[[dpar]]
+  fit_contrasts <- attr(object$model$X[[dpar]], "contrasts")
+  if (!is.list(fit_contrasts) || length(fit_contrasts) == 0L) {
+    fit_contrasts <- NULL
+  } else {
+    if (is.null(attr(newdata, "terms"))) {
+      newdata <- stats::model.frame(terms, data = newdata)
+    }
+    fit_contrasts <- fit_contrasts[names(fit_contrasts) %in% names(newdata)]
+  }
   drm_fixed_effect_matrix(
-    object$model$terms[[dpar]],
+    terms,
     newdata,
-    sparse = drm_fixed_effect_is_sparse(object, dpar)
+    sparse = drm_fixed_effect_is_sparse(object, dpar),
+    contrasts.arg = fit_contrasts
   )
 }
 
@@ -8248,12 +8336,23 @@ drm_marginal_predict <- function(
   type = c("response", "link")
 ) {
   type <- match.arg(type)
-  eta <- drm_fixed_effect_basis(object, newdata = NULL, dpar = dpar)$eta
+  # Julia-bridge fixed-effect fits keep no TMB design matrices or tmb_data
+  # (object$model has only model_type, dpars and data); rebuild the linear
+  # predictor from the retained formula via predict(), as the conditional
+  # simulate path already does.
+  julia_stub <- inherits(object, "drmTMB_julia") && is.null(object$model$X)
+  eta <- if (julia_stub) {
+    predict(object, dpar = dpar, type = "link")
+  } else {
+    drm_fixed_effect_basis(object, newdata = NULL, dpar = dpar)$eta
+  }
   contrib <- re_draws[[dpar]]
   if (!is.null(contrib)) {
     eta <- eta + contrib
   }
-  eta <- drm_clamped_sigma_eta(object, dpar, eta)
+  if (!julia_stub) {
+    eta <- drm_clamped_sigma_eta(object, dpar, eta)
+  }
   if (identical(type, "link")) {
     return(eta)
   }

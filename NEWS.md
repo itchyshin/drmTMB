@@ -68,6 +68,33 @@
   any function called `cens()` or `Surv()` anywhere in a model formula is
   refused, including your own; rename such a function, or compute the column
   first. Estimates of other models do not change (#1455).
+* `predict(newdata = )` now reuses the factor contrasts of the fit, so it works
+  for factors fitted with sum, Helmert or other non-default contrasts, which
+  used to stop with an error, and it no longer changes when
+  `options("contrasts")` changes after the fit. The `mu` and `disc` parts of
+  `cumulative_logit()` fits are not covered yet (refs #1995).
+* `predict(fit, type = "quantile", quantile = 0.5)` now stops with an error of
+  class `drmTMB_predict_quantile_prob` that points to `prob =`, instead of saying
+  that `...` is reserved (refs #1989).
+* `print(summary(fit))` now warns when `convergence_status` is `"boundary"`,
+  `"degenerate"` or `"not_converged"` even though the optimizer code is 0. The
+  warning names the status and has class `drmTMB_convergence_warning`
+  (refs #1951).
+* `summary(conf.int = TRUE, method = "wald")` with `ci_parm` naming a
+  distributional parameter, such as `"rho12"` or `"sigma"`, now also fills the
+  Wald bounds of that parameter's coefficient rows. They used to stay `NA`
+  while the parameter table was filled (refs #1932).
+* `simulate()` on bivariate fits (`biv_gaussian()`, `biv_lognormal()`,
+  `biv_student()`) now returns `NA` for a first or second response that was
+  missing under `miss_control(response = "include")`, as documented and as
+  univariate fits already did (refs #1906).
+* `simulate()` now works on `engine = "julia"` fixed-effect fits (before, it
+  aborted with "Could not align the mu design matrix") and draws the structural
+  zeros of zero-inflated Poisson and NB2 Julia fits (`zi ~`) and the hurdle
+  zeros of hurdle NB2 fits (`hu ~`). Julia fits with `meta_V()`, hurdle Poisson
+  Julia fits, and random-effect Julia fits outside the documented simulate
+  routes are refused with an error. Draws are `NA` where the response was
+  missing under `miss_control(response = "include")` (refs #1807).
 * `update(fit, bf(...))` now refits a `drmTMB` fit with the new formula; it
   used to stop with "need an object with call component". The stored call is
   still evaluated where `update()` is called, as before. `engine = "julia"` fits
