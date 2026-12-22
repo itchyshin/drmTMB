@@ -44,22 +44,64 @@ test_that("nlme's fixef generic dispatches to drmTMB's method", {
   expect_true(all(is.finite(unlist(nlme::fixef(fit)))))
 })
 
+julia_fixef_fixture <- function() {
+  result <- list(
+    coef_names = c("mu_(Intercept)", "mu_x"),
+    coefficients = c(0.1, 0.4),
+    vcov = diag(c(0.01, 0.01)),
+    loglik = -5,
+    aic = 14,
+    bic = 15,
+    df = 2L,
+    nobs = 10L,
+    converged = TRUE,
+    fitted = rep(0, 10L),
+    residuals = rep(0, 10L),
+    sigma = 1,
+    corpairs = list()
+  )
+  form <- drmTMB::bf(y ~ x)
+  drmTMB:::new_drmTMB_julia(
+    result = result,
+    call = quote(drmTMB(form, data = dat, engine = "julia")),
+    formula = form,
+    family = stats::gaussian(),
+    data = data.frame(y = seq_len(10), x = seq_len(10)),
+    family_type = "gaussian"
+  )
+}
+
+test_that("nlme's fixef generic dispatches to Julia-bridge fits (#1660)", {
+  fit <- julia_fixef_fixture()
+
+  # Calling nlme's generic reproduces the masked call without attaching nlme.
+  expect_identical(nlme::fixef(fit), drmTMB::fixef(fit))
+  expect_equal(unname(unlist(nlme::fixef(fit))), c(0.1, 0.4))
+})
+
 test_that("the methods are registered against nlme, not merely present", {
   # Registration is the whole fix, so assert it structurally rather than
   # inferring it from a call that happened to work. If a future refactor drops
   # the .onLoad hook, this fails even if drmTMB's own generic still works.
-  for (generic in c("fixef", "ranef")) {
+  methods <- list(
+    c("fixef", "drmTMB"),
+    c("fixef", "drmTMB_julia"),
+    c("fixef", "drmTMB_julia_xfam"),
+    c("ranef", "drmTMB")
+  )
+  for (method in methods) {
+    name <- paste(method, collapse = ".")
     registered <- utils::getS3method(
-      generic, "drmTMB",
+      method[[1L]], method[[2L]],
       optional = TRUE, envir = asNamespace("nlme")
     )
     expect_false(
       is.null(registered),
-      info = paste0(generic, ".drmTMB is not registered on nlme's generic")
+      info = paste0(name, " is not registered on nlme's generic")
     )
     expect_identical(
       registered,
-      get(paste0(generic, ".drmTMB"), envir = asNamespace("drmTMB"))
+      get(name, envir = asNamespace("drmTMB"))
     )
   }
 })

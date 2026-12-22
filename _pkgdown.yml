@@ -135,6 +135,7 @@ reference:
     desc: Formula constructors, family objects, and status-marked model syntax.
     contents:
       - drm_formula
+      - formula.drm_formula
       - meta_V
       - mi
       - impute_model
