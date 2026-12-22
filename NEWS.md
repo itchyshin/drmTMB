@@ -1,5 +1,11 @@
 # drmTMB 0.9.0
 
+* `check_drm()` and quantile residuals on `tweedie()` fits no longer take
+  minutes when the fitted power is very close to 1.5. The Tweedie density,
+  distribution and quantile functions behind `fitted_distribution()` now
+  evaluate a power within 1e-4 of 1.5 at exactly 1.5, which changes the
+  probabilities by about 2e-5 in the reported case. The fit itself is unchanged
+  (refs #1994).
 * `drm_provenance()` no longer reports the word `HEAD` as the commit when
   drmTMB was installed from a folder inside a git repository that has no
   commits yet. It now reports `source = "baked-without-git"` and a missing
