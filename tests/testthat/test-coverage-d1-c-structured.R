@@ -88,6 +88,24 @@ d1_expect_phylo <- function(fit) {
   d1_expect_group_sd(fit, "log_sd_phylo_group", "sd_phylo_group", eta)
 }
 
+test_that("gaussian phylogenetic group-SD ADREPORT matches the R log-SD transform", {
+  built <- d1_phylo_frame(27L)
+  dat <- built$data
+  tree <- built$tree
+  dat$y <- 0.2 + 0.3 * dat$x + rnorm(nrow(dat), sd = 0.4)
+  fit <- drmTMB(
+    bf(
+      y ~ x + phylo(1 | species, tree = tree),
+      sigma ~ 1,
+      sd(species, level = "phylogenetic") ~ z
+    ),
+    family = gaussian(),
+    data = dat,
+    control = d1_group_sd_control()
+  )
+  d1_expect_phylo(fit)
+})
+
 test_that("beta phylogenetic group-SD ADREPORT matches the R log-SD transform", {
   built <- d1_phylo_frame(21L)
   dat <- built$data

@@ -1,5 +1,11 @@
 # drmTMB 0.9.0
 
+* Gaussian phylogenetic models with a formula for the group SDs, with one or
+  two responses, now also list the coefficients of that formula
+  (`beta_sd_mu`) in the raw TMB report, as the other families did. With
+  `REML = TRUE`, `vcov()` therefore gives the covariances between those
+  coefficients and the mean coefficients, which used to be `NA`. Estimates and
+  standard errors do not change (refs #1694).
 * `summary()` of a `REML` fit now says how the standard errors of the mean
   coefficients were computed (`summary(fit)$se_convention`, also printed). With
   `engine = "tmb"` they are `"sdreport-inflated"`: they include the uncertainty

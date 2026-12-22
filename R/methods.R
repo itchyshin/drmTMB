@@ -2442,9 +2442,9 @@ vcov.drmTMB <- function(object, ..., dpar = NULL, type = "model", robust = FALSE
     cov_primary,
     drm_sdreport_coefficient_parameter_names(object)
   )
-  # Under REML the outer variance-structure coefficients (e.g. the sd_phylo betas)
-  # are not ADREPORTed into `sdr$value`, so they are absent from the joint `sdr$cov`
-  # used above; their (co)variances live in `cov.fixed` / `opt$par`. Fill those gaps.
+  # Under REML an outer variance-structure coefficient that its route does not
+  # ADREPORT into `sdr$value` is absent from the joint `sdr$cov` used above; its
+  # (co)variances live in `cov.fixed` / `opt$par`. Fill those gaps.
   if (isTRUE(object$REML) && anyNA(diag(out))) {
     out <- fill_from(out, object$sdr$cov.fixed, names(object$opt$par))
   }
