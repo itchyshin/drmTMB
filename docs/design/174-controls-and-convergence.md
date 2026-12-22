@@ -62,10 +62,11 @@ a generic default, validation, docs, and a row in the catalog below.
   optimization vs weak identifiability vs an unnecessary component.
 - `mle_existence` — a warning-level `check_drm()` row, and a
   `convergence_status() = "degenerate"` / `is_converged() = FALSE` verdict,
-  when a screened fixed-effect binomial, Poisson, or NB2 MLE does not exist
+  when a screened binomial, Poisson, or NB2 MLE does not exist
   or a continuous location-scale likelihood is unbounded. The screen does
-  not change estimates. Random-effect, phylogenetic, `mi()` predictor, and
-  MSPL routes are not screened.
+  not change estimates. Fits with ordinary random effects are screened on
+  their fixed-effect design; phylogenetic, `mi()` predictor, and MSPL routes
+  are not screened.
 - Twin `convergence_status()` — `"converged"`, `"not_converged"`,
   `"boundary"`, or `"degenerate"`, checked in that order, with the same
   numeric cuts in drmTMB and DRModels.jl

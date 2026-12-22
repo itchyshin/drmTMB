@@ -4,6 +4,33 @@
   drmTMB was installed from a folder inside a git repository that has no
   commits yet. It now reports `source = "baked-without-git"` and a missing
   `git_sha`, with the reason (refs #1912).
+* `anova()` on fits with equal numbers of parameters but different numbers of
+  rows now stops with a message that gives the observation counts. Before, it
+  said only that the models have equal numbers of parameters (refs #1899).
+
+* Binomial, Poisson and NB2 fits with ordinary random effects are now screened
+  for a maximum-likelihood estimate that does not exist, as fixed-effect fits
+  already were. The screen looks at the fixed-effect design only, so a
+  separated or all-zero level is found whatever the random effects are. For
+  such a fit `convergence_status()` now returns `"degenerate"`,
+  `is_converged()` returns `FALSE`, and `check_drm()` adds a warning-level
+  `mle_existence` row; before, it could read as converged. The estimates do
+  not change. Phylogenetic, `mi()` predictor and MSPL routes are still not
+  screened (#1754).
+
+* `engine = "julia"` no longer refuses a `drm_control()` setting that equals
+  its default but is stored as an integer or an empty list
+  (`logsigma_clamp_margin = 3L`, `logsigma_clamp = c(-12L, 12L)`, `start =
+  list()`). Genuinely changed settings are still refused (#1471).
+
+* On `engine = "julia"`, a Gaussian fit of `y ~ x + (1 | g), sd(g) ~ z` now
+  uses the exported conditional modes in `fitted()`, `residuals()` and
+  `predict()`. Before, `fitted()` and `residuals()` silently fell back to the
+  fixed-effects-only values (about 2 units from the TMB engine in the
+  reproducer) and `predict()` aborted. Fits with a second random effect or a
+  random slope beside `sd(g)`, and Student-t fits, still behave as before
+  (refs #1757).
+
 * `update(fit, bf(...))` now refits a `drmTMB` fit with the new formula; it
   used to stop with "need an object with call component". The stored call is
   still evaluated where `update()` is called, as before. `engine = "julia"` fits
@@ -84,6 +111,16 @@
   (#1468). `check_drm()` reports `tweedie_eta_nu_cap` when the optimum lies in
   the saturated tail. DRModels.jl's `_logit12` link has no matching guard yet
   (twin gap).
+
+* `confint(method = "bootstrap")` gains an opt-in `bootstrap_interval = "basic"`
+  (reflected interval, `2 * estimate - q*`, on the link scale for log-, logit-
+  and atanh-linked targets), and `?confint.drmTMB` now documents that the
+  default percentile interval inherits the ML bias twice and can under-cover a
+  biased target such as a `sigma` intercept at small n, recommending Wald or
+  profile there. The default is unchanged; BCa is not offered. For a REML fit
+  the basic interval refits by REML, while the percentile interval still
+  refits by ML. The coverage of the basic interval has not been measured.
+  Thanks to Russell Dinnage for the report (#1315).
 
 * `engine = "julia"` now refuses a random-effect grouping variable whose groups
   are all singletons, with the same message as `engine = "tmb"`. Before, the

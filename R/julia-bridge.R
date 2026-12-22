@@ -1659,7 +1659,12 @@ drm_julia_conditional_gaussian_components_spec <- function(formula, family_type,
   }
   dpars <- vapply(entries, `[[`, character(1L), "dpar")
   mu_pos <- which(dpars == "mu")
-  if (length(mu_pos) != 1L || any(!dpars %in% c("mu", "sigma"))) {
+  # A plain `sd(g) ~ x` entry scales the ordinary random effect of group g; it
+  # is admitted here (and checked against a lone `(1 | g)` below) so the exported
+  # conditional modes are used for fitted()/residuals()/predict() (#1757).
+  sd_groups <- lapply(entries, drm_julia_plain_sd_group)
+  is_sd <- !vapply(sd_groups, is.null, logical(1L))
+  if (length(mu_pos) != 1L || any(!(dpars %in% c("mu", "sigma") | is_sd))) {
     return(NULL)
   }
   if (any(vapply(entries, function(entry) {
@@ -1711,7 +1716,30 @@ drm_julia_conditional_gaussian_components_spec <- function(formula, family_type,
       (any(kinds == "correlated") && length(components) != 1L)) {
     return(NULL)
   }
+  # DRM.jl keeps conditional modes for the single `(1 | g)` route only; its
+  # multi-component `sd()` route has none, so asking for them would stop a fit
+  # that otherwise runs.
+  if (any(is_sd) && (length(components) != 1L ||
+      !identical(components[[1L]]$loading_source, "(Intercept)") ||
+      !all(unlist(sd_groups[is_sd]) %in% groups))) {
+    return(NULL)
+  }
   list(dpar = "mu", components = unname(components))
+}
+
+## Group name of a plain `sd(g) ~ x` random-effect scale entry (no `level`,
+## `dpar`, `coef` or `block` selectors), or NULL for any other entry.
+drm_julia_plain_sd_group <- function(entry) {
+  lhs <- entry$lhs
+  if (is.null(lhs) || !is_random_scale_lhs(lhs)) {
+    return(NULL)
+  }
+  parsed <- parse_sd_lhs(lhs)
+  if (!identical(parsed$fun, "sd") || isTRUE(parsed$explicit) ||
+      !is.na(parsed$level)) {
+    return(NULL)
+  }
+  parsed$group
 }
 
 # Validate only the source columns that this adapter will serialize. This runs
@@ -1749,14 +1777,25 @@ drm_julia_conditional_gaussian_ri_spec <- function(formula, family_type) {
   list(group = spec$components[[1L]]$group, dpar = spec$dpar)
 }
 
+# `identical()` is type-strict, so a setting equal to its default but stored as
+# an integer (`3L` for `3`) or as an empty list (`start = list()` for `NULL`)
+# would read as "changed" (drmTMB#1471). Normalise both before comparing.
+drm_julia_same_setting <- function(a, b) {
+  norm <- function(x) {
+    if (is.list(x) && length(x) == 0L) return(NULL)
+    if (is.integer(x)) storage.mode(x) <- "double"
+    x
+  }
+  identical(norm(a), norm(b))
+}
+
 # All-or-nothing control gate, still used by the cross-family and general-
 # covariance structured bridges, whose option payloads have no optimizer
 # passthrough yet. The main univariate / bivariate bridge uses
 # `drm_julia_translate_control()` instead.
 drm_julia_default_control <- function(control) {
   if (inherits(control, "drm_control")) {
-    default <- drm_control()
-    return(identical(control, default))
+    return(length(drm_julia_nondefault_control_fields(control)) == 0L)
   }
   is.null(control) || (is.list(control) && length(control) == 0L)
 }
@@ -1782,11 +1821,17 @@ drm_julia_nondefault_control_fields <- function(control) {
   default <- drm_control()
   changed <- character()
   for (field in setdiff(names(default), "optimizer")) {
-    if (!identical(control[[field]], default[[field]])) {
+    if (!drm_julia_same_setting(control[[field]], default[[field]])) {
       changed <- c(changed, field)
     }
   }
+  # A field `drm_control()` does not have can only come from editing the object.
+  changed <- c(changed, setdiff(names(control), names(default)))
   optimizer <- control$optimizer
+  if (!is.null(optimizer) &&
+      (!is.list(optimizer) || length(names(optimizer)) != length(optimizer))) {
+    changed <- c(changed, "optimizer")
+  }
   if (!is.list(optimizer)) {
     optimizer <- list()
   }
@@ -1795,7 +1840,8 @@ drm_julia_nondefault_control_fields <- function(control) {
     default_optimizer <- list()
   }
   for (name in names(optimizer)) {
-    if (!identical(optimizer[[name]], default_optimizer[[name]])) {
+    if (!name %in% names(default_optimizer) ||
+        !drm_julia_same_setting(optimizer[[name]], default_optimizer[[name]])) {
       changed <- c(changed, paste0("optimizer$", name))
     }
   }
@@ -1892,7 +1938,7 @@ drm_julia_translate_control <- function(control) {
   default <- drm_control()
   unsupported <- character()
   for (field in drm_julia_unsupported_control_fields()) {
-    if (!identical(control[[field]], default[[field]])) {
+    if (!drm_julia_same_setting(control[[field]], default[[field]])) {
       unsupported <- c(unsupported, field)
     }
   }
@@ -8122,8 +8168,10 @@ drm_julia_conditional_gaussian_components_source <- function() {
     "    is_v4 = prior_mode === :v4",
     "    is_v5 = prior_mode === :v5",
     "    prior_requested = versioned || haskey(opts, :priors) || haskey(opts, :prior_expected)",
+    "    # An sd(g) submodel needs base-R coefficient names, as on the ordinary bridge entry.",
+    "    use_labels = prior_requested || any(k -> startswith(String(k), \"sd\"), keys(get(opts, :coef_labels, Dict())))",
     "    bridge_labels = nothing",
-    "    if prior_requested",
+    "    if use_labels",
     "        bundle, dat, bridge_labels = drmTMB_backend._bridge_formula(formula, family, dat; labels = true)",
     "    else",
     "        bundle, dat = drmTMB_backend._bridge_formula(formula, family, dat)",
@@ -8206,7 +8254,7 @@ drm_julia_conditional_gaussian_components_source <- function() {
     "        eta_sigma = Xsigma * fit.theta[last(fit.blocks[sigma_block])]",
     "        sigma_clamp_active = any(abs.(eta_sigma) .>= 30.0)",
     "    end",
-    "    out = is_v5 ? drmTMB_backend._bridge_flatten(fit; family = String(family), labels = bridge_labels, prior_contract_version = :v5) : prior_requested ? drmTMB_backend._bridge_flatten(fit; family = String(family), labels = bridge_labels) : drmTMB_backend._bridge_flatten(fit; family = String(family))",
+    "    out = is_v5 ? drmTMB_backend._bridge_flatten(fit; family = String(family), labels = bridge_labels, prior_contract_version = :v5) : use_labels ? drmTMB_backend._bridge_flatten(fit; family = String(family), labels = bridge_labels) : drmTMB_backend._bridge_flatten(fit; family = String(family))",
     "    is_v2 && drmTMB_backend._bridge_attach_priors_v2!(out, fit, v2_records, bridge_labels)",
     "    is_v3 && drmTMB_backend._bridge_attach_priors_v3!(out, fit, v3_records, bridge_labels)",
     "    is_v4 && drmTMB_backend._bridge_attach_priors_v4!(out, fit, v4_records, bridge_labels)",
