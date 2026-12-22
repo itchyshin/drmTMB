@@ -6,6 +6,9 @@
   evaluate a power within 1e-4 of 1.5 at exactly 1.5, which changes the
   probabilities by about 2e-5 in the reported case. The fit itself is unchanged
   (refs #1994).
+* `terms(fit)` on an `engine = "tmb"` fit still stops, but the error now points
+  to `fit$model$terms$mu` (`fit$model$terms$mu1` for a bivariate fit). It used
+  to say only "no terms component nor attribute" (refs #1948).
 * `drm_provenance()` no longer reports the word `HEAD` as the commit when
   drmTMB was installed from a folder inside a git repository that has no
   commits yet. It now reports `source = "baked-without-git"` and a missing

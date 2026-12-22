@@ -2669,7 +2669,11 @@ drm_standard_error_status <- function(object) {
 #' not include random-effect conditional modes or derived response-scale
 #' quantities.
 #'
-#' @param object A `drmTMB` fit.
+#' `terms()` stops with an error, because a fit has one formula per
+#' distributional parameter. Use `fit$model$terms$mu` for the location formula
+#' (`fit$model$terms$mu1` for a bivariate fit).
+#'
+#' @param object,x A `drmTMB` fit.
 #' @param dpar For `vcov()`, an optional distributional-parameter name, such
 #'   as `"mu"`, `"sigma"`, or `"sd(id)"`. When supplied, only the
 #'   fixed-effect covariance block for that parameter is returned. The names
@@ -3012,6 +3016,22 @@ df.residual.drmTMB <- function(object, ...) {
 #' @export
 deviance.drmTMB <- function(object, ...) {
   -2 * as.numeric(stats::logLik(object))
+}
+
+#' @rdname model-fit-extractors
+#' @export
+terms.drmTMB <- function(x, ...) {
+  # One terms object cannot stand for several formulas, so point to the stored
+  # ones instead (issue #1948).
+  accessor <- if (is.null(x$model$terms$mu1)) {
+    "fit$model$terms$mu"
+  } else {
+    "fit$model$terms$mu1"
+  }
+  cli::cli_abort(c(
+    "{.fn terms} is not available for {.cls drmTMB} fits, which have one formula per distributional parameter.",
+    "i" = "Use {.code {accessor}} for the location formula."
+  ))
 }
 
 #' Predict distributional parameters

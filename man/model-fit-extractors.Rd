@@ -9,6 +9,7 @@
 \alias{nobs.drmTMB}
 \alias{df.residual.drmTMB}
 \alias{deviance.drmTMB}
+\alias{terms.drmTMB}
 \title{Extract standard model-fit quantities}
 \usage{
 \method{vcov}{drmTMB}(object, ..., dpar = NULL, type = "model", robust = FALSE)
@@ -24,9 +25,11 @@
 \method{df.residual}{drmTMB}(object, ...)
 
 \method{deviance}{drmTMB}(object, ...)
+
+\method{terms}{drmTMB}(x, ...)
 }
 \arguments{
-\item{object}{A \code{drmTMB} fit.}
+\item{object, x}{A \code{drmTMB} fit.}
 
 \item{...}{Reserved for future extractor options.}
 
@@ -81,6 +84,10 @@ deviance. \code{vcov()} returns the fixed-effect covariance matrix from
 unavailable while point estimates remain usable. \code{vcov()} intentionally does
 not include random-effect conditional modes or derived response-scale
 quantities.
+
+\code{terms()} stops with an error, because a fit has one formula per
+distributional parameter. Use \code{fit$model$terms$mu} for the location formula
+(\code{fit$model$terms$mu1} for a bivariate fit).
 }
 \section{Experimental MSPL fits}{
 
