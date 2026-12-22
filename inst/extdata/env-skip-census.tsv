@@ -466,6 +466,8 @@ test-julia-binomial-spatial-sd-bridge.R	suggests-package	environment	runs	1
 test-julia-biv-confint.R	suggests-package	environment	runs	7
 test-julia-biv-inference.R	build-premise	build	skips	1
 test-julia-biv-inference.R	engine-drm-jl	environment	skips	1
+test-julia-biv-partial-pairs.R	engine-drm-jl	environment	skips	1
+test-julia-biv-partial-pairs.R	suggests-package	environment	runs	3
 test-julia-biv-q2-reml.R	engine-drm-jl	environment	skips	1
 test-julia-biv-q2-reml.R	suggests-package	environment	runs	3
 test-julia-bootstrap-tree.R	suggests-package	environment	runs	6

@@ -6960,6 +6960,16 @@ Type objective_function<Type>::operator()()
 
     if (model_type == 20) {
       for (int i = 0; i < y1.size(); ++i) {
+        if (!observed_y1(i) || !observed_y2(i)) {
+          if (observed_y1(i)) {
+            nll -= weights(i) * drm_student_log_density(
+              y1(i), mu1(i), log_sigma1(i), eta_nu(i));
+          } else if (observed_y2(i)) {
+            nll -= weights(i) * drm_student_log_density(
+              y2(i), mu2(i), log_sigma2(i), eta_nu(i));
+          }
+          continue;
+        }
         Type z1 = (y1(i) - mu1(i)) / sigma1(i);
         Type z2 = (y2(i) - mu2(i)) / sigma2(i);
         Type one_minus_rho2 =
@@ -7015,8 +7025,11 @@ Type objective_function<Type>::operator()()
         sigma1, sigma2, rho12, weights, observed_y1, observed_y2);
       if (model_type == 19) {
         for (int i = 0; i < y1.size(); ++i) {
-          if (observed_y1(i) == 1 && observed_y2(i) == 1) {
-            nll += weights(i) * (y1(i) + y2(i));
+          if (observed_y1(i)) {
+            nll += weights(i) * y1(i);
+          }
+          if (observed_y2(i)) {
+            nll += weights(i) * y2(i);
           }
         }
       }

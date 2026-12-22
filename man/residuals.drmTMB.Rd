@@ -16,7 +16,9 @@ forwarded to \code{\link[=drm_quantile_residuals]{drm_quantile_residuals()}} (\c
 }
 \value{
 A numeric vector for univariate models, or a two-column matrix for
-bivariate Gaussian models. For \code{type = "quantile"} with \code{nsim > 1}, an
+bivariate Gaussian models and native bivariate Lognormal or Student-t
+response residuals. Missing response cells remain \code{NA}.
+For \code{type = "quantile"} with \code{nsim > 1}, an
 \code{n}-by-\code{nsim} matrix (see \code{\link[=drm_quantile_residuals]{drm_quantile_residuals()}}).
 }
 \description{
@@ -25,14 +27,14 @@ bivariate Gaussian models. For \code{type = "quantile"} with \code{nsim > 1}, an
 }
 \details{
 For univariate Gaussian models, response residuals are \code{y - mu}. Pearson
-residuals divide by the fitted observation standard deviation. Student-t
+residuals divide by the fitted observation standard deviation. Univariate Student-t
 Pearson residuals use the fitted Student-t scale; this is not the marginal
 residual standard deviation when \code{nu > 2}. Skew-normal Pearson residuals use
 the public response-standard-deviation parameter. If a dense known sampling
 covariance was used, Pearson residuals are whitened by the fitted total
 observation covariance.
 
-For lognormal models, response residuals are \code{y - fitted_mean}. Pearson
+For univariate lognormal models, response residuals are \code{y - fitted_mean}. Pearson
 residuals are computed on the log-response scale as \code{(log(y) - mu) / sigma}.
 For Gamma models, response residuals are \code{y - mu} and Pearson residuals
 divide by the fitted Gamma standard deviation \code{mu * sigma}, where \code{sigma} is
@@ -71,11 +73,15 @@ two-column matrix. Pearson residuals are standardized and whitened using the
 fitted residual \code{sigma1}, \code{sigma2}, and \code{rho12}, or using the full row-paired
 observation covariance when a dense bivariate known \code{V} was supplied.
 
+Native bivariate Lognormal and Student-t fits support response residuals.
+Lognormal residuals subtract the fitted arithmetic mean in response units.
+Student-t residuals subtract the fitted location. Pearson and quantile
+residuals are unavailable for these two families.
+
 \code{type = "quantile"} returns Dunn-Smyth randomized quantile residuals from
 \code{\link[=drm_quantile_residuals]{drm_quantile_residuals()}}: \verb{qnorm(F(y; theta_hat))} at the fitted,
-fixed-effect distributional parameters. All 18 currently fitted
-\code{model_type} values have \code{status = "reference"} in \code{\link[=drm_family_dpq]{drm_family_dpq()}}, so
-\code{type = "quantile"} is available for every family, including bivariate
+fixed-effect distributional parameters.
+Quantile residuals are available for bivariate
 \code{biv_gaussian} (where \code{response} -- \code{1} or \code{2} -- is REQUIRED and selects
 which response's MARGINAL residuals to compute; omitting it errors
 clearly, as does supplying it for a univariate fit; see

@@ -286,6 +286,18 @@ known. Their residuals are `NA` because no response was observed.
 
 ## Partial bivariate response pairs
 
+For unweighted fixed-effect bivariate Lognormal and Student-t fits,
+use `missing = miss_control(response = "include")` with the original
+data in both R and Julia. A complete pair contributes the joint
+density. When one response is missing, the measured response
+contributes its marginal density. Use complete predictors and at
+least one complete pair to estimate the residual correlation.
+With the native R engine, `residuals(fit, type = "response")` returns
+a two-column matrix of observed minus fitted responses. Missing cells
+remain `NA`. For Lognormal fits, the subtraction uses the original
+response units. The [R and Julia guide](julia-engine.html) also shows
+a complete-pair filter.
+
 For bivariate Gaussian models, one response can be observed while the other is
 missing. A complete pair contributes the bivariate Gaussian density with
 `rho12`. A row with only `y1` observed contributes the marginal Gaussian density

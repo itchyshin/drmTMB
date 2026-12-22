@@ -3997,14 +3997,14 @@ rtweedie_compound <- function(n, mu, phi, power) {
 #' `drmTMB` fit.
 #'
 #' For univariate Gaussian models, response residuals are `y - mu`. Pearson
-#' residuals divide by the fitted observation standard deviation. Student-t
+#' residuals divide by the fitted observation standard deviation. Univariate Student-t
 #' Pearson residuals use the fitted Student-t scale; this is not the marginal
 #' residual standard deviation when `nu > 2`. Skew-normal Pearson residuals use
 #' the public response-standard-deviation parameter. If a dense known sampling
 #' covariance was used, Pearson residuals are whitened by the fitted total
 #' observation covariance.
 #'
-#' For lognormal models, response residuals are `y - fitted_mean`. Pearson
+#' For univariate lognormal models, response residuals are `y - fitted_mean`. Pearson
 #' residuals are computed on the log-response scale as `(log(y) - mu) / sigma`.
 #' For Gamma models, response residuals are `y - mu` and Pearson residuals
 #' divide by the fitted Gamma standard deviation `mu * sigma`, where `sigma` is
@@ -4043,11 +4043,15 @@ rtweedie_compound <- function(n, mu, phi, power) {
 #' fitted residual `sigma1`, `sigma2`, and `rho12`, or using the full row-paired
 #' observation covariance when a dense bivariate known `V` was supplied.
 #'
+#' Native bivariate Lognormal and Student-t fits support response residuals.
+#' Lognormal residuals subtract the fitted arithmetic mean in response units.
+#' Student-t residuals subtract the fitted location. Pearson and quantile
+#' residuals are unavailable for these two families.
+#'
 #' `type = "quantile"` returns Dunn-Smyth randomized quantile residuals from
 #' [drm_quantile_residuals()]: `qnorm(F(y; theta_hat))` at the fitted,
-#' fixed-effect distributional parameters. All 18 currently fitted
-#' `model_type` values have `status = "reference"` in [drm_family_dpq()], so
-#' `type = "quantile"` is available for every family, including bivariate
+#' fixed-effect distributional parameters.
+#' Quantile residuals are available for bivariate
 #' `biv_gaussian` (where `response` -- `1` or `2` -- is REQUIRED and selects
 #' which response's MARGINAL residuals to compute; omitting it errors
 #' clearly, as does supplying it for a univariate fit; see
@@ -4104,7 +4108,9 @@ rtweedie_compound <- function(n, mu, phi, power) {
 #'   forwarded to [drm_quantile_residuals()] (`seed`, `nsim`, `response`).
 #'
 #' @return A numeric vector for univariate models, or a two-column matrix for
-#'   bivariate Gaussian models. For `type = "quantile"` with `nsim > 1`, an
+#'   bivariate Gaussian models and native bivariate Lognormal or Student-t
+#'   response residuals. Missing response cells remain `NA`.
+#'   For `type = "quantile"` with `nsim > 1`, an
 #'   `n`-by-`nsim` matrix (see [drm_quantile_residuals()]).
 #'
 #' @examples
@@ -4133,8 +4139,17 @@ residuals.drmTMB <- function(
   if (
     object$model$model_type %in% c("biv_lognormal", "biv_student")
   ) {
+    if (type == "response" && !identical(object$engine, "julia")) {
+      observed <- drm_mask_biv_missing_response_values(
+        object, cbind(y1 = object$model$y1, y2 = object$model$y2)
+      )
+      if (identical(object$model$model_type, "biv_lognormal")) {
+        observed <- exp(observed)
+      }
+      return(observed - stats::fitted(object))
+    }
     cli::cli_abort(
-      "{.fn residuals} is not implemented for model type {.val {object$model$model_type}}; residual and adequacy claims are deferred."
+      "{.val {type}} residuals are not implemented for model type {.val {object$model$model_type}} on this engine."
     )
   }
   if (identical(type, "quantile")) {
