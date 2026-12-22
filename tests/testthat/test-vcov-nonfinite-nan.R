@@ -19,6 +19,10 @@ test_that("vcov() aborts when pdHess is TRUE and the coefficient covariance is N
   )
   coef_tab <- summary(fit)$coefficients
   expect_true(all(is.na(coef_tab[, "std_error"])))
+  expect_identical(
+    unique(coef_tab$std_error.status),
+    "covariance_nonfinite"
+  )
   expect_match(attr(coef_tab, "std_error.message"), "NaN", fixed = TRUE)
 })
 

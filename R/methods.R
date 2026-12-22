@@ -5300,7 +5300,11 @@ drm_summary_coefficients <- function(object) {
       row.names = labels,
       check.names = FALSE
     )
-    out$std_error.status <- drm_standard_error_status(object)
+    status <- drm_standard_error_status(object)
+    if (inherits(vcov, "drmTMB_vcov_nonfinite") && identical(status, "ok")) {
+      status <- "covariance_nonfinite"
+    }
+    out$std_error.status <- status
     attr(out, "std_error.message") <- vcov_message
     return(out)
   }

@@ -13,7 +13,8 @@
   used to return that matrix with no message. With `dpar`, only the requested
   block is checked. `summary()` still gives `NA` for the standard errors that
   are not finite and keeps the others; the `vcov()` message is stored as the
-  `std_error.message` attribute of its coefficient table (refs #1987).
+  `std_error.message` attribute of its coefficient table. If none is finite,
+  the `std_error.status` column says `"covariance_nonfinite"` (refs #1987).
 * Gaussian phylogenetic models with a formula for the group SDs, with one or
   two responses, now also list the coefficients of that formula
   (`beta_sd_mu`) in the raw TMB report, as the other families did. With
