@@ -3077,7 +3077,10 @@ terms.drmTMB <- function(x, ...) {
 #'   requested `dpar`; required predictor values must be complete, required
 #'   numeric predictors must be finite, and factor predictors must use fitted
 #'   levels. Transformed predictor terms, such as `log(size)`, must also
-#'   evaluate to finite design-matrix values. `newdata` rows always omit fitted
+#'   evaluate to finite design-matrix values. If `newdata` includes the grouping
+#'   column of a random effect on the requested `dpar`, a missing value or a
+#'   level that is not in the fit is an error; leave the column out for a
+#'   population-level prediction. `newdata` rows always omit fitted
 #'   random effects; the first such request in a session emits a one-time
 #'   message when the fit includes random effects that `newdata = NULL` would
 #'   condition on. The check is per fit, not per `dpar`, so the message can also
@@ -6622,76 +6625,65 @@ drm_fixed_effect_basis <- function(
   )
 }
 
-drm_validate_prediction_random_grouping <- function(object, newdata, dpar) {
-  if (!is.data.frame(newdata)) {
-    return(invisible(newdata))
-  }
-  groups <- character()
-  for (re in object$model$random) {
-    if (!is.list(re) || length(re$group_names) == 0L) {
-      next
+# `newdata` rows are predicted at the population level, so a supplied grouping
+# column does not change the prediction. A missing or unfitted value in it is
+# still refused, like an unknown fixed-effect factor level; leaving the column
+# out stays allowed (#1898, #1991). Levels come from the stored random-effect
+# structure, so fits with `keep_data = FALSE` are checked too.
+drm_check_newdata_group_levels <- function(object, newdata, dpar) {
+  random <- object$model$random
+  for (re in random) {
+    for (k in which(re$dpars %in% dpar)) {
+      drm_abort_unknown_group_levels(
+        newdata, re$group_names[[k]], re$groups[[k]], "random-effect"
+      )
     }
-    idx <- which(re$dpars %in% dpar)
-    if (length(idx) == 0L) {
-      next
-    }
-    groups <- unique(c(groups, re$group_names[idx]))
   }
-  if (length(groups) == 0L) {
-    return(invisible(newdata))
-  }
-  train <- object$data
-  if (!is.data.frame(train)) {
-    cli::cli_abort(
-      "{.fn predict} needs the original {.arg data} to validate random-effect grouping columns."
+  # Labelled blocks with more than two members are kept only in the registry.
+  members <- random$covariance_blocks$members
+  for (k in which(members$dpar %in% dpar)) {
+    drm_abort_unknown_group_levels(
+      newdata, members$group[[k]], members$group_levels[[k]], "random-effect"
     )
   }
-  for (g in groups) {
-    if (!g %in% names(newdata)) {
-      next
-    }
-    vals <- newdata[[g]]
-    if (anyNA(vals)) {
-      cli::cli_abort(c(
-        "New prediction data contains missing value{?s} for random-effect grouping column {.var {g}}.",
-        "i" = "Supply valid levels for {.var {g}}, as for fixed-effect factor predictors."
-      ))
-    }
-    train_vals <- train[[g]]
-    if (is.factor(train_vals)) {
-      if (!is.factor(vals)) {
-        vals <- factor(vals, levels = levels(train_vals))
-        newdata[[g]] <- vals
-      }
-      unknown <- setdiff(unique(as.character(vals)), levels(train_vals))
-      if (length(unknown) > 0L) {
-        cli::cli_abort(c(
-          "New prediction data contains unknown level{?s} for random-effect grouping column {.var {g}}.",
-          "i" = "Unknown level{?s}: {.val {unknown}}.",
-          "i" = "Fitted level{?s}: {.val {levels(train_vals)}}."
-        ))
-      }
-    } else if (is.character(train_vals)) {
-      trained <- unique(as.character(train_vals[!is.na(train_vals)]))
-      vals_chr <- as.character(vals)
-      unknown <- setdiff(unique(vals_chr[!is.na(vals_chr)]), trained)
-      if (length(unknown) > 0L) {
-        cli::cli_abort(c(
-          "New prediction data contains unknown level{?s} for random-effect grouping column {.var {g}}.",
-          "i" = "Unknown level{?s}: {.val {unknown}}.",
-          "i" = "Fitted level{?s}: {.val {trained}}."
-        ))
-      }
-    }
+  invisible(NULL)
+}
+
+drm_abort_unknown_group_levels <- function(newdata, group, fitted, kind) {
+  if (!group %in% names(newdata)) {
+    return(invisible(NULL))
   }
-  invisible(newdata)
+  values <- unique(newdata[[group]])
+  hint <- "Use fitted levels, or leave {.var {group}} out of {.arg newdata} for a population-level prediction."
+  if (anyNA(values)) {
+    cli::cli_abort(
+      c(
+        "New prediction data contains missing values for {kind} grouping column {.var {group}}.",
+        "i" = hint
+      ),
+      class = "drmTMB_newdata_group_level"
+    )
+  }
+  unknown <- setdiff(drm_id_labels(values), drm_id_labels(fitted))
+  if (length(unknown) > 0L) {
+    cli::cli_abort(
+      c(
+        "{cli::qty(unknown)}New prediction data contains unknown level{?s} for {kind} grouping column {.var {group}}.",
+        "x" = "Unknown level{?s}: {.val {unknown}}.",
+        "i" = "Fitted level{?s}: {.val {fitted}}.",
+        "i" = hint
+      ),
+      class = "drmTMB_newdata_group_level"
+    )
+  }
+  invisible(NULL)
 }
 
 drm_prepare_prediction_newdata <- function(object, newdata, dpar) {
   if (!is.data.frame(newdata)) {
     return(newdata)
   }
-  newdata <- drm_validate_prediction_random_grouping(object, newdata, dpar)
+  drm_check_newdata_group_levels(object, newdata, dpar)
   newdata <- drm_prepare_missing_predictor_prediction_newdata(object, newdata, dpar)
   template <- drm_prediction_template_data(object, dpar)
   if (!is.data.frame(template)) {

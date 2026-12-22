@@ -320,6 +320,13 @@
   `weights`, instead of saying only that `...` is reserved. Unit weights are
   still ignored (#1897).
 
+* `predict(newdata = ...)` now stops when the grouping column of a random
+  effect on the requested `dpar` holds a missing value or a level that was not
+  in the fit. It used to return the population-level value silently. Leave the
+  column out of `newdata` to get that value, which has not changed.
+  `predict_parameters()` follows the same rule. `engine = "julia"` fits are
+  unchanged (#1898).
+
 * `engine = "julia"` now matches native `drmTMB()` on an ordinary mean
   `(1 | g)` with its `sd(g)` formula for `poisson()`, `nbinom2()`, `Gamma()`,
   `beta_family()`, `binomial()`, `student()` and `tweedie()` (maximum

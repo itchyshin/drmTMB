@@ -59,3 +59,92 @@ test_that("predict(newdata) rejects bad grouping for sigma random intercepts", {
     "random-effect grouping column"
   )
 })
+
+test_that("the unknown-group error names the value and needs no stored data", {
+  set.seed(11261301)
+  d <- data.frame(
+    y = stats::rnorm(40),
+    x = stats::rnorm(40),
+    g = factor(rep(c("a", "b", "c", "d"), 10))
+  )
+  fit <- drmTMB(
+    bf(y ~ x + (1 | g), sigma ~ 1),
+    data = d,
+    control = drm_control(se = FALSE, keep_data = FALSE)
+  )
+  expect_null(fit$data)
+  with_new_level <- data.frame(x = 0, g = factor("NEW", levels = c("a", "NEW")))
+  for (nd in list(with_new_level, data.frame(x = 0, g = "NEW"))) {
+    err <- expect_error(
+      predict(fit, newdata = nd, dpar = "mu"),
+      class = "drmTMB_newdata_group_level"
+    )
+    expect_match(conditionMessage(err), "Unknown level: \"NEW\"", fixed = TRUE)
+  }
+  expect_error(
+    predict_parameters(fit, newdata = with_new_level, dpar = "mu"),
+    class = "drmTMB_newdata_group_level"
+  )
+
+  population <- predict(fit, newdata = data.frame(x = 0), dpar = "mu")
+  expect_equal(
+    predict(fit, newdata = data.frame(x = 0, g = "a"), dpar = "mu"),
+    population
+  )
+  # `sigma` has no random effect, so its predictions do not read `g`.
+  expect_no_error(predict(fit, newdata = with_new_level, dpar = "sigma"))
+})
+
+test_that("numeric group ids are checked", {
+  set.seed(11261302)
+  d <- data.frame(
+    y = stats::rnorm(40),
+    x = stats::rnorm(40),
+    g = rep(c(1, 2, 3, 100000), 10)
+  )
+  fit <- drmTMB(
+    bf(y ~ x + (1 | g), sigma ~ 1),
+    data = d,
+    control = drm_control(se = FALSE)
+  )
+  expect_no_error(predict(fit, newdata = data.frame(x = 0, g = 100000L)))
+  expect_error(
+    predict(fit, newdata = data.frame(x = 0, g = 5)),
+    class = "drmTMB_newdata_group_level"
+  )
+})
+
+test_that("labelled bivariate covariance blocks are checked", {
+  set.seed(11261303)
+  n_id <- 30L
+  id <- rep(seq_len(n_id), each = 8L)
+  u <- matrix(stats::rnorm(4L * n_id, sd = 0.4), n_id)
+  x <- stats::rnorm(length(id))
+  d <- data.frame(
+    x = x,
+    id = factor(paste0("i", id)),
+    y1 = 0.2 + 0.3 * x + u[id, 1L] + stats::rnorm(length(id), sd = exp(-0.5 + u[id, 3L])),
+    y2 = -0.1 + 0.2 * x + u[id, 2L] + stats::rnorm(length(id), sd = exp(-0.5 + u[id, 4L]))
+  )
+  fit <- suppressWarnings(drmTMB(
+    bf(
+      mu1 = y1 ~ x + (1 | p | id),
+      mu2 = y2 ~ x + (1 | p | id),
+      sigma1 = ~ 1 + (1 | p | id),
+      sigma2 = ~ 1 + (1 | p | id),
+      rho12 = ~ 1
+    ),
+    family = biv_gaussian(),
+    data = d,
+    control = drm_control(se = FALSE)
+  ))
+  for (dpar in c("mu1", "mu2", "sigma1", "sigma2")) {
+    expect_error(
+      predict(fit, newdata = data.frame(x = 0, id = "NEW"), dpar = dpar),
+      class = "drmTMB_newdata_group_level"
+    )
+  }
+  expect_no_error(
+    predict(fit, newdata = data.frame(x = 0, id = "NEW"), dpar = "rho12")
+  )
+})

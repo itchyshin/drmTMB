@@ -22,7 +22,10 @@ are used. When supplied, \code{newdata} must include the predictors used by the
 requested \code{dpar}; required predictor values must be complete, required
 numeric predictors must be finite, and factor predictors must use fitted
 levels. Transformed predictor terms, such as \code{log(size)}, must also
-evaluate to finite design-matrix values. \code{newdata} rows always omit fitted
+evaluate to finite design-matrix values. If \code{newdata} includes the grouping
+column of a random effect on the requested \code{dpar}, a missing value or a
+level that is not in the fit is an error; leave the column out for a
+population-level prediction. \code{newdata} rows always omit fitted
 random effects; the first such request in a session emits a one-time
 message when the fit includes random effects that \code{newdata = NULL} would
 condition on. The check is per fit, not per \code{dpar}, so the message can also
