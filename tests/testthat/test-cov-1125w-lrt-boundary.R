@@ -47,19 +47,28 @@ test_that("print.drm_lrt_boundary() notes negative statistics", {
 test_that("drm_lrt_boundary_map_guard() refuses penalized fits", {
   full <- mock_drm_fit(estimator = "MAP")
   reduced <- mock_drm_fit()
-  expect_error(
-    drmTMB:::drm_lrt_boundary_map_guard(full, reduced),
-    "cannot compare penalized"
+  expect_warning(
+    expect_error(
+      drmTMB:::drm_lrt_boundary_map_guard(full, reduced),
+      "cannot compare penalized"
+    ),
+    class = "drmTMB_lrtest_map_warning"
   )
   penalized <- mock_drm_fit(penalty = list(kind = "pc"))
-  expect_error(
-    drmTMB:::drm_lrt_boundary_map_guard(reduced, penalized),
-    "cannot compare penalized"
+  expect_warning(
+    expect_error(
+      drmTMB:::drm_lrt_boundary_map_guard(reduced, penalized),
+      "cannot compare penalized"
+    ),
+    class = "drmTMB_lrtest_map_warning"
   )
 })
 
 test_that("drm_lrt_boundary_estimator() defaults missing estimator to ML", {
-  expect_identical(drmTMB:::drm_lrt_boundary_estimator(mock_drm_fit()), "ML")
+  expect_identical(
+    drmTMB:::drm_lrt_boundary_estimator(mock_drm_fit(estimator = NULL)),
+    "ML"
+  )
   expect_identical(
     drmTMB:::drm_lrt_boundary_estimator(mock_drm_fit(estimator = "REML")),
     "REML"
