@@ -15,6 +15,12 @@
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
 
+* Binomial fits now leave rows with `weights = 0` out of the likelihood and the
+  starting values, as `glm()` does. Before, such a row could push the fit far
+  from the `glm()` solution or make the likelihood non-finite. Starting values
+  for other non-unit weights are now weighted too, so those estimates can move
+  within optimiser tolerance. Unit-weight fits are unchanged (#1904).
+
 * `convergence_status()` now follows the adopted converged rule. It returns
   `"converged"`, `"not_converged"`, `"boundary"` or `"degenerate"`, checked in
   that order, and every non-converged status is a warning in `check_drm()`.
