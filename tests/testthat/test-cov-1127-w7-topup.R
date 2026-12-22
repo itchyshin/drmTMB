@@ -165,10 +165,10 @@ test_that("drm_dpar_component() maps public parameter names to components", {
 
 test_that("predict_parameters ordering and newdata expansion honour reserved columns", {
   messy <- data.frame(
-    row = 1:2,
-    dpar = c("mu", "sigma"),
-    estimate = c(0.1, 0.2),
     extra = 3:4,
+    estimate = c(0.1, 0.2),
+    dpar = c("mu", "sigma"),
+    row = 1:2,
     stringsAsFactors = FALSE
   )
   ordered <- predict_parameters_order_columns(messy)
