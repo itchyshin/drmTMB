@@ -315,7 +315,7 @@ test_that("exported modes are in first-seen group order and match the row contri
   }
 })
 
-# Binomial animal q2 (correlated intercept and slope, each with an SD formula).
+# Binomial animal q2 (independent intercept and slope, each with an SD formula).
 # Native TMB reaches a different optimum on this fixture (log-likelihood
 # differs), so the comparator is an independent base-R dense Newton solve of the
 # inner problem at the JULIA estimates, with a hand-built Kronecker prior; it
@@ -360,8 +360,9 @@ test_that("Julia Binomial animal q2 fitted() equals the dense conditional-mode o
   cf <- julia$coefficients
   s0g <- exp(cf[[2L]][1L] + cf[[2L]][2L] * tapply(d$z0, gi, function(v) v[1L]))
   s1g <- exp(cf[[3L]][1L] + cf[[3L]][2L] * tapply(d$z1, gi, function(v) v[1L]))
-  rho_hat <- as.numeric(julia$bridge$dpars$correlation[1L])
-  Qj <- kronecker(Qa, solve(matrix(c(1, rho_hat, rho_hat, 1), 2L)))
+  # The unlabelled form has no intercept-slope correlation.
+  expect_null(julia$bridge$dpars$correlation)
+  Qj <- kronecker(Qa, diag(2L))
   eta0 <- cf[[1L]][1L] + cf[[1L]][2L] * d$x
   b <- rep(0, 2L * G)
   for (iter in 1:200) {

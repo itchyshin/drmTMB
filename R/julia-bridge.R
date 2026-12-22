@@ -5157,10 +5157,13 @@ drm_julia_ordinary_binomial_recov_label <- function(formula, family_type) {
   structured_terms <- mu_entries[[1L]]$structured
   if (length(random_terms) == 0L && length(structured_terms) == 1L) {
     term <- structured_terms[[1L]]
-    # The Binomial animal q2 fitter also estimates the correlation between
-    # its intercept and slope. DRM.jl reports this as `recov_<group>` with
-    # the same label convention as an ordinary correlated (1 + x | g) block.
+    # The labelled Binomial animal q2 form `animal(1 + x | p | id)` estimates
+    # the correlation between its intercept and slope. DRM.jl reports this as
+    # `recov_<group>` with the same label convention as an ordinary correlated
+    # (1 + x | g) block. The unlabelled form has independent fields and no
+    # `recov` block, so it gets no label (DRModels.jl#1401).
     if (identical(term$type, "animal") &&
+        !is.null(term$covariance_label) &&
         length(term$coef_names) == 2L &&
         identical(term$coef_names[[1L]], "(Intercept)") &&
         length(term$variables) == 1L &&

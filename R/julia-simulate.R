@@ -8,7 +8,9 @@
 #' and an animal intercept-plus-numeric-slope model with separate
 #' coefficient-specific SD formulas. Binomial animal intercept-plus-slope
 #' blocks with separate coefficient-specific SD formulas use the fitted animal
-#' covariance and coefficient correlation for marginal simulation. For both
+#' covariance for marginal simulation, with independent intercept and slope
+#' effects for `animal(1 + x | id)` and the fitted coefficient correlation for
+#' the labelled `animal(1 + x | p | id)`. For both
 #' Gamma routes, simulation uses
 #' the supplied relationship matrix `A` at its raw scale, as the Julia fitter
 #' and native TMB do, including when `A` has a non-unit diagonal. The
@@ -989,13 +991,18 @@ drm_julia_binomial_animal_q2_sd_component <- function(object, term) {
   correlation_name <- paste0(
     "cor((Intercept),", term$variables[[1L]], " | ", group, ")"
   )
-  if (!is.numeric(correlations) || is.null(names(correlations)) ||
-      !correlation_name %in% names(correlations)) {
-    cli::cli_abort(
-      "The Julia Binomial animal q2 fit does not expose its coefficient correlation for marginal simulation."
-    )
+  if (is.null(term$covariance_label) && length(correlations) == 0L) {
+    # Unlabelled `animal(1 + x | id)`: independent fields, no correlation.
+    rho <- 0
+  } else {
+    if (!is.numeric(correlations) || is.null(names(correlations)) ||
+        !correlation_name %in% names(correlations)) {
+      cli::cli_abort(
+        "The Julia Binomial animal q2 fit does not expose its coefficient correlation for marginal simulation."
+      )
+    }
+    rho <- unname(correlations[[correlation_name]])
   }
-  rho <- unname(correlations[[correlation_name]])
   correlation <- matrix(c(1, rho, rho, 1), nrow = 2L,
                         dimnames = list(coefficients, coefficients))
   payload <- object$bridge_payload

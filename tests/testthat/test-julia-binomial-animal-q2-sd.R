@@ -73,9 +73,24 @@ test_that("Julia admits the exact Binomial animal q2 SD target pair", {
   labels <- drm_julia_bridge_payload_coef_labels(
     formula, fx$data, env, family_type = "binomial"
   )
-  expect_identical(labels[["recov"]], "id:atanh_rho")
+  # Unlabelled: independent fields, so no `recov` label (DRModels.jl#1401).
+  # The labelled form estimates the correlation and keeps its label.
+  expect_false("recov" %in% names(labels))
+  labelled <- bf(
+    y ~ x + animal(1 + x | p | id, A = A),
+    sd(id, level = "animal", dpar = "mu", coef = "(Intercept)") ~ z0,
+    sd(id, level = "animal", dpar = "mu", coef = "x") ~ z1
+  )
+  labelled_labels <- drm_julia_bridge_payload_coef_labels(
+    labelled, fx$data, env, family_type = "binomial"
+  )
+  expect_identical(labelled_labels[["recov"]], "id:atanh_rho")
+  expect_identical(
+    labelled_labels[setdiff(names(labelled_labels), "recov")],
+    labels
+  )
   structured_parameters <- drm_julia_structured_parameters(
-    stats::setNames(0.2, "recov_id:atanh_rho"), formula
+    stats::setNames(0.2, "recov_id:atanh_rho"), labelled
   )
   expect_named(
     structured_parameters$corpars$mu,
@@ -121,6 +136,67 @@ test_that("Julia admits the exact Binomial animal q2 SD target pair", {
       paste0("binomial_", link)
     )
   }
+})
+
+test_that("simulate() draws independent fields for the unlabelled animal q2 form", {
+  fx <- binomial_animal_q2_bridge_fixture(groups = 8L, repeats = 6L)
+  A <- fx$A
+  groups <- unique(as.character(fx$data$id))
+  # A saved Julia fit without the engine: coefficients keyed as the bridge does.
+  mock_fit <- function(formula, corpars) {
+    targets <- lapply(formula$entries[-1L], function(entry) {
+      parse_sd_lhs(entry$lhs)
+    })
+    blocks <- vapply(targets, function(target) {
+      drm_julia_sd_fit_block(list(formula = formula), target)
+    }, character(1L))
+    coefficients <- c(
+      list(mu = c("(Intercept)" = -0.1, x = 0.25)),
+      stats::setNames(list(fx$alpha0, fx$alpha1), blocks)
+    )
+    structure(list(
+      formula = formula, data = fx$data, family = stats::binomial(),
+      coefficients = coefficients, corpars = corpars,
+      model = list(model_type = "binomial", trials = rep(1, nrow(fx$data))),
+      bridge_payload = list(kwarg = "A", matrix = fx$A[groups, groups])
+    ), class = "drmTMB_julia")
+  }
+  expected_draw <- function(rho) {
+    withr::with_seed(5L, {
+      index <- match(as.character(fx$data$id), groups)
+      first <- match(groups, as.character(fx$data$id))
+      standard <- matrix(stats::rnorm(2L * length(groups)), nrow = 2L)
+      fields <- t(chol(matrix(c(1, rho, rho, 1), 2L))) %*% standard %*%
+        chol(fx$A[groups, groups])
+      tau0 <- exp(fx$alpha0[[1L]] + fx$alpha0[[2L]] * fx$data$z0[first])
+      tau1 <- exp(fx$alpha1[[1L]] + fx$alpha1[[2L]] * fx$data$z1[first])
+      eta <- -0.1 + 0.25 * fx$data$x + (tau0 * fields[1L, ])[index] +
+        fx$data$x * (tau1 * fields[2L, ])[index]
+      stats::rbinom(nrow(fx$data), 1L, stats::plogis(eta))
+    })
+  }
+
+  unlabelled <- mock_fit(binomial_animal_q2_bridge_formula(A), list())
+  expect_identical(simulate(unlabelled, seed = 5L)$sim_1, expected_draw(0))
+  expect_false(any(
+    profile_targets(unlabelled)$target_class == "random-effect-correlation"
+  ))
+
+  # The labelled form still needs, and uses, its fitted correlation.
+  labelled_formula <- bf(
+    y ~ x + animal(1 + x | p | id, A = A),
+    sd(id, level = "animal", dpar = "mu", coef = "(Intercept)") ~ z0,
+    sd(id, level = "animal", dpar = "mu", coef = "x") ~ z1
+  )
+  labelled <- mock_fit(
+    labelled_formula, list(mu = c("cor((Intercept),x | id)" = 0.9))
+  )
+  expect_identical(simulate(labelled, seed = 5L)$sim_1, expected_draw(0.9))
+  expect_false(identical(expected_draw(0), expected_draw(0.9)))
+  expect_error(
+    simulate(mock_fit(labelled_formula, list()), seed = 5L),
+    "does not expose its coefficient correlation"
+  )
 })
 
 test_that("Binomial animal q2 SD targets cross the Julia bridge", {
@@ -188,19 +264,16 @@ test_that("Binomial animal q2 SD targets cross the Julia bridge", {
     expect_equal(predict(reloaded, dpar = dpar), predict(julia, dpar = dpar))
   }
 
+  # The unlabelled form has independent intercept and slope fields.
+  expect_null(julia$corpars$mu)
   draws <- simulate(julia, nsim = 1L, seed = 20261029L)
   expect_equal(nrow(draws), nrow(fx$data))
   expect_true(all(draws[[1L]] %in% c(0L, 1L)))
   expected_draw <- withr::with_seed(20261029L, {
     groups <- unique(as.character(fx$data$id))
     group_index <- match(as.character(fx$data$id), groups)
-    coefficient_correlation <- unname(julia$corpars$mu[[
-      "cor((Intercept),x | id)"
-    ]])
-    R <- matrix(c(1, coefficient_correlation,
-                  coefficient_correlation, 1), nrow = 2L)
     standard <- matrix(stats::rnorm(2L * length(groups)), nrow = 2L)
-    random_effects <- t(chol(R)) %*% standard %*% chol(fx$A)
+    random_effects <- standard %*% chol(fx$A)
     sd_intercept <- as.numeric(predict(
       julia, dpar = dpars[[1L]]
     ))
