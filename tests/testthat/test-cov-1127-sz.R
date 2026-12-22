@@ -204,30 +204,28 @@ test_that("sha256_file_portable surfaces missing-backend errors", {
   path <- tempfile("drm-sha256-missing-backend-")
   writeLines("cov-1127", path)
   on.exit(unlink(path), add = TRUE)
-  ns <- asNamespace("drmTMB")
+  real <- base::requireNamespace
   local_mocked_bindings(
-    requireNamespace = function(pkg, quietly = TRUE, ...) {
-      if (identical(pkg, "openssl")) {
+    requireNamespace = function(package, ..., quietly = FALSE) {
+      if (identical(package, "openssl")) {
         return(FALSE)
       }
-      base::requireNamespace(pkg, quietly = quietly, ...)
+      real(package, ..., quietly = quietly)
     },
-    .package = "base",
-    .env = ns
+    .package = "base"
   )
   expect_error(
     drmTMB:::sha256_file_portable(path, backend = "openssl"),
     "openssl package is not installed"
   )
   local_mocked_bindings(
-    requireNamespace = function(pkg, quietly = TRUE, ...) {
-      if (identical(pkg, "digest")) {
+    requireNamespace = function(package, ..., quietly = FALSE) {
+      if (identical(package, "digest")) {
         return(FALSE)
       }
-      base::requireNamespace(pkg, quietly = quietly, ...)
+      real(package, ..., quietly = quietly)
     },
-    .package = "base",
-    .env = ns
+    .package = "base"
   )
   expect_error(
     drmTMB:::sha256_file_portable(path, backend = "digest"),
