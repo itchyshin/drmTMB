@@ -9,6 +9,9 @@
   observation weights, instead of returning a p-value. Weights are compared
   row by row, so the same weighted rows fitted in a different order are also
   refused. Omitted and all-one weights count as equal (#1888).
+* `heritability()`, `icc()` and `repeatability()` now stop when `level` is not a
+  single number between 0 and 1, instead of returning `NaN` or inverted
+  intervals (refs #1480).
 * `formula()` and `as.formula()` on a `bf()` object now return its location
   formula (`mu`, or `mu1` for a bivariate model) as an ordinary formula, so it
   can be passed to `model.frame()`; they used to stop with "invalid formula".
