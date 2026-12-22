@@ -1,5 +1,8 @@
 # drmTMB 0.9.0
 
+* The help page of `predict()` now says that, for a random-effect SD such as
+  `dpar = "sd(id)"`, each `newdata` row is its own group-level scenario, so rows
+  of one group may have different predictor values (refs #1922).
 * `predict()` without `dpar` on a native `biv_gaussian()`, `biv_student()` or
   `biv_lognormal()` fit now says once per session that it returns `mu1` only.
   Use `fitted()` for both responses or `dpar = "mu2"` for the other one. The

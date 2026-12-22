@@ -3080,7 +3080,10 @@ deviance.drmTMB <- function(object, ...) {
 #' group, named by group level. With `newdata`, each row is one group-level row
 #' (not an observation row): the result has one value per row, named by
 #' `rownames(newdata)`, and a structured SD for such a row is a population
-#' multiplier with no kernel node and no `sqrt(C_gg)` factor.
+#' multiplier with no kernel node and no `sqrt(C_gg)` factor. For native
+#' (`engine = "tmb"`) fits, each `newdata` row is its own group-level scenario,
+#' so rows of one group may have different predictor values and each row gets
+#' the SD for its own values.
 #' @seealso [fitted.drmTMB()], [rho12()], [stats::sigma()], [fitted_distribution()],
 #'   [exceedance()]
 #'

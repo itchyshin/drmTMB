@@ -149,7 +149,10 @@ is its exponential. With \code{newdata = NULL} the result has one value per fitt
 group, named by group level. With \code{newdata}, each row is one group-level row
 (not an observation row): the result has one value per row, named by
 \code{rownames(newdata)}, and a structured SD for such a row is a population
-multiplier with no kernel node and no \code{sqrt(C_gg)} factor.
+multiplier with no kernel node and no \code{sqrt(C_gg)} factor. For native
+(\code{engine = "tmb"}) fits, each \code{newdata} row is its own group-level scenario,
+so rows of one group may have different predictor values and each row gets
+the SD for its own values.
 }
 \examples{
 dat <- data.frame(
