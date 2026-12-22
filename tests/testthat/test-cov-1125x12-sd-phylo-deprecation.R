@@ -1,19 +1,21 @@
 test_that("warn_sd_phylo_legacy_deprecated maps each legacy call", {
+  replacements <- c(sd_phylo = "sd", sd_phylo1 = "sd1", sd_phylo2 = "sd2")
+  for (fun in names(replacements)) {
+    expect_warning(
+      drmTMB:::warn_sd_phylo_legacy_deprecated(fun),
+      paste0("`level` argument of `", replacements[[fun]], "()`"),
+      fixed = TRUE
+    )
+  }
   expect_invisible(
     suppressWarnings(drmTMB:::warn_sd_phylo_legacy_deprecated("sd_phylo"))
-  )
-  expect_invisible(
-    suppressWarnings(drmTMB:::warn_sd_phylo_legacy_deprecated("sd_phylo1"))
-  )
-  expect_invisible(
-    suppressWarnings(drmTMB:::warn_sd_phylo_legacy_deprecated("sd_phylo2"))
   )
 })
 
 test_that("lifecycle warning is emitted for an unknown legacy name", {
   expect_warning(
-    drmTMB:::warn_sd_phylo_legacy_deprecated("sd_phylo2"),
-    "deprecated"
+    drmTMB:::warn_sd_phylo_legacy_deprecated("sd_phylo9"),
+    "sd_phylo9\\(\\).*deprecated"
   )
 })
 

@@ -68,10 +68,10 @@ test_that("tiny Gaussian fit exposes dropped-row diagnostics", {
   set.seed(112512)
   dat <- data.frame(
     y = rnorm(12),
-    g = factor(rep(c("keep", "drop"), each = 6))
+    g = factor(rep(c("a", "b", "lost"), each = 4))
   )
-  dat <- dat[dat$g == "keep" | seq_len(nrow(dat)) <= 9, ]
-  dat$g <- droplevels(dat$g)
+  # The fit itself must drop these rows, including every row of one group.
+  dat$y[dat$g == "lost"] <- NA
   fit <- drmTMB(
     drm_formula(y ~ 1 + (1 | g)),
     data = dat,
@@ -80,10 +80,8 @@ test_that("tiny Gaussian fit exposes dropped-row diagnostics", {
   )
   chk <- check_drm(fit)
   expect_s3_class(chk, "data.frame")
-  expect_true("dropped_rows" %in% chk$check)
-  design <- chk[chk$check == "fixed_effect_design_size", ]
-  if (nrow(design) > 0L) {
-    expect_match(design$status, "ok|note")
-  }
-  expect_true(is.logical(attr(chk, "ok")))
+  dropped <- chk[chk$check == "dropped_rows", ]
+  expect_equal(dropped$status, "note")
+  expect_equal(dropped$value, "nobs=8; dropped=4; groups_lost=1")
+  expect_match(dropped$message, "g lost 1 level (for example lost)", fixed = TRUE)
 })
