@@ -25,10 +25,8 @@ if (!exists("%||%", mode = "function")) {
 # One entry per generic/class pair that NAMESPACE registers an S3 method for
 # (see the `S3method(<generic>, <class>)` lines there). `fixef` has three
 # implementations -- native `drmTMB` fits and the two Julia-bridge result
-# classes -- so all three need registering on nlme's table, not just the
-# native one, or `fixef()` on a Julia-bridge fit errors with "no applicable
-# method" whenever nlme is attached after drmTMB (nlme's exported `fixef`
-# then masks drmTMB's re-export in the search path).
+# classes -- so all three are listed. NAMESPACE already registers them on nlme
+# through `S3method(nlme::fixef, <class>)`; this hook repeats it as a safeguard.
 .drmtmb_foreign_s3_methods <- list(
   fixef = c("drmTMB", "drmTMB_julia", "drmTMB_julia_xfam"),
   ranef = "drmTMB"
