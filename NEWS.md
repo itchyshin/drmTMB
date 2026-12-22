@@ -336,6 +336,11 @@
   `predict_parameters()` follows the same rule. `engine = "julia"` fits are
   unchanged (#1898).
 
+* `coef()`, `fixef()` and `vcov()` now need the exact `dpar` name, as
+  `predict()` already did. A shortened name such as `dpar = "s"` used to return
+  the `sigma` values silently; it is now an error of class
+  `drmTMB_unknown_dpar` that suggests the closest name (#1698).
+
 * `engine = "julia"` now matches native `drmTMB()` on an ordinary mean
   `(1 | g)` with its `sd(g)` formula for `poisson()`, `nbinom2()`, `Gamma()`,
   `beta_family()`, `binomial()`, `student()` and `tweedie()` (maximum
