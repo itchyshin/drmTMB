@@ -11428,7 +11428,7 @@ drm_julia_refuse_biv_residual_type <- function(object, type) {
     drm_julia_predict_model_object(object)$model$model_type,
     error = function(cnd) NULL
   )
-  if (!model_type %in% c("biv_lognormal", "biv_student")) {
+  if (!isTRUE(model_type %in% c("biv_lognormal", "biv_student"))) {
     return(invisible(NULL))
   }
   cli::cli_abort(

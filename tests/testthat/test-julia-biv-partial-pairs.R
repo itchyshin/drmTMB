@@ -176,6 +176,18 @@ test_that("the bridge residual refusal names the type that works and leaves othe
   err <- expect_error(stats::residuals(fake_fit("gaussian"), type = "pearson"))
   expect_false(inherits(err, "drmTMB_julia_biv_residual_type"))
   expect_match(conditionMessage(err), "should be")
+  # A bridge object whose model type cannot be recovered, or has length two,
+  # also keeps the old message and never fails with a length-zero condition.
+  no_type <- structure(list(), class = c("drmTMB_julia", "drmTMB"))
+  two_types <- fake_fit(c("biv_lognormal", "biv_student"))
+  for (odd in list(no_type, two_types)) {
+    for (type in c("pearson", "quantile")) {
+      err <- expect_error(stats::residuals(odd, type = type))
+      expect_false(inherits(err, "drmTMB_julia_biv_residual_type"))
+      expect_match(conditionMessage(err), "should be")
+      expect_no_match(conditionMessage(err), "length zero")
+    }
+  }
 })
 
 drm_biv_partial_roundtrip <- function(family) {
