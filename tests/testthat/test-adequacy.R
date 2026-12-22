@@ -4,8 +4,8 @@
 # tests/testthat/test-family-dpq.R for the underlying fitted_distribution()
 # correctness tests this file does not repeat.
 #
-# Fixed-effect adequacy only (Rose's firewall): every assertion here is about
-# whether the diagnostic flags a mis-specified FIXED-EFFECT distributional
+# Conditional-model adequacy only (Rose's firewall): every assertion here is
+# about whether the diagnostic flags a mis-specified CONDITIONAL distributional
 # form; "no detectable departure" is the honest reading of a pass, never
 # "adequate"/"valid"/"correct".
 #

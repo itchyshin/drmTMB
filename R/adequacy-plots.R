@@ -114,7 +114,7 @@ worm_plot <- function(object, seed = NULL, nsim = 1L, response = NULL, ...) {
       y = "Deviation (ordered residual - theoretical quantile)",
       title = "Worm plot of randomized quantile residuals",
       subtitle = paste(
-        "Fixed-effect adequacy: flat = no detectable departure from N(0,1);",
+        "Conditional-model adequacy: flat = no detectable departure from N(0,1);",
         "a bend flags mis-specification. Not a validity or calibration claim."
       )
     )
@@ -210,7 +210,7 @@ qq_plot <- function(object, seed = NULL, nsim = 1L, response = NULL, ...) {
       y = "Randomized quantile residual",
       title = "Normal QQ plot of randomized quantile residuals",
       subtitle = paste(
-        "Fixed-effect adequacy: on the line = no detectable departure from",
+        "Conditional-model adequacy: on the line = no detectable departure from",
         "N(0,1). Not a validity or calibration claim."
       )
     )
