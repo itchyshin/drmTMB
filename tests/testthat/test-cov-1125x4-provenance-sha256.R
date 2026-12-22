@@ -15,13 +15,24 @@ test_that("sha256_file_portable() hashes a tempfile consistently", {
   h1 <- drmTMB:::sha256_file_portable(tf)
   expect_length(h1, 1L)
   expect_match(h1, "^[0-9a-f]{64}$")
-  h2 <- drmTMB:::sha256_file_portable(tf, backend = "sha256sum")
-  expect_identical(h1, h2)
+})
+
+test_that("sha256_file_portable() auto hash matches the sha256sum backend", {
+  skip_if_not(nzchar(Sys.which("sha256sum")), "sha256sum binary is not on PATH")
+  tf <- tempfile()
+  writeLines("drmTMB cov-1125x4", tf)
+  on.exit(unlink(tf), add = TRUE)
+  expect_identical(
+    drmTMB:::sha256_file_portable(tf),
+    drmTMB:::sha256_file_portable(tf, backend = "sha256sum")
+  )
 })
 
 test_that("sha256_file_portable() errors on missing paths", {
+  # normalizePath() names the path argument; the rest of the message comes from
+  # the operating system and differs on Windows.
   expect_error(
     drmTMB:::sha256_file_portable("/nonexistent/path/file.txt"),
-    "No such file"
+    "path\\[1\\]=.*file\\.txt"
   )
 })
