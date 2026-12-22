@@ -22,6 +22,11 @@
   missing response.
   `residuals(type = "response")` now works for native fits of these two families.
   Pearson and quantile residuals remain unavailable.
+* `predict(newdata = )` now says once per session that fitted random effects
+  are left out, when the fit has random effects that `newdata = NULL` would
+  condition on. Predicted values are unchanged. Functions that call
+  `predict(newdata = )` internally, such as `predict_parameters()`, can show
+  the message too (refs #1870).
 
 * A Gamma SD-prior fit that the optimiser reports as successful is now
   judged by the scale-relative stationarity rule

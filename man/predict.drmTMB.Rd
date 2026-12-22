@@ -22,7 +22,11 @@ are used. When supplied, \code{newdata} must include the predictors used by the
 requested \code{dpar}; required predictor values must be complete, required
 numeric predictors must be finite, and factor predictors must use fitted
 levels. Transformed predictor terms, such as \code{log(size)}, must also
-evaluate to finite design-matrix values.}
+evaluate to finite design-matrix values. \code{newdata} rows always omit fitted
+random effects; the first such request in a session emits a one-time
+message when the fit includes random effects that \code{newdata = NULL} would
+condition on. The check is per fit, not per \code{dpar}, so the message can also
+appear for a \code{dpar} that has no random effects.}
 
 \item{dpar}{Distributional parameter to predict. If \code{NULL}, the first
 fitted distributional parameter is used. For \code{type = "quantile"} on a
