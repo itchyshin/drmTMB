@@ -1,5 +1,9 @@
 # drmTMB 0.9.0
 
+* `drm_provenance()` no longer reports the word `HEAD` as the commit when
+  drmTMB was installed from a folder inside a git repository that has no
+  commits yet. It now reports `source = "baked-without-git"` and a missing
+  `git_sha`, with the reason (refs #1912).
 * `update(fit, bf(...))` now refits a `drmTMB` fit with the new formula; it
   used to stop with "need an object with call component". The stored call is
   still evaluated where `update()` is called, as before. `engine = "julia"` fits
