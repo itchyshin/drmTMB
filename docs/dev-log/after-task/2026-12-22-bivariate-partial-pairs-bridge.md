@@ -186,7 +186,11 @@ Gaps found while checking the earlier report, and what was done:
 - The two guides and the Julia guide now say what each route returns. Native R
   gives a two-column matrix with columns `y1` and `y2`. The bridge gives a list of
   two numeric vectors named `mu1` and `mu2`. Native Julia gives a dictionary with
-  the keys `:mu1` and `:mu2`. Unmeasured cells are missing in all three.
+  the keys `:mu1` and `:mu2`. Unmeasured cells are missing in all three. Running
+  the guide on both Julia versions showed that the bridge lists the two vectors in
+  the order `mu1, mu2` on Julia 1.13.5 and `mu2, mu1` on Julia 1.10.14, so the
+  guides and the test go by name. The bridge code was left alone; sorting the two
+  names in `residuals()` and `fitted()` would be a small follow-up.
 
 The Gamma guide note now names DRModels.jl pull request 1844 instead of "a later
 development version". A release number cannot be named because none is assigned.

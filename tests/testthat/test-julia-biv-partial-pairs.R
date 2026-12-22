@@ -270,7 +270,8 @@ for (family in c("biv_lognormal", "biv_student")) {
     # The bridge returns a list of two numeric vectors, native R a matrix.
     expect_true(out$bridge_shape$is_list)
     expect_false(out$bridge_shape$is_matrix)
-    expect_identical(out$bridge_shape$names, c("mu1", "mu2"))
+    # The order of the two vectors depends on the Julia version, so go by name.
+    expect_setequal(out$bridge_shape$names, c("mu1", "mu2"))
     expect_true(all(out$bridge_shape$numeric))
     expect_identical(unname(out$bridge_shape$lengths), c(240L, 240L))
     expect_true(out$native_shape$is_matrix)
