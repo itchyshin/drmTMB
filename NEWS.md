@@ -1,5 +1,10 @@
 # drmTMB 0.9.0
 
+* `drmTMB()` now warns at fit time when the optimizer reports code 0 but
+  `convergence_status()` is `"degenerate"`, naming separation, count-ray, or
+  rank-deficient geometry when the existing screens already detect it
+  (#1996).
+
 * Cross-family Julia fits (`drmTMB_julia_xfam`) now report
   `convergence_status()` `"converged"` and `is_converged()` `TRUE` when the
   optimizer succeeds and the log-likelihood is finite. They were always
