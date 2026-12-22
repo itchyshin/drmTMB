@@ -18,13 +18,19 @@ test_that("beta_binomial phylo()/relmat() refuse and name the deferral (#1282)",
     bf(cbind(success, failure) ~ x + phylo(1 | sp, tree = tree)),
     bf(cbind(success, failure) ~ x + relmat(1 | sp, K = K))
   )) {
-    expect_error(
-      drmTMB(f, family = beta_binomial(), data = dat),
-      "Structured-effect syntax is planned, not implemented"
+    err <- expect_error(drmTMB(f, family = beta_binomial(), data = dat))
+    msg <- gsub("`", "", cli::ansi_strip(conditionMessage(err)), fixed = TRUE)
+    msg <- gsub("[[:space:]]+", " ", msg)
+    expect_match(
+      msg,
+      "Structured-effect syntax is planned, not implemented",
+      fixed = TRUE
     )
-    expect_error(
-      drmTMB(f, family = beta_binomial(), data = dat),
-      "beta-binomial"
+    expect_match(
+      msg,
+      "beta-binomial phylo(\\(\\))? and relmat(\\(\\))? are deferred"
     )
+    expect_match(msg, "not a statistical limit", fixed = TRUE)
+    expect_match(msg, "\\bissue 1282\\b")
   }
 })

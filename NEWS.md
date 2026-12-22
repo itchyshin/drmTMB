@@ -1,5 +1,9 @@
 # drmTMB 0.9.0
 
+* The refusal of `phylo()` or `relmat()` on `beta_binomial()` now says that
+  these two are deferred, that this is not a statistical limit, and that
+  `animal()` intercepts and single slopes are available. Nothing new is fitted
+  (#1282).
 * `engine = "julia"` now treats a supplied `weights = NULL` (the formal
   default) as no weights instead of refusing it, also when a random-effect or
   residual SD has a prior. Fits without an SD prior still refuse any other
