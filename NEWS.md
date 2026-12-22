@@ -22,6 +22,10 @@
   whose only weak entry was that constant column now reads `"ok"` instead of
   `"note"`. Estimates and convergence are unchanged (#1853).
 
+* `check_drm()` now records a note for `skew_normal()` fits whose `nu` submodel
+  carries covariates beyond the intercept, warning that Wald standard errors on
+  those slopes are unreliable near the Gaussian null (`nu = 0`). `?skew_normal`
+  states the same caveat (Dinnage audit A-6, #1336).
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
