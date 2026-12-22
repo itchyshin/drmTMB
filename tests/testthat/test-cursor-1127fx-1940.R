@@ -27,11 +27,12 @@ test_that("Poisson logLik matches density at the fitted mu offset (#1940)", {
 
 test_that("ZI Poisson fitted and predict(type = \"mean\") use the mu offset (#1941)", {
   set.seed(27112702)
-  n <- 50L
+  n <- 200L
   x <- stats::rnorm(n)
   t <- stats::runif(n, min = 0.6, max = 2.2)
   d <- data.frame(
-    y = stats::rpois(n, lambda = t * exp(0.1 + 0.25 * x)),
+    y = stats::rpois(n, lambda = t * exp(0.1 + 0.25 * x)) *
+      stats::rbinom(n, 1, 0.7),
     x = x,
     t = t
   )
@@ -42,6 +43,8 @@ test_that("ZI Poisson fitted and predict(type = \"mean\") use the mu offset (#19
   )
 
   eta_mu <- predict(fit, dpar = "mu", type = "link")
+  eta_fe <- as.vector(fit$model$X$mu %*% coef(fit, "mu"))
+  expect_equal(eta_mu, eta_fe + log(d$t), tolerance = 1e-10)
   pzi <- stats::plogis(predict(fit, dpar = "zi", type = "link"))
   ey_true <- (1 - pzi) * exp(eta_mu)
 
