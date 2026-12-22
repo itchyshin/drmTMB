@@ -283,11 +283,15 @@ drm_quantile_residual_qq_data <- function(object, seed = NULL, nsim = 1L, respon
   if (is.null(dim(z))) {
     z <- matrix(z, ncol = 1L)
   }
+  # Missing responses kept under response = "include" are NA by design, so
+  # they are not reported as dropped misfit points.
+  response <- drm_validate_fitted_distribution_response(object, response)
+  observed <- !is.na(drm_quantile_residual_mask(object, numeric(nrow(z)), response))
   cols <- lapply(seq_len(ncol(z)), function(j) {
     finite <- is.finite(z[, j])
-    dropped <- sum(!finite)
+    dropped <- sum(observed & !finite)
     if (dropped > 0L) {
-      drm_warn_adequacy_nonfinite_quantile(dropped, length(finite), object$model$model_type)
+      drm_warn_adequacy_nonfinite_quantile(dropped, sum(observed), object$model$model_type)
     }
     zz <- sort(z[finite, j])
     m <- length(zz)
