@@ -1,5 +1,10 @@
 # drmTMB 0.9.0
 
+* Two refusals now say what to use instead. `spatial(mesh = )` on a route that
+  does not fit a mesh points to `relmat(K = )` or `spatial(coords = )`, and
+  `hu` on `poisson()` points to `truncated_nbinom2()` with `hu ~ ...`.
+  `?cumulative_logit` now states that at least three ordered categories are
+  needed. Fitted models are unchanged (#968, #1267, #1714).
 * `drmTMB()` now stops with a `drmTMB_formula_marker_dots_error` when
   `meta_V()` or `meta_known_V()` is passed as an argument of `drmTMB()`, outside
   `bf()`. Before, the known sampling variances were silently dropped and the

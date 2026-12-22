@@ -607,8 +607,8 @@ beta_binomial <- function() {
 #'
 #' @section Twin note (minimum category count):
 #' `drmTMB` requires at least three ordered categories (\eqn{K \ge 3}). For
-#' two ordered levels, use [binomial()] (or an equivalent binary logit model).
-#' The Julia twin DRMModels.jl accepts \eqn{K = 2} on integer-coded
+#' two ordered levels, use [stats::binomial()] (or an equivalent binary logit model).
+#' The Julia twin DRModels.jl accepts \eqn{K = 2} on integer-coded
 #' cumulative-logit routes; see issue #1714 for the documented divergence.
 #'
 #' @return A `drm_family` object.

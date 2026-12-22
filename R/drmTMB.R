@@ -10711,7 +10711,7 @@ drm_build_poisson_spec <- function(
     if ("hu" %in% unsupported) {
       msgs <- c(
         msgs,
-        "i" = "Hurdle {.code hu} is not implemented for {.code poisson()} (twin parity: DRM.jl may accept {.code hu}); use {.fn truncated_nbinom2} with {.code hu ~ ...} for hurdle count models."
+        "i" = "Hurdle {.code hu} is not implemented for {.code poisson()} (twin parity: DRModels.jl may accept {.code hu}); use {.fn truncated_nbinom2} with {.code hu ~ ...} for hurdle count models."
       )
     } else {
       msgs <- c(msgs, "i" = drm_unsupported_dpar_hint())
