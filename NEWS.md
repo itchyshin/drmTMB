@@ -93,7 +93,8 @@
   in `bf(yi ~ x + meta_V(V = vi), sigma ~ 1)` (refs #1900).
 * `meta_V()` now reports a `V` whose length or dimensions do not match the
   data rows with an error that names `meta_V()`, the size of `V` and the
-  number of rows (#1919).
+  number of rows (#1919). `?meta_V` states that `V` must match `data` as
+  supplied, before `drmTMB()` drops any row.
 * A univariate Gaussian fit with `meta_V()` now warns once when one or more of
   the known sampling variances it uses are zero, because such a row is fitted
   as having no sampling error. The estimates do not change. Bivariate fits and
