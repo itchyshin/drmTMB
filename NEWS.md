@@ -1,11 +1,11 @@
 # drmTMB 0.9.0
 
-* `engine = "julia"` Gaussian location-scale fits now run the same
-  finite-value check as the native engine before handing off to Julia: `Inf`
-  or `-Inf` in the response or in a `mu` or `sigma` predictor aborts with the
-  same classed drmTMB error and message, instead of a raw backend error
-  (#1708). Other Julia-bridge families and structured or bivariate routes are
-  not covered yet.
+* `engine = "julia"` Gaussian fits, including those with a `relmat()`,
+  `animal()` or `spatial()` term, now run the same finite-value check as the
+  native engine before handing off to Julia: `Inf` or `-Inf` in the response or
+  in a `mu` or `sigma` predictor stops with the same error message, instead of a
+  raw backend error (#1708). Other Julia-bridge families and bivariate models
+  are not covered yet.
 
 * If a transformed predictor in an `sd()` formula, such as `log(z)`, is
   undefined for some modelled rows, the fit now stops with an error of class

@@ -646,7 +646,10 @@ drm_julia_abort_if_nonfinite_gaussian <- function(formula, data, env) {
     rhs <- drm_strip_structured_terms(entry$rhs)
     f <- stats::as.formula(paste("~", deparse1(rhs)), env = env)
     X <- tryCatch(
-      stats::model.matrix(f, stats::model.frame(f, data = data)),
+      stats::model.matrix(
+        f,
+        stats::model.frame(f, data = data, na.action = stats::na.omit)
+      ),
       error = function(e) NULL
     )
     if (!is.null(X)) drm_abort_if_nonfinite_fit_design(X, dpar = dpar)
@@ -12962,6 +12965,9 @@ drmTMB_julia_structured_bridge <- function(
   # bridge. response = "include" still passes the supplied rows through.
   if (identical(missing_control$response, "drop")) {
     data <- drm_julia_drop_structured_missing(data, formula)
+  }
+  if (identical(family_type, "gaussian")) {
+    drm_julia_abort_if_nonfinite_gaussian(formula, data, env)
   }
   if (!drm_julia_default_control(control)) {
     drm_julia_abort_nondefault_control(
