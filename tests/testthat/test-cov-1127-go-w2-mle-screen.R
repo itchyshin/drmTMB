@@ -37,9 +37,15 @@ test_that("drm_sep_nnls() returns residual, convergence, and iteration count", {
   A <- matrix(1, nrow = 1, ncol = 1)
   cvec <- c(1)
   sol <- drmTMB:::drm_sep_nnls(A, cvec, maxiter = 20L)
-  expect_type(sol$r, "double")
-  expect_type(sol$converged, "logical")
-  expect_true(sol$iter >= 0L)
+  expect_true(sol$converged)
+  expect_equal(sol$r, 1)
+  expect_equal(sol$iter, 0L)
+
+  # With the opposite sign the single constraint enters and removes the residual.
+  sol <- drmTMB:::drm_sep_nnls(A, -1, maxiter = 20L)
+  expect_true(sol$converged)
+  expect_equal(sol$r, 0)
+  expect_equal(sol$iter, 1L)
 })
 
 test_that("separation tolerances are fixed positive scalars", {

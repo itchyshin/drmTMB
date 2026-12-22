@@ -64,6 +64,8 @@ test_that("drm_impute_family_type() maps known families and rejects bad links", 
 
 test_that("drm_missing_explicit_predictor_fail() respects explicit predictor flags", {
   g <- drmTMB:::drm_missing_explicit_predictor_fail
+  expect_true(g(miss_control(predictor = "fail")))
+  expect_true(g(miss_control()))
   expect_false(g(list(response = "drop", predictor = "fail")))
   ctl <- miss_control(predictor = "model")
   expect_false(g(ctl))
