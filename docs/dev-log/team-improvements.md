@@ -837,3 +837,9 @@ The first coefficient-prior slice exposed summary/coeftable intervals, profile h
 ## 2026-11-28: verify accepted repairs after combining branches
 
 Before a full integration suite, compare every accepted repair and its tests against the combined candidate. Record the exact source and distinguish production fixes from test-only corrections. The prior-table integration lost previously checked convergence callbacks and inference-test corrections during reconciliation; the mismatch was discovered only after long package runs. Keep the failed runs and replay the affected assignments on source-matched candidates.
+
+## 2026-12-12 - Record generator provenance from the loaded package
+
+- Improvement implemented: when a reference generator both loads a Julia package from `--project` and takes a checkout path, record `git` commit and dirty status from `dirname(dirname(pathof(package)))`, and error if `realpath` of the path argument is a different tree.
+- Trigger: `tools/drmjl-parity/make-reference-jo-mf-accessors.jl` read `git -C ARGS[1]` while `using DRModels` followed the active environment. Those can be different checkouts, and the provenance file would then name the wrong revision. Evidence is in [the jo_mf accessor provenance report](after-task/2026-12-12-parity-jo-mf-accessors-provenance.md).
+- Boundary: `tools/drmjl-parity/make-reference.jl` still reads `git` from its path argument. That file was outside this fix.
