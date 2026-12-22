@@ -242,6 +242,16 @@
 
 * The Julia cross-family bridge no longer tags `gaussian(link = ...)` with a
   non-identity link as an identity Gaussian axis (#1750).
+
+* `predict(newdata = ...)` now refuses a missing or unknown level of a
+  `spatial()` or `phylo()` grouping column when that column is present and
+  the structured term belongs to the requested distributional parameter.
+  The message names the unknown level and the fitted levels. Omit the
+  grouping column to keep the population-level prediction, with the
+  structured contribution set to zero. A fitted level is accepted and
+  returns that same population-level value. `engine = "julia"` is unchanged
+  (#1991).
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).

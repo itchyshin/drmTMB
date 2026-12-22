@@ -3298,6 +3298,11 @@ predict.drmTMB <- function(
       type = type
     ))
   }
+  # Spatial and phylogenetic grouping columns are not fixed-effect factors, so
+  # the factor-level check in drm_prepare_model_matrix_newdata() never sees
+  # them. Refuse a supplied missing or unknown level before returning the
+  # population-level (structured contribution zero) prediction (#1991).
+  drm_validate_structured_grouping_newdata(object, newdata, dpar)
   basis <- drm_fixed_effect_basis(object, newdata = newdata, dpar = dpar)
   eta <- basis$eta
   if (
@@ -6752,6 +6757,106 @@ drm_prepare_model_matrix_newdata <- function(newdata, dpar, terms, template) {
     )
   }
   newdata
+}
+
+# `predict(newdata=)` holds spatial() and phylo() contributions at zero.
+# That population-level contract stays available by omitting the grouping
+# column. A column that is present must name a fitted level, matching the
+# unknown-factor refusal for ordinary predictors (#1991).
+drm_validate_structured_grouping_newdata <- function(object, newdata, dpar) {
+  if (is.null(newdata) || !is.data.frame(newdata)) {
+    return(invisible(NULL))
+  }
+  structured <- object$model$structured
+  if (!is.list(structured)) {
+    return(invisible(NULL))
+  }
+  for (slot in c("phylo_mu", "phylo_mu2")) {
+    drm_validate_one_structured_grouping_newdata(
+      structured[[slot]], newdata, dpar
+    )
+  }
+  invisible(NULL)
+}
+
+drm_validate_one_structured_grouping_newdata <- function(component, newdata, dpar) {
+  if (!is.list(component) || !isTRUE(component$has)) {
+    return(invisible(NULL))
+  }
+  if (identical(component$structure, "mesh")) {
+    return(invisible(NULL))
+  }
+  type <- structured_mu_type(component)
+  if (!type %in% c("spatial", "phylo")) {
+    return(invisible(NULL))
+  }
+  endpoints <- unique(c(
+    phylo_mu_dpars(component),
+    phylo_mu_endpoint_dpars(component)
+  ))
+  if (!dpar %in% endpoints) {
+    return(invisible(NULL))
+  }
+  group <- component$group
+  if (
+    !is.character(group) || length(group) != 1L || is.na(group) ||
+      !nzchar(group) || !group %in% names(newdata)
+  ) {
+    return(invisible(NULL))
+  }
+  fitted <- drm_structured_grouping_levels(component)
+  if (length(fitted) == 0L) {
+    return(invisible(NULL))
+  }
+  drm_abort_unknown_structured_grouping_levels(
+    newdata[[group]], group, fitted, type
+  )
+}
+
+drm_structured_grouping_levels <- function(component) {
+  fitted <- component$group_levels
+  if (length(fitted) == 0L) {
+    fitted <- component$species_levels
+  }
+  if (length(fitted) == 0L) {
+    fitted <- component$node_labels
+  }
+  fitted <- as.character(fitted)
+  unique(fitted[!is.na(fitted) & nzchar(fitted)])
+}
+
+drm_structured_level_display <- function(levels, max_show = 8L) {
+  levels <- as.character(levels)
+  if (length(levels) <= max_show) {
+    return(levels)
+  }
+  c(
+    utils::head(levels, max_show),
+    sprintf("(%d more)", length(levels) - max_show)
+  )
+}
+
+drm_abort_unknown_structured_grouping_levels <- function(values, group, fitted, type) {
+  kind <- if (identical(type, "spatial")) "spatial" else "phylogenetic"
+  shown <- drm_structured_level_display(fitted)
+  if (anyNA(values)) {
+    n_missing <- sum(is.na(values))
+    cli::cli_abort(c(
+      "{cli::qty(n_missing)}New prediction data contains missing value{?s} for {kind} grouping variable {.var {group}}.",
+      i = "Fitted level{?s}: {.val {shown}}.",
+      i = "Supply a fitted level of {.var {group}}, or omit {.var {group}} for a population-level prediction with this structured contribution set to zero."
+    ))
+  }
+  unknown <- setdiff(unique(as.character(values)), fitted)
+  if (length(unknown) == 0L) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(c(
+    "{cli::qty(length(unknown))}New prediction data contains unknown {kind} grouping level{?s} for {.var {group}}.",
+    i = "Unknown level{?s}: {.val {drm_structured_level_display(unknown)}}.",
+    i = "Fitted level{?s}: {.val {shown}}.",
+    i = "Supply a fitted level of {.var {group}}, or omit {.var {group}} for a population-level prediction with this structured contribution set to zero."
+  ))
 }
 
 # Variables that enter the right-hand side only as bare names, never inside a
