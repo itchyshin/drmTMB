@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "validate-check-shards.sh"
+WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "R-CMD-check.yaml"
 
 class ShardProofs(unittest.TestCase):
     def setUp(self):
@@ -45,6 +46,20 @@ class ShardProofs(unittest.TestCase):
         p.parent.mkdir()
         p.write_text("77:2:9\n")
         self.assertNotEqual(self.run_validator(), 0)
+
+class DraftPullRequests(unittest.TestCase):
+    def test_required_shard_contexts_are_not_reported_on_drafts(self):
+        text = WORKFLOW.read_text()
+        self.assertEqual(text.count("\n  required-shard-rollup:\n"), 1)
+        job = text.split("\n  required-shard-rollup:\n")[1]
+        self.assertEqual(
+            job.splitlines()[0].strip(),
+            "if: ${{ always() && !(github.event_name == 'pull_request' "
+            "&& github.event.pull_request.draft) }}",
+        )
+
+    def test_marking_ready_starts_the_check(self):
+        self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", WORKFLOW.read_text())
 
 if __name__ == "__main__":
     unittest.main()

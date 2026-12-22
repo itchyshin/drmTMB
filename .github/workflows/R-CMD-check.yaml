@@ -14,8 +14,8 @@ on:
     branches: [main, master]
     # ready_for_review starts the full check when a draft is marked ready.
     # Draft PRs skip the heavy jobs (CI speed-up, Shinichi approved recs 1-4,
-    # 4:14 PM MT 29 Nov 2026); the required contexts still report (see
-    # validate-shard-records / required-shard-rollup below).
+    # 4:14 PM MT 29 Nov 2026); the four required shard contexts stay
+    # unreported on a draft (see required-shard-rollup below).
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
@@ -370,8 +370,11 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: bash tools/validate-check-shards.sh
 
+  # Skipped as a whole on a draft PR, so the four "shard N/4" contexts are not
+  # reported there. Reporting them green on a draft would leave passes on the
+  # commit that still count after it is marked ready, before the shards finish.
   required-shard-rollup:
-    if: ${{ always() }}
+    if: ${{ always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     needs: [validate-shard-records]
     runs-on: ubuntu-24.04
     name: ubuntu-latest (release) shard ${{ matrix.shard }}/4
