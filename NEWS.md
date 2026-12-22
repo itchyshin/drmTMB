@@ -27,6 +27,11 @@
   condition on. Predicted values are unchanged. Functions that call
   `predict(newdata = )` internally, such as `predict_parameters()`, can show
   the message too (refs #1870).
+* `drmTMB()` now refuses a stats `family` object whose name collides with a
+  drmTMB constructor, such as `glmmTMB::nbinom2()` or `glmmTMB::beta_family()`
+  after `library(glmmTMB)`, with a message that names the `drmTMB::`
+  constructor to use (also for `truncated_nbinom2()`, `tweedie()` and
+  `lognormal()`) instead of listing it as a supported family (#1706).
 
 * A Gamma SD-prior fit that the optimiser reports as successful is now
   judged by the scale-relative stationarity rule
