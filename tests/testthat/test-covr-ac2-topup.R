@@ -1,6 +1,6 @@
-# Cursor coverage ac2 (27 Nov): CRAN-lane smokes for R/[a-c]* modules still at
-# 0% under covr::package_coverage(type = "tests"). Slow nested paths use
-# skip_on_cran() like test-aghq-coxreid.R.
+# Cursor coverage ac2 (27 Nov): smokes for R/[a-c]* modules. This file is not in
+# the CRAN lane (helper-cran-lane.R); it runs in the full suite only. Slow nested
+# paths use skip_on_cran() like test-aghq-coxreid.R.
 
 ac2_tiny_gaussian <- function(n = 28L, seed = 112701L) {
   set.seed(seed)
@@ -34,7 +34,7 @@ test_that("drm_o3_gh() Golub-Welsch nodes match the documented Hermite weights",
   expect_equal(split$theta, c(-0.3, 0.4, 0.5))
 })
 
-test_that("worm_plot() and qq_plot() render a tiny gaussian fit on CRAN", {
+test_that("worm_plot() and qq_plot() render a tiny gaussian fit", {
   skip_if_not_installed("ggplot2")
   fit <- drmTMB(bf(y ~ x, sigma ~ 1), gaussian(), ac2_tiny_gaussian())
   expect_s3_class(worm_plot(fit), "ggplot")
