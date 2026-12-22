@@ -436,7 +436,7 @@ drm_foreign_near_name_constructor <- function(name) {
   if (!is.character(name) || length(name) != 1L || is.na(name)) {
     return(NULL)
   }
-  key <- tolower(gsub("[^a-z0-9]", "", name))
+  key <- gsub("[^a-z0-9]", "", tolower(name))
   switch(
     key,
     betabinomial = "beta_binomial",

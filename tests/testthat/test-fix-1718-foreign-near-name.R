@@ -34,6 +34,12 @@ test_that("skewnormal hints at drmTMB::skew_normal() (#1718)", {
   expect_near_name_hint("skewnormal", "skew_normal")
 })
 
+test_that("the near-name hint ignores case and punctuation (#1718)", {
+  expect_near_name_hint("BetaBinomial", "beta_binomial")
+  expect_near_name_hint("beta-binomial", "beta_binomial")
+  expect_near_name_hint("Skew_Normal", "skew_normal")
+})
+
 test_that("an unrelated foreign family does not get a near-name hint (#1718)", {
   dat <- data.frame(y = stats::rnorm(8), x = stats::rnorm(8))
   err <- expect_error(
