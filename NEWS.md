@@ -212,6 +212,10 @@
   as `nsim = 1.5`, instead of silently truncating it. A value that is whole up
   to floating-point error, such as `0.29 * 100`, is rounded to that whole number
   (29 simulations; it was previously truncated to 28) (#1696).
+* `simulate()` now gives the same clear error for every other invalid `nsim`,
+  including `TRUE`, a vector, an empty value and a number above the integer
+  limit such as `1e10`. Text such as `nsim = "2"` used to be accepted and is
+  now refused (refs #1696).
 * `heritability()`, `icc()` and `repeatability()` now stop when `level` is not a
   single number between 0 and 1, instead of returning `NaN` or inverted
   intervals (refs #1480).
@@ -246,8 +250,7 @@
   states the same caveat (Dinnage audit A-6, #1336).
 * A non-finite or too large `nsim` (such as `Inf`, `NaN` or `1e10`) on
   quantile residuals, pair-association `simulate()` and the Julia
-  random-effect simulation routes now gives one clear error. `simulate()` on
-  an ordinary `drmTMB` fit is unchanged (#1719).
+  random-effect simulation routes now gives one clear error (#1719).
 * `anova()` and `lrt_boundary()` now refuse two fits whose likelihood
   response values differ, even when both report the same number of
   observations. A different observation count still reports that count. This
