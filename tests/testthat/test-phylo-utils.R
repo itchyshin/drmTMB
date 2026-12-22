@@ -1498,3 +1498,151 @@ test_that("q>2 phylo separable covariance stays finite as covariance -> singular
   expect_true(is.finite(res$fn))
   expect_true(all(is.finite(res$gr)))
 })
+
+# Issue #2066: the covariance was divided by the depth of the first tip, so it
+# changed with the order of the tips when the tip depths were not all equal.
+phylo_with_tip_order <- function(tree, order) {
+  n_tip <- length(tree$tip.label)
+  out <- tree
+  is_tip <- tree$edge[, 2L] <= n_tip
+  out$edge[is_tip, 2L] <- match(tree$edge[is_tip, 2L], order)
+  out$tip.label <- tree$tip.label[order]
+  out
+}
+
+all_tip_orders <- function(x) {
+  if (length(x) == 1L) {
+    return(list(x))
+  }
+  unlist(
+    lapply(seq_along(x), function(i) {
+      lapply(all_tip_orders(x[-i]), function(rest) c(x[[i]], rest))
+    }),
+    recursive = FALSE
+  )
+}
+
+# Tip depths 3 + (0, 2, 5, 9, 4) * 1e-9, inside the tolerance from any tip.
+nearly_ultrametric_tree <- function() {
+  structure(
+    list(
+      edge = cbind(
+        c(6L, 7L, 7L, 6L, 8L, 9L, 9L, 8L),
+        c(7L, 1L, 2L, 8L, 9L, 3L, 4L, 5L)
+      ),
+      edge.length = c(
+        1, 2, 2 + 2e-9, 1, 1, 1 + 5e-9, 1 + 9e-9, 2 + 4e-9
+      ),
+      tip.label = paste0("sp_", letters[1:5]),
+      Nnode = 4L
+    ),
+    class = "phylo"
+  )
+}
+
+test_that("a two-tip star has the same named covariance in either tip order", {
+  star <- structure(
+    list(
+      edge = cbind(c(3L, 3L), c(1L, 2L)),
+      edge.length = c(1e-12, 1e-8),
+      tip.label = c("a", "b"),
+      Nnode = 1L
+    ),
+    class = "phylo"
+  )
+  for (order in all_tip_orders(1:2)) {
+    tree <- phylo_with_tip_order(star, order)
+    covariance <- drmTMB:::drm_phylo_tip_covariance(tree)
+    precision <- drmTMB:::drm_phylo_augmented_precision(tree)
+    expect_equal(diag(covariance)[c("a", "b")], c(a = 1e-4, b = 1))
+    expect_equal(
+      diag(as.matrix(precision$precision))[c("a", "b")],
+      c(a = 1e4, b = 1)
+    )
+    expect_equal(precision$log_det_precision, log(1e4))
+  }
+})
+
+test_that("tip order does not change a slightly non-ultrametric covariance", {
+  tree <- nearly_ultrametric_tree()
+  labels <- tree$tip.label
+  covariance <- drmTMB:::drm_phylo_tip_covariance(tree)
+  precision <- drmTMB:::drm_phylo_augmented_precision(tree)
+  nodes <- precision$node_labels
+  # The deepest tip is the one with unit variance.
+  expect_identical(max(diag(covariance)), 1)
+  expect_identical(names(which.max(diag(covariance))), "sp_d")
+
+  orders <- all_tip_orders(seq_along(labels))
+  expect_length(orders, 120L)
+  # The depths differ by about 1e-9, so the comparison has to be far tighter.
+  gaps <- vapply(orders, function(order) {
+    reordered <- phylo_with_tip_order(tree, order)
+    covariance2 <- drmTMB:::drm_phylo_tip_covariance(reordered)
+    precision2 <- drmTMB:::drm_phylo_augmented_precision(reordered)
+    c(
+      covariance = max(abs(covariance2[labels, labels] - covariance)),
+      precision = max(abs(
+        as.matrix(precision2$precision)[nodes, nodes] -
+          as.matrix(precision$precision)
+      )),
+      log_det = abs(precision2$log_det_precision - precision$log_det_precision)
+    )
+  }, numeric(3L))
+  expect_lt(max(gaps), 1e-13)
+
+  # The sparse route describes the same covariance as the dense one.
+  inverted <- solve(as.matrix(precision$precision))[labels, labels]
+  expect_lt(max(abs(inverted - covariance)), 1e-13)
+})
+
+test_that("tip order does not change the phylo_interaction precision", {
+  tree <- nearly_ultrametric_tree()
+  data <- expand.grid(
+    plant = tree$tip.label,
+    pollinator = tree$tip.label,
+    stringsAsFactors = FALSE
+  )
+  term <- list(
+    label = "phylo_interaction(1 | plant:pollinator)",
+    group = "plant:pollinator",
+    group1 = "plant",
+    group2 = "pollinator",
+    coef = "(Intercept)",
+    type = "intercept",
+    tree1 = quote(plant_tree),
+    tree2 = quote(pollinator_tree)
+  )
+  # Precision of the observed pairs, in the row order of `data`.
+  pair_precision <- function(plant_tree, pollinator_tree) {
+    structure <- drmTMB:::build_phylo_interaction_mu_structure(
+      term, data, environment()
+    )
+    index <- structure$observation_node_index
+    as.matrix(structure$precision$precision)[index, index]
+  }
+  reversed <- phylo_with_tip_order(tree, 5:1)
+  expect_lt(
+    max(abs(pair_precision(reversed, reversed) - pair_precision(tree, tree))),
+    1e-13
+  )
+})
+
+test_that("an exactly ultrametric tree keeps its covariance and precision", {
+  tree <- tiny_ultrametric_tree()
+  raw <- drmTMB:::drm_phylo_tip_covariance(tree, correlation = FALSE)
+  raw_precision <- drmTMB:::drm_phylo_augmented_precision(
+    tree,
+    correlation = FALSE
+  )
+  precision <- drmTMB:::drm_phylo_augmented_precision(tree)
+  # Dividing by the first tip's depth, as before #2066.
+  expect_identical(
+    drmTMB:::drm_phylo_tip_covariance(tree),
+    raw / raw[[1L, 1L]]
+  )
+  expect_identical(
+    as.matrix(precision$precision),
+    raw[[1L, 1L]] * as.matrix(raw_precision$precision)
+  )
+})

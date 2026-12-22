@@ -192,7 +192,8 @@ animal <- function(term, pedigree = NULL, A = NULL, Ainv = NULL) {
 #' non-Gaussian phylogenetic slopes,
 #' zero-inflated phylogenetic effects, and phylogenetic slope correlations
 #' are not supported. The public `phylo()` API requires an ultrametric tree with
-#' branch lengths and normalizes the Brownian covariance by the tree height.
+#' branch lengths and normalizes the Brownian covariance by the tree height,
+#' the largest root-to-tip distance.
 #' It builds a sparse precision over the non-root tips and ancestral nodes
 #' from the tree-edge branch lengths. This augmented-node Brownian
 #' representation follows the sparse \eqn{S^{-1}} approach described by Hadfield

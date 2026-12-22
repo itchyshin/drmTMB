@@ -103,9 +103,13 @@ validate_phylo_tree <- function(
   }
 
   tip_depths <- depths[seq_len(n_tip)]
-  height <- tip_depths[[1L]]
-  scale <- max(1, abs(height), abs(tip_depths))
-  is_ultrametric <- max(abs(tip_depths - height)) <= tolerance * scale
+  # The largest tip depth, as DRModels.jl's `phylo_tree_height()`, so that the
+  # normalisation does not depend on the order of the tips (#2066). The
+  # ultrametric check below still measures from the first tip.
+  height <- max(tip_depths)
+  scale <- max(1, abs(tip_depths))
+  spread <- max(abs(tip_depths - tip_depths[[1L]]))
+  is_ultrametric <- spread <= tolerance * scale
   # Ultrametricity is only required when a single scalar height normalization is
   # applied (the correlation scale). The raw branch-length Brownian precision is
   # well defined for non-ultrametric trees, so validation for that path only
@@ -118,10 +122,9 @@ validate_phylo_tree <- function(
     # the check as an ABSOLUTE tolerance (it is not; measured 2026-09-04: a 1e-6
     # spread is rejected at height 1 and accepted at height 400). Report the
     # threshold actually used, what was actually observed, and a way forward.
-    observed <- max(abs(tip_depths - height))
     cli::cli_abort(c(
       "{.arg tree} must be ultrametric.",
-      "x" = "Root-to-tip distances differ by {.val {observed}}, above the tolerance of {.val {tolerance * scale}} for this tree.",
+      "x" = "Root-to-tip distances differ by {.val {spread}}, above the tolerance of {.val {tolerance * scale}} for this tree.",
       "i" = "That tolerance is {.val {tolerance}} scaled by the tree height ({.val {scale}}), so it is relative, not absolute.",
       "i" = "Published trees often miss it by rounding or by Newick round-tripping alone. If the difference above is negligible for your tree, equalise the tip depths (for example {.code phytools::force.ultrametric()}) and refit.",
       "i" = "Check what you have with {.code range(ape::node.depth.edgelength(tree)[seq_len(ape::Ntip(tree))])} before changing anything -- a large difference is a real problem with the tree, not a tolerance to relax."
