@@ -11,9 +11,10 @@
   still set convergence code 1. `convergence_status()` is unchanged: it
   still cuts the Newton step in standard-error units at 1e-3 (#2067).
 
-* `nsim` on quantile residuals, pair-association simulation, and Julia
-  random-effect simulation routes now rejects non-finite values such as
-  `Inf` and `NaN`, matching the stricter `simulate()` guard (#1719).
+* A non-finite or too large `nsim` (such as `Inf`, `NaN` or `1e10`) on
+  quantile residuals, pair-association `simulate()` and the Julia
+  random-effect simulation routes now gives one clear error. `simulate()` on
+  an ordinary `drmTMB` fit is unchanged (#1719).
 
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level

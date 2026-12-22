@@ -93,7 +93,7 @@ simulate.drmTMB_julia <- function(
       "i" = "Use the default marginal simulation, {.code re.form = NA}."
     ))
   }
-  nsim <- drm_abort_unless_positive_finite_whole(nsim)
+  nsim <- drm_julia_nsim(nsim)
 
   if (!is.null(seed)) {
     had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
@@ -390,7 +390,7 @@ drm_julia_simulate_gamma_animal_sd <- function(
       "i" = "Use the default marginal simulation or {.code re.form = NA}."
     ))
   }
-  nsim <- drm_abort_unless_positive_finite_whole(nsim)
+  nsim <- drm_julia_nsim(nsim)
   if (!is.null(seed)) {
     had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
     old_seed <- if (had_seed) {
@@ -520,7 +520,7 @@ drm_julia_simulate_nbinom2_animal_sd_slope <- function(
       "i" = "Use the default marginal simulation or {.code re.form = NA}."
     ))
   }
-  nsim <- drm_abort_unless_positive_finite_whole(nsim)
+  nsim <- drm_julia_nsim(nsim)
   if (!is.null(seed)) {
     had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
     old_seed <- if (had_seed) {
