@@ -21,11 +21,13 @@ test_that("ZINB mu RE with sigma ~ 1 is not converged and check_drm warns (#1890
   expect_false(isTRUE(attr(chk, "ok")))
 
   expect_no_error(
-    drmTMB(
+    fit_sigma <- drmTMB(
       bf(y ~ x, sigma ~ 1 + (1 | id), zi ~ 1),
       family = nbinom2(),
       data = dat,
       control = drm_control(optimizer = list(iter.max = 80, eval.max = 80))
     )
   )
+  # Four fixed coefficients plus the SD of the sigma intercept for id.
+  expect_equal(attr(stats::logLik(fit_sigma), "df"), 5L)
 })
