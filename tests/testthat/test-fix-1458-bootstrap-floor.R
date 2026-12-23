@@ -205,16 +205,16 @@ test_that("Julia bootstrap_unavailable returns NA_real_ endpoints", {
 test_that("the Julia fixed-effect bridge uses the same retained-refit floor", {
   src <- paste(readLines(drm_pkg_path("R/julia-bridge.R")), collapse = "\n")
   # The divisor is part of the assertion. A prefix match would still pass
-  # if `÷ 2` became `÷ 3`.
+  # if `\u00f7 2` became `\u00f7 3`. The source spells the sign as an escape.
   expect_match(
     src,
-    "boot_floor = max(10, result.attempted ÷ 2)",
+    "boot_floor = max(10, result.attempted \\u00f7 2)",
     fixed = TRUE
   )
   expect_false(grepl("result.used >= 2", src, fixed = TRUE))
   expect_match(
     src,
-    "need at least $(boot_floor) (max(10, attempted ÷ 2))",
+    "need at least $(boot_floor) (max(10, attempted \\u00f7 2))",
     fixed = TRUE
   )
   # Below the floor the snippet must replace the percentile endpoints
