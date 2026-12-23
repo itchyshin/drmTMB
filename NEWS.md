@@ -1,5 +1,10 @@
 # drmTMB 0.9.0
 
+* `drmTMB()` and `drm_resolve_priors()` now stop when the priors include both a
+  `residual_sd` prior and a fixed-effect prior on the `sigma` intercept. Both
+  act on the same residual SD, and the fit used to apply the two together.
+  Keep one of them. The Julia package already refuses this (refs #2067).
+
 * `convergence_status()` on an `engine = "julia"` fit now returns `"boundary"`
   whenever Julia reports that status, and `is_converged()` is then `FALSE`.
   Before, a fit that Julia stopped at its lower limit for an SD could read
