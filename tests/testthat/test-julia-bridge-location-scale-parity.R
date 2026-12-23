@@ -18,6 +18,8 @@ test_that("the public Julia bridge preserves a Gaussian location-scale fit", {
   expect_true(is_converged(julia))
   tmb_coef <- unlist(fixef(tmb))
   julia_coef <- unlist(fixef(julia))
+  expect_length(tmb_coef, 6L)
+  expect_length(julia_coef, 6L)
   expect_identical(names(julia_coef), names(tmb_coef))
   expect_lt(max(abs(julia_coef - tmb_coef)), 1e-4)
   expect_lt(abs(as.numeric(logLik(julia)) - as.numeric(logLik(tmb))), 1e-4)

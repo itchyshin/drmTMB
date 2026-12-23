@@ -5,7 +5,8 @@
 # reduced, q = 1) and the chi-bar row of anova(). Julia re_sd()/vc() ->
 # R summary(fit)$parameters random-effect SD and correlation rows (vc built
 # as SD x cor x SD). Julia corpairs_data(fit) -> R rho12(fit) (per-row rho)
-# and corpairs(fit)$modelled (Julia `constant` is its negation).
+# and corpairs(fit)$modelled (in these two fits Julia `constant` is its
+# negation; corpairs(fit)$constant is a separate column).
 #
 # data-jo-gaussian-re.csv holds y, x, z, f, g from the 300-row scorecard
 # main.csv (codex-parity-1203/scorecard2/gen_data.R, seed 20261203; sha256

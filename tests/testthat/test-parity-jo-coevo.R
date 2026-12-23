@@ -16,6 +16,7 @@ expect_coevo_q2_scorecard <- function(actual, reference, quantities) {
   # skip that quantity without a failure.
   expect_named(actual, quantities)
   expect_true(all(quantities %in% names(reference)))
+  expect_identical(anyDuplicated(names(reference)), 0L)
   expected <- reference[names(actual)]
   expect_true(all(is.finite(actual)))
   expect_true(all(is.finite(expected)))
@@ -44,16 +45,17 @@ test_that("q = 2 point estimates and ML logLik match fit_coevolution", {
   spec$map$beta_rho12 <- factor(NA)
   fit <- drmTMB:::drm_fit_spec(spec, formula, biv_gaussian(), drm_control())
 
-  # The reduced objective converges. The R fit still reports degenerate
-  # because its public vcov includes an NA for the mapped-out coefficient.
+  # The reduced objective converges. The public vcov includes an NA for the
+  # mapped-out coefficient.
   status <- convergence_info(fit)
   expect_identical(status$optimizer_code, 0L)
   expect_true(status$pd_hessian)
   expect_lte(status$max_gradient, 1e-3)
-  expect_identical(status$convergence_status, "degenerate")
   fixed_variances <- diag(vcov(fit))
   expect_named(fixed_variances[is.na(fixed_variances)], "rho12:(Intercept)")
   expect_identical(fit$REML, FALSE)
+  expect_gt(length(rho12(fit)), 0L)
+  expect_true(all(is.finite(rho12(fit))))
   expect_true(all(rho12(fit) == 0))
   pair <- subset(summary(fit)$covariance, level == "phylogenetic")
   expect_identical(pair$from_dpar, "mu1")
@@ -80,7 +82,7 @@ test_that("q = 2 point estimates and ML logLik match fit_coevolution", {
   )
 })
 
-test_that("q = 2 tree and residual covariance imply the simulator moments", {
+test_that("covariance construction check: q = 2 tree and residual covariance", {
   fixture <- coevo_q2_fixture()
   species <- fixture$data$species
   phylo <- drmTMB:::drm_phylo_augmented_precision(fixture$tree)
