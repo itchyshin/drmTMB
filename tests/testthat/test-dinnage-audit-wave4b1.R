@@ -159,12 +159,15 @@ test_that("A-3: convergence detects the degenerate fit (Dinnage audit)", {
   expect_match(status_row$value, "degenerate")
 })
 
-test_that("Md-J: bias-corrected Wald intervals record wald_bias_corrected (Dinnage audit)", {
+test_that("Md-J: a bias-corrected Wald interval without a finite limit records wald_nonfinite", {
+  # The spatial SD sits at its boundary, so the interval is (0, Inf). A finite
+  # bias-corrected interval keeps "wald_bias_corrected": see
+  # test-count-structured-mu.R and test-summary.R.
   obj <- wave4b1_spatial_mu_fit()
   ci <- stats::confint(
     obj$fit,
     parm = obj$parm,
     method = "wald"
   )
-  expect_equal(unique(ci$conf.status), "wald_bias_corrected")
+  expect_equal(unique(ci$conf.status), "wald_nonfinite")
 })

@@ -6,13 +6,13 @@
 # logic is re-derived here.
 #
 # Honesty (Fisher + Rose, DO-T0a CP1 / DO-T1 goal): fitted_distribution()
-# evaluates F at predict_parameters()'s FIXED-EFFECT, population-level
-# parameter estimates. For a fit with random effects or other structured
-# components this makes the residual conditional on the fixed-effect
-# prediction, not marginal on the full model -- it is not guaranteed to be
-# marginally N(0,1) even when the fixed-effect distributional form is
-# correctly specified. A departure (or its absence) is evidence about
-# fixed-effect adequacy only. Everywhere in this file and its documentation:
+# evaluates F at predict_parameters()'s parameter estimates on the fitted
+# rows. For a fit with random effects these include the random-effect modes,
+# so the residual is conditional on the modes, not marginal on the full
+# model -- it is not guaranteed to be marginally N(0,1) even when the
+# conditional distributional form is correctly specified. A departure (or its
+# absence) is evidence about the conditional model only (issue #1568).
+# Everywhere in this file and its documentation:
 # "no detectable departure", never "adequate"/"valid"/"correct" -- a DG tick
 # never promotes a family's inference tier.
 
@@ -76,8 +76,10 @@
 #'
 #' @return A numeric vector (`nsim = 1`) or an `n`-by-`nsim` matrix
 #'   (`nsim > 1`) of approximately N(0,1) residuals under a correctly
-#'   specified fixed-effect model. Missing-response rows (see
-#'   `drm_mask_missing_response_values()`) are `NA`.
+#'   specified conditional model (for a random-effect fit, conditional on the
+#'   random-effect modes). Missing-response rows (see
+#'   `drm_mask_missing_response_values()`) and rows with likelihood weight 0
+#'   are `NA`.
 #' @keywords internal
 drm_quantile_residuals <- function(object, seed = NULL, nsim = 1L, response = NULL) {
   if (!inherits(object, "drmTMB")) {
@@ -134,7 +136,9 @@ drm_quantile_residual_response_y <- function(object, response) {
 # against the SAME per-response `observed_y1`/`observed_y2` logical vectors
 # `drm_mask_biv_missing_response_values()` (R/missing-data.R) uses for the
 # two-column response-residual matrix, applied to a single selected column.
+# Zero-weight rows are masked for every fit (#1988).
 drm_quantile_residual_mask <- function(object, value, response) {
+  value <- drm_mask_zero_weight_values(object, value)
   if (!identical(object$model$model_type, "biv_gaussian")) {
     return(drm_mask_missing_response_values(object, value))
   }
@@ -249,7 +253,7 @@ drm_reset_adequacy_warning_state <- function() {
   invisible(NULL)
 }
 
-drm_warn_adequacy_nonfinite_quantile <- function(dropped, nsim_col, model_type) {
+drm_warn_adequacy_nonfinite_quantile <- function(dropped, nsim_col, model_type, undefined = 0L) {
   key <- paste0("nonfinite:", model_type)
   if (exists(key, envir = drm_adequacy_warn_state, inherits = FALSE)) {
     return(invisible(FALSE))
@@ -257,7 +261,10 @@ drm_warn_adequacy_nonfinite_quantile <- function(dropped, nsim_col, model_type) 
   assign(key, TRUE, envir = drm_adequacy_warn_state)
   cli::cli_warn(c(
     "Some quantile residuals with u at 0 or 1 (non-finite on the normal scale) were dropped from the qq_plot/worm_plot order statistics.",
-    "i" = "{dropped} of {nsim_col} residual(s) omitted; those points mark the worst misfit locations and no longer appear in the plot."
+    "i" = "{dropped} of {nsim_col} residual(s) omitted; those points mark the worst misfit locations and no longer appear in the plot.",
+    if (undefined > 0L) {
+      c("i" = "{undefined} of these {?is/are} undefined (NaN) and {?has/have} no rank; the other points are ranked without {?it/them}.")
+    }
   ))
   invisible(TRUE)
 }
@@ -268,29 +275,37 @@ drm_warn_adequacy_nonfinite_quantile <- function(dropped, nsim_col, model_type) 
 # theoretical quantile (stats::ppoints()), and their difference. Both plots
 # and their tests read this table rather than re-deriving it, so a numeric
 # "does the trend depart from flat" assertion in tests uses exactly the data
-# the plot draws.
+# the plot draws. Infinite residuals are ranked with the others and only then
+# left out, so the points that remain keep the theoretical quantiles of the full
+# observed sample (#1460). NaN residuals have no rank and are not counted.
 drm_quantile_residual_qq_data <- function(object, seed = NULL, nsim = 1L, response = NULL) {
   z <- drm_quantile_residuals(object, seed = seed, nsim = nsim, response = response)
   if (is.null(dim(z))) {
     z <- matrix(z, ncol = 1L)
   }
-  # Missing responses kept under response = "include" are NA by design, so
-  # they are not reported as dropped misfit points.
+  # Missing responses kept under response = "include" and zero-weight rows are
+  # NA by design, so they are not reported as dropped misfit points.
   response <- drm_validate_fitted_distribution_response(object, response)
   observed <- !is.na(drm_quantile_residual_mask(object, numeric(nrow(z)), response))
   cols <- lapply(seq_len(ncol(z)), function(j) {
     finite <- is.finite(z[, j])
     dropped <- sum(observed & !finite)
     if (dropped > 0L) {
-      drm_warn_adequacy_nonfinite_quantile(dropped, sum(observed), object$model$model_type)
+      drm_warn_adequacy_nonfinite_quantile(
+        dropped,
+        sum(observed),
+        object$model$model_type,
+        undefined = sum(observed & is.na(z[, j]))
+      )
     }
-    zz <- sort(z[finite, j])
+    zz <- sort(z[, j])
     m <- length(zz)
+    keep <- is.finite(zz)
     data.frame(
-      sim = j,
-      rank = seq_len(m),
-      theoretical = stats::qnorm(stats::ppoints(m)),
-      sample = zz
+      sim = rep(j, sum(keep)),
+      rank = seq_len(m)[keep],
+      theoretical = stats::qnorm(stats::ppoints(m))[keep],
+      sample = zz[keep]
     )
   })
   out <- do.call(rbind, cols)

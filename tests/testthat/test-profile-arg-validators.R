@@ -44,6 +44,7 @@ test_that("validate_interval_method() gives a dedicated bootstrap message", {
   ch <- c("wald", "profile")
   expect_error(f("bootstrap", ch, "confint"), "not implemented")
   expect_error(f("parametric_bootstrap", ch, "confint"), "not implemented")
+  expect_error(f("Bootstrap", ch, "confint"), "not implemented")
   # The caller name is interpolated into the message.
   expect_error(f("bootstrap", ch, "my_caller"), "my_caller")
   # The bootstrap values pass through when they are valid choices.

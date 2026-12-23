@@ -257,7 +257,7 @@ test_that("Phase 18 meta_V keeps the K = 12 zero-infinite sigma interval", {
 
   expect_equal(sigma_row$conf.low, 0)
   expect_true(is.infinite(sigma_row$conf.high))
-  expect_identical(sigma_row$conf.status, "wald")
+  expect_identical(sigma_row$conf.status, "wald_nonfinite")
   expect_identical(sigma_row$interval_status, "degenerate_zero_infinite")
 })
 

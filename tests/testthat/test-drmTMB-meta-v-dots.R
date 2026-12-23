@@ -35,3 +35,20 @@ test_that("drmTMB() refuses namespace-qualified meta_V() in ... (#1900)", {
   )
   expect_match(conditionMessage(err), "meta_V")
 })
+
+test_that("drmTMB() refuses the older meta_known_V() outside bf() (#1900)", {
+  dat <- data.frame(
+    yi = c(0.82, 0.11),
+    vi = c(0.04, 0.02)
+  )
+  err <- expect_error(
+    drmTMB(
+      bf(yi ~ 1, sigma ~ 1),
+      data = dat,
+      family = gaussian(),
+      meta_known_V(V = dat$vi)
+    ),
+    class = "drmTMB_formula_marker_dots_error"
+  )
+  expect_match(conditionMessage(err), "meta_known_V")
+})

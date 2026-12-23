@@ -1,7 +1,7 @@
 # Use source files for engine-free development, or installed functions under
 # R CMD check, where the package's R source directory is not present.
 optimizer_selection <- local({
-  sources <- testthat::test_path("..", "..", "R", c("control.R", "drmTMB.R"))
+  sources <- testthat::test_path("..", "..", "R", c("utils.R", "control.R", "drmTMB.R"))
   if (all(file.exists(sources))) {
     env <- new.env(parent = globalenv())
     for (path in sources) sys.source(path, env)

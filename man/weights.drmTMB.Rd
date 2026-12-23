@@ -23,6 +23,13 @@ currently expose implicit unit weights only.
 log-likelihood contributions. They are not known sampling variances or known
 sampling covariance; use \code{\link[=meta_V]{meta_V()}} for that meta-analytic role.
 }
+\details{
+These weights are \strong{not} frequency weights. With weight \code{2} on every row,
+\code{logLik()} and \code{AIC()} match a fit with each row of \code{data} repeated twice,
+but \code{nobs()} and \code{BIC()} do not. \code{nobs()} counts every likelihood row once,
+including a row with weight zero, and \code{BIC()} uses the number of rows with
+weight > 0, not \code{sum(weights)}. See \link{model-fit-extractors}.
+}
 \examples{
 dat <- data.frame(
   y = c(0.2, 0.5, 1.1, 1.4),

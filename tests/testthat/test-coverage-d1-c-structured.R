@@ -88,6 +88,24 @@ d1_expect_phylo <- function(fit) {
   d1_expect_group_sd(fit, "log_sd_phylo_group", "sd_phylo_group", eta)
 }
 
+test_that("gaussian phylogenetic group-SD ADREPORT matches the R log-SD transform", {
+  built <- d1_phylo_frame(27L)
+  dat <- built$data
+  tree <- built$tree
+  dat$y <- 0.2 + 0.3 * dat$x + rnorm(nrow(dat), sd = 0.4)
+  fit <- drmTMB(
+    bf(
+      y ~ x + phylo(1 | species, tree = tree),
+      sigma ~ 1,
+      sd(species, level = "phylogenetic") ~ z
+    ),
+    family = gaussian(),
+    data = dat,
+    control = d1_group_sd_control()
+  )
+  d1_expect_phylo(fit)
+})
+
 test_that("beta phylogenetic group-SD ADREPORT matches the R log-SD transform", {
   built <- d1_phylo_frame(21L)
   dat <- built$data
@@ -217,12 +235,9 @@ test_that("bivariate phylogenetic group-SD ADREPORT matches the R log-SD transfo
     data = dat,
     control = d1_group_sd_control()
   )
-  log_eta <- as.numeric(fit$obj$report()$log_sd_phylo_group)
-  # Intercept-only sd1() and sd2() formulas: one log SD per response, repeated
-  # across the four tips. sd_phylo_group_log_values() does not index this
-  # bivariate coefficient vector, so the design check is the repeated value.
-  expect_equal(length(log_eta), 8L)
-  expect_equal(log_eta[seq_len(4L)], rep(log_eta[[1L]], 4L), tolerance = 1e-12)
-  expect_equal(log_eta[5:8], rep(log_eta[[5L]], 4L), tolerance = 1e-12)
-  d1_expect_group_sd(fit, "log_sd_phylo_group", "sd_phylo_group", log_eta)
+  eta <- drmTMB:::sd_phylo_group_log_values(
+    list(beta_sd_mu = as.numeric(fit$obj$report()$beta_sd_mu)),
+    fit$model
+  )
+  d1_expect_group_sd(fit, "log_sd_phylo_group", "sd_phylo_group", eta)
 })

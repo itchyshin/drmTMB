@@ -138,14 +138,14 @@ test_that("confint bootstrap_re_form threads through simulate() for a supported 
     fit,
     parm = "sd:mu:(1 | id)",
     method = "bootstrap",
-    R = 7,
+    R = 20,
     seed = 11
   )
   ci_marginal <- confint(
     fit,
     parm = "sd:mu:(1 | id)",
     method = "bootstrap",
-    R = 7,
+    R = 20,
     seed = 11,
     bootstrap_re_form = NA
   )
@@ -159,10 +159,11 @@ test_that("confint bootstrap_re_form threads through simulate() for a supported 
     fit,
     parm = "sd:mu:(1 | id)",
     method = "bootstrap",
-    R = 7,
+    R = 20,
     seed = 11,
     bootstrap_re_form = NULL
   )
+  expect_identical(ci_marginal$conf.status, "bootstrap")
   expect_false(isTRUE(all.equal(ci_marginal$lower, ci_conditional$lower)))
 })
 

@@ -114,7 +114,19 @@
 #'   models. The default `c(-12, 12)` is identity for any standardized response;
 #'   widen it for legitimately huge-variance unstandardized data, or set `NULL`
 #'   to disable the guard entirely. It is a numerical guard only and does not
-#'   change identifiability.
+#'   change identifiability. For simple Gaussian and Student-t location-scale
+#'   fits (fixed effects plus ordinary `(1 | g)` mean intercepts) whose response
+#'   standard deviation is outside about 0.01 to 100, the model is fitted on
+#'   `y / sd(y)` and mapped back, so the band applies on the standardised scale
+#'   and the result does not depend on the units of `y`. This covers
+#'   maximum-likelihood fits without priors, known sampling variances or
+#'   `start` values only, and a `sigma` formula that can represent a constant,
+#'   such as `~ x`, `~ f` or `~ 0 + f`; with `~ 0 + x` the model itself depends
+#'   on the units. The rule looks at `sd(y)`, not at the residual
+#'   scale, so a near-perfect fit whose `sd(y)` is inside that range can still
+#'   meet the band. For a very large response (`sd(y)` from about 1e5), a
+#'   profile limit can be `NA` or differ slightly from the unscaled fit; use
+#'   Wald intervals there.
 #' @param logsigma_clamp_margin Positive number; the soft-clamp saturation
 #'   margin beyond `logsigma_clamp` (default `3`, saturating to `[-15, 15]` for
 #'   the default band). Ignored when `logsigma_clamp = NULL`.
@@ -145,8 +157,9 @@
 #' @param multi_start Whole number `>= 1` (default `1`). With `multi_start > 1`,
 #'   each `nlminb()` preset or the directly selected `optim()` method is run
 #'   from `multi_start` starting points -- the
-#'   principled start plus reproducibly perturbed starts -- and the lowest-
-#'   objective result is kept. Opt-in robustness for weakly identified models;
+#'   principled start plus reproducibly perturbed starts -- and the
+#'   converged result with the lowest objective is kept, or the lowest-objective
+#'   result when no start converged. Opt-in robustness for weakly identified models;
 #'   `multi_start = 1` is the single-start fit and is unchanged. Joint models
 #'   with both scale and zero-inflation predictors (for example `sigma ~ ...`
 #'   together with `zi ~ ...` on Poisson or `nbinom2()` families) can admit
@@ -482,6 +495,9 @@ drm_control_optimizer_preset <- function(optimizer_preset) {
 
 drm_apply_storage_control <- function(fit, control) {
   fit$control <- control
+  if (!isTRUE(control$keep_model_frame)) {
+    fit <- drm_store_xlevels(fit)
+  }
   if (!isTRUE(control$keep_data)) {
     fit$data <- NULL
     fit$model$data <- NULL
@@ -492,6 +508,29 @@ drm_apply_storage_control <- function(fit, control) {
   }
   if (!isTRUE(control$keep_tmb_object)) {
     fit$obj <- NULL
+  }
+  fit
+}
+
+# predict(newdata=) reads the fitted factor levels from the model frames or the
+# data. Keep just the levels, before either of those is dropped (#1995).
+drm_store_xlevels <- function(fit) {
+  for (dpar in names(fit$model$terms)) {
+    # Lists hold sd() formulas, which the random_scale loop below stores.
+    if (!inherits(fit$model$terms[[dpar]], "terms")) next
+    fit$model$xlevels[[dpar]] <- drm_fitted_xlevels(
+      stats::delete.response(fit$model$terms[[dpar]]),
+      drm_prediction_template_data(fit, dpar)
+    )
+  }
+  for (name in names(fit$model$random_scale)) {
+    target <- fit$model$random_scale[[name]]
+    for (dpar in names(target$terms_list)) {
+      fit$model$random_scale[[name]]$xlevels_list[[dpar]] <- drm_fitted_xlevels(
+        stats::delete.response(target$terms_list[[dpar]]),
+        target$model_frame_list[[dpar]]
+      )
+    }
   }
   fit
 }

@@ -26,6 +26,14 @@ For \code{type = "quantile"} with \code{nsim > 1}, an
 \code{drmTMB} fit.
 }
 \details{
+A row with likelihood weight 0 stays in the model frame and contributes
+nothing to the likelihood. Pearson and quantile residuals are \code{NA} on that
+row, as they are for a missing response.
+Response residuals remain the family's ordinary response residual on every
+modelled row, including weight 0, so the unused observation can still be
+compared with its fitted mean. Positive weights multiply the
+log-likelihood and are not folded into the Pearson denominator.
+
 For univariate Gaussian models, response residuals are \code{y - mu}. Pearson
 residuals divide by the fitted observation standard deviation. Univariate Student-t
 Pearson residuals use the fitted Student-t scale; this is not the marginal
@@ -33,6 +41,12 @@ residual standard deviation when \code{nu > 2}. Skew-normal Pearson residuals us
 the public response-standard-deviation parameter. If a dense known sampling
 covariance was used, Pearson residuals are whitened by the fitted total
 observation covariance.
+
+Positive likelihood weights do not enter Pearson residuals in any family: a
+Gaussian Pearson residual is \code{(y - mu) / sigma} whatever the weight. This
+differs from \code{\link[stats:glm.summaries]{stats::residuals.glm()}}, which multiplies Pearson residuals by
+\code{sqrt(weights)}. Multiply by \code{sqrt(weights)} yourself if you need that
+convention.
 
 For univariate lognormal models, response residuals are \code{y - fitted_mean}. Pearson
 residuals are computed on the log-response scale as \code{(log(y) - mu) / sigma}.
@@ -79,8 +93,11 @@ Student-t residuals subtract the fitted location. Pearson and quantile
 residuals are unavailable for these two families.
 
 \code{type = "quantile"} returns Dunn-Smyth randomized quantile residuals from
-\code{\link[=drm_quantile_residuals]{drm_quantile_residuals()}}: \verb{qnorm(F(y; theta_hat))} at the fitted,
-fixed-effect distributional parameters.
+\code{\link[=drm_quantile_residuals]{drm_quantile_residuals()}}: \verb{qnorm(F(y; theta_hat))} at the fitted-row
+distributional parameters from \code{\link[=predict_parameters]{predict_parameters()}}. For a fit with
+random effects these parameters are conditional on the random-effect modes,
+as for the fitted-row predictions in \code{\link[=predict.drmTMB]{predict.drmTMB()}}; they are not
+fixed-effect-only and not marginal.
 Quantile residuals are available for bivariate
 \code{biv_gaussian} (where \code{response} -- \code{1} or \code{2} -- is REQUIRED and selects
 which response's MARGINAL residuals to compute; omitting it errors
@@ -88,11 +105,11 @@ clearly, as does supplying it for a univariate fit; see
 \code{\link[=fitted_distribution]{fitted_distribution()}}). Families whose distributional
 diagnostics have not been evaluated by simulation emit a one-time warning
 that the residual is exploratory; none currently have this status. See
-\code{\link[=drm_quantile_residuals]{drm_quantile_residuals()}} for the fixed-effect-only adequacy caveat: for
-random-effect or structured fits, these residuals are conditional on the
-fixed-effect prediction, not marginal, so a departure (or its absence) is
-evidence about fixed-effect adequacy only -- never a general validity
-claim. Pass \code{seed}, \code{nsim}, and/or \code{response} through \code{...} to
+\code{\link[=drm_quantile_residuals]{drm_quantile_residuals()}} for the adequacy caveat: for random-effect or
+structured fits, these residuals are conditional on the random-effect
+modes, not marginal, so they are not guaranteed to be marginally N(0,1) and
+a departure (or its absence) is evidence about the conditional model only
+-- never a general validity claim. Pass \code{seed}, \code{nsim}, and/or \code{response} through \code{...} to
 \code{\link[=drm_quantile_residuals]{drm_quantile_residuals()}}.
 
 \strong{What this detects -- and does not.} The evidence used 400 seeds across

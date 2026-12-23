@@ -1,5 +1,13 @@
 # Known Limitations
 
+# `model.frame()`
+
+`model.frame()` on a `drmTMB` fit stops with an error (#1700), because a fit
+has one formula per distributional parameter. The stored frames are in
+`fit$model$model_frame` (`$mu`, or `$mu1` and `$mu2` for a bivariate fit), if
+the fit kept them (`drm_control(keep_model_frame = TRUE)`, the default). An
+`engine = "julia"` fit does not store a model frame.
+
 # Native discrete-family SD regression
 
 Native ordinary scalar location-intercept SD formulas are point-checked for
@@ -537,7 +545,11 @@ revisit condition.
   fitted-model targets with stored model data, including direct fixed-effect,
   scale, random-effect SD, random-effect correlation, and residual-correlation
   rows. It is a slower simulation-refit audit rather than a replacement for
-  Wald or endpoint-profile intervals. `summary(fit, conf.int = TRUE,
+  Wald or endpoint-profile intervals. A direct bootstrap row is
+  `conf.status = "bootstrap"` only when at least `max(10, R %/% 2)` refits
+  return a finite estimate for that target. Fewer retained refits are
+  `bootstrap_unavailable`, with missing endpoints and a `profile.message`
+  that states the used count, the attempted count, and the floor. `summary(fit, conf.int = TRUE,
   method = "bootstrap")`, `corpairs(fit, conf.int = TRUE,
   method = "bootstrap")`, `newdata` bootstrap intervals, and bootstrap
   intervals for derived targets remain unsupported. The first marginal helper
@@ -601,6 +613,9 @@ revisit condition.
   labels, `sigma` structure, joint `mu`/`sigma`, other simultaneous structured
   providers and other spatial/animal shapes, REML, intervals/coverage, and
   bivariate or mixed Gamma remain rejected.
+  Foreign zero-inflated, hurdle, or truncated stats `family` objects such as
+  `glmmTMB::ziGamma()` are refused rather than silently fitted as
+  `Gamma(link = "log")` (#1716).
 - Fixed-effect univariate Poisson mean models are implemented for
   non-negative integer counts with `family = poisson(link = "log")`.
   The `mu` formula supports standard R exposure offsets such as
@@ -726,7 +741,10 @@ revisit condition.
   `sd_phylo*()` surfaces, q=2 phylogenetic `corpair()` regression, and ordinary
   Poisson q=1 `mu` intercepts. The tree must be an ultrametric `phylo` object
   with positive branch lengths, and every observed species must match a tip
-  label.
+  label. Observed species are the labels on rows that enter the fit. A
+  `phylo()` fit warns and names a species that is not in the tree when its rows
+  are dropped for a missing response; a species only on a row dropped for
+  another incomplete input is dropped without a warning.
 - `phylo_interaction(1 | partner1:partner2, tree1 = tree1, tree2 = tree2)`
   is fitted as one q=1 pair-level phylogenetic field for univariate Gaussian
   `mu` and ordinary Poisson/NB2 `mu`. It does not yet combine with separate
@@ -995,6 +1013,16 @@ revisit condition.
   coverage (DG4/DG5), uncertainty beyond `theta_hat`, random-effect/
   structured residual adequacy, and bivariate joint (non-marginal) outputs
   are separately authorized future work.
+- `engine = "julia"` on Ubuntu with official Julia 1.12.x and CRAN
+  JuliaCall 0.17.6 can SIGSEGV during `install_dependency.jl` (exit 139)
+  when the apt R wrapper prefers system libunwind over Julia's
+  (JuliaCall#238; sweep-oct16/t5, t7). drmTMB now preloads Julia's bundled
+  `libunwind` before `julia_setup()`. A
+  remaining crash is a classed `drmTMB_julia_host_setup_error`, not a
+  silent host death, when the subprocess failure is catchable. In-process
+  SIGSEGV still cannot be caught; start R with `LD_PRELOAD` on Julia's
+  `libunwind.so.8` or use conda-forge Julia if the preload is not enough.
+  This is a host-library fence, not a model-route fence.
 - The first large-data storage controls are implemented through
   `drm_control(keep_data = FALSE, keep_model_frame = FALSE, keep_tmb_object = FALSE)`,
   including nested model-frame caches for direct-SD and fitted q=2

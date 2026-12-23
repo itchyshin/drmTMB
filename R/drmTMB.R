@@ -567,6 +567,13 @@ drmTMB <- function(
         data
       )
   ) {
+    if (
+      identical(missing_control$response, "include") &&
+        drm_reml_formula_has_structured_location(formula) &&
+        drm_reml_response_is_missing(formula, data)
+    ) {
+      drm_abort_reml_structured_missing_response()
+    }
     cli::cli_abort(c(
       "{.arg REML} is not implemented with explicit missing-data engines yet.",
       "x" = "The model variables contain missing values and {.arg missing} requests a non-default engine.",
@@ -985,6 +992,21 @@ drm_fit_spec <- function(
   spec <- drm_apply_start_override(spec)
   spec <- drm_complete_shared_tmb_parameters(spec)
 
+  # First-slice response rescaling (#1751): fit simple Gaussian / Student-t
+  # location-scale models on y / sd(y), then evaluate on the original data with
+  # the clamp band shifted by log(scale), so the retained objective is the
+  # fitted likelihood in original units. NULL = ordinary path.
+  rescale_pre <- NULL
+  rescale_plan <- drm_rescale_plan(spec, control, REML, estimator, priors, penalty)
+  if (!is.null(rescale_plan)) {
+    rescale_pre <- drm_rescale_prefit(spec, control, rescale_plan)
+    if (!is.null(rescale_pre)) {
+      spec$tmb_data$logsigma_clamp[1:2] <-
+        spec$tmb_data$logsigma_clamp[1:2] + log(rescale_plan$scale)
+      spec$rescale_y <- list(scale = rescale_plan$scale)
+    }
+  }
+
   mi_quad_abort <- drm_spec_uses_mi_quadrature_abort(spec)
   obj <- tryCatch(
     TMB::MakeADFun(
@@ -1025,11 +1047,20 @@ drm_fit_spec <- function(
       "i" = "Temporal fits use fixed structure-specific starting values instead; inspect {.code fit$temporal_start_attempts}."
     ))
   }
-  optimizer <- drm_optimize_with_preset_retry(
-    obj,
-    control,
-    starts = temporal_starts
-  )
+  if (!is.null(rescale_pre)) {
+    rescale_pre <- drm_rescale_finish(rescale_pre, obj)
+    optimizer <- rescale_pre$optimizer
+  } else {
+    optimizer <- drm_optimize_with_preset_retry(
+      obj,
+      control,
+      starts = temporal_starts
+    )
+    if (length(temporal_starts) > 1L || isTRUE(control$multi_start > 1L)) {
+      drm_restore_start_state(obj, optimizer$opt)
+    }
+  }
+  attr(optimizer$opt, "drm_start_state") <- NULL
   if (!is.null(temporal_starts) && is.data.frame(optimizer$start_attempts)) {
     temporal_structure <- spec$structured$temporal_mu$structure
     theta_position <- match("theta_temporal", names(obj$par))
@@ -1057,7 +1088,7 @@ drm_fit_spec <- function(
     }
   }
   opt <- optimizer$opt
-  if (isTRUE(control$newton_polish)) {
+  if (isTRUE(control$newton_polish) && is.null(rescale_pre)) {
     opt <- drm_newton_polish(opt, obj$fn, obj$gr)
     optimizer$opt <- opt
     optimizer$selected$objective <- opt$objective
@@ -1072,12 +1103,12 @@ drm_fit_spec <- function(
       opt$message
     }
   }
-  restarted <- drm_restart_false_convergence(
+  restarted <- if (is.null(rescale_pre)) drm_restart_false_convergence(
     opt,
     obj,
     control = optimizer$selected$control,
     method = control$optimizer_method
-  )
+  ) else opt
   if (!identical(restarted, opt)) {
     opt <- restarted
     optimizer$opt <- opt
@@ -1107,6 +1138,9 @@ drm_fit_spec <- function(
   # immediately after -- this evaluation must not leak into what `report()`
   # sees below, per the selected-optimum invariant (docs/design/35).
   fit_gradient <- drm_fit_gradient(obj, opt)
+  # A rescaled fit reports the gradient the optimizer actually drove to zero (on
+  # the standardised scale), so the convergence flag does not depend on units.
+  if (!is.null(rescale_pre)) fit_gradient <- rescale_pre$gradient
   drm_pin_tmb_object_to_optimum(obj, opt, tmb_state)
   if (!is.null(spec$resolved_sd_prior)) {
     checked <- drm_sd_prior_check_score(opt, fit_gradient$gradient, spec$tmb_data$prior_sd_index + 1L)
@@ -1125,13 +1159,22 @@ drm_fit_spec <- function(
     obj,
     opt,
     control,
-    estimator = spec$estimator
+    estimator = spec$estimator,
+    hessian_fixed = if (!is.null(rescale_pre)) rescale_pre$hessian else NULL
   )
   sdr <- uncertainty$sdr
   prior_active <- drm_fixed_priors_active(priors)
   prior_hessian <- drm_fit_hessian_diagnostics(obj, opt, sdr, spec, prior_active)
   drm_pin_tmb_object_to_optimum(obj, opt, tmb_state)
-  relative_gradient <- drm_convergence_relative_gradient(
+  relative_gradient <- if (!is.null(rescale_pre)) {
+    # The stored gradient is the standardised one; pair it with the
+    # standardised parameters and objective.
+    drm_convergence_relative_gradient(
+      fit_gradient$gradient,
+      rescale_pre$par_internal,
+      rescale_pre$objective_internal
+    )
+  } else drm_convergence_relative_gradient(
     fit_gradient$gradient,
     opt$par,
     opt$objective
@@ -1302,6 +1345,20 @@ drm_fit_spec <- function(
   class(fit) <- "drmTMB"
   fit$relative_gradient <- relative_gradient
   fit$pd_hessian <- prior_hessian$pd_penalized
+  if (!is.null(rescale_pre)) {
+    # Unit-free convergence inputs for a rescaled fit (#1751): the standardised
+    # covariance goes with the standardised gradient stored above, and
+    # definiteness is read from the standardised Hessian, because the
+    # original-unit covariance cannot be inverted back for a large scale.
+    if (is.matrix(rescale_pre$convergence_covariance)) {
+      fit$convergence_covariance <- rescale_pre$convergence_covariance
+    }
+    if (
+      !is.null(rescale_pre$pd_hessian) && !is.null(sdr) && isTRUE(sdr$pdHess)
+    ) {
+      fit$pd_hessian <- rescale_pre$pd_hessian
+    }
+  }
   if (is.null(sdr) || is.null(sdr$cov.fixed)) {
     fit$convergence_covariance <- prior_hessian$covariance_penalized
   }
@@ -1315,6 +1372,7 @@ drm_fit_spec <- function(
     fit$prior_held_params <- prior_hessian$prior_held_params
     fit$se_type <- "penalised"
   }
+  drm_warn_if_degenerate_status(fit)
   drm_apply_storage_control(fit, control)
 }
 
@@ -1373,13 +1431,18 @@ drm_perturbed_starts <- function(par, n_start) {
 }
 
 # Run a single optimizer preset from `n_start` starting points and return the
-# result with the lowest finite objective. With n_start == 1 this is exactly the
+# converged result with the lowest objective, or the lowest finite objective
+# when no start converged. With n_start == 1 this is exactly the
 # single-start call, so the default fit is unchanged. If every start errors, the
 # last error is re-raised for the caller's tryCatch to record. The per-start
 # table (with wall-clock timings) is attached as the `drm_start_attempts`
 # attribute only when the caller supplied explicit `starts` (temporal fits), so
 # every other fit's `opt` stays exactly as before. Explicit starts always run
 # serially so the recorded timings stay per-start wall-clock times.
+# For a TMB object, the full parameter vector (random effects included) at the
+# chosen start's lowest objective is attached as `drm_start_state`. TMB's own
+# `last.par.best` keeps the lowest objective over all starts, which can belong
+# to a start that was not chosen; see `drm_restore_start_state()`.
 drm_optimize_multistart <- function(
   obj,
   optimizer,
@@ -1394,15 +1457,29 @@ drm_optimize_multistart <- function(
   }
   run_start <- function(start) {
     elapsed_start <- proc.time()[["elapsed"]]
+    objective <- obj$fn
+    state <- NULL
+    if (is.environment(obj$env)) {
+      state_value <- Inf
+      objective <- function(...) {
+        value <- obj$fn(...)
+        if (is.finite(value) && value < state_value) {
+          state_value <<- value
+          state <<- obj$env$last.par
+        }
+        value
+      }
+    }
     res <- tryCatch(
       optimizer(
         start = start,
-        objective = obj$fn,
+        objective = objective,
         gradient = obj$gr,
         control = control_opt
       ),
       error = function(e) e
     )
+    attr(res, "drm_start_state") <- state
     attr(res, "drm_elapsed") <- proc.time()[["elapsed"]] - elapsed_start
     res
   }
@@ -1452,8 +1529,18 @@ drm_optimize_multistart <- function(
       selected = FALSE,
       stringsAsFactors = FALSE
     )
-    if (is.null(best) || obj_value < best$value) {
-      best <- list(opt = res, value = obj_value, index = start_index)
+    # A converged start is never displaced by a non-converged one, however
+    # low its objective: a failed inner solve can fake a better logLik
+    # (issue #1800). Among equally (non-)converged starts, lowest objective.
+    # A start with a non-finite objective does not count as converged.
+    res_ok <- is.finite(obj_value) &&
+      isTRUE(as.integer(res$convergence) == 0L)
+    if (
+      is.null(best) ||
+        (res_ok && !best$ok) ||
+        (res_ok == best$ok && obj_value < best$value)
+    ) {
+      best <- list(opt = res, value = obj_value, index = start_index, ok = res_ok)
     }
   }
   if (is.null(best)) {
@@ -1471,6 +1558,20 @@ drm_optimize_multistart <- function(
     attr(best$opt, "drm_start_attempts") <- do.call(rbind, start_rows)
   }
   best$opt
+}
+
+# Put the full parameter vector of the chosen start back into the TMB object.
+# Without this the fixed effects come from the chosen start and the random
+# effects from whichever start had the lowest objective (issue #1800).
+drm_restore_start_state <- function(obj, opt) {
+  state <- attr(opt, "drm_start_state")
+  if (is.null(state)) {
+    return(invisible(FALSE))
+  }
+  obj$env$last.par <- state
+  obj$env$last.par.best <- state
+  obj$env$value.best <- as.numeric(opt$objective)
+  invisible(TRUE)
 }
 
 drm_temporal_persistence_starts <- function(obj, temporal) {
@@ -1659,11 +1760,11 @@ drm_optimize_with_preset_retry <- function(
     fb_control <- list(maxit = 1000L)
     fb_start <- proc.time()[["elapsed"]]
     fb_res <- tryCatch(
-      drm_optim_adapter(fallback, fallback_fn)(
-        start = obj$par,
-        objective = obj$fn,
-        gradient = obj$gr,
-        control = fb_control
+      drm_optimize_multistart(
+        obj,
+        drm_optim_adapter(fallback, fallback_fn),
+        fb_control,
+        n_start = 1L
       ),
       error = function(e) e
     )
@@ -2991,7 +3092,7 @@ drm_qgt2_staged_fit_metrics <- function(
     }
     objective <- as.numeric(fit$opt$objective)
     logLik <- tryCatch(
-      as.numeric(stats::logLik(fit)),
+      as.numeric(drm_stored_loglik(fit)),
       error = function(e) NA_real_
     )
     df <- as.numeric(fit$df)
@@ -3735,6 +3836,49 @@ drm_reml_missing_engine_engages <- function(missing_control, formula, data) {
   anyNA(data[, present, drop = FALSE])
 }
 
+drm_reml_formula_has_structured_location <- function(formula) {
+  location_dpars <- c("mu", "mu1", "mu2")
+  marker_types <- c("phylo", "spatial", "animal", "relmat")
+  any(vapply(
+    formula$entries,
+    function(entry) {
+      if (!entry$dpar %in% location_dpars) {
+        return(FALSE)
+      }
+      length(Filter(
+        function(term) term$type %in% marker_types,
+        entry$structured
+      )) > 0L
+    },
+    logical(1)
+  ))
+}
+
+drm_reml_response_is_missing <- function(formula, data) {
+  if (!is.data.frame(data)) {
+    return(FALSE)
+  }
+  responses <- unlist(lapply(formula$entries, function(entry) {
+    if (is.na(entry$response) || !entry$dpar %in% c("mu", "mu1", "mu2")) {
+      return(character())
+    }
+    drm_julia_expand_response_columns(entry$response)
+  }))
+  anyNA(data[, intersect(responses, names(data)), drop = FALSE])
+}
+
+drm_abort_reml_structured_missing_response <- function() {
+  cli::cli_abort(c(
+    paste0(
+      "{.arg REML} is not supported with {.code miss_control(response = \"include\")} ",
+      "when the location formula has structured effects ",
+      "({.fn phylo}, {.fn spatial}, {.fn animal}, or {.fn relmat})."
+    ),
+    "i" = "Set {.code REML = FALSE} for maximum-likelihood estimation on the observed entries.",
+    "i" = "Use the default {.code missing = miss_control()} (complete-case) to keep {.code REML = TRUE} on rows with all responses observed."
+  ), class = "drmTMB_reml_structured_missing_response_unsupported")
+}
+
 drm_reml_admits_mean_structured_provider <- function(
   structured,
   X_sigma,
@@ -4166,7 +4310,7 @@ drm_fit_df <- function(spec, opt) {
   df
 }
 
-drm_compute_uncertainty <- function(obj, opt, control, estimator = "ML") {
+drm_compute_uncertainty <- function(obj, opt, control, estimator = "ML", hessian_fixed = NULL) {
   if (identical(estimator, "MSPL")) {
     return(list(
       sdr = NULL,
@@ -4211,6 +4355,7 @@ drm_compute_uncertainty <- function(obj, opt, control, estimator = "ML") {
     TMB::sdreport(
       obj,
       par.fixed = opt$par,
+      hessian.fixed = hessian_fixed,
       getReportCovariance = report_covariance,
       skip.delta.method = isTRUE(control$se_skip_delta_method)
     ),
@@ -4390,6 +4535,59 @@ drm_warn_if_not_converged <- function(opt) {
       "i" = "Treat the estimates and standard errors with caution. Inspect {.code fit$optimizer_attempts} and run {.fn check_drm} to diagnose; consider rescaling the data, within-group replication, or a penalized/MAP fit."
     ),
     class = "drmTMB_convergence_warning"
+  )
+  invisible(TRUE)
+}
+
+drm_degenerate_status_geometry_hint <- function(fit) {
+  hit <- drm_mle_nonexistent(fit)
+  if (!is.null(hit)) {
+    return(switch(
+      hit$reason,
+      binomial_separation = paste(
+        "Binomial / Bernoulli fixed-effect design has (quasi-)complete separation;",
+        "the maximum-likelihood estimate does not exist."
+      ),
+      count_mle_nonexistent = paste(
+        "The Poisson / NB2 maximum-likelihood estimate does not exist for this",
+        "fixed-effect design (all-zero counts, or positives only on a face of",
+        "the covariate cone)."
+      ),
+      unbounded_location_scale = paste(
+        "A scale predictor drives an exactly fitted observation to the lower",
+        "log(sigma) clamp; the location-scale likelihood has no finite maximum."
+      ),
+      constant_response = paste(
+        "Every observed response is the same value and the location model",
+        "reproduces it exactly; the likelihood has no finite maximum."
+      ),
+      paste0("The maximum-likelihood estimate does not exist (", hit$reason, ").")
+    ))
+  }
+  if (drm_fixed_effect_rank_deficient(fit)) {
+    return("The fixed-effect design is rank-deficient (collinearity or aliasing).")
+  }
+  NULL
+}
+
+drm_warn_if_degenerate_status <- function(fit) {
+  if (!inherits(fit, "drmTMB")) {
+    return(invisible(FALSE))
+  }
+  if (!identical(as.integer(fit$opt$convergence), 0L)) {
+    return(invisible(FALSE))
+  }
+  if (!identical(convergence_status(fit), "degenerate")) {
+    return(invisible(FALSE))
+  }
+  geometry <- drm_degenerate_status_geometry_hint(fit)
+  cli::cli_warn(
+    c(
+      "{.fn drmTMB}: the fit is {.val degenerate} although the optimizer reported convergence (code 0).",
+      if (!is.null(geometry)) c("i" = geometry),
+      "i" = "Treat the estimates and standard errors with caution. Inspect {.code fit$optimizer_attempts} and run {.fn check_drm} to diagnose; consider rescaling the data, within-group replication, or a penalized/MAP fit."
+    ),
+    class = "drmTMB_degenerate_status_warning"
   )
   invisible(TRUE)
 }
@@ -4679,6 +4877,13 @@ drm_family_type <- function(family) {
     drm_abort_base_beta_as_family()
   }
   if (inherits(family, "family") && identical(family$family, "gaussian")) {
+    if (!identical(family$link, "identity")) {
+      cli::cli_abort(c(
+        "{.pkg drmTMB} Gaussian models currently require {.code gaussian()}, identity link.",
+        "x" = "Received Gaussian link {.val {family$link}}.",
+        "i" = "The implemented Gaussian contract is {.code mu = X_mu beta_mu} on the identity scale."
+      ))
+    }
     return("gaussian")
   }
   if (inherits(family, "family") && identical(family$family, "Gamma")) {
@@ -4776,6 +4981,15 @@ drm_family_type <- function(family) {
       ))
     }
     if (identical(family_names, c("gaussian", "gaussian"))) {
+      for (comp in composed) {
+        if (!identical(comp$link, "identity")) {
+          cli::cli_abort(c(
+            "{.pkg drmTMB} Gaussian models currently require {.code gaussian()}, identity link.",
+            "x" = "Received Gaussian link {.val {comp$link}}.",
+            "i" = "The implemented Gaussian contract is {.code mu = X_mu beta_mu} on the identity scale."
+          ))
+        }
+      }
       return("biv_gaussian")
     }
     cli::cli_abort(c(
@@ -4785,6 +4999,7 @@ drm_family_type <- function(family) {
     ))
   }
   drm_maybe_abort_foreign_stats_family(family)
+  drm_maybe_abort_foreign_near_name_family(family)
   cli::cli_abort(
     "Currently supported families are {.code gaussian()}, {.fn student}, {.fn skew_normal}, {.fn lognormal}, {.fn biv_lognormal}, {.fn biv_student}, {.code Gamma(link = \"log\")}, {.fn tweedie}, {.fn beta_family}, {.fn zero_one_beta}, {.fn beta_binomial}, {.code binomial(link = \"logit\"/\"probit\"/\"cloglog\")}, {.fn cumulative_logit}, {.code poisson(link = \"log\")}, {.fn nbinom2}, {.fn truncated_nbinom2}, {.fn biv_gaussian}, {.code c(gaussian(), gaussian())}, and {.code list(gaussian(), gaussian())}. Zero-inflated Poisson and NB2 models use the same family route plus a {.code zi ~ ...} formula; hurdle NB2 models use {.fn truncated_nbinom2} plus a {.code hu ~ ...} formula."
   )
@@ -5324,6 +5539,14 @@ drm_build_gaussian_ls_spec <- function(
   V_known_model <- subset_known_v(V_known_full, model_keep, validate = FALSE)
   keep <- model_keep
   keep[model_keep] <- known_v_complete(V_known_model)
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    list(mu_phylo$term, sigma_phylo$term),
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   V_known <- subset_known_v(V_known_full, keep)
   weights_model <- subset_likelihood_weights(
@@ -5385,6 +5608,7 @@ drm_build_gaussian_ls_spec <- function(
       "Gaussian models require finite observed response values."
     )
   }
+  warn_zero_known_v(V_known, observed_y)
   response_sentinel <- if (include_missing_response) {
     drm_missing_response_sentinel()
   } else {
@@ -6124,6 +6348,14 @@ drm_build_student_ls_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    nu_phylo$term,
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -6880,6 +7112,14 @@ drm_build_lognormal_ls_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    mu_phylo$term,
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -6913,6 +7153,7 @@ drm_build_lognormal_ls_spec <- function(
   weights_model <- aligned$weights_model
   keep <- aligned$keep
   y_raw <- stats::model.response(mf_mu)
+  drm_reject_factor_response(y_raw, mu_entry$response, "Lognormal")
   offset_mu <- drm_model_offset(mf_mu, dpar = "mu")
 
   if (length(y_raw) == 0L) {
@@ -6974,6 +7215,8 @@ drm_build_lognormal_ls_spec <- function(
     }
   }
   X_sigma <- stats::model.matrix(stats::terms(mf_sigma), mf_sigma)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "Lognormal")
+  drm_abort_if_nonfinite_fit_design(X_sigma, dpar = "sigma", family = "Lognormal")
 
   if (nrow(X_sigma) != length(y)) {
     cli::cli_abort("Internal model-frame mismatch in lognormal model.")
@@ -7404,6 +7647,14 @@ drm_build_gamma_ls_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    mu_phylo$term,
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -7437,6 +7688,7 @@ drm_build_gamma_ls_spec <- function(
   weights_model <- aligned$weights_model
   keep <- aligned$keep
   y_raw <- stats::model.response(mf_mu)
+  drm_reject_factor_response(y_raw, mu_entry$response, "Gamma")
   offset_mu <- drm_model_offset(mf_mu, dpar = "mu")
 
   if (length(y_raw) == 0L) {
@@ -7498,6 +7750,8 @@ drm_build_gamma_ls_spec <- function(
     }
   }
   X_sigma <- stats::model.matrix(stats::terms(mf_sigma), mf_sigma)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "Gamma")
+  drm_abort_if_nonfinite_fit_design(X_sigma, dpar = "sigma", family = "Gamma")
 
   if (nrow(X_sigma) != length(y)) {
     cli::cli_abort("Internal model-frame mismatch in Gamma model.")
@@ -7839,6 +8093,14 @@ drm_build_tweedie_ls_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    mu_phylo$term,
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -7873,6 +8135,7 @@ drm_build_tweedie_ls_spec <- function(
   weights_model <- aligned$weights_model
   keep <- aligned$keep
   y_raw <- stats::model.response(mf_mu)
+  drm_reject_factor_response(y_raw, mu_entry$response, "Tweedie")
   offset_mu <- drm_model_offset(mf_mu, dpar = "mu")
 
   if (length(y_raw) == 0L) {
@@ -7915,6 +8178,9 @@ drm_build_tweedie_ls_spec <- function(
   )
   X_sigma <- stats::model.matrix(stats::terms(mf_sigma), mf_sigma)
   X_nu <- stats::model.matrix(stats::terms(mf_nu), mf_nu)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "Tweedie")
+  drm_abort_if_nonfinite_fit_design(X_sigma, dpar = "sigma", family = "Tweedie")
+  drm_abort_if_nonfinite_fit_design(X_nu, dpar = "nu", family = "Tweedie")
 
   if (!all(c(nrow(X_sigma), nrow(X_nu)) == length(y))) {
     cli::cli_abort("Internal model-frame mismatch in Tweedie model.")
@@ -8378,6 +8644,14 @@ drm_build_beta_ls_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    mu_phylo$term,
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -8411,6 +8685,7 @@ drm_build_beta_ls_spec <- function(
   weights_model <- aligned$weights_model
   keep <- aligned$keep
   y <- stats::model.response(mf_mu)
+  drm_reject_factor_response(y, mu_entry$response, "Beta")
   offset_mu <- drm_model_offset(mf_mu, dpar = "mu")
 
   if (!is.null(dim(y))) {
@@ -8479,6 +8754,8 @@ drm_build_beta_ls_spec <- function(
     }
   }
   X_sigma <- stats::model.matrix(stats::terms(mf_sigma), mf_sigma)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "Beta")
+  drm_abort_if_nonfinite_fit_design(X_sigma, dpar = "sigma", family = "Beta")
 
   if (nrow(X_sigma) != length(y)) {
     cli::cli_abort("Internal model-frame mismatch in beta model.")
@@ -9009,6 +9286,19 @@ drm_build_zero_one_beta_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    list(
+      mu_phylo$term,
+      sigma_phylo$term,
+      zoi_phylo$term,
+      coi_phylo$term
+    ),
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -9077,6 +9367,10 @@ drm_build_zero_one_beta_spec <- function(
   X_sigma <- stats::model.matrix(stats::terms(mf_sigma), mf_sigma)
   X_zoi <- stats::model.matrix(stats::terms(mf_zoi), mf_zoi)
   X_coi <- stats::model.matrix(stats::terms(mf_coi), mf_coi)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "Zero-one beta")
+  drm_abort_if_nonfinite_fit_design(X_sigma, dpar = "sigma", family = "Zero-one beta")
+  drm_abort_if_nonfinite_fit_design(X_zoi, dpar = "zoi", family = "Zero-one beta")
+  drm_abort_if_nonfinite_fit_design(X_coi, dpar = "coi", family = "Zero-one beta")
 
   if (any(c(nrow(X_sigma), nrow(X_zoi), nrow(X_coi)) != length(y))) {
     cli::cli_abort("Internal model-frame mismatch in zero-one beta model.")
@@ -9510,6 +9804,8 @@ drm_build_beta_binomial_spec <- function(
     }
   }
   X_sigma <- stats::model.matrix(stats::terms(mf_sigma), mf_sigma)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "beta-binomial")
+  drm_abort_if_nonfinite_fit_design(X_sigma, dpar = "sigma", family = "beta-binomial")
   if (nrow(X_sigma) != length(response$successes)) {
     cli::cli_abort("Internal model-frame mismatch in beta-binomial model.")
   }
@@ -10099,6 +10395,14 @@ drm_build_binomial_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    mu_phylo$term,
+    env,
+    rows = keep,
+    response = all.vars(f_mu[[2L]]),
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -10205,6 +10509,7 @@ drm_build_binomial_spec <- function(
     }
   }
 
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "binomial")
   if (nrow(X_mu) != length(response$successes)) {
     cli::cli_abort("Internal model-frame mismatch in binomial model.")
   }
@@ -10526,6 +10831,14 @@ drm_build_cumulative_logit_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    mu_phylo$term,
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -10585,6 +10898,7 @@ drm_build_cumulative_logit_spec <- function(
 
   terms_mu <- stats::delete.response(stats::terms(mf_mu))
   X_mu <- ordinal_mu_model_matrix(terms_mu, mf_mu)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "cumulative-logit")
   phylo_mu <- build_structured_mu_structure(mu_phylo$term, data_model, env)
 
   if (nrow(X_mu) != length(ordinal$y)) {
@@ -10601,6 +10915,15 @@ drm_build_cumulative_logit_spec <- function(
   )
   sd_mu <- build_sd_mu_structure(sd_mu_entries, sd_mu_targets, re_mu, data_model)
   disc <- ordinal_disc_design(f_disc, data_model)
+  if (isTRUE(disc$has) && identical(ordinal$n_categories, 2L)) {
+    # One cutpoint: the single logit is disc * (theta - mu), so a predictor in
+    # `disc` is confounded with the location coefficients (#1714).
+    cli::cli_abort(c(
+      "A {.fn cumulative_logit} model with two ordered categories cannot have predictors in {.code disc}.",
+      "x" = "With one cutpoint the single logit is {.code disc * (theta - mu)}, so the {.code disc} and {.code mu} coefficients are not separately identified.",
+      "i" = "Drop the {.code disc} formula, or use {.fn binomial} for a binary response."
+    ))
+  }
 
   spec <- list(
     model_type = "cumulative_logit",
@@ -11057,6 +11380,14 @@ drm_build_poisson_spec <- function(
       "i" = "Keep ordinary predictors complete, or model one supported binary missing predictor with {.fn mi} and {.arg impute}."
     ))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    mu_phylo$term,
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -11090,6 +11421,7 @@ drm_build_poisson_spec <- function(
   weights_model <- aligned$weights_model
   keep <- aligned$keep
   y <- stats::model.response(mf_mu)
+  drm_reject_factor_response(y, mu_entry$response, "Poisson")
   offset_mu <- drm_model_offset(mf_mu, dpar = "mu")
 
   if (length(y) == 0L) {
@@ -11162,6 +11494,7 @@ drm_build_poisson_spec <- function(
   } else {
     NULL
   }
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "Poisson")
   if (!is.null(X_zi) && nrow(X_zi) != length(y)) {
     cli::cli_abort(
       "Internal model-frame mismatch in zero-inflated Poisson model."
@@ -11837,6 +12170,14 @@ drm_build_nbinom2_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    list(mu_phylo$term, sigma_phylo$term),
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -11884,6 +12225,7 @@ drm_build_nbinom2_spec <- function(
   weights_model <- aligned$weights_model
   keep <- aligned$keep
   y <- stats::model.response(mf_mu)
+  drm_reject_factor_response(y, mu_entry$response, "NB2")
   offset_mu <- drm_model_offset(mf_mu, dpar = "mu")
   if (length(y) == 0L) {
     cli::cli_abort(
@@ -11950,6 +12292,8 @@ drm_build_nbinom2_spec <- function(
     }
   }
   X_sigma <- stats::model.matrix(stats::terms(mf_sigma), mf_sigma)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "nbinom2")
+  drm_abort_if_nonfinite_fit_design(X_sigma, dpar = "sigma", family = "nbinom2")
   X_sd_sigma <- lapply(mf_sd_sigma, function(mf) {
     stats::model.matrix(stats::terms(mf), mf)
   })
@@ -12450,6 +12794,7 @@ drm_build_truncated_nbinom2_spec <- function(
   weights_model <- aligned$weights_model
   keep <- aligned$keep
   y <- stats::model.response(mf_mu)
+  drm_reject_factor_response(y, mu_entry$response, "Zero-truncated NB2")
 
   if (length(y) == 0L) {
     cli::cli_abort(
@@ -12503,6 +12848,8 @@ drm_build_truncated_nbinom2_spec <- function(
     mf_mu
   )
   X_sigma <- stats::model.matrix(stats::terms(mf_sigma), mf_sigma)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "truncated_nbinom2")
+  drm_abort_if_nonfinite_fit_design(X_sigma, dpar = "sigma", family = "truncated_nbinom2")
   X_hu <- if (!is.null(mf_hu)) {
     stats::model.matrix(stats::terms(mf_hu), mf_hu)
   } else {
@@ -12676,7 +13023,8 @@ drm_build_biv_gaussian_spec <- function(
   env = parent.frame(),
   weights = NULL,
   missing = miss_control(),
-  require_complete_pair = FALSE
+  require_complete_pair = FALSE,
+  response_family_label = "bivariate Gaussian"
 ) {
   missing <- drm_parse_missing_control(missing)
   include_missing_response <- identical(missing$response, "include")
@@ -13058,6 +13406,14 @@ drm_build_biv_gaussian_spec <- function(
       "i" = "Use complete predictors with {.code missing = miss_control(response = \"include\")}, or keep the default complete-case response policy."
     ))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    phylo_mu_terms$term,
+    env,
+    rows = keep,
+    response = c(mu1_entry$response, mu2_entry$response),
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   V_known_full <- evaluate_biv_known_v(meta$V, data, env)
   V_known <- subset_biv_known_v(V_known_full, keep)
@@ -13121,6 +13477,8 @@ drm_build_biv_gaussian_spec <- function(
 
   y1_raw <- stats::model.response(mf_mu1)
   y2_raw <- stats::model.response(mf_mu2)
+  drm_reject_factor_response(y1_raw, mu1_entry$response, response_family_label)
+  drm_reject_factor_response(y2_raw, mu2_entry$response, response_family_label)
   observed_y1 <- !is.na(y1_raw)
   observed_y2 <- !is.na(y2_raw)
   if (!include_missing_response && any(!observed_y1 | !observed_y2)) {
@@ -13435,7 +13793,8 @@ drm_build_biv_lognormal_spec <- function(
   }
   spec <- drm_build_biv_gaussian_spec(
     formula = formula, data = data, env = env, weights = weights, missing = missing,
-    require_complete_pair = include_partial
+    require_complete_pair = include_partial,
+    response_family_label = "bivariate lognormal"
   )
   constant_dpars <- c("sigma1", "sigma2", "rho12")
   has_offset <- vapply(spec$terms[c("mu1", "mu2", constant_dpars)], function(x) {
@@ -13571,7 +13930,8 @@ drm_build_biv_student_spec <- function(
     env = env,
     weights = weights,
     missing = missing,
-    require_complete_pair = include_partial
+    require_complete_pair = include_partial,
+    response_family_label = "bivariate Student-t"
   )
 
   drm_reject_phase1_terms(nu_entry$rhs, "nu")
@@ -15851,6 +16211,9 @@ drm_abort_unused_dots <- function(
 # call whose argument set is a declared contract (`mi()`, `phylo()`,
 # `relmat()`, `spatial()`, `meta_V()`, `precision()`). Protection wins over use
 # so a variable serving both roles is never re-levelled.
+# A factor or text column that enters the design as itself needs two observed
+# levels, or `model.matrix()` stops with its contrasts error (#1731). A column
+# used only inside a call such as `interaction()` or `offset()` does not.
 drm_droplevels_fixed_predictors <- function(data, formula) {
   entries <- formula$entries
   if (is.null(entries)) {
@@ -15859,6 +16222,7 @@ drm_droplevels_fixed_predictors <- function(data, formula) {
   protected_calls <- c("mi", "phylo", "relmat", "spatial", "meta_V", "precision")
   protect <- character(0)
   use <- character(0)
+  direct <- character(0)
   for (entry in entries) {
     if (!is.null(entry$lhs)) {
       protect <- c(protect, all.vars(entry$lhs))
@@ -15872,11 +16236,32 @@ drm_droplevels_fixed_predictors <- function(data, formula) {
         protect <- c(protect, all.vars(term))
       } else {
         use <- c(use, all.vars(term))
+        direct <- c(direct, drm_direct_term_columns(term))
       }
     }
   }
   cols <- setdiff(intersect(unique(use), names(data)), unique(protect))
   for (col in cols) {
+    column <- data[[col]]
+    if (col %in% direct && (is.factor(column) || is.character(column))) {
+      present <- column[!is.na(column)]
+      used <- unique(as.character(present))
+      if (length(used) < 2L) {
+        detail <- if (length(used) == 0L) {
+          "{.field {col}} has no non-missing values in {.arg data}."
+        } else {
+          "{.field {col}} has only {length(used)} level{?s} present in {.arg data}: {.val {used}}."
+        }
+        cli::cli_abort(
+          c(
+            "Fixed-effect factor {.field {col}} must have at least two levels.",
+            "x" = detail,
+            "i" = "Remove {.field {col}} from the formula, or keep observations from at least two levels."
+          ),
+          class = "drmTMB_one_level_factor"
+        )
+      }
+    }
     if (is.factor(data[[col]])) {
       dropped <- setdiff(levels(data[[col]]), levels(droplevels(data[[col]])))
       if (length(dropped) > 0L) {
@@ -15892,6 +16277,20 @@ drm_droplevels_fixed_predictors <- function(data, formula) {
     }
   }
   data
+}
+
+# Columns that enter a fixed-effect term as themselves: names reached through
+# formula operators only, not through any other call.
+drm_direct_term_columns <- function(expr) {
+  if (is.name(expr)) {
+    return(as.character(expr))
+  }
+  operators <- c("(", "+", "-", ":", "*", "/", "^", "%in%")
+  if (is.call(expr) && is.name(expr[[1L]]) &&
+      as.character(expr[[1L]]) %in% operators) {
+    return(unlist(lapply(as.list(expr)[-1L], drm_direct_term_columns)))
+  }
+  character(0)
 }
 
 # Shared by the native TMB builders and the Julia bridge pre-check (#1776) so
@@ -20597,6 +20996,8 @@ build_biv_mu_corpair_model <- function(
 
   first_rows <- vapply(group_rows, `[[`, integer(1L), 1L)
   X_group <- X_full[first_rows, , drop = FALSE]
+  # Row subsetting drops the coding that predict(newdata=) needs (#1995).
+  attr(X_group, "contrasts") <- attr(X_full, "contrasts")
   row.names(X_group) <- names(group_rows)
 
   stats::setNames(
@@ -20722,6 +21123,8 @@ build_biv_phylo_corpair_model <- function(entry, formula, phylo_mu, data) {
     )
   }
   X_group <- X_full[first_rows, , drop = FALSE]
+  # Row subsetting drops the coding that predict(newdata=) needs (#1995).
+  attr(X_group, "contrasts") <- attr(X_full, "contrasts")
   row.names(X_group) <- phylo_mu$species_levels
 
   tip_nodes <- match(rownames(X_group), phylo_mu$node_labels)
@@ -21045,6 +21448,13 @@ build_sd_mu_structure <- function(entries, targets, re_mu, data) {
     target <- targets[[i]]
     f_sd <- drm_entry_formula(entry, response = FALSE)
     mf_sd <- stats::model.frame(f_sd, data = data, na.action = stats::na.omit)
+    if (nrow(mf_sd) != nrow(data)) {
+      drm_abort_sd_mu_model_frame_mismatch(
+        dpar = entry$dpar,
+        n_data = nrow(data),
+        n_sd_frame = nrow(mf_sd)
+      )
+    }
     group <- factor(
       data[[target$group]],
       levels = re_mu$groups[[target$target_coef]]
@@ -21226,6 +21636,13 @@ build_sd_phylo_structure <- function(entries, targets, phylo_mu, data) {
     dpar <- entry$dpar
     f_sd <- drm_entry_formula(entry, response = FALSE)
     mf_sd <- stats::model.frame(f_sd, data = data, na.action = stats::na.omit)
+    if (nrow(mf_sd) != nrow(data)) {
+      drm_abort_sd_mu_model_frame_mismatch(
+        dpar = entry$dpar,
+        n_data = nrow(data),
+        n_sd_frame = nrow(mf_sd)
+      )
+    }
     if (identical(structured_mu_type(phylo_mu), "phylo_interaction")) {
       pair_labels <- paste(
         as.character(data[[phylo_mu$group1]]),
@@ -21708,6 +22125,18 @@ drm_collect_model_frames <- function(frames) {
   out
 }
 
+drm_abort_sd_mu_model_frame_mismatch <- function(dpar, n_data, n_sd_frame) {
+  cli::cli_abort(
+    c(
+      "{.code sd()} formulas kept different rows than the location-scale model.",
+      "x" = "The modelled data has {n_data} rows but the {.code sd()} formula for {.code {dpar}} kept {n_sd_frame} rows.",
+      "i" = "A transformed predictor such as {.code log(x)} or {.code sqrt(x)} was non-finite on some rows of one formula only.",
+      "i" = "Drop those rows before fitting, or use a transformation that is finite for every modelled row."
+    ),
+    class = "drmTMB_model_frame_rows"
+  )
+}
+
 # `complete.cases()` only sees columns named in the formula. `log(x)` or
 # `sqrt(x)` can still drop rows inside `model.frame(..., na.action = na.omit)`.
 # Those rows have to leave the weights, known sampling covariance, and the
@@ -21980,6 +22409,20 @@ validate_known_v_diag <- function(value) {
   invisible(value)
 }
 
+warn_zero_known_v <- function(V_known, observed) {
+  if (identical(V_known$type, "none")) {
+    return(invisible(NULL))
+  }
+  n_zero <- sum(V_known$diag[observed] == 0)
+  if (n_zero > 0L) {
+    cli::cli_warn(c(
+      "{.fn meta_V}: {n_zero} known sampling variance{?s} {?is/are} zero.",
+      "i" = "An observation with zero known sampling variance is fitted as having no sampling error; check that this is intended."
+    ), class = "drmTMB_meta_v_zero_sampling_variance_warning")
+  }
+  invisible(NULL)
+}
+
 validate_known_v_matrix <- function(value) {
   if (any(!is.finite(value) | is.na(value))) {
     cli::cli_abort("{.arg V} matrix must contain only finite values.")
@@ -22106,11 +22549,14 @@ prepare_betabinomial_response <- function(y, response) {
 
 drm_reject_factor_response <- function(y, response, family) {
   if (is.factor(y)) {
-    cli::cli_abort(c(
-      "{family} response values must be numeric, not a factor.",
-      "x" = "Response {.val {response}} has class {.val {class(y)}}.",
-      "i" = "Level codes are not the measurements. Convert the column to numeric values yourself so the recorded numbers, not the level indices, are fitted."
-    ))
+    cli::cli_abort(
+      c(
+        "{family} response values must be numeric, not a factor.",
+        "x" = "Response {.val {response}} has class {.val {class(y)}}.",
+        "i" = "Level codes are not the measurements. Convert the column to numeric values yourself so the recorded numbers, not the level indices, are fitted."
+      ),
+      class = "drmTMB_factor_response"
+    )
   }
   invisible(y)
 }
@@ -22252,9 +22698,9 @@ prepare_ordinal_response <- function(y, response) {
 
 validate_ordinal_codes <- function(y, levels, response) {
   n_categories <- length(levels)
-  if (n_categories < 3L) {
+  if (n_categories < 2L) {
     cli::cli_abort(c(
-      "{.fn cumulative_logit} needs at least three ordered categories.",
+      "{.fn cumulative_logit} needs at least two ordered categories (use {.fn binomial} for a plain binary response).",
       "x" = "Response {.val {response}} has {n_categories} categor{?y/ies} after filtering."
     ))
   }
@@ -22319,11 +22765,14 @@ ordinal_disc_design <- function(f_disc, data) {
   list(has = TRUE, X = X, terms = terms, model_frame = mf)
 }
 
-ordinal_mu_model_matrix <- function(terms, data) {
-  X <- stats::model.matrix(terms, data)
+ordinal_mu_model_matrix <- function(terms, data, contrasts.arg = NULL) {
+  X <- stats::model.matrix(terms, data, contrasts.arg = contrasts.arg)
+  contrasts <- attr(X, "contrasts")
   if ("(Intercept)" %in% colnames(X)) {
     X <- X[, colnames(X) != "(Intercept)", drop = FALSE]
   }
+  # Column subsetting drops the coding that predict(newdata=) needs (#1995).
+  attr(X, "contrasts") <- contrasts
   X
 }
 
@@ -25216,6 +25665,25 @@ corpair_model_level_id <- function(model) {
   0L
 }
 
+tmb_data_assemble <- function(defaults, ...) {
+  parts <- list(...)
+  part_names <- names(parts)
+  if (is.null(part_names)) {
+    part_names <- rep("", length(parts))
+  }
+  out <- defaults
+  for (i in seq_along(parts)) {
+    if (nzchar(part_names[[i]])) {
+      out[part_names[[i]]] <- list(parts[[i]])
+    } else {
+      for (field in names(parts[[i]])) {
+        out[field] <- list(parts[[i]][[field]])
+      }
+    }
+  }
+  out
+}
+
 make_tmb_data_core <- function(spec) {
   dummy_matrix <- matrix(0, nrow = 1, ncol = 1)
   dummy_sparse <- Matrix::sparseMatrix(
@@ -25237,8 +25705,119 @@ make_tmb_data_core <- function(spec) {
   } else {
     rep(1, length(spec$y))
   }
+  phylo_mu <- spec$structured$phylo_mu
+  # Every field the TMB template reads, at its off/empty value. A family
+  # branch below overrides only the fields it actually uses; `y`, `trials`,
+  # `weights`, `offset_mu`, `V_known`, `X_mu` and `X_sigma` default to the
+  # common observation-level data because they have no meaningful "off" value.
+  defaults <- list(
+    model_type = 0L, # always set by the branch
+    # `link_code` is a global DATA_INTEGER (src/drmTMB.cpp:328), so EVERY
+    # builder branch must supply it, even for families with no link choice.
+    # The bivariate families once shipped without it and every bivariate fit
+    # failed with "Error when reading the variable: 'link_code'".
+    link_code = 0L,
+    y = spec$y,
+    trials = tmb_trials,
+    weights = spec$weights,
+    offset_mu = offset_mu,
+    V_known = spec$V_known_diag,
+    V_known_matrix = dummy_matrix,
+    V_known_type = 0L,
+    y1 = numeric(1),
+    y2 = numeric(1),
+    X_mu = spec$X$mu,
+    X_sigma = spec$X$sigma,
+    X_nu = dummy_matrix,
+    X_zi = dummy_matrix,
+    X_sd_mu = dummy_matrix,
+    has_sd_mu_model = 0L,
+    X_sd_phylo = dummy_matrix,
+    report_group_sd = 0L,
+    has_sd_phylo_model = 0L,
+    sd_phylo_beta_offset = 0L,
+    X_mu1 = dummy_matrix,
+    X_mu2 = dummy_matrix,
+    X_sigma1 = dummy_matrix,
+    X_sigma2 = dummy_matrix,
+    X_rho12 = dummy_matrix,
+    X_cor_mu = dummy_matrix,
+    has_cor_mu_model = 0L,
+    n_mu_re_terms = 0L,
+    n_mu_re_cors = 0L,
+    mu_re_index = matrix(0L, nrow = 1L, ncol = 1L),
+    mu_re_value = dummy_matrix,
+    mu_re_term = 0L,
+    mu_re_dpar = 0L,
+    mu_re_pos = 0L,
+    mu_re_cor_id = -1L,
+    mu_re_pair_index = -1L,
+    mu_re_sd_row = -1L,
+    n_sigma_re_terms = 0L,
+    n_sigma_re_cors = 0L,
+    n_mu_sigma_re_cors = 0L,
+    sigma_re_index = matrix(0L, nrow = 1L, ncol = 1L),
+    sigma_re_value = dummy_matrix,
+    sigma_re_term = 0L,
+    sigma_re_dpar = 0L,
+    sigma_re_cor_id = -1L,
+    sigma_re_pair_index = -1L,
+    sigma_re_cross_cor = 0L,
+    sigma_re_cross_mu = 0L,
+    has_phylo_mu = 0L,
+    phylo_mu_sd_row = 0L,
+    phylo_mu_node_index = 0L,
+    Q_phylo = dummy_sparse,
+    log_det_Q_phylo = 0
+  )
+  # Blocks shared by several families. A family that does not list a block
+  # keeps the off values from `defaults` for those fields.
+  mu_re_block <- list(
+    X_sd_mu = spec$random_scale$mu$X,
+    n_mu_re_terms = spec$random$mu$n_terms,
+    mu_re_index = spec$random$mu$index0,
+    mu_re_value = spec$random$mu$value,
+    mu_re_term = spec$random$mu$term_id0,
+    mu_re_dpar = spec$random$mu$dpar_id0,
+    mu_re_pos = spec$random$mu$re_pos0,
+    mu_re_cor_id = spec$random$mu$re_cor_id0,
+    mu_re_pair_index = spec$random$mu$re_pair_index0,
+    mu_re_sd_row = spec$random_scale$mu$re_sd_row0
+  )
+  sigma_re_block <- list(
+    n_sigma_re_terms = spec$random$sigma$n_terms,
+    sigma_re_index = spec$random$sigma$index0,
+    sigma_re_value = spec$random$sigma$value,
+    sigma_re_term = spec$random$sigma$term_id0,
+    sigma_re_dpar = spec$random$sigma$dpar_id0,
+    sigma_re_cor_id = spec$random$sigma$re_cor_id0,
+    sigma_re_pair_index = spec$random$sigma$re_pair_index0
+  )
+  # #1048: the first binomial structured slice. These fields used to be
+  # hard-coded to the empty values in the binomial copy, which silently
+  # discarded a parsed phylo() term at the data-assembly step -- the builder
+  # had already validated and stored it, so has_phylo_mu = 0L there was the one
+  # line that turned a real structure into a no-op. A family that supports
+  # phylo() must list this block; one that does not keeps the off values.
+  phylo_block <- list(
+    has_phylo_mu = as.integer(isTRUE(phylo_mu$has)),
+    phylo_mu_node_index = if (isTRUE(phylo_mu$has)) {
+      phylo_mu$observation_node_index0
+    } else {
+      0L
+    },
+    Q_phylo = if (isTRUE(phylo_mu$has)) {
+      phylo_mu$precision$precision
+    } else {
+      dummy_sparse
+    },
+    log_det_Q_phylo = if (isTRUE(phylo_mu$has)) {
+      phylo_mu$precision$log_det_precision
+    } else {
+      0
+    }
+  )
   if (identical(spec$model_type, "gaussian")) {
-    phylo_mu <- spec$structured$phylo_mu
     gaussian_aggregation <- if (is.list(spec$aggregation)) {
       spec$aggregation$gaussian
     } else {
@@ -25246,14 +25825,15 @@ make_tmb_data_core <- function(spec) {
     }
     use_gaussian_aggregation <- is.list(gaussian_aggregation) &&
       isTRUE(gaussian_aggregation$enabled)
-    return(list(
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
+      sigma_re_block,
+      phylo_block,
       model_type = 1L,
-      link_code = 0L,
       y = if (use_gaussian_aggregation) numeric(1) else spec$y,
       trials = if (use_gaussian_aggregation) numeric(1) else tmb_trials,
       weights = if (use_gaussian_aggregation) numeric(1) else spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
       V_known_matrix = if (identical(spec$V_known_type, "matrix")) {
         spec$V_known
       } else {
@@ -25262,20 +25842,14 @@ make_tmb_data_core <- function(spec) {
       V_known_type = as.integer(
         match(spec$V_known_type, c("none", "diagonal", "matrix")) - 1L
       ),
-      y1 = numeric(1),
-      y2 = numeric(1),
       X_mu = if (isTRUE(spec$sparse_fixed$mu) || use_gaussian_aggregation) {
         dummy_matrix
       } else {
         spec$X$mu
       },
       X_sigma = if (use_gaussian_aggregation) dummy_matrix else spec$X$sigma,
-      X_nu = dummy_matrix,
-      X_zi = dummy_matrix,
-      X_sd_mu = spec$random_scale$mu$X,
       has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
       X_sd_phylo = spec$random_scale$phylo$X,
-      report_group_sd = 0L,
       has_sd_phylo_model = as.integer(
         spec$random_scale$phylo$n_models > 0L
       ),
@@ -25284,555 +25858,131 @@ make_tmb_data_core <- function(spec) {
       } else {
         0L
       },
-      X_mu1 = dummy_matrix,
-      X_mu2 = dummy_matrix,
-      X_sigma1 = dummy_matrix,
-      X_sigma2 = dummy_matrix,
-      X_rho12 = dummy_matrix,
-      X_cor_mu = dummy_matrix,
-      has_cor_mu_model = 0L,
-      n_mu_re_terms = spec$random$mu$n_terms,
       n_mu_re_cors = spec$random$mu$n_cors,
-      mu_re_index = spec$random$mu$index0,
-      mu_re_value = spec$random$mu$value,
-      mu_re_term = spec$random$mu$term_id0,
-      mu_re_dpar = spec$random$mu$dpar_id0,
-      mu_re_pos = spec$random$mu$re_pos0,
-      mu_re_cor_id = spec$random$mu$re_cor_id0,
-      mu_re_pair_index = spec$random$mu$re_pair_index0,
-      mu_re_sd_row = spec$random_scale$mu$re_sd_row0,
-      n_sigma_re_terms = spec$random$sigma$n_terms,
       n_sigma_re_cors = spec$random$sigma$n_cors,
       n_mu_sigma_re_cors = spec$random$mu_sigma$n_cors,
-      sigma_re_index = spec$random$sigma$index0,
-      sigma_re_value = spec$random$sigma$value,
-      sigma_re_term = spec$random$sigma$term_id0,
-      sigma_re_dpar = spec$random$sigma$dpar_id0,
-      sigma_re_cor_id = spec$random$sigma$re_cor_id0,
-      sigma_re_pair_index = spec$random$sigma$re_pair_index0,
       sigma_re_cross_cor = spec$random$mu_sigma$sigma_cross_cor_id0,
       sigma_re_cross_mu = spec$random$mu_sigma$sigma_cross_mu_index0,
-      has_phylo_mu = as.integer(isTRUE(phylo_mu$has)),
       phylo_mu_sd_row = if (spec$random_scale$phylo$n_models > 0L) {
         spec$random_scale$phylo$observation_sd_row0
       } else {
         0L
-      },
-      phylo_mu_node_index = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$observation_node_index0
-      } else {
-        0L
-      },
-      Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$precision
-      } else {
-        dummy_sparse
-      },
-      log_det_Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$log_det_precision
-      } else {
-        0
       }
     ))
   }
   if (identical(spec$model_type, "student")) {
-    re_mu <- spec$random$mu
-    sd_mu <- spec$random_scale$mu
-    phylo_mu <- spec$structured$phylo_mu
-    return(list(
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
+      phylo_block,
       model_type = 3L,
-      link_code = 0L,
-      y = spec$y,
-      trials = tmb_trials,
-      weights = spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
-      V_known_matrix = dummy_matrix,
-      V_known_type = 0L,
-      y1 = numeric(1),
-      y2 = numeric(1),
-      X_mu = spec$X$mu,
-      X_sigma = spec$X$sigma,
       X_nu = spec$X$nu,
-      X_zi = dummy_matrix,
-      X_sd_mu = sd_mu$X,
-      has_sd_mu_model = as.integer(sd_mu$n_models > 0L),
-      X_sd_phylo = dummy_matrix,
-      report_group_sd = 0L,
-      has_sd_phylo_model = 0L,
-      sd_phylo_beta_offset = 0L,
-      X_mu1 = dummy_matrix,
-      X_mu2 = dummy_matrix,
-      X_sigma1 = dummy_matrix,
-      X_sigma2 = dummy_matrix,
-      X_rho12 = dummy_matrix,
-      X_cor_mu = dummy_matrix,
-      has_cor_mu_model = 0L,
-      n_mu_re_terms = re_mu$n_terms,
-      n_mu_re_cors = 0L,
-      mu_re_index = re_mu$index0,
-      mu_re_value = re_mu$value,
-      mu_re_term = re_mu$term_id0,
-      mu_re_dpar = re_mu$dpar_id0,
-      mu_re_pos = re_mu$re_pos0,
-      mu_re_cor_id = re_mu$re_cor_id0,
-      mu_re_pair_index = re_mu$re_pair_index0,
-      mu_re_sd_row = sd_mu$re_sd_row0,
-      n_sigma_re_terms = 0L,
-      n_sigma_re_cors = 0L,
-      n_mu_sigma_re_cors = 0L,
-      sigma_re_index = matrix(0L, nrow = 1L, ncol = 1L),
-      sigma_re_value = dummy_matrix,
-      sigma_re_term = 0L,
-      sigma_re_dpar = 0L,
-      sigma_re_cor_id = -1L,
-      sigma_re_pair_index = -1L,
-      sigma_re_cross_cor = 0L,
-      sigma_re_cross_mu = 0L,
-      has_phylo_mu = as.integer(isTRUE(phylo_mu$has)),
-      phylo_mu_sd_row = if (spec$random_scale$phylo$n_models > 0L) {
-        spec$random_scale$phylo$observation_sd_row0
-      } else {
-        0L
-      },
-      phylo_mu_node_index = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$observation_node_index0
-      } else {
-        0L
-      },
-      Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$precision
-      } else {
-        dummy_sparse
-      },
-      log_det_Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$log_det_precision
-      } else {
-        0
-      }
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L)
     ))
   }
   if (identical(spec$model_type, "skew_normal")) {
-    re_mu <- spec$random$mu
-    sd_mu <- spec$random_scale$mu
-    return(list(
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
       model_type = 17L,
-      link_code = 0L,
-      y = spec$y,
-      trials = tmb_trials,
-      weights = spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
-      V_known_matrix = dummy_matrix,
-      V_known_type = 0L,
-      y1 = numeric(1),
-      y2 = numeric(1),
-      X_mu = spec$X$mu,
-      X_sigma = spec$X$sigma,
       X_nu = spec$X$nu,
-      X_zi = dummy_matrix,
-      X_sd_mu = sd_mu$X,
-      has_sd_mu_model = as.integer(sd_mu$n_models > 0L),
-      X_sd_phylo = dummy_matrix,
-      report_group_sd = 0L,
-      has_sd_phylo_model = 0L,
-      sd_phylo_beta_offset = 0L,
-      X_mu1 = dummy_matrix,
-      X_mu2 = dummy_matrix,
-      X_sigma1 = dummy_matrix,
-      X_sigma2 = dummy_matrix,
-      X_rho12 = dummy_matrix,
-      X_cor_mu = dummy_matrix,
-      has_cor_mu_model = 0L,
-      n_mu_re_terms = re_mu$n_terms,
-      n_mu_re_cors = 0L,
-      mu_re_index = re_mu$index0,
-      mu_re_value = re_mu$value,
-      mu_re_term = re_mu$term_id0,
-      mu_re_dpar = re_mu$dpar_id0,
-      mu_re_pos = re_mu$re_pos0,
-      mu_re_cor_id = re_mu$re_cor_id0,
-      mu_re_pair_index = re_mu$re_pair_index0,
-      mu_re_sd_row = sd_mu$re_sd_row0,
-      n_sigma_re_terms = 0L,
-      n_sigma_re_cors = 0L,
-      n_mu_sigma_re_cors = 0L,
-      sigma_re_index = matrix(0L, nrow = 1L, ncol = 1L),
-      sigma_re_value = dummy_matrix,
-      sigma_re_term = 0L,
-      sigma_re_dpar = 0L,
-      sigma_re_cor_id = -1L,
-      sigma_re_pair_index = -1L,
-      sigma_re_cross_cor = 0L,
-      sigma_re_cross_mu = 0L,
-      has_phylo_mu = 0L,
-      phylo_mu_sd_row = 0L,
-      phylo_mu_node_index = 0L,
-      Q_phylo = dummy_sparse,
-      log_det_Q_phylo = 0
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L)
     ))
   }
   if (identical(spec$model_type, "lognormal")) {
     re_mu <- spec$random$mu
-    sd_mu <- spec$random_scale$mu
-    phylo_mu <- spec$structured$phylo_mu
-    return(list(
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
+      sigma_re_block,
+      phylo_block,
       model_type = 4L,
-      link_code = 0L,
-      y = spec$y,
-      trials = tmb_trials,
-      weights = spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
-      V_known_matrix = dummy_matrix,
-      V_known_type = 0L,
-      y1 = numeric(1),
-      y2 = numeric(1),
-      X_mu = spec$X$mu,
-      X_sigma = spec$X$sigma,
-      X_nu = dummy_matrix,
-      X_zi = dummy_matrix,
-      X_sd_mu = sd_mu$X,
-      has_sd_mu_model = as.integer(sd_mu$n_models > 0L),
-      X_sd_phylo = dummy_matrix,
-      report_group_sd = 0L,
-      has_sd_phylo_model = 0L,
-      sd_phylo_beta_offset = 0L,
-      X_mu1 = dummy_matrix,
-      X_mu2 = dummy_matrix,
-      X_sigma1 = dummy_matrix,
-      X_sigma2 = dummy_matrix,
-      X_rho12 = dummy_matrix,
-      X_cor_mu = dummy_matrix,
-      has_cor_mu_model = 0L,
-      n_mu_re_terms = re_mu$n_terms,
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
       n_mu_re_cors = re_mu$n_cors,
-      mu_re_index = re_mu$index0,
-      mu_re_value = re_mu$value,
-      mu_re_term = re_mu$term_id0,
-      mu_re_dpar = re_mu$dpar_id0,
-      mu_re_pos = re_mu$re_pos0,
-      mu_re_cor_id = re_mu$re_cor_id0,
-      mu_re_pair_index = re_mu$re_pair_index0,
-      mu_re_sd_row = sd_mu$re_sd_row0,
-      n_sigma_re_terms = spec$random$sigma$n_terms,
       n_sigma_re_cors = spec$random$sigma$n_cors,
       n_mu_sigma_re_cors = spec$random$mu_sigma$n_cors,
-      sigma_re_index = spec$random$sigma$index0,
-      sigma_re_value = spec$random$sigma$value,
-      sigma_re_term = spec$random$sigma$term_id0,
-      sigma_re_dpar = spec$random$sigma$dpar_id0,
-      sigma_re_cor_id = spec$random$sigma$re_cor_id0,
-      sigma_re_pair_index = spec$random$sigma$re_pair_index0,
       sigma_re_cross_cor = spec$random$mu_sigma$sigma_cross_cor_id0,
-      sigma_re_cross_mu = spec$random$mu_sigma$sigma_cross_mu_index0,
-      has_phylo_mu = as.integer(isTRUE(phylo_mu$has)),
-      phylo_mu_sd_row = 0L,
-      phylo_mu_node_index = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$observation_node_index0
-      } else {
-        0L
-      },
-      Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$precision
-      } else {
-        dummy_sparse
-      },
-      log_det_Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$log_det_precision
-      } else {
-        0
-      }
+      sigma_re_cross_mu = spec$random$mu_sigma$sigma_cross_mu_index0
     ))
   }
   if (identical(spec$model_type, "gamma")) {
-    re_mu <- spec$random$mu
-    sd_mu <- spec$random_scale$mu
     sd_phylo <- spec$random_scale$phylo
-    phylo_mu <- spec$structured$phylo_mu
-    return(list(
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
+      sigma_re_block,
+      phylo_block,
       model_type = 5L,
-      link_code = 0L,
-      y = spec$y,
-      trials = tmb_trials,
-      weights = spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
-      V_known_matrix = dummy_matrix,
-      V_known_type = 0L,
-      y1 = numeric(1),
-      y2 = numeric(1),
-      X_mu = spec$X$mu,
-      X_sigma = spec$X$sigma,
-      X_nu = dummy_matrix,
-      X_zi = dummy_matrix,
-      X_sd_mu = sd_mu$X,
-      has_sd_mu_model = as.integer(sd_mu$n_models > 0L),
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
       X_sd_phylo = sd_phylo$X,
-      report_group_sd = 0L,
       has_sd_phylo_model = as.integer(sd_phylo$n_models > 0L),
       sd_phylo_beta_offset = sd_phylo_beta_offset(spec),
-      X_mu1 = dummy_matrix,
-      X_mu2 = dummy_matrix,
-      X_sigma1 = dummy_matrix,
-      X_sigma2 = dummy_matrix,
-      X_rho12 = dummy_matrix,
-      X_cor_mu = dummy_matrix,
-      has_cor_mu_model = 0L,
-      n_mu_re_terms = re_mu$n_terms,
-      n_mu_re_cors = 0L,
-      mu_re_index = re_mu$index0,
-      mu_re_value = re_mu$value,
-      mu_re_term = re_mu$term_id0,
-      mu_re_dpar = re_mu$dpar_id0,
-      mu_re_pos = re_mu$re_pos0,
-      mu_re_cor_id = re_mu$re_cor_id0,
-      mu_re_pair_index = re_mu$re_pair_index0,
-      mu_re_sd_row = sd_mu$re_sd_row0,
-      n_sigma_re_terms = spec$random$sigma$n_terms,
       n_sigma_re_cors = spec$random$sigma$n_cors,
       n_mu_sigma_re_cors = spec$random$mu_sigma$n_cors,
-      sigma_re_index = spec$random$sigma$index0,
-      sigma_re_value = spec$random$sigma$value,
-      sigma_re_term = spec$random$sigma$term_id0,
-      sigma_re_dpar = spec$random$sigma$dpar_id0,
-      sigma_re_cor_id = spec$random$sigma$re_cor_id0,
-      sigma_re_pair_index = spec$random$sigma$re_pair_index0,
       sigma_re_cross_cor = spec$random$mu_sigma$sigma_cross_cor_id0,
       sigma_re_cross_mu = spec$random$mu_sigma$sigma_cross_mu_index0,
-      has_phylo_mu = as.integer(isTRUE(phylo_mu$has)),
       phylo_mu_sd_row = if (sd_phylo$n_models > 0L) {
         sd_phylo$observation_sd_row0
       } else {
         0L
-      },
-      phylo_mu_node_index = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$observation_node_index0
-      } else {
-        0L
-      },
-      Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$precision
-      } else {
-        dummy_sparse
-      },
-      log_det_Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$log_det_precision
-      } else {
-        0
       }
     ))
   }
   if (identical(spec$model_type, "tweedie")) {
-    re_mu <- spec$random$mu
-    sd_mu <- spec$random_scale$mu
     sd_phylo <- spec$random_scale$phylo
-    phylo_mu <- spec$structured$phylo_mu
-    return(list(
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
+      phylo_block,
       model_type = 16L,
-      link_code = 0L,
-      y = spec$y,
-      trials = tmb_trials,
-      weights = spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
-      V_known_matrix = dummy_matrix,
-      V_known_type = 0L,
-      y1 = numeric(1),
-      y2 = numeric(1),
-      X_mu = spec$X$mu,
-      X_sigma = spec$X$sigma,
       X_nu = spec$X$nu,
-      X_zi = dummy_matrix,
-      X_sd_mu = sd_mu$X,
-      has_sd_mu_model = as.integer(sd_mu$n_models > 0L),
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
       X_sd_phylo = sd_phylo$X,
-      report_group_sd = 0L,
       has_sd_phylo_model = as.integer(sd_phylo$n_models > 0L),
       sd_phylo_beta_offset = sd_phylo_beta_offset(spec),
-      X_mu1 = dummy_matrix,
-      X_mu2 = dummy_matrix,
-      X_sigma1 = dummy_matrix,
-      X_sigma2 = dummy_matrix,
-      X_rho12 = dummy_matrix,
-      X_cor_mu = dummy_matrix,
-      has_cor_mu_model = 0L,
-      n_mu_re_terms = re_mu$n_terms,
-      n_mu_re_cors = 0L,
-      mu_re_index = re_mu$index0,
-      mu_re_value = re_mu$value,
-      mu_re_term = re_mu$term_id0,
-      mu_re_dpar = re_mu$dpar_id0,
-      mu_re_pos = re_mu$re_pos0,
-      mu_re_cor_id = re_mu$re_cor_id0,
-      mu_re_pair_index = re_mu$re_pair_index0,
-      mu_re_sd_row = sd_mu$re_sd_row0,
-      n_sigma_re_terms = 0L,
-      n_sigma_re_cors = 0L,
-      n_mu_sigma_re_cors = 0L,
-      sigma_re_index = matrix(0L, nrow = 1L, ncol = 1L),
-      sigma_re_value = dummy_matrix,
-      sigma_re_term = 0L,
-      sigma_re_dpar = 0L,
-      sigma_re_cor_id = -1L,
-      sigma_re_pair_index = -1L,
-      sigma_re_cross_cor = 0L,
-      sigma_re_cross_mu = 0L,
-      has_phylo_mu = as.integer(isTRUE(phylo_mu$has)),
       phylo_mu_sd_row = if (sd_phylo$n_models > 0L) {
         sd_phylo$observation_sd_row0
       } else {
         0L
-      },
-      phylo_mu_node_index = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$observation_node_index0
-      } else {
-        0L
-      },
-      Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$precision
-      } else {
-        dummy_sparse
-      },
-      log_det_Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$log_det_precision
-      } else {
-        0
       }
     ))
   }
   if (identical(spec$model_type, "beta")) {
-    re_mu <- spec$random$mu
-    sd_mu <- spec$random_scale$mu
     sd_phylo <- spec$random_scale$phylo
-    phylo_mu <- spec$structured$phylo_mu
-    return(list(
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
+      phylo_block,
       model_type = 10L,
-      link_code = 0L,
-      y = spec$y,
-      trials = tmb_trials,
-      weights = spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
-      V_known_matrix = dummy_matrix,
-      V_known_type = 0L,
-      y1 = numeric(1),
-      y2 = numeric(1),
-      X_mu = spec$X$mu,
-      X_sigma = spec$X$sigma,
-      X_nu = dummy_matrix,
-      X_zi = dummy_matrix,
-      X_sd_mu = sd_mu$X,
-      has_sd_mu_model = as.integer(sd_mu$n_models > 0L),
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
       X_sd_phylo = sd_phylo$X,
-      report_group_sd = 0L,
       has_sd_phylo_model = as.integer(sd_phylo$n_models > 0L),
-      sd_phylo_beta_offset = 0L,
-      X_mu1 = dummy_matrix,
-      X_mu2 = dummy_matrix,
-      X_sigma1 = dummy_matrix,
-      X_sigma2 = dummy_matrix,
-      X_rho12 = dummy_matrix,
-      X_cor_mu = dummy_matrix,
-      has_cor_mu_model = 0L,
-      n_mu_re_terms = re_mu$n_terms,
-      n_mu_re_cors = 0L,
-      mu_re_index = re_mu$index0,
-      mu_re_value = re_mu$value,
-      mu_re_term = re_mu$term_id0,
-      mu_re_dpar = re_mu$dpar_id0,
-      mu_re_pos = re_mu$re_pos0,
-      mu_re_cor_id = re_mu$re_cor_id0,
-      mu_re_pair_index = re_mu$re_pair_index0,
-      mu_re_sd_row = sd_mu$re_sd_row0,
-      n_sigma_re_terms = 0L,
-      n_sigma_re_cors = 0L,
-      n_mu_sigma_re_cors = 0L,
-      sigma_re_index = matrix(0L, nrow = 1L, ncol = 1L),
-      sigma_re_value = dummy_matrix,
-      sigma_re_term = 0L,
-      sigma_re_dpar = 0L,
-      sigma_re_cor_id = -1L,
-      sigma_re_pair_index = -1L,
-      sigma_re_cross_cor = 0L,
-      sigma_re_cross_mu = 0L,
-      has_phylo_mu = as.integer(isTRUE(phylo_mu$has)),
       phylo_mu_sd_row = if (sd_phylo$n_models > 0L) {
         sd_phylo$observation_sd_row0
       } else {
         0L
-      },
-      phylo_mu_node_index = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$observation_node_index0
-      } else {
-        0L
-      },
-      Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$precision
-      } else {
-        dummy_sparse
-      },
-      log_det_Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$log_det_precision
-      } else {
-        0
       }
     ))
   }
   if (identical(spec$model_type, "zero_one_beta")) {
-    phylo_mu <- spec$structured$phylo_mu
     re_sigma <- spec$random$sigma
     re_zoi <- spec$random$zoi
     re_coi <- spec$random$coi
-    sd_mu <- spec$random_scale$mu
-    return(list(
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
+      sigma_re_block,
+      phylo_block,
       model_type = 15L,
-      link_code = 0L,
-      y = spec$y,
-      trials = tmb_trials,
-      weights = spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
-      V_known_matrix = dummy_matrix,
-      V_known_type = 0L,
-      y1 = numeric(1),
-      y2 = numeric(1),
-      X_mu = spec$X$mu,
-      X_sigma = spec$X$sigma,
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
       X_nu = spec$X$coi,
       X_zi = spec$X$zoi,
-      X_sd_mu = if (sd_mu$n_models > 0L) sd_mu$X else dummy_matrix,
-      has_sd_mu_model = as.integer(sd_mu$n_models > 0L),
-      X_sd_phylo = dummy_matrix,
-      report_group_sd = 0L,
-      has_sd_phylo_model = 0L,
-      sd_phylo_beta_offset = 0L,
-      X_mu1 = dummy_matrix,
-      X_mu2 = dummy_matrix,
-      X_sigma1 = dummy_matrix,
-      X_sigma2 = dummy_matrix,
-      X_rho12 = dummy_matrix,
-      X_cor_mu = dummy_matrix,
-      has_cor_mu_model = 0L,
-      n_mu_re_terms = spec$random$mu$n_terms,
+      X_sd_mu = if (spec$random_scale$mu$n_models > 0L) {
+        spec$random_scale$mu$X
+      } else {
+        dummy_matrix
+      },
       n_mu_re_cors = spec$random$mu$n_cors,
-      mu_re_index = spec$random$mu$index0,
-      mu_re_value = spec$random$mu$value,
-      mu_re_term = spec$random$mu$term_id0,
-      mu_re_dpar = spec$random$mu$dpar_id0,
-      mu_re_pos = spec$random$mu$re_pos0,
-      mu_re_cor_id = spec$random$mu$re_cor_id0,
-      mu_re_pair_index = spec$random$mu$re_pair_index0,
-      mu_re_sd_row = spec$random_scale$mu$re_sd_row0,
-      n_sigma_re_terms = re_sigma$n_terms,
-      n_sigma_re_cors = 0L,
-      n_mu_sigma_re_cors = 0L,
-      sigma_re_index = re_sigma$index0,
-      sigma_re_value = re_sigma$value,
-      sigma_re_term = re_sigma$term_id0,
-      sigma_re_dpar = re_sigma$dpar_id0,
-      sigma_re_cor_id = re_sigma$re_cor_id0,
-      sigma_re_pair_index = re_sigma$re_pair_index0,
       sigma_re_cross_cor = rep.int(-1L, max(1L, re_sigma$n_re)),
       sigma_re_cross_mu = rep.int(-1L, max(1L, re_sigma$n_re)),
       n_zoi_re_terms = re_zoi$n_terms,
@@ -25843,719 +25993,178 @@ make_tmb_data_core <- function(spec) {
       coi_re_index = re_coi$index0,
       coi_re_value = re_coi$value,
       coi_re_term = re_coi$term_id0,
-      has_phylo_mu = as.integer(isTRUE(phylo_mu$has)),
-      phylo_mu_sd_row = 0L,
-      phylo_mu_node_index = if (isTRUE(phylo_mu$has)) phylo_mu$observation_node_index - 1L else 0L,
-      Q_phylo = if (isTRUE(phylo_mu$has)) phylo_mu$precision$precision else dummy_sparse,
-      log_det_Q_phylo = if (isTRUE(phylo_mu$has)) phylo_mu$precision$log_det_precision else 0
+      phylo_mu_node_index = if (isTRUE(phylo_mu$has)) phylo_mu$observation_node_index - 1L else 0L
     ))
   }
   if (identical(spec$model_type, "beta_binomial")) {
-    phylo_mu <- spec$structured$phylo_mu
-    re_mu <- spec$random$mu
     re_sigma <- spec$random$sigma
-    sd_mu <- spec$random_scale$mu
-    sd_sigma <- spec$random_scale$sigma
     sd_phylo <- spec$random_scale$phylo
-    return(list(
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
+      sigma_re_block,
+      phylo_block,
       model_type = 14L,
-      link_code = 0L,
-      y = spec$y,
-      trials = tmb_trials,
-      weights = spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
-      V_known_matrix = dummy_matrix,
-      V_known_type = 0L,
-      y1 = numeric(1),
-      y2 = numeric(1),
-      X_mu = spec$X$mu,
-      X_sigma = spec$X$sigma,
-      X_nu = dummy_matrix,
-      X_zi = dummy_matrix,
-      X_sd_mu = sd_mu$X,
-      has_sd_mu_model = as.integer(sd_mu$n_models > 0L),
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
       X_sd_phylo = if (sd_phylo$n_models > 0L) {
         sd_phylo$X
       } else {
         dummy_matrix
       },
-      report_group_sd = 0L,
       has_sd_phylo_model = as.integer(sd_phylo$n_models > 0L),
       sd_phylo_beta_offset = sd_phylo_beta_offset(spec),
-      X_mu1 = dummy_matrix,
-      X_mu2 = dummy_matrix,
-      X_sigma1 = dummy_matrix,
-      X_sigma2 = dummy_matrix,
-      X_rho12 = dummy_matrix,
-      X_cor_mu = dummy_matrix,
-      has_cor_mu_model = 0L,
-      n_mu_re_terms = re_mu$n_terms,
-      n_mu_re_cors = 0L,
-      mu_re_index = re_mu$index0,
-      mu_re_value = re_mu$value,
-      mu_re_term = re_mu$term_id0,
-      mu_re_dpar = re_mu$dpar_id0,
-      mu_re_pos = re_mu$re_pos0,
-      mu_re_cor_id = re_mu$re_cor_id0,
-      mu_re_pair_index = re_mu$re_pair_index0,
-      mu_re_sd_row = sd_mu$re_sd_row0,
-      n_sigma_re_terms = re_sigma$n_terms,
       n_sigma_re_cors = re_sigma$n_cors,
-      n_mu_sigma_re_cors = 0L,
-      sigma_re_index = re_sigma$index0,
-      sigma_re_value = re_sigma$value,
-      sigma_re_term = re_sigma$term_id0,
-      sigma_re_dpar = re_sigma$dpar_id0,
-      sigma_re_cor_id = re_sigma$re_cor_id0,
-      sigma_re_pair_index = re_sigma$re_pair_index0,
       sigma_re_cross_cor = rep.int(-1L, max(1L, re_sigma$n_re)),
       sigma_re_cross_mu = rep.int(-1L, max(1L, re_sigma$n_re)),
-      has_phylo_mu = as.integer(isTRUE(phylo_mu$has)),
       phylo_mu_sd_row = if (sd_phylo$n_models > 0L) {
         sd_phylo$observation_sd_row0
       } else {
         0L
-      },
-      phylo_mu_node_index = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$observation_node_index0
-      } else {
-        0L
-      },
-      Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$precision
-      } else {
-        dummy_sparse
-      },
-      log_det_Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$log_det_precision
-      } else {
-        0
       }
     ))
   }
   if (identical(spec$model_type, "binomial")) {
-    phylo_mu <- spec$structured$phylo_mu
-    sd_mu <- spec$random_scale$mu
-    sd_phylo <- spec$random_scale$phylo
-    return(list(
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
+      phylo_block,
       model_type = 18L,
-      link_code = drm_binomial_link_code(if (is.null(spec$link)) "logit" else spec$link),
-      y = spec$y,
-      trials = tmb_trials,
-      weights = spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
-      V_known_matrix = dummy_matrix,
-      V_known_type = 0L,
-      y1 = numeric(1),
-      y2 = numeric(1),
-      X_mu = spec$X$mu,
-      X_sigma = dummy_matrix,
-      X_nu = dummy_matrix,
-      X_zi = dummy_matrix,
-      X_sd_mu = sd_mu$X,
-      has_sd_mu_model = as.integer(sd_mu$n_models > 0L),
-      X_sd_phylo = if (sd_phylo$n_models > 0L) {
-        sd_phylo$X
-      } else {
-        dummy_matrix
-      },
-      report_group_sd = 0L,
-      has_sd_phylo_model = as.integer(sd_phylo$n_models > 0L),
-      sd_phylo_beta_offset = sd_phylo_beta_offset(spec),
-      X_mu1 = dummy_matrix,
-      X_mu2 = dummy_matrix,
-      X_sigma1 = dummy_matrix,
-      X_sigma2 = dummy_matrix,
-      X_rho12 = dummy_matrix,
-      X_cor_mu = dummy_matrix,
-      has_cor_mu_model = 0L,
-      n_mu_re_terms = spec$random$mu$n_terms,
-      n_mu_re_cors = spec$random$mu$n_cors,
-      mu_re_index = spec$random$mu$index0,
-      mu_re_value = spec$random$mu$value,
-      mu_re_term = spec$random$mu$term_id0,
-      mu_re_dpar = spec$random$mu$dpar_id0,
-      mu_re_pos = spec$random$mu$re_pos0,
-      mu_re_cor_id = spec$random$mu$re_cor_id0,
-      mu_re_pair_index = spec$random$mu$re_pair_index0,
-      mu_re_sd_row = sd_mu$re_sd_row0,
-      n_sigma_re_terms = 0L,
-      n_sigma_re_cors = 0L,
-      n_mu_sigma_re_cors = 0L,
-      sigma_re_index = matrix(0L, nrow = 1L, ncol = 1L),
-      sigma_re_value = dummy_matrix,
-      sigma_re_term = 0L,
-      sigma_re_dpar = 0L,
-      sigma_re_cor_id = -1L,
-      sigma_re_pair_index = -1L,
-      sigma_re_cross_cor = 0L,
-      sigma_re_cross_mu = 0L,
-      # #1048: the first binomial structured slice. These five fields used to be
-      # hard-coded to the empty values, which silently discarded a parsed
-      # phylo() term at the data-assembly step -- the builder had already
-      # validated and stored it, so has_phylo_mu = 0L here was the one line that
-      # turned a real structure into a no-op.
-      has_phylo_mu = as.integer(isTRUE(phylo_mu$has)),
-      phylo_mu_sd_row = if (sd_phylo$n_models > 0L) {
-        sd_phylo$observation_sd_row0
-      } else {
-        0L
-      },
-      phylo_mu_node_index = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$observation_node_index0
-      } else {
-        0L
-      },
-      Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$precision
-      } else {
-        dummy_sparse
-      },
-      log_det_Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$log_det_precision
-      } else {
-        0
-      }
-    ))
-  }
-  if (identical(spec$model_type, "cumulative_logit")) {
-    phylo_mu <- spec$structured$phylo_mu
-    return(list(
-      model_type = 13L,
-      link_code = 0L,
-      y = spec$y,
-      trials = tmb_trials,
-      weights = spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
-      V_known_matrix = dummy_matrix,
-      V_known_type = 0L,
-      y1 = numeric(1),
-      y2 = numeric(1),
-      X_mu = spec$X$mu,
-      # The disc design rides X_sigma (#966); the 1x1 dummy means disc = 1.
-      X_sigma = if (is.null(spec$X$disc)) dummy_matrix else spec$X$disc,
-      X_nu = dummy_matrix,
-      X_zi = dummy_matrix,
-      X_sd_mu = spec$random_scale$mu$X,
-      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
-      X_sd_phylo = dummy_matrix,
-      report_group_sd = 0L,
-      has_sd_phylo_model = 0L,
-      sd_phylo_beta_offset = 0L,
-      X_mu1 = dummy_matrix,
-      X_mu2 = dummy_matrix,
-      X_sigma1 = dummy_matrix,
-      X_sigma2 = dummy_matrix,
-      X_rho12 = dummy_matrix,
-      X_cor_mu = dummy_matrix,
-      has_cor_mu_model = 0L,
-      n_mu_re_terms = spec$random$mu$n_terms,
-      n_mu_re_cors = spec$random$mu$n_cors,
-      mu_re_index = spec$random$mu$index0,
-      mu_re_value = spec$random$mu$value,
-      mu_re_term = spec$random$mu$term_id0,
-      mu_re_dpar = spec$random$mu$dpar_id0,
-      mu_re_pos = spec$random$mu$re_pos0,
-      mu_re_cor_id = spec$random$mu$re_cor_id0,
-      mu_re_pair_index = spec$random$mu$re_pair_index0,
-      mu_re_sd_row = spec$random_scale$mu$re_sd_row0,
-      n_sigma_re_terms = 0L,
-      n_sigma_re_cors = 0L,
-      n_mu_sigma_re_cors = 0L,
-      sigma_re_index = matrix(0L, nrow = 1L, ncol = 1L),
-      sigma_re_value = dummy_matrix,
-      sigma_re_term = 0L,
-      sigma_re_dpar = 0L,
-      sigma_re_cor_id = -1L,
-      sigma_re_pair_index = -1L,
-      sigma_re_cross_cor = 0L,
-      sigma_re_cross_mu = 0L,
-      has_phylo_mu = as.integer(isTRUE(phylo_mu$has)),
-      phylo_mu_sd_row = 0L,
-      phylo_mu_node_index = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$observation_node_index0
-      } else {
-        0L
-      },
-      Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$precision
-      } else {
-        dummy_sparse
-      },
-      log_det_Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$log_det_precision
-      } else {
-        0
-      }
-    ))
-  }
-  if (identical(spec$model_type, "poisson")) {
-    phylo_mu <- spec$structured$phylo_mu
-    return(list(
-      model_type = 6L,
-      link_code = 0L,
-      y = spec$y,
-      trials = tmb_trials,
-      weights = spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
-      V_known_matrix = dummy_matrix,
-      V_known_type = 0L,
-      y1 = numeric(1),
-      y2 = numeric(1),
-      X_mu = spec$X$mu,
-      X_sigma = dummy_matrix,
-      X_nu = dummy_matrix,
-      X_zi = dummy_matrix,
-      X_sd_mu = spec$random_scale$mu$X,
       has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
       X_sd_phylo = if (spec$random_scale$phylo$n_models > 0L) {
         spec$random_scale$phylo$X
       } else {
         dummy_matrix
       },
-      report_group_sd = 0L,
-      has_sd_phylo_model = as.integer(
-        spec$random_scale$phylo$n_models > 0L
-      ),
+      has_sd_phylo_model = as.integer(spec$random_scale$phylo$n_models > 0L),
       sd_phylo_beta_offset = sd_phylo_beta_offset(spec),
-      X_mu1 = dummy_matrix,
-      X_mu2 = dummy_matrix,
-      X_sigma1 = dummy_matrix,
-      X_sigma2 = dummy_matrix,
-      X_rho12 = dummy_matrix,
-      X_cor_mu = dummy_matrix,
-      has_cor_mu_model = 0L,
-      n_mu_re_terms = spec$random$mu$n_terms,
-      n_mu_re_cors = spec$random$mu$n_cors,
-      mu_re_index = spec$random$mu$index0,
-      mu_re_value = spec$random$mu$value,
-      mu_re_term = spec$random$mu$term_id0,
-      mu_re_dpar = spec$random$mu$dpar_id0,
-      mu_re_pos = spec$random$mu$re_pos0,
-      mu_re_cor_id = spec$random$mu$re_cor_id0,
-      mu_re_pair_index = spec$random$mu$re_pair_index0,
-      mu_re_sd_row = spec$random_scale$mu$re_sd_row0,
-      n_sigma_re_terms = 0L,
-      n_sigma_re_cors = 0L,
-      n_mu_sigma_re_cors = 0L,
-      sigma_re_index = matrix(0L, nrow = 1L, ncol = 1L),
-      sigma_re_value = dummy_matrix,
-      sigma_re_term = 0L,
-      sigma_re_dpar = 0L,
-      sigma_re_cor_id = -1L,
-      sigma_re_pair_index = -1L,
-      sigma_re_cross_cor = 0L,
-      sigma_re_cross_mu = 0L,
-      has_phylo_mu = as.integer(isTRUE(phylo_mu$has)),
       phylo_mu_sd_row = if (spec$random_scale$phylo$n_models > 0L) {
         spec$random_scale$phylo$observation_sd_row0
       } else {
         0L
       },
-      phylo_mu_node_index = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$observation_node_index0
+      link_code = drm_binomial_link_code(if (is.null(spec$link)) "logit" else spec$link),
+      X_sigma = dummy_matrix,
+      n_mu_re_cors = spec$random$mu$n_cors
+    ))
+  }
+  if (identical(spec$model_type, "cumulative_logit")) {
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
+      phylo_block,
+      model_type = 13L,
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+      # The disc design rides X_sigma (#966); the 1x1 dummy means disc = 1.
+      X_sigma = if (is.null(spec$X$disc)) dummy_matrix else spec$X$disc,
+      n_mu_re_cors = spec$random$mu$n_cors
+    ))
+  }
+  if (identical(spec$model_type, "poisson")) {
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
+      phylo_block,
+      model_type = 6L,
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+      X_sd_phylo = if (spec$random_scale$phylo$n_models > 0L) {
+        spec$random_scale$phylo$X
+      } else {
+        dummy_matrix
+      },
+      has_sd_phylo_model = as.integer(spec$random_scale$phylo$n_models > 0L),
+      sd_phylo_beta_offset = sd_phylo_beta_offset(spec),
+      phylo_mu_sd_row = if (spec$random_scale$phylo$n_models > 0L) {
+        spec$random_scale$phylo$observation_sd_row0
       } else {
         0L
       },
-      Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$precision
-      } else {
-        dummy_sparse
-      },
-      log_det_Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$log_det_precision
-      } else {
-        0
-      }
+      X_sigma = dummy_matrix,
+      n_mu_re_cors = spec$random$mu$n_cors
     ))
   }
   if (identical(spec$model_type, "zi_poisson")) {
-    re_mu <- spec$random$mu
-    sd_mu <- spec$random_scale$mu
-    phylo_mu <- spec$structured$phylo_mu
-    return(list(
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
+      phylo_block,
       model_type = 8L,
-      link_code = 0L,
-      y = spec$y,
-      trials = tmb_trials,
-      weights = spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
-      V_known_matrix = dummy_matrix,
-      V_known_type = 0L,
-      y1 = numeric(1),
-      y2 = numeric(1),
-      X_mu = spec$X$mu,
       X_sigma = dummy_matrix,
-      X_nu = dummy_matrix,
       X_zi = spec$X$zi,
-      X_sd_mu = sd_mu$X,
-      has_sd_mu_model = as.integer(sd_mu$n_models > 0L),
-      X_sd_phylo = dummy_matrix,
-      report_group_sd = 0L,
-      has_sd_phylo_model = 0L,
-      sd_phylo_beta_offset = 0L,
-      X_mu1 = dummy_matrix,
-      X_mu2 = dummy_matrix,
-      X_sigma1 = dummy_matrix,
-      X_sigma2 = dummy_matrix,
-      X_rho12 = dummy_matrix,
-      X_cor_mu = dummy_matrix,
-      has_cor_mu_model = 0L,
-      n_mu_re_terms = re_mu$n_terms,
-      n_mu_re_cors = re_mu$n_cors,
-      mu_re_index = re_mu$index0,
-      mu_re_value = re_mu$value,
-      mu_re_term = re_mu$term_id0,
-      mu_re_dpar = re_mu$dpar_id0,
-      mu_re_pos = re_mu$re_pos0,
-      mu_re_cor_id = re_mu$re_cor_id0,
-      mu_re_pair_index = re_mu$re_pair_index0,
-      mu_re_sd_row = sd_mu$re_sd_row0,
-      n_sigma_re_terms = 0L,
-      n_sigma_re_cors = 0L,
-      n_mu_sigma_re_cors = 0L,
-      sigma_re_index = matrix(0L, nrow = 1L, ncol = 1L),
-      sigma_re_value = dummy_matrix,
-      sigma_re_term = 0L,
-      sigma_re_dpar = 0L,
-      sigma_re_cor_id = -1L,
-      sigma_re_pair_index = -1L,
-      sigma_re_cross_cor = 0L,
-      sigma_re_cross_mu = 0L,
-      has_phylo_mu = as.integer(isTRUE(phylo_mu$has)),
-      phylo_mu_sd_row = 0L,
-      phylo_mu_node_index = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$observation_node_index0
-      } else {
-        0L
-      },
-      Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$precision
-      } else {
-        dummy_sparse
-      },
-      log_det_Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$log_det_precision
-      } else {
-        0
-      }
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+      n_mu_re_cors = spec$random$mu$n_cors
     ))
   }
   if (identical(spec$model_type, "nbinom2")) {
     re_mu <- spec$random$mu
     re_sigma <- spec$random$sigma
-    sd_mu <- spec$random_scale$mu
-    sd_phylo <- spec$random_scale$phylo
-    phylo_mu <- spec$structured$phylo_mu
-    return(list(
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
+      sigma_re_block,
+      phylo_block,
       model_type = 7L,
-      link_code = 0L,
-      y = spec$y,
-      trials = tmb_trials,
-      weights = spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
-      V_known_matrix = dummy_matrix,
-      V_known_type = 0L,
-      y1 = numeric(1),
-      y2 = numeric(1),
-      X_mu = spec$X$mu,
-      X_sigma = spec$X$sigma,
-      X_nu = dummy_matrix,
-      X_zi = dummy_matrix,
-      X_sd_mu = sd_mu$X,
-      has_sd_mu_model = as.integer(sd_mu$n_models > 0L),
-      X_sd_phylo = sd_phylo$X,
-      report_group_sd = 0L,
-      has_sd_phylo_model = as.integer(sd_phylo$n_models > 0L),
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+      X_sd_phylo = spec$random_scale$phylo$X,
+      has_sd_phylo_model = as.integer(spec$random_scale$phylo$n_models > 0L),
       sd_phylo_beta_offset = sd_phylo_beta_offset(spec),
-      X_mu1 = dummy_matrix,
-      X_mu2 = dummy_matrix,
-      X_sigma1 = dummy_matrix,
-      X_sigma2 = dummy_matrix,
-      X_rho12 = dummy_matrix,
-      X_cor_mu = dummy_matrix,
-      has_cor_mu_model = 0L,
-      n_mu_re_terms = re_mu$n_terms,
+      phylo_mu_sd_row = if (spec$random_scale$phylo$n_models > 0L) {
+        spec$random_scale$phylo$observation_sd_row0
+      } else {
+        0L
+      },
       n_mu_re_cors = re_mu$n_cors,
-      mu_re_index = re_mu$index0,
-      mu_re_value = re_mu$value,
-      mu_re_term = re_mu$term_id0,
-      mu_re_dpar = re_mu$dpar_id0,
-      mu_re_pos = re_mu$re_pos0,
-      mu_re_cor_id = re_mu$re_cor_id0,
-      mu_re_pair_index = re_mu$re_pair_index0,
-      mu_re_sd_row = sd_mu$re_sd_row0,
-      n_sigma_re_terms = re_sigma$n_terms,
-      n_sigma_re_cors = re_sigma$n_cors,
-      n_mu_sigma_re_cors = 0L,
-      sigma_re_index = re_sigma$index0,
-      sigma_re_value = re_sigma$value,
-      sigma_re_term = re_sigma$term_id0,
-      sigma_re_dpar = re_sigma$dpar_id0,
-      sigma_re_cor_id = re_sigma$re_cor_id0,
-      sigma_re_pair_index = re_sigma$re_pair_index0,
-      sigma_re_cross_cor = 0L,
-      sigma_re_cross_mu = 0L,
-      has_phylo_mu = as.integer(isTRUE(phylo_mu$has)),
-      phylo_mu_sd_row = if (sd_phylo$n_models > 0L) {
-        sd_phylo$observation_sd_row0
-      } else {
-        0L
-      },
-      phylo_mu_node_index = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$observation_node_index0
-      } else {
-        0L
-      },
-      Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$precision
-      } else {
-        dummy_sparse
-      },
-      log_det_Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$log_det_precision
-      } else {
-        0
-      }
+      n_sigma_re_cors = re_sigma$n_cors
     ))
   }
   if (identical(spec$model_type, "truncated_nbinom2")) {
-    re_mu <- spec$random$mu
-    sd_mu <- spec$random_scale$mu
-    return(list(
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
       model_type = 11L,
-      link_code = 0L,
-      y = spec$y,
-      trials = tmb_trials,
-      weights = spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
-      V_known_matrix = dummy_matrix,
-      V_known_type = 0L,
-      y1 = numeric(1),
-      y2 = numeric(1),
-      X_mu = spec$X$mu,
-      X_sigma = spec$X$sigma,
-      X_nu = dummy_matrix,
-      X_zi = dummy_matrix,
-      X_sd_mu = sd_mu$X,
-      has_sd_mu_model = as.integer(sd_mu$n_models > 0L),
-      X_sd_phylo = dummy_matrix,
-      report_group_sd = 0L,
-      has_sd_phylo_model = 0L,
-      sd_phylo_beta_offset = 0L,
-      X_mu1 = dummy_matrix,
-      X_mu2 = dummy_matrix,
-      X_sigma1 = dummy_matrix,
-      X_sigma2 = dummy_matrix,
-      X_rho12 = dummy_matrix,
-      X_cor_mu = dummy_matrix,
-      has_cor_mu_model = 0L,
-      n_mu_re_terms = re_mu$n_terms,
-      n_mu_re_cors = 0L,
-      mu_re_index = re_mu$index0,
-      mu_re_value = re_mu$value,
-      mu_re_term = re_mu$term_id0,
-      mu_re_dpar = re_mu$dpar_id0,
-      mu_re_pos = re_mu$re_pos0,
-      mu_re_cor_id = re_mu$re_cor_id0,
-      mu_re_pair_index = re_mu$re_pair_index0,
-      mu_re_sd_row = sd_mu$re_sd_row0,
-      n_sigma_re_terms = 0L,
-      n_sigma_re_cors = 0L,
-      n_mu_sigma_re_cors = 0L,
-      sigma_re_index = matrix(0L, nrow = 1L, ncol = 1L),
-      sigma_re_value = dummy_matrix,
-      sigma_re_term = 0L,
-      sigma_re_dpar = 0L,
-      sigma_re_cor_id = -1L,
-      sigma_re_pair_index = -1L,
-      sigma_re_cross_cor = 0L,
-      sigma_re_cross_mu = 0L,
-      has_phylo_mu = 0L,
-      phylo_mu_sd_row = 0L,
-      phylo_mu_node_index = 0L,
-      Q_phylo = dummy_sparse,
-      log_det_Q_phylo = 0
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L)
     ))
   }
   if (identical(spec$model_type, "hurdle_nbinom2")) {
-    re_mu <- spec$random$mu
-    sd_mu <- spec$random_scale$mu
-    phylo_mu <- spec$structured$phylo_mu
-    return(list(
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
+      phylo_block,
       model_type = 12L,
-      link_code = 0L,
-      y = spec$y,
-      trials = tmb_trials,
-      weights = spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
-      V_known_matrix = dummy_matrix,
-      V_known_type = 0L,
-      y1 = numeric(1),
-      y2 = numeric(1),
-      X_mu = spec$X$mu,
-      X_sigma = spec$X$sigma,
-      X_nu = dummy_matrix,
       X_zi = spec$X$hu,
-      X_sd_mu = sd_mu$X,
-      has_sd_mu_model = as.integer(sd_mu$n_models > 0L),
-      X_sd_phylo = dummy_matrix,
-      report_group_sd = 0L,
-      has_sd_phylo_model = 0L,
-      sd_phylo_beta_offset = 0L,
-      X_mu1 = dummy_matrix,
-      X_mu2 = dummy_matrix,
-      X_sigma1 = dummy_matrix,
-      X_sigma2 = dummy_matrix,
-      X_rho12 = dummy_matrix,
-      X_cor_mu = dummy_matrix,
-      has_cor_mu_model = 0L,
-      n_mu_re_terms = re_mu$n_terms,
-      n_mu_re_cors = 0L,
-      mu_re_index = re_mu$index0,
-      mu_re_value = re_mu$value,
-      mu_re_term = re_mu$term_id0,
-      mu_re_dpar = re_mu$dpar_id0,
-      mu_re_pos = re_mu$re_pos0,
-      mu_re_cor_id = re_mu$re_cor_id0,
-      mu_re_pair_index = re_mu$re_pair_index0,
-      mu_re_sd_row = sd_mu$re_sd_row0,
-      n_sigma_re_terms = 0L,
-      n_sigma_re_cors = 0L,
-      n_mu_sigma_re_cors = 0L,
-      sigma_re_index = matrix(0L, nrow = 1L, ncol = 1L),
-      sigma_re_value = dummy_matrix,
-      sigma_re_term = 0L,
-      sigma_re_dpar = 0L,
-      sigma_re_cor_id = -1L,
-      sigma_re_pair_index = -1L,
-      sigma_re_cross_cor = 0L,
-      sigma_re_cross_mu = 0L,
-      has_phylo_mu = as.integer(isTRUE(phylo_mu$has)),
-      phylo_mu_sd_row = 0L,
-      phylo_mu_node_index = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$observation_node_index0
-      } else {
-        0L
-      },
-      Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$precision
-      } else {
-        dummy_sparse
-      },
-      log_det_Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$log_det_precision
-      } else {
-        0
-      }
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L)
     ))
   }
   if (identical(spec$model_type, "zi_nbinom2")) {
-    re_mu <- spec$random$mu
-    sd_mu <- spec$random_scale$mu
-    phylo_mu <- spec$structured$phylo_mu
     re_sigma <- spec$random$sigma
-    return(list(
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
+      sigma_re_block,
+      phylo_block,
       model_type = 9L,
-      link_code = 0L,
-      y = spec$y,
-      trials = tmb_trials,
-      weights = spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
-      V_known_matrix = dummy_matrix,
-      V_known_type = 0L,
-      y1 = numeric(1),
-      y2 = numeric(1),
-      X_mu = spec$X$mu,
-      X_sigma = spec$X$sigma,
-      X_nu = dummy_matrix,
       X_zi = spec$X$zi,
-      X_sd_mu = sd_mu$X,
-      has_sd_mu_model = as.integer(sd_mu$n_models > 0L),
-      X_sd_phylo = dummy_matrix,
-      report_group_sd = 0L,
-      has_sd_phylo_model = 0L,
-      sd_phylo_beta_offset = 0L,
-      X_mu1 = dummy_matrix,
-      X_mu2 = dummy_matrix,
-      X_sigma1 = dummy_matrix,
-      X_sigma2 = dummy_matrix,
-      X_rho12 = dummy_matrix,
-      X_cor_mu = dummy_matrix,
-      has_cor_mu_model = 0L,
-      n_mu_re_terms = re_mu$n_terms,
-      n_mu_re_cors = re_mu$n_cors,
-      mu_re_index = re_mu$index0,
-      mu_re_value = re_mu$value,
-      mu_re_term = re_mu$term_id0,
-      mu_re_dpar = re_mu$dpar_id0,
-      mu_re_pos = re_mu$re_pos0,
-      mu_re_cor_id = re_mu$re_cor_id0,
-      mu_re_pair_index = re_mu$re_pair_index0,
-      mu_re_sd_row = sd_mu$re_sd_row0,
-      n_sigma_re_terms = re_sigma$n_terms,
-      n_sigma_re_cors = 0L,
-      n_mu_sigma_re_cors = 0L,
-      sigma_re_index = re_sigma$index0,
-      sigma_re_value = re_sigma$value,
-      sigma_re_term = re_sigma$term_id0,
-      sigma_re_dpar = re_sigma$dpar_id0,
-      sigma_re_cor_id = re_sigma$re_cor_id0,
-      sigma_re_pair_index = re_sigma$re_pair_index0,
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+      n_mu_re_cors = spec$random$mu$n_cors,
       sigma_re_cross_cor = rep.int(-1L, max(1L, re_sigma$n_re)),
-      sigma_re_cross_mu = rep.int(-1L, max(1L, re_sigma$n_re)),
-      has_phylo_mu = as.integer(isTRUE(phylo_mu$has)),
-      phylo_mu_sd_row = 0L,
-      phylo_mu_node_index = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$observation_node_index0
-      } else {
-        0L
-      },
-      Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$precision
-      } else {
-        dummy_sparse
-      },
-      log_det_Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$log_det_precision
-      } else {
-        0
-      }
+      sigma_re_cross_mu = rep.int(-1L, max(1L, re_sigma$n_re))
     ))
   }
   if (
     spec$model_type %in% c("biv_gaussian", "biv_lognormal", "biv_student")
   ) {
-    phylo_mu <- spec$structured$phylo_mu
-    return(list(
+    return(tmb_data_assemble(
+      defaults,
+      mu_re_block,
+      sigma_re_block,
+      phylo_block,
       model_type = switch(
         spec$model_type,
         biv_gaussian = 2L,
         biv_lognormal = 19L,
         biv_student = 20L
       ),
-      # `link_code` is a global DATA_INTEGER (src/drmTMB.cpp:328), so EVERY
-      # builder branch must supply it, even for families with no link choice.
-      # This branch declares model_type via switch() rather than a literal
-      # `model_type = <n>L`, so a grep for that literal MISSES it -- which is
-      # exactly how the three bivariate families were left without a link_code
-      # when it was introduced, failing every bivariate fit with
-      # "Error when reading the variable: 'link_code'".
-      link_code = 0L,
       y = numeric(1),
       trials = numeric(1),
-      weights = spec$weights,
-      offset_mu = offset_mu,
-      V_known = spec$V_known_diag,
       V_known_matrix = if (identical(spec$V_known_type, "matrix")) {
         spec$V_known
       } else {
@@ -26573,15 +26182,12 @@ make_tmb_data_core <- function(spec) {
       } else {
         dummy_matrix
       },
-      X_zi = dummy_matrix,
-      X_sd_mu = spec$random_scale$mu$X,
       has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
       X_sd_phylo = if (spec$random_scale$phylo$n_models > 0L) {
         spec$random_scale$phylo$X
       } else {
         dummy_matrix
       },
-      report_group_sd = 0L,
       has_sd_phylo_model = as.integer(
         spec$random_scale$phylo$n_models > 0L
       ),
@@ -26591,49 +26197,17 @@ make_tmb_data_core <- function(spec) {
       X_sigma1 = spec$X$sigma1,
       X_sigma2 = spec$X$sigma2,
       X_rho12 = spec$X$rho12,
-      n_mu_re_terms = spec$random$mu$n_terms,
       n_mu_re_cors = spec$random$mu$n_cors,
-      mu_re_index = spec$random$mu$index0,
-      mu_re_value = spec$random$mu$value,
-      mu_re_term = spec$random$mu$term_id0,
-      mu_re_dpar = spec$random$mu$dpar_id0,
-      mu_re_pos = spec$random$mu$re_pos0,
-      mu_re_cor_id = spec$random$mu$re_cor_id0,
-      mu_re_pair_index = spec$random$mu$re_pair_index0,
-      mu_re_sd_row = spec$random_scale$mu$re_sd_row0,
       X_cor_mu = spec$random$mu$cor_model$X_tmb,
       has_cor_mu_model = corpair_model_level_id(spec$random$mu$cor_model),
-      n_sigma_re_terms = spec$random$sigma$n_terms,
       n_sigma_re_cors = spec$random$sigma$n_cors,
       n_mu_sigma_re_cors = spec$random$mu_sigma$n_cors,
-      sigma_re_index = spec$random$sigma$index0,
-      sigma_re_value = spec$random$sigma$value,
-      sigma_re_term = spec$random$sigma$term_id0,
-      sigma_re_dpar = spec$random$sigma$dpar_id0,
-      sigma_re_cor_id = spec$random$sigma$re_cor_id0,
-      sigma_re_pair_index = spec$random$sigma$re_pair_index0,
       sigma_re_cross_cor = spec$random$mu_sigma$sigma_cross_cor_id0,
       sigma_re_cross_mu = spec$random$mu_sigma$sigma_cross_mu_index0,
-      has_phylo_mu = as.integer(isTRUE(phylo_mu$has)),
       phylo_mu_sd_row = if (spec$random_scale$phylo$n_models > 0L) {
         spec$random_scale$phylo$node_sd_row0
       } else {
         0L
-      },
-      phylo_mu_node_index = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$observation_node_index0
-      } else {
-        0L
-      },
-      Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$precision
-      } else {
-        dummy_sparse
-      },
-      log_det_Q_phylo = if (isTRUE(phylo_mu$has)) {
-        phylo_mu$precision$log_det_precision
-      } else {
-        0
       }
     ))
   }

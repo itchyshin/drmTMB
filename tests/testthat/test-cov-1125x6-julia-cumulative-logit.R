@@ -22,12 +22,17 @@ test_that("drm_julia_cumulative_logit_ordinal() validates ordered responses", {
   ord <- drmTMB:::drm_julia_cumulative_logit_ordinal(dat, form)
   expect_equal(ord$response, "y")
   expect_equal(length(ord$levels), 3L)
+  two <- drmTMB:::drm_julia_cumulative_logit_ordinal(
+    data.frame(y = ordered(c("a", "b"), levels = c("a", "b")), x = 1:2),
+    bf(y ~ x)
+  )
+  expect_equal(length(two$levels), 2L)
   expect_error(
     drmTMB:::drm_julia_cumulative_logit_ordinal(
-      data.frame(y = ordered(c("a", "b"), levels = c("a", "b")), x = 1:2),
+      data.frame(y = ordered(c("a", "a"), levels = "a"), x = 1:2),
       bf(y ~ x)
     ),
-    "three"
+    "two"
   )
 })
 

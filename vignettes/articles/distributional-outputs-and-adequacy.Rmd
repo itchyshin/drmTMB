@@ -54,7 +54,7 @@ CDF, and quantile function at the fitted parameters
 - **Adequacy diagnostics** -- `residuals(fit, type = "quantile")`,
   `worm_plot()`, `qq_plot()` -- randomized quantile residuals (Dunn & Smyth
   1996) that should look like a standard normal sample under a correctly
-  specified fixed-effect distributional form.
+  specified distributional form, conditional on any random-effect modes.
 - **Distributional outputs** -- `predict(fit, type = "quantile")`,
   `exceedance()`, `centile_chart()` -- conditional quantiles, exceedance
   probabilities, and centile curves at the fitted model.
@@ -99,7 +99,7 @@ model is correct.
 ```{r worm-true, fig.cap="Worm plot of quantile residuals for the correctly specified location-scale fit; the smooth stays near the zero reference across the bulk, with only sparse-tail drift (the KS test does not reject).", fig.alt="Worm plot for the correctly specified fit: points scatter around the zero reference and the smooth holds near zero across the bulk, drifting only in the sparse tails -- no systematic misfit."}
 worm_plot(fit_true) +
   ggplot2::labs(
-    subtitle = "Fixed-effect adequacy: no detectable departure from N(0,1)"
+    subtitle = "Conditional-model adequacy: no detectable departure from N(0,1)"
   )
 ```
 
@@ -125,7 +125,7 @@ too far from `mu` because the constant `sigma` cannot track the growing variance
 ```{r worm-mis, fig.cap="Worm plot of quantile residuals for the location-only fit to heteroscedastic data; the systematic bend flags a mis-specified distributional shape.", fig.alt="Worm plot showing a clear curved departure from the zero reference line for the location-only fit, in contrast to the flat scatter under the correctly specified fit."}
 worm_plot(fit_mis) +
   ggplot2::labs(
-    subtitle = "Fixed-effect adequacy: bend flags a detectable departure from N(0,1)"
+    subtitle = "Conditional-model adequacy: bend flags a detectable departure from N(0,1)"
   )
 ```
 
@@ -213,8 +213,8 @@ mis-specification.**
   is worded that way everywhere -- never "the model is adequate," "valid,"
   or "correct."
 - `residuals(type = "quantile")`, `worm_plot()`, and `qq_plot()` are
-  **fixed-effect** adequacy: for a random-effect or structured fit, they are
-  conditional on the fixed-effect prediction, not a marginal check of the
+  **conditional-model** adequacy: for a random-effect or structured fit, they
+  are conditional on the random-effect modes, not a marginal check of the
   full model.
 - `predict(type = "quantile")` and `exceedance()` results carry
   `attr(., "calibrated") <- FALSE`: they are distributional (plug-in)

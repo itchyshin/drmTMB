@@ -71,3 +71,58 @@ test_that("cumulative_logit O3 runs and its bias ladder is monotone up", {
   ci <- drm_o3_profile_ci(f_cr)
   expect_true(is.finite(ci$estimate))
 })
+
+test_that("drm_o3_mode fallback finds a mode beyond 8 random-effect SDs", {
+  # #2068: 32 successes in 32 trials with offset -20 and SD 1. A start of 800
+  # makes Newton fail; the fallback used to stop at its search bound, 8.
+  args <- list(beta = -20, theta = NULL, sd = 1, family = "binomial",
+               Xm = matrix(1, 1L, 1L), zm = 1, ym = 32, trials = 32)
+  mode_ref <- stats::uniroot(
+    function(u) 32 * stats::plogis(20 - u) - u, c(10, 30), tol = 1e-12
+  )$root
+  expect_equal(mode_ref, 19.549, tolerance = 1e-4)
+  m <- do.call(drm_o3_mode, c(args, list(u0 = 800)))
+  expect_equal(m$uhat, mode_ref, tolerance = 1e-5)
+  p <- stats::plogis(mode_ref - 20)
+  expect_equal(m$tau, 1 / sqrt(1 + 32 * p * (1 - p)), tolerance = 1e-4)
+
+  # With loading -1 the mode is at -19.549.
+  args$zm <- -1
+  mirror <- do.call(drm_o3_mode, c(args, list(u0 = -800)))
+  expect_equal(mirror$uhat, -mode_ref, tolerance = 1e-5)
+})
+
+test_that("drm_o3_mode fallback keeps its answer for a mode inside 8 SDs", {
+  # A start of 800 fails here too, but the mode is an ordinary one.
+  args <- list(beta = 0.3, theta = NULL, sd = 0.8, family = "binomial",
+               Xm = matrix(1, 3L, 1L), zm = rep(1, 3L), ym = c(1, 0, 1),
+               trials = rep(1, 3L))
+  mode_ref <- stats::uniroot(
+    function(u) 2 - 3 * stats::plogis(0.3 + u) - u / 0.8^2, c(-3, 3), tol = 1e-12
+  )$root
+  expect_equal(do.call(drm_o3_mode, c(args, list(u0 = 800)))$uhat, mode_ref,
+               tolerance = 1e-6)
+  expect_equal(do.call(drm_o3_mode, c(args, list(u0 = 0)))$uhat, mode_ref,
+               tolerance = 1e-6)
+})
+
+test_that("a zero-loading row does not change the quadrature mode or curvature", {
+  # #2068: the second row does not depend on u, so the curvature is
+  # 1 + 2 * 0.25 = 1.5 however many trials that row has.
+  mode_with <- function(trials2) {
+    drm_o3_mode(beta = 0, theta = NULL, sd = 1, family = "binomial",
+                Xm = matrix(1, 2L, 1L), zm = c(1, 0), ym = c(1, 0),
+                trials = c(2, trials2), u0 = 0)
+  }
+  for (trials2 in c(1, 1e4, 1e8, 2^40)) {
+    m <- mode_with(trials2)
+    expect_equal(m$uhat, 0, tolerance = 1e-8)
+    expect_equal(m$tau, 1 / sqrt(1.5), tolerance = 1e-6)
+  }
+  # A cluster in which no row loads on u keeps the prior.
+  none <- drm_o3_mode(beta = 0, theta = NULL, sd = 0.7, family = "binomial",
+                      Xm = matrix(1, 2L, 1L), zm = c(0, 0), ym = c(1, 0),
+                      trials = c(1, 1), u0 = 0)
+  expect_equal(none$uhat, 0)
+  expect_equal(none$tau, 0.7, tolerance = 1e-12)
+})

@@ -41,11 +41,13 @@ carries the same fields.
 ## Numeric predicates
 
 Evaluated in this order. The first matching row wins. Boundary is tested
-before any Hessian step, so a boundary fit never reads `"degenerate"`.
+before any Hessian step, so a flat Hessian at a boundary does not read
+`"degenerate"`. Step 1b is R only so far; DRModels.jl does not have it yet.
 
 | Step | Predicate | Cut | Status |
 | --- | --- | --- | --- |
 | 1 | Optimiser gate | integer code `0` (R) / `fit.converged` (Julia); a finite log-likelihood strictly above the sentinel `-1e15`; Newton step in SE units `max_i \|(H^-1 g)_i\| / SE_i <= 1e-3`, `SE_i = sqrt((H^-1)_ii)` (decided 19 Nov 2026, CONV-GRADIENT-CUT; R, when the gradient and a positive-definite Hessian are stored, otherwise the test is skipped and steps 5-9 screen the fit) | else `"not_converged"` |
+| 1b | Constant response | R, `gaussian`, `student` and `tweedie`: every observed response (weight above 0) is the same value and the fixed location design plus offset reproduces it, or is all zero for `tweedie` (`drm_constant_response()`; #1857, #1875). Not applied with `meta_V()`, a prior or MSPL | `"degenerate"` |
 | 2 | Residual correlation | any fitted `rho12` with `\|rho12\| > 0.98` | `"boundary"` (kind `rho12`) |
 | 3 | Random-effect SD | any fitted random-effect SD, divided by its reference scale, `< 1e-4`. The reference scale is the response SD for identity-link location terms (`mu`, `mu1`, `mu2`) and 1 for link-scale terms, so the cut does not depend on the units of `y` (drmTMB #1751) | `"boundary"` (kind `re_sd`) |
 | 4 | Heywood and temporal | residual SD below 1e-3 of the response SD in a temporal model (kind `heywood`); OU decay or AR1 persistence at its limit (kind `temporal`) | `"boundary"` |
@@ -116,10 +118,37 @@ example a log phylogenetic SD) that the R object's fixed-effect `vcov`
 drops. Step 9 is not applied. A bridge `"not_converged"` is read as `"not_converged"`, and a bridge `"boundary"` outranks an R-side `"degenerate"`. A DRModels.jl without the key leaves step 5
 empty, as before drmTMB #1564. For a bridge fit the response is not stored, so the random-effect SD cut keeps reference scale 1 until DRModels.jl ships the same unit-free rule.
 
-Dispersion or shape parameters that run to a limit (NB2 Poisson limit,
-Student `nu -> infinity`) are still classified by the covariance steps (6 to
-8), not by a boundary kind. The adopted rule lists "dispersion at its limit"
-under boundary; that part is not implemented yet and is tracked in #1535.
+The adopted rule lists "dispersion at its limit" under boundary. On the R
+engine one case is implemented: a fixed-effect `nbinom2` fit. A row is at
+the Poisson limit when its fitted log-sigma is at or below -8 and its excess
+variance over Poisson, `sigma^2 * mu`, is below 1e-3. The second condition
+keeps a large-count fit with a small but well-estimated sigma `"converged"`.
+The fit is `"boundary"` when some `sigma` coefficient is not determined by
+the rows away from the limit (a non-zero entry in the null space of the
+`sigma` design restricted to those rows). `boundary_params` then has rows of
+kind `dispersion`: one named `sigma` for `sigma ~ 1`, where every row must
+be at the limit, and otherwise one per undetermined coefficient, for example
+`sigma:sprayE` for a group at the limit under treatment coding (#1496).
+`confint(method = "wald")` labels those coefficient rows
+`wald_at_boundary`. A `sigma` offset, a rank-deficient design and a
+non-existent MLE (all-zero counts, or a group of all zeros) are excluded
+and stay `"degenerate"`. The two cut-offs are shared with the intercept-only
+case; they are a working choice, not a ruling. Limits: a fit that stops
+short of -8, `sigma` random effects and every
+`engine = "julia"` fit are still classified by the covariance steps (6 to
+8). The Poisson-equal location standard errors and the missing sigma
+standard error asked for in #1535 are not implemented.
+
+A second case on the R engine is the Gaussian limit of a `student` or
+`biv_student` fit. The fit is `"boundary"` when every fitted `nu` is above
+1000; `boundary_params` then has one row named `nu` of kind
+`gaussian_limit`. "Every" matters for `nu ~ x`: rows below the cut still
+identify the `nu` coefficients, so such a fit keeps its status. A
+rank-deficient design and a non-existent MLE are excluded and stay
+`"degenerate"`. The cut of 1000 is a working choice, not a ruling. A wide
+spread of fitted `log(sigma)` is a warning only and does not change the
+status (#1999). `engine = "julia"` fits are not changed, so the two engines
+can differ on a Student fit at the Gaussian limit.
 
 ## Print, summary, and `check_drm()`
 

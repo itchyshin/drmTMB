@@ -1,7 +1,6 @@
-# #1459 — open design question. The continuous mi() prior is NOT multiplied
-# by case weights. These tests pin that current behaviour and the R gates
-# around it. They do not change the prior. Pending Shinichi's decision:
-# should the prior be weighted so weight 2 matches a duplicated row?
+# #1459: a row weight multiplies the Gaussian mi() imputation prior as well
+# as the response term, so weight k on a row with observed x is the same as
+# k repeated rows. A weight other than 1 on a row with missing x is refused.
 
 test_that("unit weights are detected as unit, non-unit weights are not", {
   expect_true(drmTMB:::drm_weights_are_unit(NULL))
@@ -11,21 +10,25 @@ test_that("unit weights are detected as unit, non-unit weights are not", {
   expect_false(drmTMB:::drm_weights_are_unit(c(1, NA, 1)))
 })
 
-test_that("mi() plus non-unit weights emits the classed #1459 warning helper", {
-  expect_false(drmTMB:::drm_warn_mi_prior_ignores_weights(NULL, TRUE))
-  expect_false(drmTMB:::drm_warn_mi_prior_ignores_weights(rep(1, 4), TRUE))
-  expect_false(drmTMB:::drm_warn_mi_prior_ignores_weights(rep(2, 4), FALSE))
-  expect_warning(
-    drmTMB:::drm_warn_mi_prior_ignores_weights(rep(2, 4), TRUE),
-    class = "drmTMB_mi_weights_prior_unweighted"
+test_that("a non-unit weight on a missing Gaussian mi() row is refused by the helper", {
+  f <- drmTMB:::drm_abort_mi_gaussian_weight_missing
+  mp <- list(
+    enabled = TRUE, family = "gaussian", variable = "x",
+    observed = c(TRUE, FALSE, TRUE, FALSE)
   )
-  expect_true(drmTMB:::drm_mi_prior_path_unweighted(list(enabled = TRUE, family = "gaussian")))
-  expect_true(drmTMB:::drm_mi_prior_path_unweighted(
-    list(enabled = TRUE, family = "beta"),
-    list(enabled = TRUE)
-  ))
-  expect_false(drmTMB:::drm_mi_prior_path_unweighted(list(enabled = TRUE, family = "beta")))
-  expect_false(drmTMB:::drm_mi_prior_path_unweighted(list(enabled = TRUE, family = "gamma")))
+  expect_false(f(NULL, mp))
+  expect_false(f(rep(1, 4), mp))
+  expect_false(f(c(2, 1, 0, 1), mp))
+  expect_false(f(rep(2, 3), mp))
+  expect_error(f(c(1, 2, 1, 1), mp), class = "drmTMB_mi_gaussian_weight_missing")
+  expect_error(f(rep(2, 4), mp), class = "drmTMB_mi_gaussian_weight_missing")
+  expect_error(
+    f(c(1, 1, 1, 0.5), mp[names(mp) != "family"]),
+    class = "drmTMB_mi_gaussian_weight_missing"
+  )
+  expect_false(f(rep(2, 4), utils::modifyList(mp, list(family = "beta"))))
+  expect_false(f(rep(2, 4), utils::modifyList(mp, list(enabled = FALSE))))
+  expect_false(f(rep(2, 4), NULL))
 })
 
 test_that("weight 0 or NA on a missing mi() covariate is a named error", {
@@ -96,10 +99,6 @@ mi_weight_warnings <- function(expr) {
   list(value = value, warnings = warns)
 }
 
-has_warning_class <- function(warns, class) {
-  any(vapply(warns, inherits, logical(1), class))
-}
-
 fit_mi_weights_1459 <- function(dat, weights = NULL) {
   drmTMB(
     bf(y ~ z + mi(x), sigma ~ 1),
@@ -111,17 +110,6 @@ fit_mi_weights_1459 <- function(dat, weights = NULL) {
   )
 }
 
-gaussian_mi_prior_term <- function(fit, rows = NULL) {
-  rp <- fit$obj$report(fit$obj$env$last.par.best)
-  x <- as.numeric(rp$mi_x_full)
-  eta <- as.vector(fit$model$missing_predictor$X %*% coef(fit, "mi_x"))
-  sigma <- as.numeric(rp$sigma_mi)
-  if (is.null(rows)) {
-    rows <- seq_along(x)
-  }
-  stats::dnorm(x[rows], eta[rows], sigma, log = TRUE)
-}
-
 test_that("weights = 1 with mi() matches the unweighted fit exactly (#1459)", {
   dat <- mi_weights_1459_data()
   cap0 <- mi_weight_warnings(fit_mi_weights_1459(dat))
@@ -130,8 +118,8 @@ test_that("weights = 1 with mi() matches the unweighted fit exactly (#1459)", {
   )
   fit0 <- cap0$value
   fit1 <- cap1$value
-  expect_false(has_warning_class(cap0$warnings, "drmTMB_mi_weights_prior_unweighted"))
-  expect_false(has_warning_class(cap1$warnings, "drmTMB_mi_weights_prior_unweighted"))
+  expect_length(cap0$warnings, 0L)
+  expect_length(cap1$warnings, 0L)
   expect_equal(unname(unlist(coef(fit0))), unname(unlist(coef(fit1))), tolerance = 1e-10)
   expect_equal(as.numeric(logLik(fit0)), as.numeric(logLik(fit1)), tolerance = 1e-10)
   expect_equal(
@@ -141,33 +129,124 @@ test_that("weights = 1 with mi() matches the unweighted fit exactly (#1459)", {
   )
 })
 
-test_that("Gaussian weight-2 matches a duplicated row in the response only (#1459 pending)", {
+test_that("a weight on an observed-x row equals repeated rows in a Gaussian mi() fit (#1459)", {
   dat <- mi_weights_1459_data()
+  rows <- c(2L, 11L, 25L, 40L)
   w <- rep(1, nrow(dat))
-  w[[2L]] <- 2
-  cap_w2 <- mi_weight_warnings(fit_mi_weights_1459(dat, weights = w))
-  expect_true(has_warning_class(cap_w2$warnings, "drmTMB_mi_weights_prior_unweighted"))
-  fit_w2 <- cap_w2$value
-  dat_dup <- rbind(dat, dat[2, , drop = FALSE])
-  fit_dup <- mi_weight_warnings(fit_mi_weights_1459(dat_dup))$value
-  expect_equal(fit_w2$opt$convergence, 0L)
+  w[rows] <- c(2, 4, 4, 3)
+  cap_w <- mi_weight_warnings(fit_mi_weights_1459(dat, weights = w))
+  expect_length(cap_w$warnings, 0L)
+  fit_w <- cap_w$value
+  dat_dup <- rbind(dat, dat[rep(rows, c(1, 3, 3, 2)), , drop = FALSE])
+  fit_dup <- fit_mi_weights_1459(dat_dup)
+  expect_equal(fit_w$opt$convergence, 0L)
   expect_equal(fit_dup$opt$convergence, 0L)
-  p <- fit_w2$opt$par
-  nll_w2 <- as.numeric(fit_w2$obj$fn(p))
-  prior_row2 <- as.numeric(gaussian_mi_prior_term(fit_w2, 2L))
-  # Row 2 is observed x. Weight 2 multiplies the response only, so the
-  # duplicated-row objective at the same parameter includes one extra
-  # unweighted prior copy. nll = -logLik, so the gap is -prior_row2.
+  # Same objective at any parameter value, not only at the optimum.
+  for (p in list(fit_w$opt$par, fit_w$opt$par + 0.05)) {
+    expect_equal(
+      as.numeric(fit_dup$obj$fn(p)),
+      as.numeric(fit_w$obj$fn(p)),
+      tolerance = 1e-9
+    )
+  }
   expect_equal(
-    as.numeric(fit_dup$obj$fn(p)) - nll_w2,
-    -prior_row2,
-    tolerance = 1e-6
-  )
-  expect_false(isTRUE(all.equal(
-    unname(unlist(coef(fit_w2))),
+    unname(unlist(coef(fit_w))),
     unname(unlist(coef(fit_dup))),
     tolerance = 1e-5
-  )))
+  )
+  expect_equal(
+    as.numeric(logLik(fit_w)),
+    as.numeric(logLik(fit_dup)),
+    tolerance = 1e-7
+  )
+})
+
+test_that("a weight on an observed row equals repeated rows with two Gaussian mi() terms (#1459)", {
+  dat <- mi_weights_1459_data()
+  n <- nrow(dat)
+  dat$w2 <- -0.2 + 0.5 * dat$z + 0.1 * cos(seq_len(n) / 2)
+  dat$y <- dat$y + 0.6 * dat$w2 + 0.05 * sin(seq_len(n) / 5)
+  dat$w2[c(9, 21, 33)] <- NA_real_
+  fit_fn <- function(data, weights = NULL) {
+    drmTMB(
+      bf(y ~ z + mi(x) + mi(w2), sigma ~ 1),
+      data = data,
+      impute = list(x = x ~ z, w2 = w2 ~ z),
+      missing = miss_control(predictor = "model"),
+      control = drm_control(se = FALSE),
+      weights = weights
+    )
+  }
+  rows <- c(2L, 25L, 40L)
+  w <- rep(1, n)
+  w[rows] <- c(3, 2, 2)
+  fit_w <- fit_fn(dat, weights = w)
+  fit_dup <- fit_fn(rbind(dat, dat[rep(rows, c(2, 1, 1)), , drop = FALSE]))
+  p <- fit_w$opt$par
+  expect_equal(
+    as.numeric(fit_dup$obj$fn(p)),
+    as.numeric(fit_w$obj$fn(p)),
+    tolerance = 1e-9
+  )
+  # Row 9 has observed x and missing w2: a weight there is refused.
+  w_bad <- rep(1, n)
+  w_bad[[9L]] <- 2
+  expect_error(
+    fit_fn(dat, weights = w_bad),
+    class = "drmTMB_mi_gaussian_weight_missing"
+  )
+})
+
+test_that("a weight on an observed-x row equals repeated rows for nbinom2 x Gaussian mi() (#1459)", {
+  n <- 90
+  z <- seq(-1.6, 1.7, length.out = n)
+  x <- 0.2 + 0.7 * z + 0.15 * cos(seq_len(n) / 3)
+  mu <- exp(0.3 + 0.4 * z + 0.55 * x)
+  y <- pmax(0, round(mu + sqrt(mu) * cos(seq_len(n) / 4)))
+  dat <- data.frame(y = y, z = z, x = x)
+  dat$x[c(8, 19, 31, 46, 57, 70, 83)] <- NA_real_
+  fit_fn <- function(data, weights = NULL) {
+    drmTMB(
+      bf(y ~ z + mi(x), sigma ~ 1),
+      data = data,
+      family = nbinom2(),
+      impute = list(x = impute_model(x ~ z, family = gaussian())),
+      missing = miss_control(predictor = "model"),
+      control = drm_control(se = FALSE),
+      weights = weights
+    )
+  }
+  rows <- c(3L, 40L, 77L)
+  w <- rep(1, n)
+  w[rows] <- c(4, 2, 3)
+  fit_w <- fit_fn(dat, weights = w)
+  fit_dup <- fit_fn(rbind(dat, dat[rep(rows, c(3, 1, 2)), , drop = FALSE]))
+  p <- fit_w$opt$par
+  expect_equal(
+    as.numeric(fit_dup$obj$fn(p)),
+    as.numeric(fit_w$obj$fn(p)),
+    tolerance = 1e-8
+  )
+  w_bad <- rep(1, n)
+  w_bad[[8L]] <- 2
+  expect_error(
+    fit_fn(dat, weights = w_bad),
+    class = "drmTMB_mi_gaussian_weight_missing"
+  )
+})
+
+test_that("a weight other than 1 on a missing-x Gaussian mi() row is a named error at fit time (#1459)", {
+  dat <- mi_weights_1459_data()
+  w <- rep(1, nrow(dat))
+  w[[6L]] <- 2
+  expect_error(
+    fit_mi_weights_1459(dat, weights = w),
+    class = "drmTMB_mi_gaussian_weight_missing"
+  )
+  expect_error(
+    fit_mi_weights_1459(dat, weights = rep(2, nrow(dat))),
+    class = "drmTMB_mi_gaussian_weight_missing"
+  )
 })
 
 test_that("weight 0 or NA on a missing mi() covariate is a named error at fit time", {
@@ -190,9 +269,15 @@ test_that("weight 0 keeps a -Inf Gaussian density off the tape (#1459)", {
   dat <- mi_weights_1459_data()
   w <- rep(1, nrow(dat))
   w[[4L]] <- 0
-  cap0 <- mi_weight_warnings(fit_mi_weights_1459(dat, weights = w))
-  expect_true(has_warning_class(cap0$warnings, "drmTMB_mi_weights_prior_unweighted"))
-  fit0 <- cap0$value
+  fit0 <- fit_mi_weights_1459(dat, weights = w)
+  # A weight-0 row with observed x leaves the imputation model too: the
+  # objective is the one for the data without that row.
+  fit_drop <- fit_mi_weights_1459(dat[-4L, , drop = FALSE])
+  expect_equal(
+    as.numeric(fit_drop$obj$fn(fit0$opt$par)),
+    as.numeric(fit0$obj$fn(fit0$opt$par)),
+    tolerance = 1e-9
+  )
   # y = 1e200 on a weight-0 row poisons starting values if we refit from
   # scratch. Rebuild the TMB object at the sane MLE so the pin matches
   # the Code Reviewer check (main: fn = NaN, gr = -Inf).
@@ -214,7 +299,7 @@ test_that("weight 0 keeps a -Inf Gaussian density off the tape (#1459)", {
   expect_true(all(is.finite(gr)))
 })
 
-test_that("Gamma mi() plus non-unit weights does not emit the Gaussian-prior warning", {
+test_that("Gamma mi() plus non-unit weights is not refused by the Gaussian missing-row check", {
   skip_on_cran()
   n <- 48
   z <- seq(-1.5, 1.5, length.out = n)
@@ -231,11 +316,10 @@ test_that("Gamma mi() plus non-unit weights does not emit the Gaussian-prior war
     control = drm_control(se = FALSE),
     weights = w
   ))
-  expect_false(has_warning_class(cap$warnings, "drmTMB_mi_weights_prior_unweighted"))
   expect_true(is.finite(as.numeric(cap$value$obj$fn(cap$value$opt$par))))
 })
 
-test_that("Beta mi() plus non-unit weights does not emit the Gaussian-prior warning", {
+test_that("Beta mi() plus non-unit weights is not refused by the Gaussian missing-row check", {
   skip_on_cran()
   n <- 48
   z <- seq(-1.5, 1.5, length.out = n)
@@ -252,7 +336,6 @@ test_that("Beta mi() plus non-unit weights does not emit the Gaussian-prior warn
     control = drm_control(se = FALSE),
     weights = w
   ))
-  expect_false(has_warning_class(cap$warnings, "drmTMB_mi_weights_prior_unweighted"))
   expect_true(is.finite(as.numeric(cap$value$obj$fn(cap$value$opt$par))))
 })
 
@@ -260,9 +343,7 @@ test_that("predict and simulate honour a weighted mi() fit via fitted coefficien
   dat <- mi_weights_1459_data()
   w <- rep(1, nrow(dat))
   w[[2L]] <- 2
-  cap <- mi_weight_warnings(fit_mi_weights_1459(dat, weights = w))
-  expect_true(has_warning_class(cap$warnings, "drmTMB_mi_weights_prior_unweighted"))
-  fit <- cap$value
+  fit <- fit_mi_weights_1459(dat, weights = w)
   pred <- predict(fit, dpar = "mu")
   expect_true(all(is.finite(pred)))
   expect_equal(length(pred), nrow(dat))

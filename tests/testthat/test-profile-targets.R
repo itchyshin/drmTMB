@@ -540,6 +540,64 @@ test_that("profile target inventory lists fixed effects", {
   expect_true(all(targets$target_type == "direct"))
 })
 
+test_that("bare sigma selects the sigma coefficients in profile intervals (refs #1939)", {
+  set.seed(1127)
+  x <- stats::rnorm(50)
+  dat <- data.frame(
+    x = x,
+    y = stats::rnorm(50, mean = 1 + 0.5 * x, sd = exp(-0.3 + 0.4 * x))
+  )
+  fit <- drmTMB(bf(y ~ x, sigma ~ x), family = gaussian(), data = dat)
+  stopifnot(is_converged(fit), diff(range(sigma(fit))) > 0.1)
+  sigma_targets <- c("fixef:sigma:(Intercept)", "fixef:sigma:x")
+
+  ci <- stats::confint(
+    fit,
+    parm = "sigma",
+    method = "profile",
+    profile_precision = "fast",
+    trace = FALSE
+  )
+  expect_identical(ci$parm, sigma_targets)
+  expect_true(all(is.finite(ci$lower) & is.finite(ci$upper)))
+
+  coefs <- summary(
+    fit,
+    conf.int = TRUE,
+    method = "profile",
+    ci_parm = "sigma",
+    profile_precision = "fast"
+  )$coefficients
+  sigma_rows <- match(sub("^fixef:", "", sigma_targets), row.names(coefs))
+  expect_equal(coefs$conf.low[sigma_rows], ci$lower)
+  expect_equal(coefs$conf.high[sigma_rows], ci$upper)
+  expect_true(all(is.na(coefs$conf.low[-sigma_rows])))
+
+  # profile() keeps one curve per named target, so it names the coefficients.
+  err <- expect_error(
+    stats::profile(fit, parm = "sigma"),
+    class = "drmTMB_confint_scale_alias_error"
+  )
+  expect_match(conditionMessage(err), "fixef:sigma:x", fixed = TRUE)
+  expect_match(conditionMessage(err), "newdata", fixed = TRUE)
+
+  dat4 <- data.frame(
+    y = c(0.2, 0.5, 1.1, 1.4),
+    x = c(-1, 0, 1, 2)
+  )
+  fit4 <- drmTMB(bf(y ~ x, sigma ~ 1), family = gaussian(), data = dat4)
+  ci4 <- stats::confint(
+    fit4,
+    parm = "sigma",
+    method = "profile",
+    profile_precision = "fast",
+    trace = FALSE
+  )
+  expect_s3_class(ci4, "drm_confint")
+  expect_true(all(is.finite(ci4$lower)))
+  expect_true(all(is.finite(ci4$upper)))
+})
+
 test_that("profile_targets exposes available confidence-interval targets", {
   dat <- new_profile_group_data(n_id = 10, n_each = 4, seed = 20260599)
   fit <- drmTMB(
@@ -1264,7 +1322,7 @@ test_that("confint bootstrap intervals can split refits across workers", {
 
   expect_equal(ci$parm, c("fixef:mu:x", "sigma"))
   expect_equal(ci$method, rep("bootstrap", 2L))
-  expect_equal(ci$conf.status, rep("bootstrap", 2L))
+  expect_equal(ci$conf.status, rep("bootstrap_unavailable", 2L))
   expect_equal(ci$bootstrap.n, rep(2L, 2L))
   expect_equal(ci$bootstrap.failed, rep(0L, 2L))
   expect_equal(unique(ci$bootstrap.parallel), "multicore")
@@ -1299,7 +1357,7 @@ test_that("confint bootstrap refits ordinary location-scale random effects", {
 
   expect_equal(ci$parm, parms)
   expect_equal(ci$method, rep("bootstrap", length(parms)))
-  expect_equal(ci$conf.status, rep("bootstrap", length(parms)))
+  expect_equal(ci$conf.status, rep("bootstrap_unavailable", length(parms)))
   expect_equal(ci$bootstrap.n, rep(2L, length(parms)))
   expect_equal(ci$bootstrap.failed, rep(0L, length(parms)))
   expect_equal(unique(ci$bootstrap.parallel), "none")
@@ -1325,7 +1383,7 @@ test_that("confint bootstrap refits scalar phylogenetic SD targets", {
 
   expect_equal(ci$parm, c("sigma", "sd:mu:phylo(1 | species)"))
   expect_equal(ci$method, rep("bootstrap", 2L))
-  expect_equal(ci$conf.status, rep("bootstrap", 2L))
+  expect_equal(ci$conf.status, rep("bootstrap_unavailable", 2L))
   expect_equal(ci$bootstrap.n, rep(2L, 2L))
   expect_equal(ci$bootstrap.failed, rep(0L, 2L))
   expect_equal(unique(ci$bootstrap.parallel), "none")
@@ -1455,7 +1513,7 @@ test_that("confint bootstrap refits structured location-scale dependencies", {
     )
     expect_equal(
       ci$conf.status,
-      rep("bootstrap", length(case$parms)),
+      rep("bootstrap_unavailable", length(case$parms)),
       info = case_name
     )
     expect_equal(ci$bootstrap.n, rep(2L, length(case$parms)), info = case_name)
@@ -1507,14 +1565,18 @@ test_that("confint bootstrap refits bivariate phylogenetic q2 targets", {
     )
   )
   expect_equal(ci$method, rep("bootstrap", 4L))
-  expect_equal(ci$conf.status, rep("bootstrap", 4L))
+  expect_equal(ci$conf.status, rep("bootstrap_unavailable", 4L))
   expect_equal(ci$bootstrap.n, rep(2L, 4L))
   expect_equal(ci$bootstrap.failed, rep(0L, 4L))
   expect_equal(unique(ci$bootstrap.parallel), "none")
   expect_equal(unique(ci$bootstrap.workers), 1L)
-  expect_true(all(is.finite(ci$lower)))
-  expect_true(all(is.finite(ci$upper)))
-  expect_true(all(ci$lower < ci$upper))
+  expect_true(all(is.na(ci$lower)))
+  expect_true(all(is.na(ci$upper)))
+  expect_match(
+    ci$profile.message,
+    "need at least 10 (max(10, attempted %/% 2))",
+    fixed = TRUE
+  )
 })
 
 test_that("interval inventory covers Student-t fixed-effect shape targets", {

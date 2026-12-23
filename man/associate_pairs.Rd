@@ -6,7 +6,6 @@
 \title{Associate two frozen marginal drmTMB fits}
 \usage{
 associate_pairs(fit_1, fit_2, kernel, association)
-
 \method{update}{drm_pair_association}(object, ...)
 }
 \arguments{

@@ -15,7 +15,9 @@ categories, with a location formula \code{mu ~ ...}, ordered cutpoints, and an
 optional discrimination (scale) formula \code{disc ~ ...}. The location
 intercept is dropped internally, as in standard cumulative-link models,
 because a free location intercept and free cutpoints are not jointly
-identifiable.
+identifiable. At least two ordered categories are needed; with exactly two
+the model is the binary logit with one cutpoint, so \code{\link[=binomial]{binomial()}} is the
+more direct choice for a plain binary response.
 }
 \details{
 The implemented contract is
@@ -55,10 +57,12 @@ intended. Use an ordered factor when labels carry the biological ordering.
 
 \section{Twin note (minimum category count)}{
 
-\code{drmTMB} requires at least three ordered categories (\eqn{K \ge 3}). For
-two ordered levels, use \code{\link[stats:binomial]{stats::binomial()}} (or an equivalent binary logit model).
-The Julia twin DRModels.jl accepts \eqn{K = 2} on integer-coded
-cumulative-logit routes; see issue #1714 for the documented divergence.
+\code{drmTMB} accepts two or more ordered categories (\eqn{K \ge 2}), as the
+Julia twin DRModels.jl does (#1714). With two categories the model is the
+binary logit with one cutpoint, and a \code{disc} formula with predictors is
+refused: the single logit is \code{disc * (theta - mu)}, so the \code{disc} and \code{mu}
+coefficients are not separately identified. \code{\link[stats:binomial]{stats::binomial()}} is the
+more direct choice for a plain binary response.
 }
 
 \examples{

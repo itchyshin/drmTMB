@@ -9,6 +9,9 @@
 \alias{nobs.drmTMB}
 \alias{df.residual.drmTMB}
 \alias{deviance.drmTMB}
+\alias{terms.drmTMB}
+\alias{model.frame.drmTMB}
+\alias{model.frame.drmTMB_julia}
 \title{Extract standard model-fit quantities}
 \usage{
 \method{vcov}{drmTMB}(object, ..., dpar = NULL, type = "model", robust = FALSE)
@@ -24,16 +27,22 @@
 \method{df.residual}{drmTMB}(object, ...)
 
 \method{deviance}{drmTMB}(object, ...)
+
+\method{terms}{drmTMB}(x, ...)
+
+\method{model.frame}{drmTMB}(formula, ...)
+
+\method{model.frame}{drmTMB_julia}(formula, ...)
 }
 \arguments{
-\item{object}{A \code{drmTMB} fit.}
+\item{object, x, formula}{A \code{drmTMB} fit.}
 
 \item{...}{Reserved for future extractor options.}
 
 \item{dpar}{For \code{vcov()}, an optional distributional-parameter name, such
 as \code{"mu"}, \code{"sigma"}, or \code{"sd(id)"}. When supplied, only the
-fixed-effect covariance block for that parameter is returned. The names
-must match those used by \code{\link[=coef.drmTMB]{coef.drmTMB()}}. Native \code{engine = "tmb"} fits
+fixed-effect covariance block for that parameter is returned. The name
+must exactly match one used by \code{\link[=coef.drmTMB]{coef.drmTMB()}}. Native \code{engine = "tmb"} fits
 only: \code{engine = "julia"} fits ignore \code{dpar} and return their whole matrix.}
 
 \item{type}{For \code{vcov()}, \code{"model"} (the default) for the model-based
@@ -58,6 +67,8 @@ comparison helpers.
 \code{logLik()} returns a \code{"logLik"} object with \code{df} and \code{nobs} attributes so
 \code{\link[stats:AIC]{stats::AIC()}} and \code{\link[stats:BIC]{stats::BIC()}} can read the fitted likelihood and the
 optimized top-level parameter count.
+\code{logLik()}, \code{AIC()}, \code{BIC()} and \code{\link[=aicc]{aicc()}} warn when \code{\link[=convergence_status]{convergence_status()}} is
+\code{"not_converged"} or \code{"degenerate"}; a \code{"boundary"} fit does not warn.
 For penalized / MAP fits, \code{\link[stats:AIC]{stats::AIC()}} and \code{\link[stats:BIC]{stats::BIC()}} return a
 warning-labeled diagnostic based on the unpenalized data log-likelihood at
 the penalized estimate and the nominal parameter count. Effective degrees
@@ -75,12 +86,25 @@ top-level parameters recorded in \code{logLik()}. \code{deviance()} returns
 absolute negative twice log-likelihood value, not a saturated-model GLM
 deviance. \code{vcov()} returns the fixed-effect covariance matrix from
 \code{TMB::sdreport()} when the fit contains an \code{sdreport} object with
-\code{pdHess = TRUE}; the same object is available as \code{fit$sdr} and
-\code{fit$sdreport}. If \code{sdreport()} was skipped, failed, or returned
-\code{pdHess = FALSE}, Wald standard errors and Wald confidence intervals are
-unavailable while point estimates remain usable. \code{vcov()} intentionally does
-not include random-effect conditional modes or derived response-scale
-quantities.
+\code{pdHess = TRUE} and the translated coefficient covariance is free of
+\code{NaN}. The same object is available as \code{fit$sdr} and \code{fit$sdreport}.
+If \code{pdHess} is \code{TRUE} but that covariance contains \code{NaN}, \code{vcov()}
+errors with class \code{drmTMB_vcov_nonfinite}. If \code{sdreport()} was skipped,
+failed, or returned \code{pdHess = FALSE}, Wald standard errors and Wald
+confidence intervals are unavailable while point estimates remain usable.
+\code{vcov()} intentionally does not include random-effect conditional modes or
+derived response-scale quantities.
+
+\code{terms()} stops with an error, because a fit has one formula per
+distributional parameter. Use \code{fit$model$terms$mu} for the location formula
+(\code{fit$model$terms$mu1} for a bivariate fit).
+
+\code{model.frame()} stops with an error for the same reason. Use
+\code{fit$model$model_frame$mu} for the rows and variables of the location formula
+(\code{fit$model$model_frame$mu1} for a bivariate fit). The other formulas, such as
+\code{sigma}, have their own frames in \code{fit$model$model_frame}, and the location
+frame does not hold random-effect grouping variables. An \code{engine = "julia"}
+fit does not store model frames.
 }
 \section{Experimental MSPL fits}{
 

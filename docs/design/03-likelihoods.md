@@ -218,6 +218,42 @@ interval-calibration campaign is retained, this is a
 point-fit development route: all interval methods,
 variance/decay inference, forecast, and `newdata` prediction are unavailable.
 
+## Internal Response Rescaling (first slice, #1751)
+
+For `gaussian()` and `student()` location-scale fits with fixed effects and
+ordinary `(1 | g)` mean intercepts, `drmTMB()` fits `y* = y / s` (`s = sd(y)`)
+when `s` is outside [0.01, 100] and the default `logsigma_clamp` is on, then
+rebuilds the TMB object on the original data at the mapped optimum. With
+`y = s y*` and offsets `o = s o*`:
+
+| Quantity | Original from standardised |
+|---|---|
+| `beta_mu` | `s * beta_mu*` |
+| `beta_sigma` | `beta_sigma* + a log(s)` with `X_sigma a = 1`: `log(s)` on the intercept, or on every level of `sigma ~ 0 + f`; slopes unchanged |
+| `log_sd_mu` (`(1 | g)`) | `log_sd_mu* + log(s)` |
+| `beta_nu` (Student df) | unchanged |
+| `logLik` | `logLik* - sum(w) log(s)` (original-scale density) |
+| Hessian | `D H* D`, `D = diag(1/s` on `beta_mu`, 1 elsewhere`)` |
+| Covariance | `J V* J`, `J = diag(s` on `beta_mu`, 1 elsewhere`)` |
+| `logsigma_clamp` band | lower and upper limits `+ log(s)`; margin unchanged |
+| `u_mu` (unit-normal latent) | unchanged; seeds the original-unit inner solve |
+
+The final object, `vcov()`, `predict()`, `fitted()`, `simulate()` and residuals
+therefore need no back-transform. The Hessian is inverted in standardised units
+(`solve.drm_rescaled_hessian()`), because `D H* D` is numerically singular for
+large `s`. The stored gradient is the standardised one, and the convergence
+rule pairs it with the standardised covariance (`fit$convergence_covariance`)
+and reads positive-definiteness from `H*`, so `convergence_status()` does not
+depend on `s`. `fit$optimizer_attempts` objectives are shifted to the original
+scale. The window uses the marginal `sd(y)`, not the residual scale, so a
+near-perfect fit inside the window can still meet the clamp.
+A `sigma` design that does not span the constant (`sigma ~ 0 + x`) is untouched,
+because that model itself depends on the units.
+Other shapes (structured, slopes, known V, priors, REML, aggregation,
+`drm_control(start = )`, bivariate, lognormal) are untouched. Lognormal is not
+included: scaling `y` only shifts `log y`, leaving `sigma` and the clamp
+unchanged.
+
 ## Implemented TMB Routing
 
 The R builders use descriptive model labels, such as `"gaussian"`,

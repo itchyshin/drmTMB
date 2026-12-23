@@ -31,7 +31,9 @@ bootstrap route.}
 \item{ci_parm}{Optional character or integer vector selecting confidence
 interval targets. For \code{method = "wald"} and \code{method = "profile"}, targets
 use the \code{\link[=profile_targets]{profile_targets()}} namespace, such as \code{"sigma"}, \code{"rho12"},
-\code{"sd:mu:(1 | id)"}, or \code{"cor:mu:cor((Intercept),x | id)"}. \code{NULL} selects
+\code{"sd:mu:(1 | id)"}, or \code{"cor:mu:cor((Intercept),x | id)"}. The name of a
+parameter with its own formula, such as \code{"sigma"} with \code{sigma ~ x}, selects
+the coefficients of that formula. \code{NULL} selects
 all direct Wald-ready targets for Wald intervals and currently ready direct
 non-fixed targets for profile intervals. This keeps large profile runs
 focused on scale, variance-component, and correlation rows unless
@@ -45,7 +47,11 @@ unchanged, while \code{"fast"} supplies \code{ystep = 0.5} and \code{ytol = 2} u
 caller supplies those controls in \code{...}.}
 
 \item{...}{Additional arguments passed to \code{\link[TMB:tmbprofile]{TMB::tmbprofile()}} when
-\code{conf.int = TRUE} and \code{method = "profile"}.}
+\code{conf.int = TRUE} and \code{method = "profile"}. When none are supplied and
+\code{profile_precision} is \code{"default"}, each profile limit is solved on the
+constrained profile between the two grid points that bracket it, as in
+the default \code{\link[=confint.drmTMB]{confint.drmTMB()}} route, rather than read off by linear
+interpolation.}
 }
 \value{
 An object of class \code{summary.drmTMB}.
@@ -116,6 +122,14 @@ parameter Wald confidence intervals, and use \code{method = "profile"} with
 random-effect SD. Correlation Wald intervals use the fitted TMB
 correlation-link scale, equivalent to a guarded Fisher z/atanh transform,
 before returning lower and upper bounds on the correlation scale.
+
+In the coefficient table, \code{rho12} rows (estimates, standard errors and
+interval limits) are on the Fisher-z (\code{atanh}) link scale, not the
+correlation scale. When \code{rho12} is intercept-only (\code{rho12 = ~ 1}),
+the \code{rho12} row of the parameter table and
+\code{confint(fit, parm = "rho12")} are correlations between -1 and 1. With
+predictors, \code{confint()} returns coefficient intervals on the link scale.
+\code{\link[=rho12]{rho12()}} always returns correlations.
 }
 \examples{
 dat <- data.frame(y = c(0.2, 0.5, 1.1, 1.4), x = c(-1, 0, 1, 2))

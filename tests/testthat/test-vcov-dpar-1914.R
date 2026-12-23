@@ -46,8 +46,8 @@ test_that("vcov(..., dpar) matches sigma block on Gaussian mu and sigma slopes",
     expect_equal(block, full[rows, rows, drop = FALSE])
   }
 
-  expect_error(vcov(fit, dpar = "nu"), "should be")
-  expect_error(vcov(fit, dpar = c("mu", "sigma")), "single distributional")
+  expect_error(vcov(fit, dpar = "nu"), class = "drmTMB_unknown_dpar")
+  expect_error(vcov(fit, dpar = c("mu", "sigma")), class = "drmTMB_unknown_dpar")
 })
 
 test_that("vcov(..., dpar) errors clearly for a block a temporal fit drops", {

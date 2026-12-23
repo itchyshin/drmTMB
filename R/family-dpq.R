@@ -209,6 +209,25 @@ drm_require_tweedie <- function() {
   invisible(TRUE)
 }
 
+# Half-integer specials in `tweedie` 3.x: `ptweedie`/`qtweedie` use fast closed
+# forms at the anchor, but extremely nearby powers still route to slow series
+# inversion (`ptweedie_inversion`; drmTMB#1994). Fitted `nu ~ 1` therefore
+# often sits at 1.5 +/- optimizer noise and makes `check_drm()` and quantile
+# residuals stall with no accuracy gain. Snap only inside a band where the
+# anchor CDF agrees with the raw power to within quantile-residual tolerance.
+drm_tweedie_dpq_power_snap <- function(power) {
+  power <- as.numeric(power)
+  anchors <- list(
+    list(anchor = 1.5, tol = 1e-4)
+  )
+  for (spec in anchors) {
+    delta <- abs(power - spec$anchor)
+    hit <- is.finite(delta) & delta > 0 & delta <= spec$tol
+    power[hit] <- spec$anchor
+  }
+  power
+}
+
 # `tweedie::{d,p,q}tweedie()` require `power` to be a SINGLE scalar (their
 # `sort_notation()` rejects a per-row power vector); this is a real limitation
 # of the external package, not a bug in the fitted `nu`. When the fitted `nu`
@@ -229,6 +248,7 @@ drm_tweedie_dpq <- function(fun) {
         "x" = "{cli::qty(sum(bad))} value{?s} outside (1, 2)."
       ))
     }
+    power <- drm_tweedie_dpq_power_snap(power)
     if (length(unique(power)) == 1L) {
       return(fun(y, mu = mu, phi = phi, power = power[1]))
     }

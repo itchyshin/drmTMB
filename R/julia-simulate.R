@@ -34,7 +34,9 @@ drm_julia_simulate_missing_data <- function(object) {
 #' SDs in one correlated ordinary block, and selected structured effects.
 #' Gamma fits support complete-data animal intercept SDs
 #' and an animal intercept-plus-numeric-slope model with separate
-#' coefficient-specific SD formulas. Binomial animal intercept-plus-slope
+#' coefficient-specific SD formulas. Those simulations match group-level
+#' SD predictions named `dpar:group` to the fitted animal groups.
+#' Binomial animal intercept-plus-slope
 #' blocks with separate coefficient-specific SD formulas use the fitted animal
 #' covariance for marginal simulation, with independent intercept and slope
 #' effects for `animal(1 + x | id)` and the fitted coefficient correlation for
@@ -50,7 +52,9 @@ drm_julia_simulate_missing_data <- function(object) {
 #' Binomial animal intercept may be combined with one independent ordinary
 #' random intercept when both have matching SD formulas; other combinations
 #' of structured and ordinary effects are refused.
-#' These routes require complete data and location-side SD targets.
+#' These routes require complete data and location-side SD targets. They
+#' stop with an error when given an extra argument such as `newdata`, as the
+#' native simulator does.
 #'
 #' @rdname simulate.drmTMB
 #' @export
@@ -77,6 +81,7 @@ simulate.drmTMB_julia <- function(
       if (identical(object$model$model_type, "gamma")) {
         gamma_spec <- drm_julia_gamma_animal_sd_simulation_spec(object)
         if (!is.null(gamma_spec)) {
+          drm_julia_simulate_refuse_dots(...)
           return(drm_julia_simulate_gamma_animal_sd(
             object = object,
             spec = gamma_spec,
@@ -89,6 +94,7 @@ simulate.drmTMB_julia <- function(
       if (identical(object$model$model_type, "nbinom2")) {
         nb2_spec <- drm_julia_nbinom2_animal_sd_slope_simulation_spec(object)
         if (!is.null(nb2_spec)) {
+          drm_julia_simulate_refuse_dots(...)
           return(drm_julia_simulate_nbinom2_animal_sd_slope(
             object = object,
             spec = nb2_spec,
@@ -163,6 +169,7 @@ simulate.drmTMB_julia <- function(
       object, nsim = nsim, seed = seed, re.form = re.form, ...
     ))
   }
+  drm_julia_simulate_refuse_dots(...)
   if (!marginal) {
     cli::cli_abort(c(
       "Conditional simulation is unavailable for this Julia Binomial fit.",
@@ -259,7 +266,7 @@ simulate.drmTMB_julia <- function(
     probability <- drm_inverse_link(object, "mu", eta)
     stats::rbinom(nrow(data), size = trials, prob = probability)
   })
-  draws <- as.data.frame(draws)
+  draws <- drm_simulate_data_frame(draws, nsim)
   names(draws) <- paste0("sim_", seq_len(nsim))
   draws[] <- lapply(draws, function(col) drm_mask_missing_response_values(object, col))
   draws
@@ -505,8 +512,15 @@ drm_julia_simulate_gamma_animal_sd <- function(
       sd_value <- predict(object, dpar = dpar)
       expected_names <- paste0(dpar, ":", spec$groups)
       if (!identical(names(sd_value), expected_names)) {
+        coef_label <- component$target$target_coef
+        if (length(coef_label) != 1L || is.na(coef_label) ||
+            !nzchar(coef_label)) {
+          # An omitted `coef` is stored as NA. Name the public SD parameter
+          # instead of printing NA (#1745).
+          coef_label <- dpar
+        }
         cli::cli_abort(
-          "Julia Gamma SD predictions do not align with animal groups for {.field {component$target$target_coef}}."
+          "Julia Gamma SD predictions do not align with animal groups for {.field {coef_label}}."
         )
       }
       latent <- as.vector(
@@ -523,7 +537,7 @@ drm_julia_simulate_gamma_animal_sd <- function(
       scale = gamma_parameters$scale
     )
   })
-  draws <- as.data.frame(draws)
+  draws <- drm_simulate_data_frame(draws, nsim)
   names(draws) <- paste0("sim_", seq_len(nsim))
   draws[] <- lapply(draws, function(col) drm_mask_missing_response_values(object, col))
   draws
@@ -645,7 +659,7 @@ drm_julia_simulate_nbinom2_animal_sd_slope <- function(
     mu <- drm_inverse_link(object, "mu", eta)
     stats::rnbinom(nrow(data), size = drm_nbinom2_size(sigma), mu = mu)
   })
-  draws <- as.data.frame(draws)
+  draws <- drm_simulate_data_frame(draws, nsim)
   names(draws) <- paste0("sim_", seq_len(nsim))
   draws[] <- lapply(draws, function(col) drm_mask_missing_response_values(object, col))
   draws
@@ -1215,4 +1229,26 @@ drm_julia_binomial_correlated_sd_component <- function(
     members = members,
     correlation = correlation
   )
+}
+
+# The Julia random-effect routes draw for the fitted rows only. An extra
+# argument such as `newdata` is refused, as simulate.drmTMB() does (#2062).
+drm_julia_simulate_refuse_dots <- function(...) {
+  dots <- list(...)
+  # simulate.drmTMB() accepts an explicit `newdata = NULL`.
+  if ("newdata" %in% names(dots) && is.null(dots[["newdata"]])) {
+    dots[["newdata"]] <- NULL
+  }
+  if (length(dots) == 0L) {
+    return(invisible(NULL))
+  }
+  dot_names <- names(dots)
+  if (is.null(dot_names)) {
+    dot_names <- rep("", length(dots))
+  }
+  dot_names[is.na(dot_names) | !nzchar(dot_names)] <- "(unnamed)"
+  cli::cli_abort(c(
+    "Unsupported argument{?s} to {.fn simulate} for this Julia random-effect fit: {.val {dot_names}}.",
+    "i" = "{.arg ...} is reserved for future options. The draws are for the fitted rows."
+  ))
 }

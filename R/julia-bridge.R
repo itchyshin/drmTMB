@@ -627,6 +627,69 @@ drm_julia_phase15_admitted_cells <- function() {
 drm_julia_setup_state <- new.env(parent = emptyenv())
 drm_julia_phylo_payload_cache <- new.env(parent = emptyenv())
 
+# #1708: the engine = "julia" Gaussian path returns before the native TMB
+# builder's #1697 finite-value guards, so apply the same checks (same messages,
+# same helper) to the observed response and the fixed-effect mu/sigma designs
+# before handing off to Julia. NA/NaN responses are not checked here.
+drm_julia_abort_if_nonfinite_gaussian <- function(formula, data, env) {
+  for (entry in formula$entries) {
+    dpar <- entry$dpar
+    if (!(dpar %in% c("mu", "sigma"))) next
+    if (identical(dpar, "mu") && !is.null(entry$lhs)) {
+      y <- tryCatch(eval(entry$lhs, data, env), error = function(e) NULL)
+      if (is.numeric(y) && !all(is.finite(y[!is.na(y)]))) {
+        cli::cli_abort(
+          "Gaussian models require finite observed response values."
+        )
+      }
+    }
+    rhs <- drm_strip_structured_terms(entry$rhs)
+    f <- stats::as.formula(paste("~", deparse1(rhs)), env = env)
+    X <- tryCatch(
+      stats::model.matrix(
+        f,
+        stats::model.frame(f, data = data, na.action = stats::na.omit)
+      ),
+      error = function(e) NULL
+    )
+    if (!is.null(X)) drm_abort_if_nonfinite_fit_design(X, dpar = dpar)
+  }
+  invisible(NULL)
+}
+
+# The Julia routes return before the native builders check the response, so give
+# the native refusal of a factor or ordered response here (#1481). Without it a
+# mixed-family model fitted the level codes, and the other routes stopped inside
+# Julia with a MethodError. An ordinal response is the one that may be ordered.
+drm_julia_reject_factor_response <- function(y, response, family_type) {
+  if (!is.factor(y) || identical(family_type, "cumulative_logit")) {
+    return(invisible(NULL))
+  }
+  switch(
+    family_type,
+    binomial = prepare_binomial_response(y, response),
+    beta_binomial = prepare_betabinomial_response(y, response),
+    zero_one_beta = prepare_zero_one_beta_response(y, response),
+    drm_reject_factor_response(y, response, switch(
+      family_type,
+      gaussian = "Gaussian",
+      student = "Student-t",
+      skew_normal = "skew-normal",
+      lognormal = "Lognormal",
+      gamma = "Gamma",
+      tweedie = "Tweedie",
+      beta = "Beta",
+      poisson = "Poisson",
+      nbinom2 = "NB2",
+      truncated_nbinom2 = "Zero-truncated NB2",
+      biv_gaussian = "bivariate Gaussian",
+      biv_lognormal = "bivariate lognormal",
+      biv_student = "bivariate Student-t",
+      family_type
+    ))
+  )
+}
+
 drmTMB_julia_bridge <- function(
   formula,
   family,
@@ -668,6 +731,17 @@ drmTMB_julia_bridge <- function(
   drm_julia_refuse_marker_slope_unsupported(
     formula, family_type = bridge_family_type
   )
+  if (!is.null(bridge_family_type)) {
+    for (entry in formula$entries) {
+      if (entry$dpar %in% c("mu", "mu1", "mu2") && !is.null(entry$lhs)) {
+        drm_julia_reject_factor_response(
+          tryCatch(eval(entry$lhs, data, env), error = function(e) NULL),
+          entry$response,
+          bridge_family_type
+        )
+      }
+    }
+  }
   if (drm_julia_joint_requested(formula, impute, missing)) {
     return(drmTMB_julia_joint_bridge(
       formula = formula, family = family, data = data, env = env,
@@ -789,6 +863,7 @@ drmTMB_julia_bridge <- function(
   drm_julia_refuse_gaussian_ordinary_re_factor_fe(formula, family_type, data)
   drm_julia_refuse_biv_student_beyond_native(formula, family_type)
   drm_julia_refuse_unadmitted_predictor_dpars(formula, family_type)
+  drm_julia_refuse_sd_with_sigma_predictor(formula, family_type)
   drm_julia_refuse_cumulative_logit_disc(formula, family_type)
   # REML forwards to DRM.jl's `drm(...; method = :REML)` for univariate
   # Gaussian cells: the fixed-effect location-scale model, Gaussian
@@ -847,6 +922,9 @@ drmTMB_julia_bridge <- function(
   if (identical(missing_control$response, "include") &&
       family_type %in% c("biv_lognormal", "biv_student")) {
     drm_julia_refuse_biv_partial_inputs(formula, data)
+  }
+  if (identical(family_type, "gaussian")) {
+    drm_julia_abort_if_nonfinite_gaussian(formula, data, env)
   }
   bridge_payload <- drm_julia_bridge_payload(
     formula = formula,
@@ -2862,6 +2940,48 @@ drm_julia_refuse_unadmitted_predictor_dpars <- function(formula, family_type) {
     x = "Non-intercept formula on {.val {offending_dpars}}.",
     i = "Native {.code engine = \"tmb\"} refuses the same cell, so {.code engine = \"julia\"} does not open it: a shape the native engine will not fit has no same-target comparator and can carry no parity receipt."
   ))
+}
+
+# `sd()` regression plus a `sigma` predictor (#2012). Native `engine = "tmb"`
+# fits `bf(y ~ x + (1 | g), sigma ~ z, sd(g) ~ x_g)` for beta, Gamma and
+# NB2, but DRM.jl requires `sigma ~ 1` whenever an independent random-effect
+# `sd()` formula is present and raised a raw Julia ArgumentError. Probed on the
+# Mac: beta, Gamma and NB2 raise it; Gaussian fits and is not fenced.
+# An `sd(g, dpar = "sigma")` target belongs to the sigma-side SD routes, where
+# `sigma` carries the random effect itself, so it is not fenced either.
+drm_julia_refuse_sd_with_sigma_predictor <- function(formula, family_type) {
+  if (!(family_type %in% c("beta", "gamma", "nbinom2"))) {
+    return(invisible(NULL))
+  }
+  entries <- formula$entries
+  dpars <- vapply(entries, `[[`, character(1L), "dpar")
+  has_mean_sd <- any(vapply(
+    entries[startsWith(dpars, "sd(")],
+    function(entry) {
+      target <- tryCatch(parse_sd_lhs(entry$lhs), error = function(e) NULL)
+      !identical(target$target_dpar, "sigma")
+    },
+    logical(1L)
+  ))
+  sigma_idx <- which(dpars == "sigma")
+  if (!has_mean_sd || length(sigma_idx) == 0L) {
+    return(invisible(NULL))
+  }
+  sigma_fixed <- rebuild_plus_terms(Filter(
+    Negate(is_random_bar_call),
+    flatten_plus_terms(entries[[sigma_idx[[1L]]]]$rhs)
+  ))
+  if (drm_julia_rhs_is_intercept_only(sigma_fixed)) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(
+    c(
+      "{.code engine = \"julia\"} does not support an {.fn sd} formula together with a {.field sigma} predictor for a {.val {family_type}} model.",
+      x = "DRM.jl requires {.code sigma ~ 1} when an independent random-effect {.fn sd} formula is present.",
+      i = "Use native {.code engine = \"tmb\"}, which fits this model, or drop the {.field sigma} predictor."
+    ),
+    class = "drmTMB_julia_sd_sigma_predictor_unsupported"
+  )
 }
 
 # `biv_lognormal` scope fence (2026-09-05, added with the family's registry
@@ -8451,6 +8571,108 @@ drm_julia_setup_command <- function(code) {
   JuliaCall::julia_command(drm_julia_quiet_command(code))
 }
 
+# Locate the directory that contains the `julia` binary. JuliaCall's
+# JULIA_HOME is this directory (typically <prefix>/bin), not the prefix.
+drm_julia_bindir <- function() {
+  home <- Sys.getenv("JULIA_HOME", unset = "")
+  if (nzchar(home)) {
+    if (file.exists(file.path(home, "julia"))) {
+      return(normalizePath(home, winslash = "/", mustWork = FALSE))
+    }
+    nested <- file.path(home, "bin")
+    if (file.exists(file.path(nested, "julia"))) {
+      return(normalizePath(nested, winslash = "/", mustWork = FALSE))
+    }
+  }
+  julia <- Sys.which("julia")
+  if (nzchar(julia)) {
+    return(dirname(normalizePath(julia, winslash = "/", mustWork = FALSE)))
+  }
+  ""
+}
+
+# Official Julia Linux tarballs ship libunwind under <prefix>/lib/julia.
+# Prefer the SONAME symlink (libunwind.so.8) so LD_PRELOAD stays stable.
+drm_julia_libunwind_path <- function(bindir = drm_julia_bindir()) {
+  if (!nzchar(bindir)) {
+    return("")
+  }
+  hits <- Sys.glob(file.path(dirname(bindir), "lib", "julia", "libunwind.so*"))
+  hits <- hits[file.exists(hits)]
+  if (!length(hits)) {
+    return("")
+  }
+  hits <- normalizePath(hits, winslash = "/", mustWork = FALSE)
+  soname <- hits[grepl("libunwind\\.so\\.[0-9]+$", hits)]
+  if (length(soname)) {
+    return(soname[[1L]])
+  }
+  hits[[1L]]
+}
+
+# JuliaCall 0.17.6 (CRAN; sweep-oct16/t5 and t7) does not yet carry
+# JuliaCall#238. On Ubuntu the apt R wrapper puts /usr/lib/x86_64-linux-gnu
+# on LD_LIBRARY_PATH, official Julia then loads system libunwind 1.6.2, and
+# the child `install_dependency.jl` process SIGSEGVs (exit 139). Master
+# JuliaCall preloads Julia's bundled libunwind and LD_PRELOADs it for
+# children; do the same here before julia_setup() so 0.17.6 hosts do not
+# crash. JULIA_PROJECT needs no change here: drm_julia_setup() starts JuliaCall
+# in a disposable project and then restores the user's value. Do not override
+# JULIA_NUM_THREADS when the user already set it
+# (needed before the first Julia call for later threaded refits).
+drm_julia_prepare_host <- function() {
+  if (!nzchar(Sys.getenv("JULIA_NUM_THREADS", unset = ""))) {
+    Sys.setenv(JULIA_NUM_THREADS = "1")
+  }
+  bindir <- drm_julia_bindir()
+  libunwind <- drm_julia_libunwind_path(bindir)
+  preloaded <- FALSE
+  if (nzchar(libunwind)) {
+    existing <- Sys.getenv("LD_PRELOAD", unset = "")
+    parts <- unlist(strsplit(existing, "[[:space:]]+", perl = TRUE), use.names = FALSE)
+    if (!libunwind %in% parts) {
+      Sys.setenv(LD_PRELOAD = paste(c(libunwind, parts[nzchar(parts)]), collapse = " "))
+    }
+    preloaded <- isTRUE(tryCatch(
+      {
+        dyn.load(libunwind, local = FALSE, now = TRUE)
+        TRUE
+      },
+      error = function(e) FALSE
+    ))
+  }
+  invisible(list(
+    bindir = bindir,
+    libunwind = libunwind,
+    preloaded = preloaded
+  ))
+}
+
+# Turn the catchable JuliaCall wrapper around a 139 / install_dependency
+# crash into a named next-step error. An in-process SIGSEGV still cannot be
+# caught; drm_julia_prepare_host() is what prevents that one.
+drm_julia_setup_failed <- function(e) {
+  msg <- conditionMessage(e)
+  host_crash <- grepl(
+    "status 139|install_dependency\\.jl|Segmentation fault|segfault",
+    msg,
+    ignore.case = TRUE
+  )
+  if (!isTRUE(host_crash)) {
+    stop(e)
+  }
+  cli::cli_abort(
+    c(
+      "JuliaCall failed to start Julia in this R session (often a host library crash, exit 139).",
+      x = "{msg}",
+      i = "On Ubuntu, the apt R wrapper puts system libunwind on {.envvar LD_LIBRARY_PATH}; official Julia then segfaults in {.file install_dependency.jl} (JuliaCall#238).",
+      i = "drmTMB preloads Julia's bundled libunwind before setup. If this still fails, start R with {.code LD_PRELOAD} pointing at Julia's {.file lib/julia/libunwind.so.8}, or use a conda-forge Julia that shares libraries with R."
+    ),
+    class = "drmTMB_julia_host_setup_error",
+    parent = e
+  )
+}
+
 # Julia boot log filter (#1157). On some Julia / LogExpFunctions combinations the
 # first `using` of the backend logs `Error during loading of extension
 # LogExpFunctionsInverseFunctionsExt of LogExpFunctions` with an
@@ -8544,6 +8766,7 @@ drm_julia_setup <- function(path = drm_julia_path()) {
   cli::cli_inform(c(
     i = "Starting Julia (first call in a session takes ~30-60 s; later calls are fast)..."
   ))
+  drm_julia_prepare_host()
   # JuliaCall installs RCall and Suppressor into the active Julia project.
   # Start it in a disposable project so setup never edits the user's DRM.jl
   # Project.toml / Manifest.toml. Activating the selected checkout afterwards
@@ -8564,7 +8787,10 @@ drm_julia_setup <- function(path = drm_julia_path()) {
         Sys.setenv(JULIA_PROJECT = previous_project)
       }
     }, add = TRUE)
-    JuliaCall::julia_setup(installJulia = FALSE, install = TRUE)
+    tryCatch(
+      JuliaCall::julia_setup(installJulia = FALSE, install = TRUE),
+      error = drm_julia_setup_failed
+    )
     drm_julia_setup_state$bootstrap_project <- normalizePath(
       bootstrap_project, winslash = "/", mustWork = TRUE
     )
@@ -8572,7 +8798,10 @@ drm_julia_setup <- function(path = drm_julia_path()) {
       drm_julia_setup_state$bootstrap_project, "Project.toml"
     )
   } else {
-    JuliaCall::julia_setup(installJulia = FALSE, install = FALSE)
+    tryCatch(
+      JuliaCall::julia_setup(installJulia = FALSE, install = FALSE),
+      error = drm_julia_setup_failed
+    )
     expected_active_project <- file.path(
       drm_julia_setup_state$active_project, "Project.toml"
     )
@@ -8696,12 +8925,27 @@ drm_julia_setup <- function(path = drm_julia_path()) {
       "                tree = tree_obj, K = K, A = A, coords = coords, threads = threads, failures = :skip, check_converged = true)",
       "        end",
       "        row = drmTMB_pick_fixef_row(result.summary)",
+      "        # Same retained-refit floor as bootstrap_retained_refit_floor() and",
+      "        # drmTMB_backend._mf_boot_status (#1051): max(10, attempted \u00f7 2).",
+      "        boot_floor = max(10, result.attempted \u00f7 2)",
+      "        boot_status = result.used >= boot_floor ? \"bootstrap\" : \"bootstrap_unavailable\"",
+      "        boot_message = result.used >= boot_floor ?",
+      "            \"$(result.used)/$(result.attempted) successful refits\" :",
+      "            \"$(result.used)/$(result.attempted) successful bootstrap refits; need at least $(boot_floor) (max(10, attempted \u00f7 2))\"",
+      "        # Native confint() returns missing endpoints below the floor.",
+      "        # bootstrap_result's percentile row stays finite whenever any",
+      "        # refits were kept, so replace those endpoints before flatten.",
+      "        # NaN is the Float64 missing value; the R row builder maps",
+      "        # bootstrap_unavailable to NA_real_.",
+      "        if boot_status == \"bootstrap_unavailable\"",
+      "            row = merge(row, (lower = NaN, upper = NaN))",
+      "        end",
       "        return drmTMB_backend._bridge_inference_flatten(row; method = \"bootstrap\",",
-      "            status = result.used >= 2 ? \"bootstrap\" : \"bootstrap_unavailable\",",
+      "            status = boot_status,",
       "            attempted = result.attempted, used = result.used, failed = result.failed,",
       "            elapsed = result.elapsed, threaded = result.threaded, worker_threads = result.worker_threads,",
       "            julia_threads = result.julia_threads, blas_threads = result.blas_threads,",
-      "            message = \"$(result.used)/$(result.attempted) successful refits\")",
+      "            message = boot_message)",
       "    end",
       "    throw(ArgumentError(\"drmTMB_drm_bridge_fixef_inference: unsupported method `$method`\"))",
       "end"
@@ -9743,7 +9987,12 @@ drm_julia_predict_sd <- function(
     na.action = stats::na.pass,
     xlev = xlev
   )
-  X <- stats::model.matrix(train_terms, new_frame, xlev = xlev)
+  X <- stats::model.matrix(
+    train_terms,
+    new_frame,
+    xlev = xlev,
+    contrasts.arg = drm_julia_treatment_contrasts(new_frame)
+  )
   if (anyNA(X) || any(!is.finite(X))) {
     cli::cli_abort(
       "{.fn predict} requires finite, non-missing SD predictors."
@@ -10015,7 +10264,7 @@ coef.drmTMB_julia <- function(object, dpar = NULL, ...) {
   if (length(dpar) == 1L && dpar %in% names(aliases)) {
     dpar <- unname(aliases[[dpar]])
   }
-  dpar <- match.arg(dpar, names(object$coefficients))
+  dpar <- drm_resolve_fitted_dpar_name(dpar, names(object$coefficients))
   object$coefficients[[dpar]]
 }
 
@@ -10207,6 +10456,9 @@ confint.drmTMB_julia <- function(
     "random-effect-correlation"
   )) {
     target <- targets[1L, , drop = FALSE]
+    if (identical(method, "bootstrap")) {
+      bootstrap_inform_small_r(R)
+    }
     result <- drm_julia_call_fixef_inference(
       object = object,
       target = target,
@@ -10285,6 +10537,7 @@ drm_julia_wald_confint <- function(object, parm = NULL, level = 0.95) {
   if (nrow(targets) == 0L) {
     return(empty_confint_table(method = "wald"))
   }
+  warn_skew_normal_slant_wald(object, targets)
 
   V <- object$vcov
   z <- stats::qnorm((1 + level) / 2)
@@ -10897,10 +11150,20 @@ drm_julia_fixef_inference_confint_row <- function(
     interval <- profile_transform_values(interval, target)
   }
   interval <- interval + link_offset
-  diagnostics <- profile_interval_diagnostics(
-    interval,
-    transformation = target$transformation[[1L]]
-  )
+  # Below the retained-refit floor, native confint() returns NA_real_
+  # endpoints and a missing profile.boundary. DRM.jl's percentile can still
+  # be finite, and the bridge snippet sends NaN; neither may be published.
+  unavailable <- identical(method, "bootstrap") &&
+    identical(as.character(result[["status"]]), "bootstrap_unavailable")
+  diagnostics <- if (isTRUE(unavailable)) {
+    interval <- c(NA_real_, NA_real_)
+    list(boundary = NA, message = "")
+  } else {
+    profile_interval_diagnostics(
+      interval,
+      transformation = target$transformation[[1L]]
+    )
+  }
   out <- data.frame(
     parm = target$parm,
     level = level,
@@ -11170,7 +11433,8 @@ summary.drmTMB_julia <- function(
     nobs = object$nobs,
     convergence_status = convergence_status(object),
     converged = identical(convergence_status(object), "converged"),
-    uncertainty = object$uncertainty
+    uncertainty = object$uncertainty,
+    se_convention = drm_reml_se_convention(object)
   )
   if (drm_has_fixed_priors(object)) {
     out$covariance_interpretation <- object$covariance_interpretation
@@ -11297,6 +11561,9 @@ print.summary.drmTMB_julia <- function(x, ...) {
   if (!is.null(x$uncertainty) && !is.null(x$uncertainty$status)) {
     cli::cli_text("  uncertainty: {x$uncertainty$status}")
   }
+  if (!is.null(se_note <- drm_reml_se_convention_note(x$se_convention))) {
+    cli::cli_text("  {se_note}")
+  }
   cli::cli_text("")
   if (isTRUE(x$fit_failed)) {
     cli::cli_text("Fixed effects (link scale) -- NOT VALID, the fit failed:")
@@ -11318,19 +11585,9 @@ print.summary.drmTMB_julia <- function(x, ...) {
 
 #' @export
 logLik.drmTMB_julia <- function(object, ...) {
-  out <- object$logLik
-  attr(out, "df") <- object$df
-  attr(out, "nobs") <- object$nobs
-  # Same estimator attributes as logLik.drmTMB(), so code reading the logLik
-  # alone can tell a restricted likelihood from a full one (#1498).
-  if (!is.null(object$estimator)) {
-    attr(out, "estimator") <- object$estimator
-  }
-  if (isTRUE(object$REML)) {
-    attr(out, "REML") <- TRUE
-  }
-  class(out) <- "logLik"
-  out
+  drm_warn_ic_convergence_status(list(object), "logLik")
+  # Same estimator attributes as logLik.drmTMB() (#1498).
+  drm_loglik_object(object)
 }
 
 #' @export
@@ -11345,7 +11602,7 @@ df.residual.drmTMB_julia <- function(object, ...) {
 
 #' @export
 deviance.drmTMB_julia <- function(object, ...) {
-  -2 * as.numeric(stats::logLik(object))
+  -2 * as.numeric(drm_stored_loglik(object))
 }
 
 # b34: a structured relmat() / animal() / spatial() mean field on a route that
@@ -11468,6 +11725,7 @@ drm_julia_fitted_recomputed <- function(object) {
 
 #' @export
 fitted.drmTMB_julia <- function(object, ...) {
+  drm_refuse_fitted_dpar(...names())
   out <- drm_julia_fitted_recomputed(object)
   if (is.null(out)) {
     return(object$fitted)
@@ -11893,6 +12151,21 @@ drm_julia_predict_entry <- function(object, dpar) {
   )
 }
 
+# `engine = "julia"` fits code every factor with treatment contrasts (the fit
+# refuses any other coding), so prediction must not follow the current
+# `options("contrasts")` (#1995).
+drm_julia_treatment_contrasts <- function(frame) {
+  coded <- names(frame)[vapply(
+    frame,
+    function(col) is.factor(col) || is.character(col) || is.logical(col),
+    logical(1L)
+  )]
+  if (length(coded) == 0L) {
+    return(NULL)
+  }
+  stats::setNames(rep(list("contr.treatment"), length(coded)), coded)
+}
+
 # Build a fixed-effect dpar design matrix, reconstructing model terms from the
 # fit's TRAINING data so factor contrasts and column ordering match the fitted
 # coefficients. Structured and ordinary random-effect terms contribute nothing
@@ -11930,7 +12203,12 @@ drm_julia_predict_design <- function(object, entry, newdata) {
     na.action = stats::na.pass,
     xlev = xlev
   )
-  X <- stats::model.matrix(train_terms, newdata_frame, xlev = xlev)
+  X <- stats::model.matrix(
+    train_terms,
+    newdata_frame,
+    xlev = xlev,
+    contrasts.arg = drm_julia_treatment_contrasts(newdata_frame)
+  )
   if (
     identical(object$model$model_type, "cumulative_logit") &&
       identical(entry$dpar, "mu")
@@ -12373,6 +12651,19 @@ drm_julia_reconstruct_trials <- function(object, newdata) {
   object
 }
 
+# Single-target group-level SD predictions drop the `dpar:` prefix so the
+# names are the group levels, matching native `predict.drmTMB()`. Gamma
+# animal SD predictions keep `dpar:group`. Marginal simulation matches those
+# prefixed names to the fitted animal groups (#1745).
+drm_julia_predict_keeps_sd_dpar_prefix <- function(object, entry) {
+  if (!identical(object$model$model_type, "gamma") ||
+      is.null(entry$lhs) || !is_random_scale_lhs(entry$lhs)) {
+    return(FALSE)
+  }
+  target <- parse_sd_lhs(entry$lhs)
+  identical(target$fun, "sd_animal") && identical(target$level, "animal")
+}
+
 #' Predict from a Julia-bridge `drmTMB` fit
 #'
 #' This optional bridge method reconstructs predictions from the retained R
@@ -12444,7 +12735,9 @@ drm_julia_reconstruct_trials <- function(object, newdata) {
 #' @return A numeric vector of predictions, length `nrow(newdata)` when
 #'   `newdata` is supplied. For `type = "quantile"`, a numeric matrix with one
 #'   row per observation and one column per `prob`, with
-#'   `attr(., "calibrated") == FALSE`.
+#'   `attr(., "calibrated") == FALSE`. Group-level Gamma animal SD
+#'   predictions are named `dpar:group`. Other single-target group-level SD
+#'   predictions are named by the group level.
 #' @export
 predict.drmTMB_julia <- function(
   object,
@@ -12454,7 +12747,7 @@ predict.drmTMB_julia <- function(
   prob = c(0.025, 0.5, 0.975),
   ...
 ) {
-  if (length(list(...)) > 0L) {
+  if (...length() > 0L) {
     cli::cli_abort("{.arg ...} is reserved for future options.")
   }
   type <- match.arg(type)
@@ -12495,7 +12788,10 @@ predict.drmTMB_julia <- function(
           drm_julia_sd_public_dpar(parse_sd_lhs(entry$lhs)), sd_target
         )
       }, sd_entries)
-      if (length(target_entry) == 1L) {
+      if (length(target_entry) == 1L &&
+          !drm_julia_predict_keeps_sd_dpar_prefix(
+            object, target_entry[[1L]]
+          )) {
         prefix <- paste0(sd_target, ":")
         output_names <- names(values)
         if (!is.null(output_names) && all(startsWith(output_names, prefix))) {
@@ -12505,7 +12801,7 @@ predict.drmTMB_julia <- function(
     }
     return(values)
   }
-  dpar <- match.arg(dpar, names(object$coefficients))
+  dpar <- drm_resolve_fitted_dpar_name(dpar, names(object$coefficients))
   drm_julia_predict_check_dpar(object, dpar)
   if (identical(type, "quantile")) {
     return(drm_julia_predict_quantile(
@@ -12957,6 +13253,9 @@ drmTMB_julia_structured_bridge <- function(
   # bridge. response = "include" still passes the supplied rows through.
   if (identical(missing_control$response, "drop")) {
     data <- drm_julia_drop_structured_missing(data, formula)
+  }
+  if (identical(family_type, "gaussian")) {
+    drm_julia_abort_if_nonfinite_gaussian(formula, data, env)
   }
   if (!drm_julia_default_control(control)) {
     drm_julia_abort_nondefault_control(
@@ -13594,9 +13893,10 @@ drm_julia_call_structured <- function(
 # Constructors that produce the required base-R `family` objects:
 #   gaussian()  poisson()  binomial()                       (Tier 1, stats)
 #   glmmTMB::nbinom2()                  -> family "nbinom2"  (Tier 2, NB2)
-#   MASS::negative.binomial(theta)      -> family "Negative Binomial(theta)"
 #   glmmTMB::beta_family()              -> family "beta"     (Tier 2, Beta)
 #   Gamma(link = "log")                 -> family "Gamma"    (Tier 2, Gamma)
+# MASS::negative.binomial(theta) fixes the size at theta, which the route cannot
+# do, so it is refused here rather than fitted with an estimated size (#2064).
 drm_julia_xfam_family_tag <- function(family) {
   if (!is_r_family_object(family)) {
     return(NULL)
@@ -13619,7 +13919,14 @@ drm_julia_xfam_family_tag <- function(family) {
     }
     return("binomial")
   }
-  if (identical(family$family, "nbinom2") || drm_is_nbinom_family(family)) {
+  if (drm_is_mass_nbinom_family(family)) {
+    cli::cli_abort(c(
+      "{.code engine = \"julia\"} cross-family models do not support {.code MASS::negative.binomial(theta)}.",
+      x = "That family fixes the size at {.arg theta}, but this route estimates the size.",
+      i = "Use {.code glmmTMB::nbinom2()}, which estimates the size, for this axis."
+    ))
+  }
+  if (identical(family$family, "nbinom2")) {
     if (!identical(family$link, "log")) {
       return(NULL)
     }
@@ -13643,9 +13950,8 @@ drm_julia_xfam_family_tag <- function(family) {
 }
 
 # MASS::negative.binomial(theta) tags its family as "Negative Binomial(<theta>)"
-# rather than "nbinom2". Treat any such object as an NB2 axis; DRM.jl re-fits the
-# size parameter, so the embedded theta is not used.
-drm_is_nbinom_family <- function(family) {
+# rather than "nbinom2".
+drm_is_mass_nbinom_family <- function(family) {
   is.character(family$family) &&
     length(family$family) == 1L &&
     grepl("^Negative Binomial", family$family)
@@ -13788,8 +14094,12 @@ drm_julia_xfam_axes <- function(formula, data, env, tags) {
     }
   }
 
-  mu1 <- drm_julia_xfam_axis(entries[[which(dpars == "mu1")]], data, env, "mu1")
-  mu2 <- drm_julia_xfam_axis(entries[[which(dpars == "mu2")]], data, env, "mu2")
+  mu1 <- drm_julia_xfam_axis(
+    entries[[which(dpars == "mu1")]], data, env, "mu1", tags[[1L]]
+  )
+  mu2 <- drm_julia_xfam_axis(
+    entries[[which(dpars == "mu2")]], data, env, "mu2", tags[[2L]]
+  )
   # Each axis records the original rows its own model.frame kept. A length
   # check is not alignment (#1454): y1 missing on row 3 and y2 missing on row
   # 7 both leave n - 1 rows of different observations. The intersection below
@@ -13866,7 +14176,7 @@ drm_julia_xfam_sigma <- function(entry, mu, tag, data, env, dpar) {
   list(mf = mf, rows = rows)
 }
 
-drm_julia_xfam_axis <- function(entry, data, env, dpar) {
+drm_julia_xfam_axis <- function(entry, data, env, dpar, tag) {
   if (is.na(entry$response)) {
     cli::cli_abort(
       "The {.code {dpar}} formula must include a response on the left-hand side."
@@ -13888,6 +14198,7 @@ drm_julia_xfam_axis <- function(entry, data, env, dpar) {
   drm_julia_xfam_refuse_offset_terms(mf, dpar)
   y <- stats::model.response(mf)
   drm_julia_xfam_refuse_matrix_response(y, dpar)
+  drm_julia_reject_factor_response(y, entry$response, tag)
   y <- as.numeric(y)
   if (length(y) == 0L) {
     cli::cli_abort(
@@ -14592,7 +14903,7 @@ coef.drmTMB_julia_xfam <- function(object, dpar = NULL, ...) {
   # sub-model blocks (sigma1 / sigma2). The latter are zero-length for a
   # dispersionless axis (Poisson / Binomial).
   blocks <- c(object$coefficients, object$sigma_coef)
-  dpar <- match.arg(dpar, names(blocks))
+  dpar <- drm_resolve_fitted_dpar_name(dpar, names(blocks))
   blocks[[dpar]]
 }
 
@@ -14700,6 +15011,10 @@ summary.drmTMB_julia_xfam <- function(object, conf.int = FALSE, ...) {
 
 #' @export
 fitted.drmTMB_julia_xfam <- function(object, ...) {
+  drm_refuse_fitted_dpar(
+    ...names(),
+    hint = "Use {.code predict(fit, dpar = \"mu1\")} or {.code predict(fit, dpar = \"mu2\")} for one response."
+  )
   object$fitted
 }
 
@@ -14722,7 +15037,7 @@ predict.drmTMB_julia_xfam <- function(
   if (is.null(dpar)) {
     dpar <- "mu1"
   }
-  dpar <- match.arg(dpar, c("mu1", "mu2"))
+  dpar <- drm_resolve_fitted_dpar_name(dpar, c("mu1", "mu2"))
   if (is.null(newdata)) {
     if (identical(type, "link")) {
       return(object$fitted_link[[dpar]])

@@ -7,10 +7,14 @@
 #' @param V A column name, vector, diagonal matrix, block-diagonal matrix, or
 #'   full covariance matrix. Diagonal/vector `V` represents independent known
 #'   sampling variances. A matrix represents the known covariance among rows.
-#'   `meta_V()` matches `V` to the model frame by row position after ordinary
-#'   `drmTMB()` row handling; it does not reorder a covariance matrix by row
-#'   names or dimnames. Put the rows of `data` and the rows and columns of `V`
-#'   in the same order before fitting.
+#'   `V` must match `data` as you supply it: one variance per row, or a matrix
+#'   with one row and one column per row. When `drmTMB()` drops a row of `data`,
+#'   for example for a missing response, it drops the matching entries of `V`, so
+#'   do not shorten `V` yourself. A bivariate model needs the `2n` by `2n` matrix
+#'   for `n` rows that [meta_vcov_bivariate()] builds.
+#'   `meta_V()` matches `V` to `data` by row position; it does not reorder a
+#'   covariance matrix by row names or dimnames. Put the rows of `data` and the
+#'   rows and columns of `V` in the same order before fitting.
 #'
 #' @return A formula marker; never evaluated by users.
 #' @export
@@ -192,7 +196,8 @@ animal <- function(term, pedigree = NULL, A = NULL, Ainv = NULL) {
 #' non-Gaussian phylogenetic slopes,
 #' zero-inflated phylogenetic effects, and phylogenetic slope correlations
 #' are not supported. The public `phylo()` API requires an ultrametric tree with
-#' branch lengths and normalizes the Brownian covariance by the tree height.
+#' branch lengths and normalizes the Brownian covariance by the tree height,
+#' the largest root-to-tip distance.
 #' It builds a sparse precision over the non-root tips and ancestral nodes
 #' from the tree-edge branch lengths. This augmented-node Brownian
 #' representation follows the sparse \eqn{S^{-1}} approach described by Hadfield

@@ -104,7 +104,19 @@ a numerical guard against scale overflow on near-degenerate per-group scale
 models. The default \code{c(-12, 12)} is identity for any standardized response;
 widen it for legitimately huge-variance unstandardized data, or set \code{NULL}
 to disable the guard entirely. It is a numerical guard only and does not
-change identifiability.}
+change identifiability. For simple Gaussian and Student-t location-scale
+fits (fixed effects plus ordinary \code{(1 | g)} mean intercepts) whose response
+standard deviation is outside about 0.01 to 100, the model is fitted on
+\code{y / sd(y)} and mapped back, so the band applies on the standardised scale
+and the result does not depend on the units of \code{y}. This covers
+maximum-likelihood fits without priors, known sampling variances or
+\code{start} values only, and a \code{sigma} formula that can represent a constant,
+such as \code{~ x}, \code{~ f} or \code{~ 0 + f}; with \code{~ 0 + x} the model itself depends
+on the units. The rule looks at \code{sd(y)}, not at the residual
+scale, so a near-perfect fit whose \code{sd(y)} is inside that range can still
+meet the band. For a very large response (\code{sd(y)} from about 1e5), a
+profile limit can be \code{NA} or differ slightly from the unscaled fit; use
+Wald intervals there.}
 
 \item{logsigma_clamp_margin}{Positive number; the soft-clamp saturation
 margin beyond \code{logsigma_clamp} (default \code{3}, saturating to \verb{[-15, 15]} for
@@ -139,8 +151,9 @@ unpolished. The same polish applies to direct \code{optim()} methods; set
 \item{multi_start}{Whole number \verb{>= 1} (default \code{1}). With \code{multi_start > 1},
 each \code{nlminb()} preset or the directly selected \code{optim()} method is run
 from \code{multi_start} starting points -- the
-principled start plus reproducibly perturbed starts -- and the lowest-
-objective result is kept. Opt-in robustness for weakly identified models;
+principled start plus reproducibly perturbed starts -- and the
+converged result with the lowest objective is kept, or the lowest-objective
+result when no start converged. Opt-in robustness for weakly identified models;
 \code{multi_start = 1} is the single-start fit and is unchanged. Joint models
 with both scale and zero-inflation predictors (for example \code{sigma ~ ...}
 together with \code{zi ~ ...} on Poisson or \code{nbinom2()} families) can admit

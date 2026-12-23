@@ -5,6 +5,7 @@
 \alias{convergence_status.default}
 \alias{convergence_status.drmTMB}
 \alias{convergence_status.drmTMB_julia}
+\alias{convergence_status.drmTMB_julia_xfam}
 \title{Convergence status for a drmTMB fit}
 \usage{
 convergence_status(object, ...)
@@ -14,6 +15,8 @@ convergence_status(object, ...)
 \method{convergence_status}{drmTMB}(object, ...)
 
 \method{convergence_status}{drmTMB_julia}(object, ...)
+
+\method{convergence_status}{drmTMB_julia_xfam}(object, ...)
 }
 \arguments{
 \item{object}{A \code{drmTMB} fit.}
@@ -34,19 +37,33 @@ wins; every non-converged status is a warning, never an error:
 \describe{
 \item{\code{"not_converged"}}{The optimizer did not finish, the
 log-likelihood is not finite, or the Newton step in SE units from the
-stored gradient, \code{max_i |(H^-1 g)_i| / SE_i}, exceeds 1e-3.}
+stored gradient, \verb{max_i |(H^-1 g)_i| / SE_i}, exceeds 1e-3.}
 \item{\code{"boundary"}}{The optimizer finished but a random-effect SD is
 near zero, a residual correlation is near +/-1, a temporal parameter
 is at its limit, or the residual SD has collapsed (the Heywood case).
-This is tested before the Hessian, so a boundary fit never reads
-\code{"degenerate"}. Random-effect SDs on the response scale are compared
+This is tested before the Hessian, so a flat Hessian at a boundary does
+not read \code{"degenerate"}. Random-effect SDs on the response scale are compared
 with the response SD, so the cut-off does not depend on the units of
-\code{y}.}
+\code{y}. A fixed-effect \code{nbinom2()} fit is also a boundary fit when
+\code{sigma}, or a \code{sigma} coefficient such as the one of a group, is at
+the Poisson limit: in the rows it describes \code{log(sigma)} is at or
+below -8 and the excess variance over Poisson, \code{sigma^2 * mu}, is
+below 1e-3, and the other rows do not determine it. A \code{student()} or
+\code{biv_student()} fit is a boundary fit when every fitted \code{nu} is above
+1000, the Gaussian limit, unless the fixed-effect design is aliased or
+the likelihood has no finite maximiser; with \code{nu ~ x}, a fit with only
+some rows above 1000 keeps its status. These two steps are not applied
+to \code{engine = "julia"} fits.}
 \item{\code{"degenerate"}}{The Hessian is singular, a standard error is
 non-finite or inflated, the fixed-effect design is aliased, or the
 likelihood has no finite maximiser (separation, Poisson / NB2 rays,
 unbounded location-scale). For a prior fit this also includes missing
-gradient or covariance information needed for the Newton-step check.}
+gradient or covariance information needed for the Newton-step check.
+One case is tested before \code{"boundary"}: a \code{gaussian()}, \code{student()} or
+\code{tweedie()} fit whose observed responses are all the same value (all
+zero, for example) and are reproduced exactly by the location model.
+Its likelihood has no finite maximum. This case is not applied to
+\code{engine = "julia"} fits, prior fits or fits with \code{meta_V()}.}
 }
 
 \code{\link[=is_converged]{is_converged()}} and \code{\link[=converged]{converged()}} are \code{TRUE} only for \code{"converged"}.
@@ -57,6 +74,15 @@ recover variances should filter on the status rather than drop them.
 DRModels.jl (\code{docs/design/278-twin-convergence-status.md}).
 For prior fits, the gradient and covariance describe the penalized
 objective. Unpenalized curvature is reported separately.
+
+Cross-family Julia fits (\code{drmTMB_julia_xfam}) are point-estimate only and
+carry no covariance matrix, so the standard-error rules do not apply to
+them. Their status is \code{"not_converged"} when the optimizer failed or the
+log-likelihood is not finite, \code{"boundary"} when the latent correlation is
+beyond +/-0.98 or DRModels.jl reports a boundary, \code{"degenerate"} when
+DRModels.jl flags the likelihood geometry, and \code{"converged"} otherwise.
+\code{"converged"} never means that standard errors or intervals exist;
+\code{is_converged(include_hessian = TRUE)} stays \code{FALSE} for these fits.
 }
 \examples{
 set.seed(20260916)
