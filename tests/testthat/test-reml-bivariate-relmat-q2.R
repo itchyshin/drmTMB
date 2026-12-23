@@ -505,7 +505,7 @@ test_that("bivariate relmat K q2 REML keeps K ordering and neighbours exact", {
       family = biv_gaussian(), data = dat_na, REML = TRUE,
       missing = miss_control(response = "include")
     ),
-    "missing-data engines|complete"
+    class = "drmTMB_reml_structured_missing_response_unsupported"
   )
 
   V <- diag(2L * nrow(dat)) * 0.05

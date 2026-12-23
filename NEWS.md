@@ -272,6 +272,17 @@
   with binary or count responses) still compare, and `engine = "julia"` fits are
   not checked (refs #1661).
 
+* `REML = TRUE` with `miss_control(response = "include")`, a missing response
+  and a `phylo()`, `spatial()`, `animal()` or `relmat()` effect in the location
+  formula still stops, but the message now says why and what to use instead. The
+  error has class `drmTMB_reml_structured_missing_response_unsupported`
+  (refs #1741).
+
+* `drmTMB()` now stops on `gaussian()` with a link other than `"identity"`,
+  such as `gaussian(link = "log")`, also inside a two-family list. Before, it
+  ignored the link and fitted the ordinary identity-link model, so calls that
+  used to return a fit now give an error (refs #1482).
+
 * The Julia cross-family bridge no longer tags `gaussian(link = ...)` with a
   non-identity link as an identity Gaussian axis (#1750).
 * Gaussian, Student-t and skew-normal models now abort when the response
@@ -342,6 +353,18 @@
   family. The message names `drmTMB::nbinom2()` (or `beta_family()`,
   `tweedie()`, `lognormal()`, `truncated_nbinom2()`) instead of listing that
   constructor as a supported family. `nbinom2()` itself is unchanged (#1772).
+  A `betabinomial` family, such as `glmmTMB::betabinomial()`, is now pointed to
+  `drmTMB::beta_binomial()`, and for a `skewnormal` family the message says that
+  skew-normal models are not available for missing predictors (refs #1718).
+
+* A stats family named `betabinomial` or `skewnormal` now aborts with class
+  `drmTMB_foreign_near_name_family` and tells you to use
+  `drmTMB::beta_binomial()` or `drmTMB::skew_normal()`. It is not fitted.
+  Other unsupported names keep the generic family list (#1718).
+
+* The error for a factor or ordered response in Gaussian, Student-t and
+  skew-normal fits now has class `drmTMB_factor_response`, so scripts can catch
+  it. The message is unchanged (refs #1481).
 
 * `engine = "julia"` now matches native `drmTMB()` on an ordinary mean
   `(1 | g)` with its `sd(g)` formula for `poisson()`, `nbinom2()`, `Gamma()`,
@@ -391,6 +414,14 @@
   distributional parameter, and the design column. `NA` predictors are still
   dropped by the existing complete-case rule. The Gaussian wording is
   unchanged (#1710).
+
+* `drmTMB()` and `impute_model()` now stop, with class
+  `drmTMB_foreign_inflation_family`, on a zero-inflated, hurdle or truncated
+  stats `family` object from another package, also inside a two-family list.
+  Before, `glmmTMB::ziGamma(link = "log")` was fitted as a plain
+  `Gamma(link = "log")` model and its zero inflation was dropped without a
+  message. drmTMB has no zero-inflated Gamma family; for counts use a count
+  family plus `zi ~ ...`, or `truncated_nbinom2()` plus `hu ~ ...` (#1716).
 
 * Bivariate Gaussian `relmat(K = K)` and `relmat(Q = solve(K))` are the same
   known-relatedness likelihood. On the q = 4 location-slope block, maximised

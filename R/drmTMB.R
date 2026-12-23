@@ -567,6 +567,13 @@ drmTMB <- function(
         data
       )
   ) {
+    if (
+      identical(missing_control$response, "include") &&
+        drm_reml_formula_has_structured_location(formula) &&
+        drm_reml_response_is_missing(formula, data)
+    ) {
+      drm_abort_reml_structured_missing_response()
+    }
     cli::cli_abort(c(
       "{.arg REML} is not implemented with explicit missing-data engines yet.",
       "x" = "The model variables contain missing values and {.arg missing} requests a non-default engine.",
@@ -3782,6 +3789,49 @@ drm_reml_missing_engine_engages <- function(missing_control, formula, data) {
   anyNA(data[, present, drop = FALSE])
 }
 
+drm_reml_formula_has_structured_location <- function(formula) {
+  location_dpars <- c("mu", "mu1", "mu2")
+  marker_types <- c("phylo", "spatial", "animal", "relmat")
+  any(vapply(
+    formula$entries,
+    function(entry) {
+      if (!entry$dpar %in% location_dpars) {
+        return(FALSE)
+      }
+      length(Filter(
+        function(term) term$type %in% marker_types,
+        entry$structured
+      )) > 0L
+    },
+    logical(1)
+  ))
+}
+
+drm_reml_response_is_missing <- function(formula, data) {
+  if (!is.data.frame(data)) {
+    return(FALSE)
+  }
+  responses <- unlist(lapply(formula$entries, function(entry) {
+    if (is.na(entry$response) || !entry$dpar %in% c("mu", "mu1", "mu2")) {
+      return(character())
+    }
+    drm_julia_expand_response_columns(entry$response)
+  }))
+  anyNA(data[, intersect(responses, names(data)), drop = FALSE])
+}
+
+drm_abort_reml_structured_missing_response <- function() {
+  cli::cli_abort(c(
+    paste0(
+      "{.arg REML} is not supported with {.code miss_control(response = \"include\")} ",
+      "when the location formula has structured effects ",
+      "({.fn phylo}, {.fn spatial}, {.fn animal}, or {.fn relmat})."
+    ),
+    "i" = "Set {.code REML = FALSE} for maximum-likelihood estimation on the observed entries.",
+    "i" = "Use the default {.code missing = miss_control()} (complete-case) to keep {.code REML = TRUE} on rows with all responses observed."
+  ), class = "drmTMB_reml_structured_missing_response_unsupported")
+}
+
 drm_reml_admits_mean_structured_provider <- function(
   structured,
   X_sigma,
@@ -4726,6 +4776,13 @@ drm_family_type <- function(family) {
     drm_abort_base_beta_as_family()
   }
   if (inherits(family, "family") && identical(family$family, "gaussian")) {
+    if (!identical(family$link, "identity")) {
+      cli::cli_abort(c(
+        "{.pkg drmTMB} Gaussian models currently require {.code gaussian()}, identity link.",
+        "x" = "Received Gaussian link {.val {family$link}}.",
+        "i" = "The implemented Gaussian contract is {.code mu = X_mu beta_mu} on the identity scale."
+      ))
+    }
     return("gaussian")
   }
   if (inherits(family, "family") && identical(family$family, "Gamma")) {
@@ -4823,6 +4880,15 @@ drm_family_type <- function(family) {
       ))
     }
     if (identical(family_names, c("gaussian", "gaussian"))) {
+      for (comp in composed) {
+        if (!identical(comp$link, "identity")) {
+          cli::cli_abort(c(
+            "{.pkg drmTMB} Gaussian models currently require {.code gaussian()}, identity link.",
+            "x" = "Received Gaussian link {.val {comp$link}}.",
+            "i" = "The implemented Gaussian contract is {.code mu = X_mu beta_mu} on the identity scale."
+          ))
+        }
+      }
       return("biv_gaussian")
     }
     cli::cli_abort(c(
@@ -4832,6 +4898,7 @@ drm_family_type <- function(family) {
     ))
   }
   drm_maybe_abort_foreign_stats_family(family)
+  drm_maybe_abort_foreign_near_name_family(family)
   cli::cli_abort(
     "Currently supported families are {.code gaussian()}, {.fn student}, {.fn skew_normal}, {.fn lognormal}, {.fn biv_lognormal}, {.fn biv_student}, {.code Gamma(link = \"log\")}, {.fn tweedie}, {.fn beta_family}, {.fn zero_one_beta}, {.fn beta_binomial}, {.code binomial(link = \"logit\"/\"probit\"/\"cloglog\")}, {.fn cumulative_logit}, {.code poisson(link = \"log\")}, {.fn nbinom2}, {.fn truncated_nbinom2}, {.fn biv_gaussian}, {.code c(gaussian(), gaussian())}, and {.code list(gaussian(), gaussian())}. Zero-inflated Poisson and NB2 models use the same family route plus a {.code zi ~ ...} formula; hurdle NB2 models use {.fn truncated_nbinom2} plus a {.code hu ~ ...} formula."
   )
@@ -22255,11 +22322,14 @@ prepare_betabinomial_response <- function(y, response) {
 
 drm_reject_factor_response <- function(y, response, family) {
   if (is.factor(y)) {
-    cli::cli_abort(c(
-      "{family} response values must be numeric, not a factor.",
-      "x" = "Response {.val {response}} has class {.val {class(y)}}.",
-      "i" = "Level codes are not the measurements. Convert the column to numeric values yourself so the recorded numbers, not the level indices, are fitted."
-    ))
+    cli::cli_abort(
+      c(
+        "{family} response values must be numeric, not a factor.",
+        "x" = "Response {.val {response}} has class {.val {class(y)}}.",
+        "i" = "Level codes are not the measurements. Convert the column to numeric values yourself so the recorded numbers, not the level indices, are fitted."
+      ),
+      class = "drmTMB_factor_response"
+    )
   }
   invisible(y)
 }
