@@ -37,6 +37,11 @@ Bivariate models return paired columns named \verb{sim_<j>_y1} and
 \verb{sim_<j>_y2}.
 }
 \description{
+Julia-engine fixed-effect fits, including zero-inflated Poisson and NB2 and
+hurdle NB2 fits, simulate from the fitted family. Fits with \code{meta_V()} and
+hurdle Poisson fits are refused. Models with \code{offset()} cannot be simulated
+either, because \code{engine = "julia"} refuses them.
+
 Julia-engine Binomial fits with predictor-dependent SDs support marginal
 simulation for independent ordinary random intercepts, coefficient-specific
 SDs in one correlated ordinary block, and selected structured effects.
@@ -44,7 +49,9 @@ Gamma fits support complete-data animal intercept SDs
 and an animal intercept-plus-numeric-slope model with separate
 coefficient-specific SD formulas. Binomial animal intercept-plus-slope
 blocks with separate coefficient-specific SD formulas use the fitted animal
-covariance and coefficient correlation for marginal simulation. For both
+covariance for marginal simulation, with independent intercept and slope
+effects for \code{animal(1 + x | id)} and the fitted coefficient correlation for
+the labelled \code{animal(1 + x | p | id)}. For both
 Gamma routes, simulation uses
 the supplied relationship matrix \code{A} at its raw scale, as the Julia fitter
 and native TMB do, including when \code{A} has a non-unit diagonal. The

@@ -384,3 +384,61 @@ test_that("check_drm() existing check names are unchanged by hessian_conditionin
       chk$check
   ))
 })
+
+test_that("hessian_conditioning is unit-free: clean airquality Gaussian location-scale is ok (#1251)", {
+  aq <- stats::na.omit(datasets::airquality[, c("Ozone", "Temp", "Wind")])
+  fit <- drmTMB(
+    bf(Ozone ~ Temp + Wind, sigma ~ Temp),
+    family = gaussian(),
+    data = aq
+  )
+  skip_if_not(isTRUE(fit$sdr$pdHess))
+
+  chk <- check_drm(fit)
+  row <- chk[chk$check == "hessian_conditioning", ]
+  expect_equal(nrow(row), 1L)
+  expect_equal(row$status, "ok")
+})
+
+test_that("covariance conditioning is invariant to diagonal rescaling (#1251)", {
+  # The condition number must not depend on the units of a parameter: a
+  # diagonal rescaling D cov D of the covariance leaves it unchanged.
+  cov <- matrix(c(4, 1.9, 1.9, 1), 2)
+  d <- diag(c(1e4, 1e-4))
+  row1 <- drmTMB:::hessian_conditioning_cov_row(cov, "x")
+  row2 <- drmTMB:::hessian_conditioning_cov_row(d %*% cov %*% d, "x")
+  cond <- function(r) as.numeric(sub(".*cond=", "", r$value))
+  # Correlation 0.95 has eigenvalues 1.95 and 0.05.
+  expect_equal(cond(row1), 39, tolerance = 1e-6)
+  expect_equal(cond(row2), 39, tolerance = 1e-6)
+  expect_equal(row1$status, "ok")
+  expect_equal(row2$status, "ok")
+
+  rho <- 1 - 1e-9
+  near_singular <- drmTMB:::hessian_conditioning_cov_row(
+    matrix(c(1, rho, rho, 1), 2),
+    "x"
+  )
+  expect_equal(near_singular$status, "note")
+})
+
+test_that("a clearly negative correlation-form eigenvalue gives a note (#1251)", {
+  # Raw eigenvalues are about 1e10 and -3, and -3 is inside the raw roundoff
+  # floor (about 149). The correlation form has eigenvalues 3 and -1.
+  row <- drmTMB:::hessian_conditioning_cov_row(
+    matrix(c(1e10, 2e5, 2e5, 1), 2),
+    "x"
+  )
+  expect_equal(row$status, "note")
+  expect_match(row$message, "smallest eigenvalue is clearly negative")
+  expect_match(row$value, "cond=3", fixed = TRUE)
+})
+
+test_that("an overflowing correlation form keeps the raw conditioning (#1251)", {
+  row <- drmTMB:::hessian_conditioning_cov_row(
+    matrix(c(1e-300, 1e10, 1e10, 1e-300), 2),
+    "x"
+  )
+  expect_equal(row$status, "warning")
+  expect_equal(as.numeric(sub(".*cond=", "", row$value)), 1)
+})

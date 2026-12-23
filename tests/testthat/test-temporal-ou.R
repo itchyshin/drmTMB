@@ -283,5 +283,7 @@ test_that("temporal OU summaries withhold sigma and SD standard errors", {
   )
   s <- summary(fit)
   expect_true(all(is.na(s$parameters$std_error)))
-  expect_message(print(s), "standard errors are withheld")
+  allow_nonconvergence(
+    expect_message(print(s), "standard errors are withheld")
+  )
 })

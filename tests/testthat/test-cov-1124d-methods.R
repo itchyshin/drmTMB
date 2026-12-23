@@ -200,7 +200,11 @@ test_that("print.summary.drmTMB reports intervals, OU point estimates, and non-c
     )
   }
 
-  quiet <- print_text(summary_object())
+  expect_warning(
+    quiet <- print_text(summary_object()),
+    "is degenerate",
+    class = "drmTMB_convergence_warning"
+  )
   expect_match(quiet, "confidence intervals: wald", fixed = TRUE)
   expect_match(quiet, "OU coefficient table is point estimates only", fixed = TRUE)
   expect_match(quiet, "point estimates only", fixed = TRUE)

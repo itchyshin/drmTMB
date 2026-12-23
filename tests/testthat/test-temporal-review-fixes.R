@@ -50,7 +50,9 @@ test_that("temporal summaries withhold sigma and SD standard errors", {
   expect_true(nrow(s$parameters) > 0L)
   expect_true(all(is.na(s$parameters$std_error)))
   expect_true(isTRUE(s$temporal_parameters_point_only))
-  expect_message(print(s), "standard errors are withheld")
+  allow_nonconvergence(
+    expect_message(print(s), "standard errors are withheld")
+  )
 })
 
 test_that("temporal AR1 transitions at very large gaps cost O(log gap)", {
