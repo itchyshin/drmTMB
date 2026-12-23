@@ -39,6 +39,7 @@ test_that("every control field at its default, in each admissible type, is admit
     se_report_covariance = list(TRUE),
     se_skip_delta_method = list(FALSE),
     se_group_sd = list(FALSE),
+    condition_mu_fe = list(FALSE),
     keep_data = list(TRUE),
     keep_model_frame = list(TRUE),
     keep_tmb_object = list(TRUE),

@@ -1007,6 +1007,7 @@ drm_fit_spec <- function(
   }
   spec <- drm_apply_start_override(spec)
   spec <- drm_complete_shared_tmb_parameters(spec)
+  drm_abort_if_nothing_to_estimate(spec, family)
 
   # First-slice response rescaling (#1751): fit simple Gaussian / Student-t
   # location-scale models on y / sd(y), then evaluate on the original data with
@@ -1021,6 +1022,16 @@ drm_fit_spec <- function(
         spec$tmb_data$logsigma_clamp[1:2] + log(rescale_plan$scale)
       spec$rescale_y <- list(scale = rescale_plan$scale)
     }
+  }
+  # Opt-in conditioning of the mu design (#1737): the optimizer and the
+  # Hessian run on a centred and scaled copy of the design; the object built
+  # below keeps the ORIGINAL design. NULL = ordinary path.
+  condition_pre <- if (isTRUE(control$condition_mu_fe)) {
+    drm_condition_mu_prefit(
+      spec, control, REML, priors, rescaled = !is.null(rescale_pre)
+    )
+  } else {
+    NULL
   }
 
   mi_quad_abort <- drm_spec_uses_mi_quadrature_abort(spec)
@@ -1063,8 +1074,18 @@ drm_fit_spec <- function(
       "i" = "Temporal fits use fixed structure-specific starting values instead; inspect {.code fit$temporal_start_attempts}."
     ))
   }
-  if (!is.null(rescale_pre)) {
+  if (!is.null(condition_pre)) {
+    # A conditioned fit fills the slots of a rescaled fit and is read through
+    # `rescale_pre` from here on. NULL (ordinary path) when the original
+    # design does not reproduce the conditioned objective.
+    rescale_pre <- drm_condition_mu_finish(condition_pre, obj)
+    if (!is.null(rescale_pre)) {
+      spec$condition_mu_fe <- condition_pre$meta[c("center", "scale")]
+    }
+  } else if (!is.null(rescale_pre)) {
     rescale_pre <- drm_rescale_finish(rescale_pre, obj)
+  }
+  if (!is.null(rescale_pre)) {
     optimizer <- rescale_pre$optimizer
   } else {
     optimizer <- drm_optimize_with_preset_retry(
@@ -1412,6 +1433,89 @@ drm_complete_shared_tmb_parameters <- function(spec) {
   if (is.null(spec$map$u_coi) && !has_coi_re) spec$map$u_coi <- factor(NA)
   if (is.null(spec$map$log_sd_coi) && !has_coi_re) spec$map$log_sd_coi <- factor(NA)
   spec
+}
+
+# Number of parameters TMB would treat as free: every entry of `start`, less
+# the entries that `map` fixes (NA) or ties together (a shared factor level).
+drm_count_free_tmb_parameters <- function(start, map) {
+  n_free <- vapply(
+    names(start),
+    function(name) {
+      mapped <- map[[name]]
+      if (is.null(mapped)) {
+        return(length(start[[name]]))
+      }
+      length(unique(mapped[!is.na(mapped)]))
+    },
+    numeric(1)
+  )
+  sum(n_free)
+}
+
+# A formula such as `sigma ~ 0` gives a design with no columns, so the model has
+# no coefficient for that parameter: its linear predictor is 0 for every row.
+# Several start builders still write a first start value into the empty
+# coefficient vector, which makes it length one. The likelihood never uses
+# that value, so it is not a parameter of the model. Return `start` without
+# the coefficient vectors listed here whose design has no columns. Only the
+# fixed-effect coefficients of the response parameters are listed; every other
+# entry of `start` is kept. The zero-one beta coefficients `beta_zoi` and
+# `beta_coi` use the designs `X_zi` and `X_nu`. A zero-one beta missing
+# predictor reads them without a design, so they are kept when the model has a
+# missing predictor.
+drm_starts_with_design_columns <- function(start, tmb_data) {
+  design_of <- c(
+    beta_sigma = "X_sigma",
+    beta_nu = "X_nu",
+    beta_zi = "X_zi",
+    beta_sigma1 = "X_sigma1",
+    beta_sigma2 = "X_sigma2",
+    beta_rho12 = "X_rho12"
+  )
+  if (!identical(as.integer(tmb_data$has_mi), 1L)) {
+    design_of <- c(design_of, beta_zoi = "X_zi", beta_coi = "X_nu")
+  }
+  keep <- vapply(
+    names(start),
+    function(name) {
+      if (!name %in% names(design_of)) {
+        return(TRUE)
+      }
+      design <- tmb_data[[design_of[[name]]]]
+      !(is.matrix(design) && ncol(design) == 0L)
+    },
+    logical(1)
+  )
+  start[keep]
+}
+
+# A model with no parameter to estimate must stop before TMB is called. When
+# TMB has no free parameter at all, for example `poisson()` with `y ~ 0`,
+# TMB::MakeADFun() ends the R process (a segfault while taping). When the only
+# free value is the unused start of a design without columns, for example
+# `gaussian()` with `y ~ 0` and `sigma ~ 0`, TMB returns a fit that reports
+# one parameter the data do not inform. A model with only random effects, or
+# only a scale parameter that has a design column, still has something to
+# estimate and passes.
+drm_abort_if_nothing_to_estimate <- function(spec, family = NULL) {
+  start <- drm_starts_with_design_columns(spec$start, spec$tmb_data)
+  if (drm_count_free_tmb_parameters(start, spec$map) > 0L) {
+    return(invisible(spec))
+  }
+  family_name <- if (is.list(family) && is.character(family$family)) {
+    family$family[[1L]]
+  } else {
+    "this"
+  }
+  cli::cli_abort(
+    c(
+      "This model has nothing to estimate.",
+      "x" = "The formulas leave no coefficient, no random effect and no other parameter for the {.val {family_name}} family.",
+      "i" = "Add an intercept, a predictor or a random effect to a formula, for example {.code y ~ 1} instead of {.code y ~ 0}."
+    ),
+    class = "drmTMB_nothing_to_estimate_error",
+    call = NULL
+  )
 }
 
 # Build the starting points for a multi-start fit: the principled start
@@ -5744,7 +5848,9 @@ drm_build_gaussian_ls_spec <- function(
   if (sparse_mu) {
     validate_sparse_fixed_gaussian_design(X_sigma)
   }
-  gaussian_aggregation <- if (aggregate_gaussian) {
+  # The aggregated likelihood cannot take a scale design without columns
+  # (`sigma ~ 0`): TMB ends the R process. Such a model uses the full rows.
+  gaussian_aggregation <- if (aggregate_gaussian && ncol(X_sigma) > 0L) {
     drm_gaussian_aggregation(
       y = y,
       X_mu = X_mu,
@@ -24220,7 +24326,10 @@ truncated_nbinom2_start <- function(
   sigma <- exp(as.vector(X_sigma %*% nb$beta_sigma))
   p0 <- stats::dnbinom(0, size = 1 / sigma^2, mu = mu)
   q <- pmin(pmax(1 - p0, 1e-6), 1)
-  nb$beta_mu[[1L]] <- nb$beta_mu[[1L]] + log(mean(q))
+  # With `y ~ 0` there is no mean coefficient to shift.
+  if (length(nb$beta_mu) > 0L) {
+    nb$beta_mu[[1L]] <- nb$beta_mu[[1L]] + log(mean(q))
+  }
   nb
 }
 

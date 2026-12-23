@@ -4,15 +4,22 @@
 \alias{anova.drmTMB}
 \title{Likelihood-ratio comparison of drmTMB fits}
 \usage{
-\method{anova}{drmTMB}(object, ..., test = NULL)
+\method{anova}{drmTMB}(object, ..., test = NULL, nsim = 199L, seed = NULL)
 }
 \arguments{
 \item{object}{A \code{drmTMB} fit.}
 
 \item{...}{Further \code{drmTMB} fits to compare with \code{object}.}
 
-\item{test}{\code{NULL} (the default), \code{"Chisq"} or \code{"LRT"}; only the
-likelihood-ratio test is offered.}
+\item{test}{\code{NULL} (the default), \code{"Chisq"} or \code{"LRT"} for the usual
+likelihood-ratio reference (chi-bar on a clean boundary nest), or
+\code{"bootstrap"} for a parametric null from the reduced fit.}
+
+\item{nsim}{Number of parametric-bootstrap draws when
+\code{test = "bootstrap"}. Ignored otherwise.}
+
+\item{seed}{Optional seed passed to \code{\link[stats:simulate]{stats::simulate()}} on the reduced
+fit when \code{test = "bootstrap"}.}
 }
 \value{
 An object of class \code{c("anova", "data.frame")} with one row per
@@ -41,13 +48,33 @@ the same number of parameters (compare those with \code{\link[=AIC]{AIC()}}).
 }
 
 \strong{Boundary tests.} When the larger model adds a random-effect standard
-deviation, the null value 0 sits on the edge of the parameter space and the
-usual chi-square reference is conservative. A
+deviation, or when it is \code{nbinom2()} and the smaller model is \code{poisson()}
+(the extra \code{sigma} tested at 0), the null sits on the edge of the
+parameter space and the usual chi-square reference is conservative. A
 \code{drmTMB_anova_boundary_warning} is signalled for such a pair. If exactly one
-or two standard deviations are added and nothing else, \verb{Pr(>Chisq)} is the
-chi-bar-square mixture from \code{\link[=lrt_boundary]{lrt_boundary()}}; the attribute \code{"p.method"}
-records \code{"chibar"} or \code{"chisq"} per row. Otherwise the naive chi-square
-p-value is reported and the warning says it is conservative.
+or two standard deviations are added and nothing else, or if the Poisson
+vs NB2 pair adds only the \code{sigma} intercept, \verb{Pr(>Chisq)} is the
+50:50 chi-bar-square mixture from \code{\link[=lrt_boundary]{lrt_boundary()}}; the attribute
+\code{"p.method"} records \code{"chibar"} or \code{"chisq"} per row. Otherwise the naive
+chi-square p-value is reported and the warning says it is conservative.
+
+The mixture p-value is a large-sample result. In small samples it is
+conservative: the test rejects a true null less often than the stated
+level. For \code{poisson()} against \code{nbinom2()} the reason is that the
+statistic is exactly zero in more than half of the data sets, not in half
+of them. In simulated Poisson data with one covariate, the test at the 5\%
+level rejected in 2.7\% of data sets at n = 50, 3.8\% at n = 250 and 4.4\% at
+n = 1000 (5000 data sets each; the statistic was zero in 63\%, 56\% and 53\%
+of them). \code{test = "bootstrap"} is closer to the stated level in small
+samples.
+
+\strong{Parametric bootstrap.} \code{test = "bootstrap"} simulates new responses
+from the reduced (null) fit, refits both models, and reports the
+Davison–Hinkley p-value \eqn{(1 + \#\{T^* \ge T_{\mathrm{obs}}\}) / (1 + n_{\mathrm{ok}})}.
+The table then carries \code{"p.method" = "bootstrap"} plus
+\code{"bootstrap.nsim"}, \code{"bootstrap.seed"}, and \code{"bootstrap.failed"} (the
+number of draws where either refit failed). The unexported
+\code{drm_lrtest()} accepts the same \code{test}, \code{nsim}, and \code{seed} arguments.
 
 The mixture is a large-sample reference, and with few groups the test is
 slightly conservative. In a simulation of 3000 Gaussian data sets with 25
