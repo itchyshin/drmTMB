@@ -86,7 +86,10 @@ row is returned with \code{conf.status = "profile_failed"} and missing
 endpoints.}
 
 \item{R}{Number of parametric-bootstrap refits when
-\code{method = "bootstrap"}.}
+\code{method = "bootstrap"}. A refit whose \code{\link[=convergence_status]{convergence_status()}} is
+\code{"not_converged"} is dropped and counted in \code{bootstrap.failed}. Refits
+with status \code{"boundary"} or \code{"degenerate"} are kept, because dropping
+boundary refits can bias SD intervals away from zero.}
 
 \item{seed}{Optional seed for bootstrap simulation.}
 

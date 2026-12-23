@@ -104,7 +104,10 @@
 #'   row is returned with `conf.status = "profile_failed"` and missing
 #'   endpoints.
 #' @param R Number of parametric-bootstrap refits when
-#'   `method = "bootstrap"`.
+#'   `method = "bootstrap"`. A refit whose [convergence_status()] is
+#'   `"not_converged"` is dropped and counted in `bootstrap.failed`. Refits
+#'   with status `"boundary"` or `"degenerate"` are kept, because dropping
+#'   boundary refits can bias SD intervals away from zero.
 #' @param seed Optional seed for bootstrap simulation.
 #' @param parallel Profile or bootstrap backend: `"none"`, Unix
 #'   `"multicore"`, or socket `"cluster"` (PSOCK, any platform including
@@ -3419,7 +3422,11 @@ bootstrap_refit_one <- function(
     out$refit_message <- conditionMessage(refit)
     return(out)
   }
-  refit_ok <- isTRUE(refit$opt$convergence == 0L)
+  # Only a refit that did not converge is dropped. Boundary and degenerate
+  # refits stay: dropping replicates whose SD is near zero would bias SD
+  # intervals away from zero (#1458).
+  refit_convergence_status <- convergence_status(refit)
+  refit_ok <- !identical(refit_convergence_status, "not_converged")
   refit_targets <- drm_profile_targets(refit)
   matched <- match(target_names, refit_targets$parm)
   has_target <- !is.na(matched)
@@ -3427,7 +3434,16 @@ bootstrap_refit_one <- function(
   out$refit_converged <- refit_ok
   out$target_available <- has_target
   out$refit_ok <- refit_ok & has_target
-  out$refit_message <- if (refit_ok) "ok" else refit$opt$message
+  out$refit_message <- if (!refit_ok) {
+    paste0(
+      "convergence status: ", refit_convergence_status,
+      "; optimizer message: ", as.character(refit$opt$message)[1L]
+    )
+  } else if (identical(refit_convergence_status, "converged")) {
+    "ok"
+  } else {
+    paste0("convergence status: ", refit_convergence_status)
+  }
   out$refit_status <- ifelse(
     !refit_ok,
     "refit_nonconverged",

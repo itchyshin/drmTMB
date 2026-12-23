@@ -66,6 +66,14 @@ test_that("ordinary SD prediction is the clamped log SD on group-level rows", {
     exp(unname(nd_link)), tolerance = 1e-10
   )
 
+  # Rows of ONE group may differ in the predictor: each row is its own
+  # scenario, so naming the group changes nothing (#1922).
+  same_group <- cbind(nd, id = fx$ids[[1L]])
+  expect_identical(
+    predict(fit, newdata = same_group, dpar = "sd(id)", type = "link"),
+    nd_link
+  )
+
   # The link scale is the CLAMPED log SD, not X %*% beta: a far-out group-level
   # row saturates at the clamp ceiling and the response stays finite.
   far <- data.frame(z = 100 / beta[[2L]])

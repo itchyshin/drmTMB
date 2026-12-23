@@ -1,6 +1,6 @@
 # Batch 31 (group ja) independent-oracle companion for the live Julia Binomial
-# animal(1 + x | id) correlated q2 block with an sd() formula on each
-# coefficient. Companions covered (14 ledger rows, one fit covers the mu:I and
+# animal(1 + x | id) q2 block (independent intercept and slope fields) with an
+# sd() formula on each coefficient. Companions covered (14 ledger rows, one fit covers the mu:I and
 # mu:x1 targets of a (provider, link) pair):
 #   provider A (covariance): logit, probit, cloglog
 #   provider Ainv (precision): logit
@@ -14,10 +14,10 @@
 # and 1.67, hand-built 2m x 2m covariance (S_k S_l' * R_kl * A), hand-derived
 # observed Bernoulli derivatives) is evaluated at the Julia estimates, with the
 # SD vectors built by hand from the fitted coefficients and the correlation
-# read from the fitted cor((Intercept),x | id). The Julia logLik must agree to
+# fixed at 0, which is what the unlabelled form means. The Julia logLik must agree to
 # 1e-3 absolute; every emulated bug (swapped coefficient sets, reversed SD
 # vector for each coefficient, A * 2, A * 1.3, cov2cor(A) with a non-constant
-# diagonal, A read by position, flipped rho) must move the oracle by more than
+# diagonal, A read by position, nonzero rho) must move the oracle by more than
 # 20 times that. The SD selectors are random (non-palindromic, non-monotone)
 # and A's row order differs from the factor level order.
 # Scope: one fixture per route; no calibration, coverage or broad parity claim.
@@ -85,9 +85,9 @@ b31ja_q2_check <- function(fit, fx, link, tag, K = fx$A, agreement_tol = 1e-3,
   a1 <- unname(coef(fit, dpar = k1))
   expect_identical(names(coef(fit, dpar = k0)), c("(Intercept)", "z0"))
   expect_identical(names(coef(fit, dpar = k1)), c("(Intercept)", "z1"))
-  cors <- fit$corpars$mu
-  expect_named(cors, "cor((Intercept),x | id)")
-  rho <- unname(cors[[1L]])
+  # Unlabelled: independent fields, so no correlation is reported.
+  expect_null(fit$corpars$mu)
+  rho <- 0
   ll <- as.numeric(logLik(fit))
   oracle <- function(...) {
     args <- list(link = link, data = data, K = K, beta = beta, a0 = a0,
@@ -116,7 +116,7 @@ b31ja_q2_check <- function(fit, fx, link, tag, K = fx$A, agreement_tol = 1e-3,
     cov2cor_A = oracle(K = stats::cov2cor(K)),
     A_read_by_position = oracle(K = K_pos),
     A_dimnames_reversed = oracle(K = K_rev),
-    flipped_rho = oracle(rho = -rho)
+    nonzero_rho = oracle(rho = 0.4)
   ) - base
   b31ja_expect_gaps(gaps, agreement_tol, tag)
   if (check_max) {

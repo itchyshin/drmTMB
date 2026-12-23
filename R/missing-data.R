@@ -704,7 +704,8 @@ drm_mask_missing_response_values <- function(object, value) {
       "i" = "Masking is required so the internal missing-response sentinel is never reported as data."
     ))
   }
-  value[!observed_y] <- NA_real_
+  # Plain NA keeps integer draws integer, also when no response is missing.
+  value[!observed_y] <- NA
   value
 }
 
@@ -727,9 +728,36 @@ drm_mask_biv_missing_response_values <- function(object, value) {
       "i" = "Masking is required so the internal missing-response sentinel is never reported as data."
     ))
   }
-  value[!as.logical(missing_data$observed_y1), 1L] <- NA_real_
-  value[!as.logical(missing_data$observed_y2), 2L] <- NA_real_
+  value[!as.logical(missing_data$observed_y1), 1L] <- NA
+  value[!as.logical(missing_data$observed_y2), 2L] <- NA
   value
+}
+
+drm_mask_biv_simulate_data_frame <- function(object, sims) {
+  missing_data <- object$missing_data
+  if (
+    !is.list(missing_data) ||
+      !identical(missing_data$response_policy, "include") ||
+      is.null(missing_data$observed_y1) ||
+      is.null(missing_data$observed_y2)
+  ) {
+    return(sims)
+  }
+  y1_cols <- grep("_y1$", names(sims), value = TRUE)
+  if (length(y1_cols) == 0L) {
+    return(sims)
+  }
+  for (col_y1 in y1_cols) {
+    col_y2 <- sub("_y1$", "_y2", col_y1)
+    if (!col_y2 %in% names(sims)) {
+      next
+    }
+    mat <- cbind(y1 = sims[[col_y1]], y2 = sims[[col_y2]])
+    mat <- drm_mask_biv_missing_response_values(object, mat)
+    sims[[col_y1]] <- mat[, "y1"]
+    sims[[col_y2]] <- mat[, "y2"]
+  }
+  sims
 }
 
 drm_warn_weak_biv_rho12_identifiability <- function(
