@@ -214,3 +214,29 @@ test_that("biv_lognormal scores the measured half of a partial response pair", {
     "At least one complete response pair"
   )
 })
+
+test_that("biv_lognormal residuals are response-only and say so for pearson and quantile", {
+  set.seed(6309)
+  dat <- simulate_biv_lognormal_truth(
+    n = 60, beta1 = c(0.2, 0.3), beta2 = c(-0.1, -0.2),
+    sigma1 = 0.45, sigma2 = 0.8, rho12 = 0.35
+  )
+  fit <- drmTMB(
+    bf(mu1 = y1 ~ x, mu2 = y2 ~ x, sigma1 = ~ 1, sigma2 = ~ 1, rho12 = ~ 1),
+    family = biv_lognormal(), data = dat
+  )
+  res <- residuals(fit, type = "response")
+  expect_true(is.matrix(res))
+  expect_identical(dim(res), c(60L, 2L))
+  expect_identical(colnames(res), c("y1", "y2"))
+  for (type in c("pearson", "quantile")) {
+    err <- expect_error(residuals(fit, type = type))
+    expect_identical(
+      gsub("\\s+", " ", conditionMessage(err)),
+      paste0(
+        "\"", type, "\" residuals are not implemented for model type ",
+        "\"biv_lognormal\" on this engine."
+      )
+    )
+  }
+})

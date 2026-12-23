@@ -366,6 +366,11 @@
   including `TRUE`, a vector, an empty value and a number above the integer
   limit such as `1e10`. Text such as `nsim = "2"` used to be accepted and is
   now refused (refs #1696).
+* Asking for `residuals(type = "pearson")` or `residuals(type = "quantile")`
+  on a `biv_lognormal()` or `biv_student()` fit with `engine = "julia"` now
+  stops with a message that names the family and says only
+  `type = "response"` is available. It already stopped, but with R's generic
+  "'arg' should be" text. Fits of other families are unchanged (refs #2074).
 * `heritability()`, `icc()` and `repeatability()` now stop when `level` is not a
   single number between 0 and 1, instead of returning `NaN` or inverted
   intervals (refs #1480).
