@@ -1,0 +1,14 @@
+M NEWS.md
+M R/drmTMB.R
+M R/phylo-utils.R
+M docs/design/16-phylo-spatial-common-math.md
+D docs/dev-log/implementation-recovery/2026-08-01-lane-c-c17c1-c14-model15-compatibility-run-1/dirty-state.txt
+D docs/dev-log/implementation-recovery/2026-08-01-lane-c-c17c1-c14-model15-compatibility-run-1/provenance.tsv
+D docs/dev-log/implementation-recovery/2026-08-01-lane-c-c17c1-c14-model15-compatibility-run-1/raw-attempts.tsv
+D docs/dev-log/implementation-recovery/2026-08-01-lane-c-c17c1-c14-model15-compatibility-run-1/summary.tsv
+M inst/extdata/env-skip-census.tsv
+M tests/testthat/test-fix-1992-phylo-unknown-species.R
+?? docs/dev-log/implementation-recovery/2026-08-01-lane-c-c17c1-c14-model15-compatibility-run-1.pre-recertify/dirty-state.txt
+?? docs/dev-log/implementation-recovery/2026-08-01-lane-c-c17c1-c14-model15-compatibility-run-1.pre-recertify/provenance.tsv
+?? docs/dev-log/implementation-recovery/2026-08-01-lane-c-c17c1-c14-model15-compatibility-run-1.pre-recertify/raw-attempts.tsv
+?? docs/dev-log/implementation-recovery/2026-08-01-lane-c-c17c1-c14-model15-compatibility-run-1.pre-recertify/summary.tsv
