@@ -478,8 +478,11 @@
   categories (K = 2), matching DRModels.jl; it is the binary logit with one
   cutpoint and agrees with `glm(family = binomial)`. The family documentation
   points to `binomial()` for plain binary responses. Responses with fewer than
-  two categories are still refused (#1714; Shinichi decision 29 Nov 1:38 PM MT,
-  SHINICHI-1338-1129).
+  two categories are still refused. With two categories a `disc` formula with
+  predictors, such as `disc ~ z`, is an error, because the `disc` and `mu`
+  coefficients are then not separately identified. A two-level ordered
+  `mi()` predictor with a `cumulative_logit()` imputation model is accepted
+  as well (#1714).
 
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level

@@ -57,10 +57,12 @@ intended. Use an ordered factor when labels carry the biological ordering.
 
 \section{Twin note (minimum category count)}{
 
-\code{drmTMB} requires at least three ordered categories (\eqn{K \ge 3}). For
-two ordered levels, use \code{\link[stats:binomial]{stats::binomial()}} (or an equivalent binary logit model).
-The Julia twin DRModels.jl accepts \eqn{K = 2} on integer-coded
-cumulative-logit routes; see issue #1714 for the documented divergence.
+\code{drmTMB} accepts two or more ordered categories (\eqn{K \ge 2}), as the
+Julia twin DRModels.jl does (#1714). With two categories the model is the
+binary logit with one cutpoint, and a \code{disc} formula with predictors is
+refused: the single logit is \code{disc * (theta - mu)}, so the \code{disc} and \code{mu}
+coefficients are not separately identified. \code{\link[stats:binomial]{stats::binomial()}} is the
+more direct choice for a plain binary response.
 }
 
 \examples{

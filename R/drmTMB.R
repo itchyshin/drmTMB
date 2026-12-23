@@ -10830,6 +10830,15 @@ drm_build_cumulative_logit_spec <- function(
   )
   sd_mu <- build_sd_mu_structure(sd_mu_entries, sd_mu_targets, re_mu, data_model)
   disc <- ordinal_disc_design(f_disc, data_model)
+  if (isTRUE(disc$has) && identical(ordinal$n_categories, 2L)) {
+    # One cutpoint: the single logit is disc * (theta - mu), so a predictor in
+    # `disc` is confounded with the location coefficients (#1714).
+    cli::cli_abort(c(
+      "A {.fn cumulative_logit} model with two ordered categories cannot have predictors in {.code disc}.",
+      "x" = "With one cutpoint the single logit is {.code disc * (theta - mu)}, so the {.code disc} and {.code mu} coefficients are not separately identified.",
+      "i" = "Drop the {.code disc} formula, or use {.fn binomial} for a binary response."
+    ))
+  }
 
   spec <- list(
     model_type = "cumulative_logit",

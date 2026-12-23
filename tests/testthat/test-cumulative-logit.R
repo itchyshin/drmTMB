@@ -546,5 +546,81 @@ test_that("cumulative-logit with two categories matches binary logit (#1714)", {
   ref <- stats::glm(yb ~ x, family = stats::binomial(), data = dat)
   expect_equal(fit$ordinal$n_categories, 2L)
   expect_equal(unname(coef(fit, "mu")), unname(coef(ref)[["x"]]), tolerance = 1e-3)
+  expect_equal(
+    fit$ordinal$cutpoints,
+    c("lo|hi" = -coef(ref)[["(Intercept)"]]),
+    tolerance = 1e-3
+  )
   expect_equal(as.numeric(logLik(fit)), as.numeric(logLik(ref)), tolerance = 1e-4)
+
+  # Check the R-side bridge coding even when Julia is not available.
+  encoded <- drmTMB:::drm_julia_cumulative_logit_bridge_data(dat, bf(y ~ x))
+  expect_identical(encoded$y, as.integer(dat$yb) + 1L)
+})
+
+test_that("two categories refuse predictors in disc (#1714)", {
+  # With one cutpoint the logit is disc * (theta - mu): for a 0/1 predictor in
+  # both mu and disc, every disc coefficient has a mu coefficient that gives
+  # the same probabilities.
+  dat <- data.frame(
+    y = ordered(
+      c("lo", "hi")[c(1, 1, 1, 2, 1, 2, 2, 2)],
+      levels = c("lo", "hi")
+    ),
+    z = rep(c(0, 1), each = 4L)
+  )
+  expect_error(
+    drmTMB(bf(y ~ z, disc ~ z), family = cumulative_logit(), data = dat),
+    "two ordered categories cannot have predictors in"
+  )
+  # A constant disc is the plain two-category model and is still fitted.
+  fit <- drmTMB(bf(y ~ z, disc ~ 1), family = cumulative_logit(), data = dat)
+  expect_equal(fit$ordinal$n_categories, 2L)
+  expect_null(fit$model$X$disc)
+})
+
+test_that("two-level ordinal mi() matches an explicit two-state likelihood", {
+  set.seed(1715)
+  n <- 240L
+  z <- stats::rnorm(n)
+  hi <- stats::rbinom(n, 1L, stats::plogis(0.35 + 0.7 * z))
+  dat <- data.frame(
+    y = stats::rnorm(n, -0.5 + 1.2 * hi, 0.8),
+    x = ordered(c("lo", "hi")[hi + 1L], levels = c("lo", "hi")),
+    z = z
+  )
+  dat$x[seq.int(3L, n, by = 4L)] <- NA
+
+  fit <- drmTMB(
+    bf(y ~ mi(x)),
+    family = stats::gaussian(),
+    data = dat,
+    missing = miss_control(predictor = "model"),
+    impute = list(x = impute_model(x ~ z, family = cumulative_logit()))
+  )
+
+  # Use the joint density for observed states and sum both states for NAs.
+  mis <- is.na(dat$x)
+  observed <- which(!mis)
+  state <- as.integer(dat$x[observed])
+  nll <- function(par) {
+    p_hi <- stats::plogis(par[4L] + par[5L] * dat$z)
+    sigma <- exp(par[3L])
+    joint <- cbind(
+      (1 - p_hi) * stats::dnorm(dat$y, par[1L], sigma),
+      p_hi * stats::dnorm(dat$y, par[2L], sigma)
+    )
+    -sum(log(joint[cbind(observed, state)])) -
+      sum(log(rowSums(joint[mis, , drop = FALSE])))
+  }
+  ref <- stats::optim(
+    c(-0.5, 0.7, log(0.8), 0.35, 0.7),
+    nll,
+    method = "BFGS",
+    control = list(reltol = 1e-12)
+  )
+
+  expect_equal(fit$opt$convergence, 0L)
+  expect_equal(ref$convergence, 0L)
+  expect_equal(as.numeric(logLik(fit)), -ref$value, tolerance = 1e-6)
 })
