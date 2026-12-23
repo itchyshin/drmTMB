@@ -96,6 +96,12 @@
   now say "conditional-model adequacy" instead of "fixed-effect adequacy". The
   computed values are unchanged (refs #1568).
 
+* `qq_plot()` and `worm_plot()` now place the points that remain after infinite
+  quantile residuals are dropped at the theoretical quantiles of the full
+  observed sample. The quantiles used to come from the reduced sample, which
+  moved the remaining points sideways and, with `nsim > 1`, mixed different
+  quantiles at one rank of the envelope. Plots without infinite residuals, and
+  all fits, are unchanged (refs #1460).
 * With `multi_start > 1`, a start that converged is no longer replaced by one
   that did not converge but reports a lower objective. Among converged starts
   the lowest objective still wins, and if none converged the lowest finite
@@ -335,10 +341,16 @@
 * `anova()` and `lrt_boundary()` now refuse two fits whose likelihood
   response values differ, even when both report the same number of
   observations. A different observation count still reports that count. This
-  also works for tibble input and with `keep_data = FALSE`. It is not a
-  complete row check: different rows that carry the same response values (common
-  with binary or count responses) still compare, and `engine = "julia"` fits are
-  not checked (refs #1661).
+  also works for tibble input and with `keep_data = FALSE`. The predictor values
+  that both fits hold are now compared together with the response, so different
+  rows are also found when their responses match, as is common with binary and
+  count data. Such pairs used to return a wrong statistic without a warning.
+  Two fits are therefore also refused if a predictor was rescaled or recoded
+  under the same name in one data set. It is not a complete row check: fits
+  with equal responses still compare when they share no predictor (for example
+  `y ~ 1` against `y ~ x`) or when one was fitted with
+  `keep_model_frame = FALSE`, and `engine = "julia"` fits are not checked
+  (refs #1661).
 
 * `REML = TRUE` with `miss_control(response = "include")`, a missing response
   and a `phylo()`, `spatial()`, `animal()` or `relmat()` effect in the location
