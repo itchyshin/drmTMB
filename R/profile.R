@@ -387,7 +387,7 @@
 #' small `n` is biased low) has refit draws shifted by about the same bias a
 #' second time. The percentile interval therefore inherits the bias twice and
 #' can under-cover one-sidedly; in an independent evaluation (Dinnage,
-#' drmTMB 0.7.0, issue #1315) a `sigma` intercept at `n = 100` covered 0.85
+#' drmTMB 0.7.0) a `sigma` intercept at `n = 100` covered 0.85
 #' against 0.90 (Wald) and 0.91 (profile), while an unbiased `mu`
 #' coefficient showed no such gap. For scale intercepts at small `n`, prefer
 #' `method = "wald"` or `method = "profile"`, or set
