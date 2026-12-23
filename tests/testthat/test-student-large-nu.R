@@ -79,3 +79,26 @@ test_that("a Student fit of Gaussian data does not report a logLik above the Gau
   expect_true(is.finite(stud_ll))
   expect_lt(stud_ll - gauss_ll, 2)
 })
+
+# TAKE-1129c (b)/(c): stress rules in convergence_status().
+test_that("Student nu at infinity is boundary, not degenerate", {
+  skip_on_cran()
+  dat <- student_large_nu_data(n = 200)
+  fit <- drmTMB(bf(y ~ x, sigma ~ 1, nu ~ 1), family = student(), data = dat)
+  testthat::local_mocked_bindings(
+    drm_student_nu_at_infinity = function(object) TRUE
+  )
+  expect_identical(convergence_status(fit), "boundary")
+  expect_false(is_converged(fit))
+})
+
+test_that("log(sigma) span above 1e4 demotes converged to boundary", {
+  skip_on_cran()
+  dat <- student_large_nu_data(n = 100)
+  fit <- drmTMB(bf(y ~ x, sigma ~ 1), family = gaussian(), data = dat)
+  expect_identical(convergence_status(fit), "converged")
+  testthat::local_mocked_bindings(
+    drm_logsigma_span_extreme = function(object) TRUE
+  )
+  expect_identical(convergence_status(fit), "boundary")
+})
