@@ -25970,7 +25970,11 @@ make_tmb_data_core <- function(spec) {
       has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
       X_nu = spec$X$coi,
       X_zi = spec$X$zoi,
-      X_sd_mu = dummy_matrix,
+      X_sd_mu = if (spec$random_scale$mu$n_models > 0L) {
+        spec$random_scale$mu$X
+      } else {
+        dummy_matrix
+      },
       n_mu_re_cors = spec$random$mu$n_cors,
       sigma_re_cross_cor = rep.int(-1L, max(1L, re_sigma$n_re)),
       sigma_re_cross_mu = rep.int(-1L, max(1L, re_sigma$n_re)),
@@ -26019,9 +26023,20 @@ make_tmb_data_core <- function(spec) {
       phylo_block,
       model_type = 18L,
       has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+      X_sd_phylo = if (spec$random_scale$phylo$n_models > 0L) {
+        spec$random_scale$phylo$X
+      } else {
+        dummy_matrix
+      },
+      has_sd_phylo_model = as.integer(spec$random_scale$phylo$n_models > 0L),
+      sd_phylo_beta_offset = sd_phylo_beta_offset(spec),
+      phylo_mu_sd_row = if (spec$random_scale$phylo$n_models > 0L) {
+        spec$random_scale$phylo$observation_sd_row0
+      } else {
+        0L
+      },
       link_code = drm_binomial_link_code(if (is.null(spec$link)) "logit" else spec$link),
       X_sigma = dummy_matrix,
-      X_sd_mu = dummy_matrix,
       n_mu_re_cors = spec$random$mu$n_cors
     ))
   }
@@ -26034,7 +26049,6 @@ make_tmb_data_core <- function(spec) {
       has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
       # The disc design rides X_sigma (#966); the 1x1 dummy means disc = 1.
       X_sigma = if (is.null(spec$X$disc)) dummy_matrix else spec$X$disc,
-      X_sd_mu = dummy_matrix,
       n_mu_re_cors = spec$random$mu$n_cors
     ))
   }
@@ -26045,6 +26059,18 @@ make_tmb_data_core <- function(spec) {
       phylo_block,
       model_type = 6L,
       has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+      X_sd_phylo = if (spec$random_scale$phylo$n_models > 0L) {
+        spec$random_scale$phylo$X
+      } else {
+        dummy_matrix
+      },
+      has_sd_phylo_model = as.integer(spec$random_scale$phylo$n_models > 0L),
+      sd_phylo_beta_offset = sd_phylo_beta_offset(spec),
+      phylo_mu_sd_row = if (spec$random_scale$phylo$n_models > 0L) {
+        spec$random_scale$phylo$observation_sd_row0
+      } else {
+        0L
+      },
       X_sigma = dummy_matrix,
       n_mu_re_cors = spec$random$mu$n_cors
     ))
@@ -26071,6 +26097,14 @@ make_tmb_data_core <- function(spec) {
       phylo_block,
       model_type = 7L,
       has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+      X_sd_phylo = spec$random_scale$phylo$X,
+      has_sd_phylo_model = as.integer(spec$random_scale$phylo$n_models > 0L),
+      sd_phylo_beta_offset = sd_phylo_beta_offset(spec),
+      phylo_mu_sd_row = if (spec$random_scale$phylo$n_models > 0L) {
+        spec$random_scale$phylo$observation_sd_row0
+      } else {
+        0L
+      },
       n_mu_re_cors = re_mu$n_cors,
       n_sigma_re_cors = re_sigma$n_cors
     ))
