@@ -52,7 +52,9 @@ drm_julia_simulate_missing_data <- function(object) {
 #' Binomial animal intercept may be combined with one independent ordinary
 #' random intercept when both have matching SD formulas; other combinations
 #' of structured and ordinary effects are refused.
-#' These routes require complete data and location-side SD targets.
+#' These routes require complete data and location-side SD targets. They
+#' stop with an error when given an extra argument such as `newdata`, as the
+#' native simulator does.
 #'
 #' @rdname simulate.drmTMB
 #' @export
@@ -79,6 +81,7 @@ simulate.drmTMB_julia <- function(
       if (identical(object$model$model_type, "gamma")) {
         gamma_spec <- drm_julia_gamma_animal_sd_simulation_spec(object)
         if (!is.null(gamma_spec)) {
+          drm_julia_simulate_refuse_dots(...)
           return(drm_julia_simulate_gamma_animal_sd(
             object = object,
             spec = gamma_spec,
@@ -91,6 +94,7 @@ simulate.drmTMB_julia <- function(
       if (identical(object$model$model_type, "nbinom2")) {
         nb2_spec <- drm_julia_nbinom2_animal_sd_slope_simulation_spec(object)
         if (!is.null(nb2_spec)) {
+          drm_julia_simulate_refuse_dots(...)
           return(drm_julia_simulate_nbinom2_animal_sd_slope(
             object = object,
             spec = nb2_spec,
@@ -165,6 +169,7 @@ simulate.drmTMB_julia <- function(
       object, nsim = nsim, seed = seed, re.form = re.form, ...
     ))
   }
+  drm_julia_simulate_refuse_dots(...)
   if (!marginal) {
     cli::cli_abort(c(
       "Conditional simulation is unavailable for this Julia Binomial fit.",
@@ -1224,4 +1229,26 @@ drm_julia_binomial_correlated_sd_component <- function(
     members = members,
     correlation = correlation
   )
+}
+
+# The Julia random-effect routes draw for the fitted rows only. An extra
+# argument such as `newdata` is refused, as simulate.drmTMB() does (#2062).
+drm_julia_simulate_refuse_dots <- function(...) {
+  dots <- list(...)
+  # simulate.drmTMB() accepts an explicit `newdata = NULL`.
+  if ("newdata" %in% names(dots) && is.null(dots[["newdata"]])) {
+    dots[["newdata"]] <- NULL
+  }
+  if (length(dots) == 0L) {
+    return(invisible(NULL))
+  }
+  dot_names <- names(dots)
+  if (is.null(dot_names)) {
+    dot_names <- rep("", length(dots))
+  }
+  dot_names[is.na(dot_names) | !nzchar(dot_names)] <- "(unnamed)"
+  cli::cli_abort(c(
+    "Unsupported argument{?s} to {.fn simulate} for this Julia random-effect fit: {.val {dot_names}}.",
+    "i" = "{.arg ...} is reserved for future options. The draws are for the fitted rows."
+  ))
 }

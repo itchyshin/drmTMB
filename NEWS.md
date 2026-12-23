@@ -1,5 +1,12 @@
 # drmTMB 0.9.0
 
+* `simulate()` on an `engine = "julia"` fit with random effects (the Binomial
+  SD routes, the Gamma animal SD routes and the NB2 animal slope SD route) now
+  stops with an error when given an extra argument such as `newdata`. Before,
+  the argument was ignored without a message and the draws were for the fitted
+  rows. Code that passes unused arguments to `simulate()` on these fits now
+  gets an error, as it does for native fits (refs #2062).
+
 * `check_drm()` no longer reports `ok` / `finite` in its `mle_existence` row
   when the separation check on a binomial, Poisson or NB2 fit stops before it
   can decide. The row now has status `note` and value `inconclusive`. No fit is
