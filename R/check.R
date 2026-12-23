@@ -902,7 +902,7 @@ drm_student_nu_all_above <- function(nu, cut = drm_student_nu_infinity) {
 }
 
 drm_student_gaussian_limit <- function(object) {
-  if (!object$model$model_type %in% c("student", "biv_student")) {
+  if (!isTRUE(object$model$model_type %in% c("student", "biv_student"))) {
     return(FALSE)
   }
   nu <- tryCatch(
