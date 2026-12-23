@@ -1,5 +1,12 @@
 # drmTMB 0.9.0
 
+* Pearson residuals and `simulate()` return `NA` on a row whose likelihood
+  weight is 0. The row stays in the model frame, `nobs()` still counts it,
+  and response residuals stay the ordinary response residual, including
+  `y - fitted` for a Gaussian model. Positive weights still multiply the
+  log-likelihood and do not rescale Pearson residuals or simulated draws
+  (#1988).
+
 * Models with a `phylo()` term now warn, with class
   `drmTMB_phylo_species_not_in_tree_warning`, and name the species when a
   species that is not in the tree has rows with a missing response. This holds

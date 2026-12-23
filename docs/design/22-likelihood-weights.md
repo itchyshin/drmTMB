@@ -127,6 +127,18 @@ sd(group) ~ x = modelled group-level random-effect scale
 - Gaussian tests check that constant weights double the log-likelihood,
   integer weights match row duplication, zero weights match row dropping, and
   malformed weights error clearly.
+- A row with weight 0 stays in the model frame and contributes zero
+  likelihood. `nobs()` counts it. `fitted()` and
+  `residuals(type = "response")` report a value on that row.
+  `residuals(type = "pearson")` and `simulate()` return `NA` there (#1988).
+  Positive weights multiply the log-likelihood. They are not folded into
+  the Pearson denominator, and they do not rescale simulated draws.
+  `stats::residuals.glm(type = "pearson")` multiplies by `sqrt(weights)`,
+  so a zero weight is 0. `stats::simulate.glm()` for a Gaussian model
+  divides the variance by the weight, so a zero weight is non-finite.
+  drmTMB reports `NA` for both Pearson residuals and simulated responses,
+  the same reporting rule as a masked missing response.
+  `residuals(type = "quantile")` is still evaluated on a weight-0 row.
 - Bivariate Gaussian tests check that constant complete-row weights double the
   log-likelihood and keep parameter estimates stable.
 - Full dense `meta_V(V = V)` covariance cannot yet be combined with
@@ -147,8 +159,9 @@ sd(group) ~ x = modelled group-level random-effect scale
 ## Open Questions
 
 - Should zero weights keep rows for prediction alignment or be dropped before
-  fitting? The safer first design is to keep them after validation and let them
-  contribute zero likelihood.
+  fitting? Rows are kept after validation and contribute zero likelihood.
+  Pearson residuals and `simulate()` report `NA` on those rows (#1988).
+  Dropping the rows before fitting is still an open alternative.
 - Should frequency weights be documented as a special case of likelihood
   weights? This is true for some independent models but needs caution once
   random effects, known covariance, or structured effects are present.

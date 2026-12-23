@@ -3633,6 +3633,11 @@ predict.drmTMB <- function(
 #' `residuals()`, so posterior-predictive tools such as
 #' `DHARMa::createDHARMa()` see draws only where a response was observed.
 #'
+#' A row with likelihood weight 0 stays in the model frame and contributes
+#' nothing to the likelihood. `simulate()` returns `NA` on that row in every
+#' draw. Positive weights multiply the log-likelihood and do not rescale the
+#' draw.
+#'
 #' @param object A `drmTMB` fit.
 #' @param nsim Number of simulated data sets.
 #' @param seed Optional random-number seed. The previous `.Random.seed` state
@@ -3728,6 +3733,12 @@ simulate.drmTMB <- function(
     set.seed(seed)
   }
 
+  # Zero-weight rows stay in the frame. Univariate draws already pass each
+  # column through drm_mask_missing_response_values(); this binding adds the
+  # weight-0 NA mask (#1988). Branches that return without that helper call
+  # drm_mask_zero_weight_values() themselves.
+  drm_mask_missing_response_values <- drm_mask_missing_and_zero_weight_values
+
   if (identical(object$model$model_type, "student")) {
     nu <- predict(object, dpar = "nu")
     if (marginal) {
@@ -3770,7 +3781,10 @@ simulate.drmTMB <- function(
       out[[paste0("sim_", j, "_y2")]] <-
         mu2 + sigma2 * z2 * shared_scale
     }
-    return(drm_mask_biv_simulate_data_frame(object, as.data.frame(out)))
+    return(drm_mask_zero_weight_values(
+      object,
+      drm_mask_biv_simulate_data_frame(object, as.data.frame(out))
+    ))
   }
 
   if (identical(object$model$model_type, "skew_normal")) {
@@ -4189,7 +4203,7 @@ simulate.drmTMB <- function(
       )
       sims <- as.data.frame(sims)
       names(sims) <- paste0("sim_", seq_len(nsim))
-      return(sims)
+      return(drm_mask_zero_weight_values(object, sims))
     }
     if (marginal) {
       if (identical(object$model$V_known_type, "matrix")) {
@@ -4272,7 +4286,10 @@ simulate.drmTMB <- function(
       out[[paste0("sim_", j, "_y1")]] <- sim_j[, "y1"]
       out[[paste0("sim_", j, "_y2")]] <- sim_j[, "y2"]
     }
-    return(drm_mask_biv_simulate_data_frame(object, as.data.frame(out)))
+    return(drm_mask_zero_weight_values(
+      object,
+      drm_mask_biv_simulate_data_frame(object, as.data.frame(out))
+    ))
   }
   out <- vector("list", nsim * 2L)
   names(out) <- as.vector(rbind(
@@ -4306,7 +4323,10 @@ simulate.drmTMB <- function(
       out[[paste0("sim_", j, "_y2")]] <- log_y2
     }
   }
-  drm_mask_biv_simulate_data_frame(object, as.data.frame(out))
+  drm_mask_zero_weight_values(
+    object,
+    drm_mask_biv_simulate_data_frame(object, as.data.frame(out))
+  )
 }
 
 rskew_normal_public <- function(n, mu, sigma, nu) {
@@ -4347,6 +4367,14 @@ rtweedie_compound <- function(n, mu, phi, power) {
 #'
 #' `residuals()` returns response residuals or Pearson-style residuals from a
 #' `drmTMB` fit.
+#'
+#' A row with likelihood weight 0 stays in the model frame and contributes
+#' nothing to the likelihood. Pearson residuals are `NA` on that row.
+#' Response residuals remain the family's ordinary response residual on every
+#' modelled row, including weight 0, so the unused observation can still be
+#' compared with its fitted mean. Positive weights multiply the
+#' log-likelihood and are not folded into the Pearson denominator.
+#' `type = "quantile"` is still evaluated on a weight-0 row.
 #'
 #' For univariate Gaussian models, response residuals are `y - mu`. Pearson
 #' residuals divide by the fitted observation standard deviation. Univariate Student-t
@@ -4515,6 +4543,13 @@ residuals.drmTMB <- function(
   }
   if (identical(type, "quantile")) {
     return(drm_quantile_residuals(object, ...))
+  }
+  if (identical(type, "pearson")) {
+    # Response residuals keep y - fitted on a zero-weight row. Pearson
+    # returns below already call drm_mask_missing_response_values(); this
+    # binding adds the weight-0 NA mask (#1988). Bivariate Pearson returns
+    # call drm_mask_zero_weight_values() themselves.
+    drm_mask_missing_response_values <- drm_mask_missing_and_zero_weight_values
   }
   if (identical(object$model$model_type, "lognormal")) {
     if (type == "response") {
@@ -4740,7 +4775,7 @@ residuals.drmTMB <- function(
       t(chol(bivariate_observation_covariance(object))),
       response_stack
     ))
-    return(unstack_biv_response(white))
+    return(drm_mask_zero_weight_values(object, unstack_biv_response(white)))
   }
   sigma1 <- predict(object, dpar = "sigma1")
   sigma2 <- predict(object, dpar = "sigma2")
@@ -4765,7 +4800,7 @@ residuals.drmTMB <- function(
     out[!observed_y1, "y1"] <- NA_real_
     out[!observed_y2, "y2"] <- NA_real_
   }
-  out
+  drm_mask_zero_weight_values(object, out)
 }
 
 #' Extract fitted scale or dispersion
