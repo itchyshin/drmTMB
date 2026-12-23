@@ -2083,6 +2083,7 @@ drm_profile_confint <- function(
   workers = NULL,
   profile_engine = c("tmbprofile", "auto", "endpoint"),
   profile_endpoint_max_eval = NULL,
+  refine_endpoints = identical(profile_engine, "auto"),
   ...
 ) {
   validate_profile_level(level)
@@ -2120,6 +2121,7 @@ drm_profile_confint <- function(
       profile_engine = profile_engine,
       endpoint_plan = endpoint_plan,
       profile_endpoint_max_eval = profile_endpoint_max_eval,
+      refine_endpoints = refine_endpoints,
       ...
     )
   }
@@ -3882,6 +3884,7 @@ drm_profile_target_confint <- function(
   profile_engine = c("tmbprofile", "auto", "endpoint"),
   endpoint_plan = profile_serial_plan(),
   profile_endpoint_max_eval = NULL,
+  refine_endpoints = identical(profile_engine, "auto"),
   ...
 ) {
   profile_engine <- match.arg(profile_engine)
@@ -3997,7 +4000,7 @@ drm_profile_target_confint <- function(
       target = target,
       level = level,
       trace = trace,
-      refine_endpoints = identical(profile_engine, "auto"),
+      refine_endpoints = refine_endpoints,
       ...
     ),
     error = function(err) err
@@ -4084,7 +4087,9 @@ drm_profile_ytol_for_level <- function(level) {
 }
 
 # `refine_endpoints = FALSE` keeps the explicit `profile_engine = "tmbprofile"`
-# route identical to `confint()` on the `TMB::tmbprofile()` grid.
+# route identical to `confint()` on the `TMB::tmbprofile()` grid. `summary()`
+# asks for refinement when no `TMB::tmbprofile()` controls are supplied, so
+# its limits agree with the default `confint()` ones.
 drm_profile_target_tmbprofile_confint <- function(
   object,
   target,
@@ -5276,7 +5281,10 @@ drm_tmbprofile_refine_endpoint <- function(
       interval = theta[c(j, j + 1L)],
       f.lower = excess[[j]],
       f.upper = excess[[j + 1L]],
-      tol = root_tol
+      # Relative to the bracket: an absolute tolerance stops at the chord
+      # when the grid step is small, as it is for a coefficient on a
+      # predictor with large units.
+      tol = root_tol * diff(theta[c(j, j + 1L)])
     ),
     error = function(err) NULL
   )

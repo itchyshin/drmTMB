@@ -484,8 +484,14 @@
   constrained profile between the two grid points that bracket it instead of
   being read off by linear interpolation. For the skew-normal slant intercept
   in #1738 the lower 95% limit moves from -0.6137 (profile deviance 3.805) to
-  -0.6261, the exact limit. `profile_engine = "tmbprofile"` and calls that
-  pass `TMB::tmbprofile()` controls keep the interpolated limits (#1738).
+  -0.6262, the exact limit. The solve is as accurate for a coefficient on a
+  predictor with large units, where the grid step is small.
+  `summary(conf.int = TRUE, method = "profile")` uses the same solved limits
+  when no `TMB::tmbprofile()` controls are supplied, so it agrees with
+  `confint()` for the same target; this applies to every target it profiles,
+  not only fixed effects. `profile_engine = "tmbprofile"` and calls that pass
+  `TMB::tmbprofile()` controls (including `profile_precision = "fast"`) keep
+  the interpolated limits, as does `corpairs()` (#1738).
 
 * Tweedie `nu` models now apply a C1-soft clamp to the logit link linear
   predictor before calling `dtweedie()`, so interior fits are unchanged while

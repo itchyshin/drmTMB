@@ -175,3 +175,73 @@ test_that("#1738: endpoint refinement solves the cutoff between grid points", {
     1.5
   )
 })
+
+test_that("#1738: endpoint refinement does not depend on the coefficient scale", {
+  # The same quartic profile for a coefficient on a predictor in units 1e2 and
+  # 1e4 times larger: the grid step shrinks with the coefficient, so a root
+  # tolerance that is absolute on the coefficient stops at the chord.
+  cutoff <- stats::qchisq(0.95, df = 1) / 2
+  for (scale in c(1, 1e2, 1e4)) {
+    evaluator <- list(
+      start_free = 0,
+      evaluate = function(theta, start) {
+        list(nll = 0.5 * (theta * scale)^4, par = start)
+      }
+    )
+    grid <- c(1, 2) / scale
+    excess <- 0.5 * (grid * scale)^4 - cutoff
+    refined <- drmTMB:::drm_tmbprofile_refine_endpoint(
+      evaluator = evaluator,
+      theta = grid,
+      excess = excess,
+      estimate = stats::approx(excess, grid, xout = 0)$y,
+      nll_anchor = 0,
+      cutoff = cutoff,
+      root_tol = 1e-4
+    )
+    expect_equal(refined * scale, (2 * cutoff)^0.25, tolerance = 1e-3)
+  }
+})
+
+test_that("#1738: limits are exact for a coefficient on a large-unit predictor", {
+  d <- fix_1738_data()
+  d$k <- 1e4
+  fit <- drmTMB(
+    bf(y ~ x1 + x2 + f, sigma ~ 1, nu ~ 0 + k),
+    family = skew_normal(),
+    data = d
+  )
+  ci <- suppressWarnings(confint(fit, parm = "fixef:nu:k", method = "profile"))
+  expect_identical(ci$conf.status, "profile")
+  expect_lt(abs(ci$lower * 1e4 - (-0.6261533)), 1e-3)
+  expect_lt(abs(ci$upper * 1e4 - 3.16195), 1e-3)
+})
+
+test_that("#1738: summary() and confint() give the same profile limits", {
+  d <- fix_1738_data()
+  fit <- drmTMB(bf(y ~ x1 + x2 + f, sigma ~ 1), family = skew_normal(), data = d)
+  parm <- "fixef:nu:(Intercept)"
+  ci <- suppressWarnings(confint(fit, parm = parm, method = "profile"))
+  smry <- suppressWarnings(
+    summary(fit, conf.int = TRUE, method = "profile", ci_parm = parm)
+  )
+  row <- smry$coefficients["nu:(Intercept)", , drop = FALSE]
+  expect_identical(row$conf.status, "profile")
+  expect_equal(row$conf.low, ci$lower, tolerance = 1e-6)
+  expect_equal(row$conf.high, ci$upper, tolerance = 1e-6)
+
+  # `TMB::tmbprofile()` controls keep the interpolated limits on both routes.
+  smry_grid <- suppressWarnings(summary(
+    fit,
+    conf.int = TRUE,
+    method = "profile",
+    ci_parm = parm,
+    ystep = 0.1
+  ))
+  ci_grid <- suppressWarnings(
+    confint(fit, parm = parm, method = "profile", ystep = 0.1)
+  )
+  row_grid <- smry_grid$coefficients["nu:(Intercept)", , drop = FALSE]
+  expect_equal(row_grid$conf.low, ci_grid$lower, tolerance = 1e-6)
+  expect_equal(row_grid$conf.high, ci_grid$upper, tolerance = 1e-6)
+})

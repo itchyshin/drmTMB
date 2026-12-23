@@ -4988,7 +4988,11 @@ round.drmTMB_biv_sigma <- function(x, digits = 0) {
 #'   unchanged, while `"fast"` supplies `ystep = 0.5` and `ytol = 2` unless the
 #'   caller supplies those controls in `...`.
 #' @param ... Additional arguments passed to [TMB::tmbprofile()] when
-#'   `conf.int = TRUE` and `method = "profile"`.
+#'   `conf.int = TRUE` and `method = "profile"`. When none are supplied and
+#'   `profile_precision` is `"default"`, each profile limit is solved on the
+#'   constrained profile between the two grid points that bracket it, as in
+#'   the default [confint.drmTMB()] route, rather than read off by linear
+#'   interpolation.
 #'
 #' @return An object of class `summary.drmTMB`.
 #'
@@ -6166,7 +6170,8 @@ drm_summary_profile_confint <- function(
         object = object,
         parm = ci_parm,
         level = level,
-        trace = trace
+        trace = trace,
+        refine_endpoints = length(profile_args) == 0L
       ),
       profile_args
     )
