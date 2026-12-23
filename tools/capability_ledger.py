@@ -784,6 +784,13 @@ ROUTES = [
     (17, "skew_normal", "skew_normal", "base", "MR-T2"),
     (18, "binomial", "binomial", "base", "MR-T1"),
 ]
+# Fitted families with a missing-response row but no model-surface rows yet, so
+# the per-family map (which reads model-surface rows) cannot list them.
+RESPONSE_ONLY_ROUTES = [
+    (19, "biv_lognormal", "biv_lognormal", "base", "MR-T2"),
+    (20, "biv_student", "biv_student", "base", "MR-T2"),
+]
+MISSING_RESPONSE_ROUTES = ROUTES + RESPONSE_ONLY_ROUTES
 ADMITTED = {
     "gaussian", "biv_gaussian", "student", "lognormal", "gamma", "poisson",
     "nbinom2", "beta", "zero_one_beta", "tweedie", "beta_binomial",
@@ -987,10 +994,11 @@ def schema_value() -> dict[str, object]:
         "expected_counts": {
             "model_surface": MODEL_SURFACE_COUNT,
             "association": ASSOCIATION_COUNT,
-            "missing_response": 18,
+            "missing_response": len(MISSING_RESPONSE_ROUTES),
             "missing_predictor": MISSING_PREDICTOR_COUNT,
         },
         "missing_response_verified_gate": (
+            "G1 (2 routes: biv_lognormal, biv_student; no verified tick); "
             "G3 (7 routes); G5 (11 routes, 2026-08-11, two D-43 panels: "
             "gaussian, biv_gaussian, gamma, beta_binomial, binomial, "
             "zero_one_beta, zi_poisson, lognormal [first panel, coverage "
@@ -2271,19 +2279,21 @@ def validate(
     by_axis = Counter(row["axis"] for row in cells)
     if by_axis != Counter({
         "model_surface": MODEL_SURFACE_COUNT,
-        "missing_response": 18,
+        "missing_response": len(MISSING_RESPONSE_ROUTES),
         "association": ASSOCIATION_COUNT,
         "missing_predictor": MISSING_PREDICTOR_COUNT,
     }):
         errors.append(
             f"axis counts are {dict(by_axis)}, expected "
-            f"{MODEL_SURFACE_COUNT} model + 18 missing-response + "
+            f"{MODEL_SURFACE_COUNT} model + {len(MISSING_RESPONSE_ROUTES)} missing-response + "
             f"{ASSOCIATION_COUNT} association + "
             f"{MISSING_PREDICTOR_COUNT} missing-predictor"
         )
     route_names = {row["family_route"] for row in cells if row["axis"] == "missing_response"}
-    if route_names != {route for _, route, _, _, _ in ROUTES}:
-        errors.append("missing_response route set does not match the 18-route contract")
+    if route_names != {
+        route for _, route, _, _, _ in MISSING_RESPONSE_ROUTES
+    }:
+        errors.append(f"missing_response route set does not match the {len(MISSING_RESPONSE_ROUTES)}-route contract")
 
     cell_ids = set(ids)
     evidence_id_set = set(evidence_ids)
@@ -3143,7 +3153,7 @@ def missing_next_gate(row: dict[str, str]) -> str:
 def missing_g4g5_summary() -> str:
     """Return the current, target-rung-grain missing-response evidence summary."""
     return (
-        "G4 framework ready for all 18 routes: 295 of 306 frozen target-rung "
+        "G4 framework ready for 18 of the 20 routes: 295 of 306 frozen target-rung "
         "records are feasible and 11 ineligible records are retained. G5 has "
         "eight reconciled cohorts: 98 of 130 exact cells pass and 32 fail; "
         "binomial is 6/6. This is target-rung calibration evidence, not a "
@@ -4075,7 +4085,7 @@ def surface_markdown(
         "## Per-family capability reference",
         "",
         "This table is projected from the current model-surface cells. Its "
-        "missing-response column is joined separately from the 18-route ledger, "
+        "missing-response column is joined separately from the 20-route ledger, "
         "and its missing-predictor column follows the live R runtime gate.",
         "",
         corrected_family_map_markdown(missing, family_rows).rstrip(),
@@ -4217,7 +4227,7 @@ def surface_html(
 <h1>Capability surface</h1>
 <p class="lede">One model census, one staged-association surface, one scoped missing-response evidence summary, and no inherited ticks. The ledger distinguishes code admission, validation work, and inferential evidence across axes.</p>
 <nav class="jump" aria-label="Capability surface sections"><a href="#association">Association</a><a href="#missing-response">Missing-response board</a><a href="#model-cells">Detailed cells</a><a href="#family-capability">Per-family map</a></nav>
-<p class="scope"><strong>Scope:</strong> {len(model)} model-surface cells, {len(association)} staged-association cells, and 18 missing-response routes. Evidence never transfers automatically between axes; a missing-response ✓ appears only at G3 recovery or above and never promotes the model's separate inference tier.</p>
+<p class="scope"><strong>Scope:</strong> {len(model)} model-surface cells, {len(association)} staged-association cells, and {len(missing)} missing-response routes. Evidence never transfers automatically between axes; a missing-response ✓ appears only at G3 recovery or above and never promotes the model's separate inference tier.</p>
 <p class="scope">{html.escape(location_summary_line(model).lstrip('- ').replace('**', ''))}</p>
 <section class="stats" aria-label="Capability summary">
 <div class="stat"><b>{len(model)}</b><span>model cells</span></div><div class="stat"><b>{len(association)}</b><span>association cells</span></div><div class="stat"><b>{sum(row['evidence_tier'] == 'interval_feasible' for row in association)}</b><span>association interval-feasible</span></div><div class="stat"><b>{sum(row['evidence_tier'] == 'inference_ready_with_caveats' for row in association)}</b><span>association inference-ready</span></div><div class="stat"><b>{len(missing)}</b><span>missing-response routes</span></div>

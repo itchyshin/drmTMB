@@ -47,6 +47,24 @@
   observation weights, instead of returning a p-value. Weights are compared
   row by row, so the same weighted rows fitted in a different order are also
   refused. Omitted and all-one weights count as equal (#1888).
+* `biv_lognormal()` and `biv_student()` now accept rows where only one of the
+  two responses was measured. Use `missing = miss_control(response = "include")`
+  in an unweighted fixed-effect fit with complete predictors and at least one
+  complete response pair. A one-sided row adds the marginal density of its
+  measured response. Both `engine = "tmb"` and `engine = "julia"` support this;
+  the Julia engine needs a DRModels.jl version with partial-pair support.
+  With `engine = "julia"`, R stops before Julia starts when no row has both
+  responses, when `mvbind()` or a transformed response such as `log(y1 + z)` is
+  used, or when a response is infinite. Write the two location formulas out, or
+  add the transformed column to the data first. `NA` and `NaN` both count as a
+  missing response.
+  `residuals(type = "response")` now works for native fits of these two families.
+  Pearson and quantile residuals remain unavailable.
+* Asking for `residuals(type = "pearson")` or `residuals(type = "quantile")`
+  on a `biv_lognormal()` or `biv_student()` fit with `engine = "julia"` now
+  stops with a message that names the family and says only
+  `type = "response"` is available. It already stopped, but with R's generic
+  "'arg' should be" text. Fits of other families are unchanged (refs #2074).
 * `heritability()`, `icc()` and `repeatability()` now stop when `level` is not a
   single number between 0 and 1, instead of returning `NaN` or inverted
   intervals (refs #1480).

@@ -20,8 +20,12 @@ fitted transform enforces \code{nu > 2}; its marginal standard deviations are
 \details{
 The current model allows fixed effects in \code{mu1} and \code{mu2}, with
 intercept-only \code{sigma1}, \code{sigma2}, shared \code{nu}, and \code{rho12}. Random effects,
-parameter predictors outside the locations, missing response pairs, and
-interval inference are not supported. Fixed-effect \code{biv_student()} models
+parameter predictors outside the locations and
+interval inference are not supported.
+Use \code{missing = miss_control(response = "include")}
+to retain one-sided observations in unweighted fixed-effect fits.
+Use complete predictor columns and at least one complete response pair.
+Fixed-effect \code{biv_student()} models
 are admitted through \code{engine = "julia"}; see
 \code{vignette("julia-engine", package = "drmTMB")}.
 }

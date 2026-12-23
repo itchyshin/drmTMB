@@ -562,7 +562,7 @@ drmTMB <- function(
   ) {
     cli::cli_abort(c(
       "{.code miss_control(response = \"include\")} is not implemented for the {.val {family_type}} response family yet.",
-      "x" = "Missing-response masking is currently validated for {.code gaussian()}, {.code biv_gaussian()}, {.fn student}, {.fn skew_normal}, {.fn lognormal}, {.code Gamma(link = \"log\")}, {.fn tweedie}, {.code binomial()}, {.code poisson()}, {.code nbinom2()}, {.code beta_family()}, {.fn zero_one_beta}, {.fn beta_binomial}, {.fn cumulative_logit}, and the non-hurdle {.fn truncated_nbinom2} route.",
+      "x" = "Missing-response masking is currently validated for {.code gaussian()}, {.code biv_gaussian()}, {.fn biv_lognormal}, {.fn biv_student}, {.fn student}, {.fn skew_normal}, {.fn lognormal}, {.code Gamma(link = \"log\")}, {.fn tweedie}, {.code binomial()}, {.code poisson()}, {.code nbinom2()}, {.code beta_family()}, {.fn zero_one_beta}, {.fn beta_binomial}, {.fn cumulative_logit}, and the non-hurdle {.fn truncated_nbinom2} route.",
       "i" = "Use {.code missing = miss_control(response = \"drop\")} (complete-case) for a {.val {family_type}} response until its observed-data likelihood slice lands."
     ))
   }
@@ -12640,7 +12640,8 @@ drm_build_biv_gaussian_spec <- function(
   data,
   env = parent.frame(),
   weights = NULL,
-  missing = miss_control()
+  missing = miss_control(),
+  require_complete_pair = FALSE
 ) {
   missing <- drm_parse_missing_control(missing)
   include_missing_response <- identical(missing$response, "include")
@@ -13018,7 +13019,7 @@ drm_build_biv_gaussian_spec <- function(
   keep <- stats::complete.cases(drm_subset_model_columns(data, vars))
   if (include_missing_response && any(!keep)) {
     cli::cli_abort(c(
-      "Missing predictors, grouping variables, or structured-effect inputs are not implemented for bivariate Gaussian response masks in MD2.",
+      "Missing predictors, grouping variables, or structured-effect inputs are not supported when partial response pairs are kept.",
       "i" = "Use complete predictors with {.code missing = miss_control(response = \"include\")}, or keep the default complete-case response policy."
     ))
   }
@@ -13089,6 +13090,9 @@ drm_build_biv_gaussian_spec <- function(
   observed_y2 <- !is.na(y2_raw)
   if (!include_missing_response && any(!observed_y1 | !observed_y2)) {
     cli::cli_abort("Internal bivariate Gaussian complete-case filtering error.")
+  }
+  if (require_complete_pair && !any(observed_y1 & observed_y2)) {
+    cli::cli_abort("At least one complete response pair is required to estimate {.code rho12}.")
   }
   if (!any(observed_y1 | observed_y2)) {
     cli::cli_abort(
@@ -13360,9 +13364,10 @@ drm_build_biv_lognormal_spec <- function(
   missing = miss_control()
 ) {
   missing <- drm_parse_missing_control(missing)
-  if (!identical(missing$response, "drop")) {
+  include_partial <- identical(missing$response, "include")
+  if (!include_partial && !identical(missing$response, "drop")) {
     cli::cli_abort(
-      "{.fn biv_lognormal} currently requires complete response pairs."
+      "{.fn biv_lognormal} currently requires `response = \"drop\"` or `response = \"include\"`."
     )
   }
   entries <- expand_biv_mvbind_entries(formula$entries)
@@ -13387,21 +13392,27 @@ drm_build_biv_lognormal_spec <- function(
   response_names <- vapply(response_entries, `[[`, character(1), "response")
   if (all(response_names %in% names(data))) {
     responses <- lapply(response_names, function(name) data[[name]])
-    if (any(vapply(responses, function(y) any(!is.finite(y) | is.na(y)), logical(1L)))) {
+    if (!include_partial && any(vapply(responses, function(y) any(!is.finite(y) | is.na(y)), logical(1L)))) {
       cli::cli_abort(
         "{.fn biv_lognormal} currently requires complete, finite response pairs."
       )
     }
   }
   spec <- drm_build_biv_gaussian_spec(
-    formula = formula, data = data, env = env, weights = weights, missing = missing
+    formula = formula, data = data, env = env, weights = weights, missing = missing,
+    require_complete_pair = include_partial
   )
   constant_dpars <- c("sigma1", "sigma2", "rho12")
   has_offset <- vapply(spec$terms[c("mu1", "mu2", constant_dpars)], function(x) {
     length(attr(x, "offset")) > 0L
   }, logical(1L))
+  intercept_only <- vapply(spec$terms[constant_dpars], function(term) {
+    identical(attr(term, "intercept"), 1L) &&
+      length(attr(term, "term.labels")) == 0L
+  }, logical(1L))
   if (
-    any(vapply(spec$X[constant_dpars], ncol, integer(1L)) != 1L) ||
+    (include_partial && !all(intercept_only)) ||
+      any(vapply(spec$X[constant_dpars], ncol, integer(1L)) != 1L) ||
       any(has_offset) || spec$random$mu$n_re > 0L ||
       spec$random$sigma$n_re > 0L || spec$has_known_v ||
       isTRUE(spec$structured$phylo_mu$has)
@@ -13411,14 +13422,15 @@ drm_build_biv_lognormal_spec <- function(
       "i" = "Random or structured effects, {.fn meta_V}, offsets, and sigma/rho predictors are deferred."
     ))
   }
-  if (any(!is.finite(spec$y1)) || any(!is.finite(spec$y2)) ||
-      any(spec$y1 <= 0) || any(spec$y2 <= 0)) {
+  observed_y1 <- spec$missing_data$observed_y1
+  observed_y2 <- spec$missing_data$observed_y2
+  if (any(spec$y1[observed_y1] <= 0) || any(spec$y2[observed_y2] <= 0)) {
     cli::cli_abort(
       "{.fn biv_lognormal} requires finite, strictly positive values in both responses."
     )
   }
-  spec$y1 <- log(spec$y1)
-  spec$y2 <- log(spec$y2)
+  spec$y1[observed_y1] <- log(spec$y1[observed_y1])
+  spec$y2[observed_y2] <- log(spec$y2[observed_y2])
   spec$model_type <- "biv_lognormal"
   spec$start <- biv_gaussian_start(
     spec$y1, spec$y2, spec$X$mu1, spec$X$mu2, spec$X$sigma1,
@@ -13427,8 +13439,8 @@ drm_build_biv_lognormal_spec <- function(
     re_mu_sigma = spec$random$mu_sigma, phylo_mu = spec$structured$phylo_mu,
     sd_mu = spec$random_scale$mu, sd_phylo = spec$random_scale$phylo,
     re_cov_blocks = spec$random$covariance_blocks,
-    observed_y1 = rep.int(1L, length(spec$y1)),
-    observed_y2 = rep.int(1L, length(spec$y2))
+    observed_y1 = observed_y1,
+    observed_y2 = observed_y2
   )
   spec$tmb_data <- add_covariance_block_tmb_data(make_tmb_data(spec), spec)
   spec
@@ -13442,9 +13454,10 @@ drm_build_biv_student_spec <- function(
   missing = miss_control()
 ) {
   missing <- drm_parse_missing_control(missing)
-  if (!identical(missing$response, "drop")) {
+  include_partial <- identical(missing$response, "include")
+  if (!include_partial && !identical(missing$response, "drop")) {
     cli::cli_abort(
-      "{.fn biv_student} currently requires complete response pairs."
+      "{.fn biv_student} currently requires `response = \"drop\"` or `response = \"include\"`."
     )
   }
 
@@ -13498,7 +13511,7 @@ drm_build_biv_student_spec <- function(
   if (all(response_names %in% names(data))) {
     responses <- lapply(response_names, function(name) data[[name]])
     if (
-      any(vapply(
+      !include_partial && any(vapply(
         responses,
         function(y) any(is.na(y) | !is.finite(y)),
         logical(1L)
@@ -13522,7 +13535,8 @@ drm_build_biv_student_spec <- function(
     data = data,
     env = env,
     weights = weights,
-    missing = missing
+    missing = missing,
+    require_complete_pair = include_partial
   )
 
   drm_reject_phase1_terms(nu_entry$rhs, "nu")

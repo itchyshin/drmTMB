@@ -100,6 +100,8 @@ family-specific error rather than silently using a different likelihood.
 | --- | :---: | :---: |
 | `gaussian()` | ✓ | ✓ (broad predictor-family catalogue; one predictor, two independent Gaussian predictors, or one Gaussian plus one binary predictor, with fixed-effect predictor models) |
 | bivariate Gaussian | ✓ (partial `y1`/`y2` pairs) | — |
+| `biv_lognormal()` | available (partial `y1`/`y2` pairs; unweighted fixed effects; no recovery study yet) | — |
+| `biv_student()` | available (partial `y1`/`y2` pairs; unweighted fixed effects; no recovery study yet) | — |
 | `binomial()` | ✓ | ✓ (one binary predictor) |
 | `poisson()` | ✓ | ✓ (one binary predictor) |
 | `nbinom2()` | ✓ | ✓ (one binary or one Gaussian predictor) |
@@ -285,6 +287,21 @@ Rows with missing responses have fitted values because their predictors are
 known. Their residuals are `NA` because no response was observed.
 
 ## Partial bivariate response pairs
+
+For unweighted fixed-effect bivariate Lognormal and Student-t fits,
+use `missing = miss_control(response = "include")` with the original
+data in both R and Julia. A complete pair contributes the joint
+density. When one response is missing, the measured response
+contributes its marginal density. Use complete predictors and at
+least one complete pair to estimate the residual correlation.
+With the native R engine, `residuals(fit, type = "response")` returns
+a two-column matrix of observed minus fitted responses. Missing cells
+remain `NA`. For Lognormal fits, the subtraction uses the original
+response units. With `engine = "julia"`, the same call returns a list of
+two numeric vectors named `mu1` and `mu2` instead of a matrix; pick them by
+name. Pearson and quantile residuals are not available for these two families
+in either route; asking for them stops with a message that says so. The
+[R and Julia guide](julia-engine.html) also shows a complete-pair filter.
 
 For bivariate Gaussian models, one response can be observed while the other is
 missing. A complete pair contributes the bivariate Gaussian density with

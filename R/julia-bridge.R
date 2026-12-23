@@ -765,7 +765,7 @@ drmTMB_julia_bridge <- function(
   if (!drm_julia_missing_supported(missing_control, family_type)) {
     cli::cli_abort(c(
       "{.code engine = \"julia\"} does not support this {.arg missing} route yet.",
-      i = "Supported: {.code response = \"drop\"}, or {.code response = \"include\"} for Gaussian (observed-data fit, tree kept whole). Use {.code engine = \"tmb\"} for other missing-data models."
+      i = "Supported: {.code response = \"drop\"}, or {.code response = \"include\"} for the supported Gaussian, bivariate Lognormal and bivariate Student-t routes."
     ))
   }
   control_overrides <- drm_julia_translate_control(control)
@@ -844,6 +844,10 @@ drmTMB_julia_bridge <- function(
   if (identical(missing_control$response, "drop")) {
     data <- drm_julia_drop_missing_rows(data, formula)
   }
+  if (identical(missing_control$response, "include") &&
+      family_type %in% c("biv_lognormal", "biv_student")) {
+    drm_julia_refuse_biv_partial_inputs(formula, data)
+  }
   bridge_payload <- drm_julia_bridge_payload(
     formula = formula,
     family_type = family_type,
@@ -903,6 +907,41 @@ drmTMB_julia_bridge <- function(
       conditional_components, data
     )
   }
+  measured <- NULL
+  if (identical(missing_control$response, "include") &&
+      family_type %in% c("biv_lognormal", "biv_student")) {
+    response_columns <- vapply(
+      Filter(function(entry) entry$dpar %in% c("mu1", "mu2"), formula$entries),
+      function(entry) entry$response,
+      character(1L)
+    )
+    if (length(response_columns) != 2L || anyDuplicated(response_columns)) {
+      cli::cli_abort("Partial bivariate responses require two distinct response columns.")
+    }
+    predictors <- unique(unlist(lapply(formula$entries, function(entry) all.vars(entry$rhs))))
+    predictor_columns <- intersect(predictors, names(data))
+    if (anyNA(data[, predictor_columns, drop = FALSE])) {
+      cli::cli_abort("Partial bivariate responses require complete predictor columns.")
+    }
+    present <- rowSums(!is.na(data[, response_columns, drop = FALSE]))
+    measured <- sum(present > 0L)
+    if (identical(family_type, "biv_lognormal") && any(present < 2L)) {
+      drm_julia_setup()
+      supports_partial_pairs <- JuliaCall::julia_eval(
+        paste0(
+          "isdefined(drmTMB_backend, :_BRIDGE_BIVARIATE_LOGNORMAL_PARTIAL_PAIRS_V1) && ",
+          "drmTMB_backend._BRIDGE_BIVARIATE_LOGNORMAL_PARTIAL_PAIRS_V1 === true"
+        )
+      )
+      if (!isTRUE(supports_partial_pairs)) {
+        cli::cli_abort(c(
+          "The Julia backend does not support Lognormal partial response pairs.",
+          i = "Use a compatible DRModels.jl build or filter to complete pairs."
+        ))
+      }
+    }
+  }
+
   result <- if (is.null(conditional_components)) {
     drm_julia_call_bridge(
       formula = bridge_payload$formula,
@@ -919,6 +958,15 @@ drmTMB_julia_bridge <- function(
       tree = bridge_payload$tree,
       options = bridge_payload$options
     )
+  }
+  if (!is.null(measured)) {
+    returned <- as.numeric(result[["nobs"]])
+    if (length(returned) != 1L || !is.finite(returned) || returned != measured) {
+      cli::cli_abort(c(
+        "The Julia backend did not retain the expected bivariate response rows.",
+        i = "Use a DRModels.jl build that supports partial response pairs for this family."
+      ))
+    }
   }
   result <- drm_julia_restore_row_order(result, bridge_payload$row_order)
   if (identical(prior_version, "v5")) {
@@ -2015,19 +2063,16 @@ drm_julia_validate_algorithm <- function(value) {
   value
 }
 
-# Missing-data routes the Julia engine supports. `response = "drop"` is always
-# allowed. `response = "include"` is allowed for Gaussian responses: DRM.jl fits
-# the OBSERVED responses while keeping the full tree / design, i.e. the Gaussian
-# observed-data likelihood (the missing rows leave the likelihood but their
-# phylogenetic positions still inform the covariance). This mirrors native TMB's
-# Gaussian-only `response = "include"` scope. `predictor` must be "fail".
+# The Julia bridge requires observed predictors. All families allow complete
+# pairs through the drop policy. Gaussian routes and the unweighted fixed-effect
+# bivariate Lognormal and Student-t routes also allow measured partial responses.
 drm_julia_missing_supported <- function(missing_control, family_type) {
   identical(missing_control$predictor, "fail") &&
     (identical(missing_control$response, "drop") ||
       (identical(missing_control$response, "include") &&
         # response="include" works for univariate Gaussian AND the bivariate q=4
         # phylo engine (per-cell observed mask threaded through the exact gradient).
-        family_type %in% c("gaussian", "biv_gaussian")))
+        family_type %in% c("gaussian", "biv_gaussian", "biv_lognormal", "biv_student")))
 }
 
 # Bridge-local family classifier. drmTMB's native `drm_family_type()` is the
@@ -2732,6 +2777,57 @@ drm_julia_narrowed_predictor_dpar_families <- function() {
     row$family
   }, character(1L))
   fams[!is.na(fams)]
+}
+
+# Partial response pairs reach Julia as the raw data columns, so the bridge can
+# keep them only when each response is a plain column with finite or missing
+# values and at least one row has both responses. Each case below is refused in
+# R, before Julia starts, in the words native `engine = "tmb"` uses where it has
+# an equivalent.
+drm_julia_refuse_biv_partial_inputs <- function(formula, data) {
+  entries <- formula$entries
+  has_mvbind <- vapply(
+    entries,
+    function(entry) identical(entry$dpar, "mu") && is_mvbind_lhs(entry$lhs),
+    logical(1L)
+  )
+  if (any(has_mvbind)) {
+    cli::cli_abort(c(
+      "{.fn mvbind} is not supported with {.code engine = \"julia\"} when partial response pairs are kept.",
+      "i" = "Write the two location formulas out, for example {.code bf(mu1 = y1 ~ x, mu2 = y2 ~ x)}."
+    ))
+  }
+  responses <- vapply(
+    Filter(function(entry) entry$dpar %in% c("mu1", "mu2"), entries),
+    function(entry) as.character(entry$response),
+    character(1L)
+  )
+  not_columns <- setdiff(responses, names(data))
+  if (length(not_columns) > 0L) {
+    cli::cli_abort(c(
+      "With {.code engine = \"julia\"} and partial response pairs, each response must be a column of {.arg data}; {.code {not_columns[[1L]]}} is not a column.",
+      "i" = "Add the transformed response to {.arg data} first, for example {.code data$log_y1 <- log(y1 + z)}, and use that column as the response."
+    ))
+  }
+  responses <- unique(responses)
+  infinite <- responses[vapply(
+    responses,
+    function(column) any(is.infinite(data[[column]])),
+    logical(1L)
+  )]
+  if (length(infinite) > 0L) {
+    cli::cli_abort(c(
+      "Responses must be finite or missing; {.code {infinite[[1L]]}} has infinite values.",
+      "i" = "{.code NA} and {.code NaN} both count as a missing response."
+    ))
+  }
+  if (length(responses) == 2L &&
+      !any(rowSums(!is.na(data[, responses, drop = FALSE])) == 2L)) {
+    cli::cli_abort(
+      "At least one complete response pair is required to estimate {.code rho12}."
+    )
+  }
+  invisible(NULL)
 }
 
 drm_julia_refuse_unadmitted_predictor_dpars <- function(formula, family_type) {
@@ -11368,8 +11464,33 @@ drm_julia_structured_retained_response <- function(object) {
   y
 }
 
+# A bivariate Lognormal or Student-t bridge fit has response residuals only.
+# Say so in plain words, and name the one type that works, instead of letting
+# `match.arg()` print its generic "'arg' should be ..." text. Any other fit
+# keeps the old behaviour.
+drm_julia_refuse_biv_residual_type <- function(object, type) {
+  if (!is.character(type) || length(type) != 1L || !type %in% c("pearson", "quantile")) {
+    return(invisible(NULL))
+  }
+  model_type <- tryCatch(
+    drm_julia_predict_model_object(object)$model$model_type,
+    error = function(cnd) NULL
+  )
+  if (!isTRUE(model_type %in% c("biv_lognormal", "biv_student"))) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(
+    c(
+      "{.val {type}} residuals are not available for a {.val {model_type}} fit from {.code engine = \"julia\"}.",
+      "i" = "Only {.code type = \"response\"} is available. It returns a list of two named vectors, {.code mu1} and {.code mu2}, of observed minus fitted values."
+    ),
+    class = "drmTMB_julia_biv_residual_type"
+  )
+}
+
 #' @export
 residuals.drmTMB_julia <- function(object, type = c("response"), ...) {
+  drm_julia_refuse_biv_residual_type(object, type)
   match.arg(type)
   out <- drm_julia_fitted_recomputed(object)
   if (is.null(out)) {

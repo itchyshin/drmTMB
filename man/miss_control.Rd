@@ -14,7 +14,8 @@ miss_control(
 \item{response}{Response missingness policy. \code{"drop"} keeps existing
 complete-case fitting; for a bivariate Gaussian model, a row with either
 response missing is omitted. \code{"include"} keeps rows with supported missing
-responses and masks their response likelihood contribution.}
+responses and masks their response likelihood contribution. Both \code{NA} and
+\code{NaN} count as a missing response; infinite values are not accepted.}
 
 \item{predictor}{Predictor missingness policy. \code{"fail"} errors on missing
 predictors when you pass \verb{missing =} with \code{predictor = "fail"} or with no
@@ -33,7 +34,9 @@ A \code{drm_missing_control} object.
 default keeps the existing complete-case behaviour. In the current fitted
 slices, \code{response = "include"} is implemented for every current univariate
 fitted response route and for bivariate Gaussian partial-response rows
-without dense known covariance. It uses an observed-response mask: a missing
+without dense known covariance. Unweighted fixed-effect bivariate
+Lognormal and Student-t fits also support partial response pairs. An observed
+response mask ensures a missing
 response contributes no direct response likelihood. \code{predictor = "model"}
 supports one \code{mi()} missing predictor in the documented family-specific
 routes. A Gaussian response also supports two independent predictor models:

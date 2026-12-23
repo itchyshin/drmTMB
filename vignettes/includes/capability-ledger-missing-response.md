@@ -18,5 +18,7 @@
 | `tweedie` | implemented | G5 ✓ | verified | G5 is the ceiling of this axis's ladder (README: G0-G5). Extending this claim to additional `cumulative_logit` targets or any other missing_response route requires its own exhaustive, defect-free G5 reconciliation and a fresh D-43 panel. |
 | `skew_normal` | implemented | G5 ✓ | verified | G5 is the ceiling of this axis's ladder (README: G0-G5). Extending this claim to additional `cumulative_logit` targets or any other missing_response route requires its own exhaustive, defect-free G5 reconciliation and a fresh D-43 panel. |
 | `binomial` | implemented | G5 ✓ | verified | G5 is the ceiling of this axis's ladder (README: G0-G5). Extending this claim to additional `cumulative_logit` targets or any other missing_response route requires its own exhaustive, defect-free G5 reconciliation and a fresh D-43 panel. |
+| `biv_lognormal` | implemented | G1 | implemented unverified | Show that the value stored in a missing cell cannot affect the fit (G2), then test parameter recovery (G3) for partial pairs. |
+| `biv_student` | implemented | G1 | implemented unverified | Show that the value stored in a missing cell cannot affect the fit (G2), then test parameter recovery (G3) for partial pairs. |
 
 A ✓ appears only at G3 recovery or above. Missing-response evidence does not change the model's separate inference tier.

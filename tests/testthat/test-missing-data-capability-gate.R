@@ -19,9 +19,10 @@
 # first), so it is exercised through the predictor axis.
 
 response_validated <- c(
-  "gaussian", "biv_gaussian", "student", "skew_normal", "lognormal", "gamma",
-  "tweedie", "binomial", "poisson", "nbinom2", "beta", "zero_one_beta",
-  "beta_binomial", "cumulative_logit", "truncated_nbinom2"
+  "gaussian", "biv_gaussian", "biv_lognormal", "biv_student", "student",
+  "skew_normal", "lognormal", "gamma", "tweedie", "binomial", "poisson",
+  "nbinom2", "beta", "zero_one_beta", "beta_binomial", "cumulative_logit",
+  "truncated_nbinom2"
 )
 predictor_validated <- c(
   "gaussian", "poisson", "binomial", "nbinom2", "beta", "gamma", "lognormal",
@@ -57,7 +58,13 @@ test_that("the completed response capability inventory covers every fitted base 
   cases <- cap_family_cases()
 
   expect_setequal(response_validated, drm_missing_response_families())
-  expect_setequal(names(cases), setdiff(response_validated, "biv_gaussian"))
+  # The bivariate families take a two-response formula, so this table of
+  # one-response cases does not hold them; test-julia-biv-partial-pairs.R,
+  # test-biv-lognormal.R and test-biv-student.R cover their partial pairs.
+  expect_setequal(
+    names(cases),
+    setdiff(response_validated, c("biv_gaussian", "biv_lognormal", "biv_student"))
+  )
 })
 
 test_that("every non-validated response family loudly rejects miss_control(predictor = \"model\")", {

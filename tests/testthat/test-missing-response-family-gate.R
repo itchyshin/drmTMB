@@ -29,7 +29,8 @@ test_that("drm_missing_response_families() is the response-mask source of truth"
   expect_setequal(
     drm_missing_response_families(),
     c(
-      "gaussian", "biv_gaussian", "student", "skew_normal", "lognormal",
+      "gaussian", "biv_gaussian", "biv_lognormal", "biv_student",
+      "student", "skew_normal", "lognormal",
       "gamma", "tweedie", "binomial", "poisson", "nbinom2", "beta",
       "zero_one_beta", "beta_binomial", "cumulative_logit",
       "truncated_nbinom2"
@@ -42,5 +43,9 @@ test_that("every fitted base-family candidate has validated response masking", {
   candidates <- drm_missing_gate_candidates()
   candidate_types <- vapply(candidates, drm_family_type, character(1L))
 
-  expect_setequal(candidate_types, setdiff(validated, c("gaussian", "biv_gaussian")))
+  # Gaussian and the two-response families have their own partial-response tests.
+  expect_setequal(
+    candidate_types,
+    setdiff(validated, c("gaussian", "biv_gaussian", "biv_lognormal", "biv_student"))
+  )
 })
