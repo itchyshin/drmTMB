@@ -740,6 +740,7 @@ test-optimizer-tolerance.R	suggests-package	environment	runs	1
 test-parity-1210-phylo-used-rows-nongauss.R	suggests-package	environment	runs	7
 test-parity-fenced-boundaries.R	build-premise	build	skips	2
 test-parity-honesty.R	build-premise	build	skips	13
+test-parity-jo-lrtest-re-corpairs.R	cran-lane	environment	runs	3
 test-parity-jo-mf-accessors-1205.R	cran-lane	environment	runs	1
 test-parity-jo-mf-accessors-1205.R	engine-drm-jl	environment	skips	2
 test-parity-jo-mf-accessors-1205.R	suggests-package	environment	runs	2
