@@ -1,5 +1,11 @@
 # drmTMB 0.9.0
 
+* A mixed-family model with `engine = "julia"` now refuses
+  `MASS::negative.binomial(theta)`. That family fixes the size at `theta`, but
+  the Julia route ignored `theta` and estimated the size. Use
+  `glmmTMB::nbinom2()` for that response to fit a model with an estimated size
+  (refs #2064).
+
 * `simulate()` with `nsim` greater than 1 now works on a fit to one row of data.
   It returns a data frame with one row and `nsim` columns, as the help page
   says, for native fits and for the `engine = "julia"` routes. Before, it
