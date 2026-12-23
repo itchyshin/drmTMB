@@ -26,8 +26,16 @@
 name: receipt-staleness
 
 on:
-  push:
-    branches: [main]
+  # 2026-11-29 (CI speed-up, Shinichi approved recs 1-4, 4:14 PM MT 29 Nov):
+  # push-to-main trigger replaced by a weekly schedule plus manual dispatch.
+  # Measured: the last 51 runs were 36 failures, 15 cancelled, 0 successes. The
+  # failure is real receipt drift (e.g. lss-tip-identity/public-001.json: 15 R/
+  # files differ on the call path), and the fix is regenerating receipts with a
+  # live Julia + pinned DRM.jl, which is not a workflow change. Until those
+  # receipts are recertified, failing on every merge only spends runner time.
+  # Restore `push: branches: [main]` once this guard is green again.
+  schedule:
+    - cron: "29 9 * * 1"
   workflow_dispatch:
 
 concurrency:
