@@ -1,5 +1,11 @@
 # drmTMB 0.9.0
 
+* `check_drm()` no longer reports `ok` / `finite` in its `mle_existence` row
+  when the separation check on a binomial, Poisson or NB2 fit stops before it
+  can decide. The row now has status `note` and value `inconclusive`. No fit is
+  called separated because of this, and `convergence_status()` is unchanged
+  (refs #2061).
+
 * A row weight on a model with a Gaussian `mi()` predictor now multiplies the
   imputation model as well as the response, so a weight of `k` on a row with an
   observed predictor gives the same fit as repeating that row `k` times. Before,

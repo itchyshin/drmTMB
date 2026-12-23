@@ -84,3 +84,40 @@ test_that("drm_glm_ray_screen is NULL for mixed binomial outcomes", {
   expect_null(drmTMB:::drm_glm_ray_screen(fit))
   expect_false(drmTMB:::drm_mle_nonexistent_is_true(fit))
 })
+
+test_that("an undecided separation screen is a note, not ok / finite (#2061)", {
+  fit_sep <- drmTMB(
+    bf(y ~ x),
+    data = data.frame(y = c(0, 0, 0, 1, 1, 1), x = 1:6),
+    family = binomial(),
+    control = drm_control(se = FALSE)
+  )
+  fit_ok <- drmTMB(
+    bf(y ~ 1),
+    data = data.frame(y = c(1, 1, 0)),
+    family = binomial(),
+    control = drm_control(se = FALSE)
+  )
+  expect_identical(drmTMB:::check_mle_existence(fit_sep)$value, "binomial_separation")
+  expect_identical(drmTMB:::check_mle_existence(fit_ok)$value, "finite")
+
+  # A step budget of 0 leaves the screen without an answer.
+  testthat::local_mocked_bindings(
+    drm_sep_max_iter = function(q) 0L,
+    .package = "drmTMB"
+  )
+  for (fit in list(fit_sep, fit_ok)) {
+    hit <- drmTMB:::drm_glm_ray_screen(fit)
+    expect_identical(hit$reason, "inconclusive")
+    expect_false(hit$conclusive)
+    row <- drmTMB:::check_mle_existence(fit)
+    expect_identical(row$status, "note")
+    expect_identical(row$value, "inconclusive")
+    chk <- check_drm(fit)
+    expect_identical(chk$status[chk$check == "mle_existence"], "note")
+    expect_identical(chk$value[chk$check == "mle_existence"], "inconclusive")
+    # Undecided is not a separation verdict.
+    expect_null(drmTMB:::drm_mle_nonexistent(fit))
+    expect_false(drmTMB:::drm_mle_nonexistent_is_true(fit))
+  }
+})

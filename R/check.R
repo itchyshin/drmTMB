@@ -29,7 +29,8 @@
 #' correlation), whether a finite binomial, Poisson, or NB2 MLE exists
 #' (screened on the fixed-effect design, including for fits with ordinary
 #' random effects) and whether a continuous location-scale likelihood is unbounded
-#' (`mle_existence`), dropped rows,
+#' (`mle_existence`; a `"note"` with value `"inconclusive"`
+#' when the separation check stops before it can decide), dropped rows,
 #' positive scale parameters, random-effect standard deviations near the lower
 #' boundary, bivariate residual-correlation `rho12` values near the boundary,
 #' Student-t `nu` boundary behaviour, skew-normal `nu` finite-value and
