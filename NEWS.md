@@ -441,6 +441,9 @@
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
 
+* Lognormal, Gamma, Tweedie, beta, Poisson, NB2 and bivariate Gaussian or
+  Student-t models now use the same factor-response refusal (#1481).
+
 * Binomial fits now leave rows with `weights = 0` out of the likelihood and the
   starting values, as `glm()` does. Before, such a row could push the fit far
   from the `glm()` solution or make the likelihood non-finite. Starting values
