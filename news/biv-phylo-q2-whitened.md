@@ -1,0 +1,1 @@
+* `biv_gaussian()` fits with constant-SD phylogenetic effects in both means now use a standardised internal parameterisation, which is better behaved when the phylogenetic correlation is near +1 or -1. Standard errors and the convergence code can change there. `ranef()` values keep their scale.

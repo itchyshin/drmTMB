@@ -67,6 +67,11 @@ drm_sep_constraints <- function(X, successes, failures) {
     if (length(nz)) stats::median(nz) else 1
   })
   M <- sweep(M, 2L, sc, "/")
+  # Rescale by the row maximum first so squaring a huge entry cannot overflow
+  # the row norm to Inf and silently zero out (drop) the constraint.
+  row_max <- apply(abs(M), 1L, max)
+  row_max[!is.finite(row_max) | row_max == 0] <- 1
+  M <- M / row_max
   M <- M / sqrt(rowSums(M^2))
   qrM <- qr(M, LAPACK = TRUE)
   dR <- abs(diag(qr.R(qrM)))

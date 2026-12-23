@@ -398,6 +398,15 @@ drmTMB <- function(
   # The helper drops unused levels and puts that attribute back (#1495).
   data <- drm_droplevels_fixed_predictors(data, formula)
   engine <- match.arg(engine)
+  # Keep `weights` with the environment it was written in: a wrapper that
+  # forwards `...` can have a variable with the same name (#1450, #1792).
+  weights_expr <- NULL
+  weights_env <- parent.frame()
+  if (!base::missing(weights)) {
+    weights_quo <- rlang::enquo0(weights)
+    weights_expr <- rlang::quo_get_expr(weights_quo)
+    weights_env <- rlang::quo_get_env(weights_quo)
+  }
   estimator <- drm_match_estimator(estimator)
   if (is.data.frame(priors)) {
     priors <- drm_normalize_prior_table(priors, formula, family, data,
@@ -449,10 +458,10 @@ drmTMB <- function(
       inherits(p, c("drm_sd_prior", "drm_residual_sd_prior"))
     }, logical(1)))
     weights_absent <- drm_julia_weights_absent(
-      base::missing(weights), substitute(weights), data, parent.frame()
+      base::missing(weights), weights_expr, data, weights_env
     )
     if (has_prior_sd_target && !weights_absent) {
-      bridge_weights <- drm_julia_sd_prior_weights(substitute(weights), data, parent.frame())
+      bridge_weights <- drm_julia_sd_prior_weights(weights_expr, data, weights_env)
       return(drmTMB_julia_bridge(
         formula = formula, family = family, data = data, env = formula_env,
         weights_missing = FALSE, weights = bridge_weights, control = control,
@@ -490,11 +499,10 @@ drmTMB <- function(
   REML <- drm_control_flag(REML, "REML")
   penalty <- drm_parse_phylo_penalty(penalty)
 
-  weights_expr <- if (base::missing(weights)) NULL else substitute(weights)
   weights_full <- evaluate_likelihood_weights_arg(
     weights_expr = weights_expr,
     data = data,
-    env = parent.frame()
+    env = weights_env
   )
   drm_validate_fixed_prior_request(priors, formula, family, data,
     REML = REML, estimator = estimator, penalty = penalty, impute = impute,
@@ -13776,10 +13784,31 @@ drm_build_biv_lognormal_spec <- function(
   has_bar_term <- vapply(entries, function(entry) {
     grepl("|", paste(deparse(entry$rhs), collapse = " "), fixed = TRUE)
   }, logical(1L))
-  if (any(has_bar_term)) {
-    cli::cli_abort(
-      "{.fn biv_lognormal} currently allows fixed-effect formulas only; random and structured effects are deferred."
-    )
+  has_random_intercepts <- any(has_bar_term)
+  if (has_random_intercepts) {
+    barred_entries <- entries[has_bar_term]
+    barred_dpars <- dpars[has_bar_term]
+    re <- lapply(barred_entries, function(entry) {
+      extract_random_mu_terms(entry$rhs, entry$dpar)
+    })
+    is_labelled_intercept <- vapply(re, function(location) {
+      length(location$terms) == 1L &&
+        identical(location$terms[[1L]]$type, "intercept") &&
+        !is.null(location$terms[[1L]]$covariance_label) &&
+        !formula_contains_call(location$rhs, "|") &&
+        !formula_contains_call(location$rhs, "||")
+    }, logical(1L))
+    block_key <- c("group", "covariance_label")
+    if (
+      !identical(sort(barred_dpars), c("mu1", "mu2")) ||
+        !all(is_labelled_intercept) ||
+        !identical(re[[1L]]$terms[[1L]][block_key], re[[2L]]$terms[[1L]][block_key])
+    ) {
+      cli::cli_abort(c(
+        "{.fn biv_lognormal} supports fixed-effect formulas and one matched labelled random-intercept block across {.code mu1} and {.code mu2}.",
+        "i" = "Use the same {.code (1 | p | group)} term in both location formulas."
+      ))
+    }
   }
   response_entries <- entries[match(c("mu1", "mu2"), dpars)]
   response_names <- vapply(response_entries, `[[`, character(1), "response")
@@ -13805,19 +13834,25 @@ drm_build_biv_lognormal_spec <- function(
       length(attr(term, "term.labels")) == 0L
   }, logical(1L))
   if (
-    (include_partial && !all(intercept_only)) ||
+    ((include_partial || has_random_intercepts) && !all(intercept_only)) ||
       any(vapply(spec$X[constant_dpars], ncol, integer(1L)) != 1L) ||
-      any(has_offset) || spec$random$mu$n_re > 0L ||
+      any(has_offset) ||
       spec$random$sigma$n_re > 0L || spec$has_known_v ||
       isTRUE(spec$structured$phylo_mu$has)
   ) {
     cli::cli_abort(c(
-      "{.fn biv_lognormal} currently allows fixed-effect {.code mu1}/{.code mu2} only, with intercept-only {.code sigma1}, {.code sigma2}, and {.code rho12}.",
-      "i" = "Random or structured effects, {.fn meta_V}, offsets, and sigma/rho predictors are deferred."
+      "{.fn biv_lognormal} requires intercept-only {.code sigma1}, {.code sigma2}, and {.code rho12}.",
+      "i" = "Structured effects, {.fn meta_V}, offsets, and sigma/rho predictors are deferred."
     ))
   }
   observed_y1 <- spec$missing_data$observed_y1
   observed_y2 <- spec$missing_data$observed_y2
+  if (has_random_intercepts && !all(observed_y1 & observed_y2)) {
+    cli::cli_abort(c(
+      "{.fn biv_lognormal} random-intercept fits require complete response pairs.",
+      "i" = "Partly missing pairs are only supported for fixed-effect {.code mu1}/{.code mu2}."
+    ))
+  }
   if (any(spec$y1[observed_y1] <= 0) || any(spec$y2[observed_y2] <= 0)) {
     cli::cli_abort(
       "{.fn biv_lognormal} requires finite, strictly positive values in both responses."
@@ -26763,6 +26798,7 @@ split_tmb_sdpars <- function(par, spec) {
       c(
         "gaussian",
         "biv_gaussian",
+        "biv_lognormal",
         "student",
         "skew_normal",
         "lognormal",
@@ -27010,6 +27046,7 @@ split_tmb_corpars <- function(par, spec) {
     !spec$model_type %in% c(
       "gaussian",
       "biv_gaussian",
+      "biv_lognormal",
       "binomial",
       "poisson",
       "nbinom2",
@@ -27318,6 +27355,7 @@ split_tmb_random_effects <- function(par, spec) {
       c(
         "gaussian",
         "biv_gaussian",
+        "biv_lognormal",
         "student",
         "skew_normal",
         "lognormal",
@@ -27445,6 +27483,24 @@ split_tmb_random_effects <- function(par, spec) {
           spec$random_scale$phylo$n_models > 0L
       ) {
         values <- latent * biv_phylo_node_sd_values(par, spec)
+      } else if (
+        isTRUE(as.integer(spec$tmb_data$model_type) == 2L) &&
+          length(par$log_sd_phylo) == 2L &&
+          !isTRUE(as.integer(spec$tmb_data$has_cor_mu_model) == 2L) &&
+          isTRUE(as.integer(spec$tmb_data$has_sd_phylo_model) == 0L) &&
+          !is.null(par$eta_cor_phylo)
+      ) {
+        rho_q2 <- 0.999999 * tanh(as.numeric(par$eta_cor_phylo[1L]))
+        c_q2 <- sqrt((1 + rho_q2) / 2)
+        d_q2 <- sqrt((1 - rho_q2) / 2)
+        sd_q2 <- exp(as.numeric(par$log_sd_phylo[seq_len(2L)]))
+        z1 <- latent[seq_len(n_phylo)]
+        z2 <- latent[n_phylo + seq_len(n_phylo)]
+        values <- c(
+          sd_q2[1L] * (c_q2 * z1 + d_q2 * z2),
+          sd_q2[2L] * (c_q2 * z1 - d_q2 * z2)
+        )
+        names(values) <- names(latent)
       }
       terms <- lapply(seq_along(dpars), function(i) {
         idx <- (i - 1L) * n_phylo + seq_len(n_phylo)

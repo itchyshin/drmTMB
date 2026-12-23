@@ -152,6 +152,7 @@ test-biv-lognormal-rho12-coverage-docs.R	build-premise	build	skips	1
 test-biv-lognormal-rho12-coverage-driver.R	build-premise	build	skips	1
 test-biv-lognormal-rho12-coverage-driver.R	suggests-package	environment	runs	1
 test-biv-lognormal.R	suggests-package	environment	runs	6
+test-biv-phylo-q2-whitened.R	suggests-package	environment	runs	1
 test-biv-student.R	suggests-package	environment	runs	4
 test-bootstrap-shards.R	cran-lane	environment	runs	5
 test-bootstrap-shards.R	os	environment	runs	5
@@ -171,6 +172,8 @@ test-comparators-phase19.R	suggests-package	environment	runs	12
 test-comparators.R	suggests-package	environment	runs	18
 test-confint-dpar-shorthand.R	cran-lane	environment	runs	1
 test-control.R	cran-lane	environment	runs	4
+test-conv-boundary-unitfree.R	cran-lane	environment	runs	3
+test-conv-gradient-cut.R	cran-lane	environment	runs	7
 test-convergence-vignette-purl.R	build-premise	build	skips	1
 test-convergence-vignette-purl.R	suggests-package	environment	runs	1
 test-count-correlated-q2-sd-oracle-b29b.R	cran-lane	environment	runs	2
@@ -489,6 +492,8 @@ test-julia-biv-q2-reml.R	engine-drm-jl	environment	skips	1
 test-julia-biv-q2-reml.R	suggests-package	environment	runs	3
 test-julia-bootstrap-tree.R	suggests-package	environment	runs	6
 test-julia-bridge-coef-labels.R	suggests-package	environment	runs	1
+test-julia-bridge-location-scale-parity.R	engine-drm-jl	environment	skips	1
+test-julia-bridge-location-scale-parity.R	suggests-package	environment	runs	1
 test-julia-bridge-summary.R	engine-drm-jl	environment	skips	2
 test-julia-bridge.R	engine-drm-jl	environment	skips	4
 test-julia-bridge.R	suggests-package	environment	runs	2
@@ -735,6 +740,7 @@ test-optimizer-tolerance.R	suggests-package	environment	runs	1
 test-parity-1210-phylo-used-rows-nongauss.R	suggests-package	environment	runs	7
 test-parity-fenced-boundaries.R	build-premise	build	skips	2
 test-parity-honesty.R	build-premise	build	skips	13
+test-parity-jo-lrtest-re-corpairs.R	cran-lane	environment	runs	3
 test-parity-jo-mf-accessors-1205.R	cran-lane	environment	runs	1
 test-parity-jo-mf-accessors-1205.R	engine-drm-jl	environment	skips	2
 test-parity-jo-mf-accessors-1205.R	suggests-package	environment	runs	2
