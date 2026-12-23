@@ -3324,8 +3324,14 @@ model.frame.drmTMB_julia <- function(formula, ...) {
 #'   or date column that another `dpar` uses as a number. The rule also covers `spatial(coords = )`,
 #'   `phylo()`, `phylo_interaction()`, `animal()` and `relmat()` terms. A tree
 #'   tip without data is not in the fit, whereas an `animal()` or `relmat()`
-#'   level without data is in the fit when the matrix or pedigree lists it. The
-#'   grouping column of a `spatial(mesh = )` term is not checked. `newdata` rows always omit fitted
+#'   level without data is in the fit when the matrix or pedigree lists it. A
+#'   `spatial(mesh = )` term is different. Its field lives on the mesh vertices
+#'   and its grouping column only labels observations, so a label that is not
+#'   in the fit is not an error. The returned value is the fixed-effect
+#'   prediction without the spatial field, for fitted and new labels alike, and
+#'   a message says so when `newdata` holds a label the fit did not see;
+#'   `predict()` does not place new rows on the mesh from coordinates.
+#'   `newdata` rows always omit fitted
 #'   random effects; the first such request in a session emits a one-time
 #'   message when the fit includes random effects that `newdata = NULL` would
 #'   condition on. The check is per fit, not per `dpar`, so the message can also
@@ -7036,6 +7042,38 @@ drm_check_newdata_group_levels <- function(object, newdata, dpar) {
         newdata, term$group, term$group_levels, kind
       )
     }
+  }
+  drm_inform_newdata_mesh_labels(object, newdata, dpar)
+  invisible(NULL)
+}
+
+# A `spatial(mesh = )` field is indexed by mesh vertex, and the fitted rows
+# reach it through their row names. Its grouping column only labels
+# observations, so a label the fit did not see is not an unknown level of the
+# field, and predict() adds no field value for fitted or new labels. The label
+# is therefore not refused, but the user is told what the value is (#1991).
+drm_inform_newdata_mesh_labels <- function(object, newdata, dpar) {
+  mesh <- object$model$structured$mesh_spatial_mu
+  if (
+    !isTRUE(mesh$has) || !identical(dpar, "mu") || is.null(mesh$group_levels) ||
+      !mesh$group %in% names(newdata)
+  ) {
+    return(invisible(NULL))
+  }
+  group <- mesh$group
+  unknown <- setdiff(
+    drm_id_labels(unique(newdata[[group]])),
+    mesh$group_levels
+  )
+  if (length(unknown) > 0L) {
+    cli::cli_inform(
+      c(
+        "{cli::qty(unknown)}{.arg newdata} has label{?s} in {.var {group}} that the mesh fit did not see: {.val {unknown}}.",
+        "i" = "A {.code spatial(mesh = )} field lives on the mesh vertices, and {.var {group}} only labels observations. The prediction is the fixed-effect value without the spatial field, for fitted and new labels alike.",
+        "i" = "Leave {.var {group}} out of {.arg newdata} to avoid this message."
+      ),
+      class = "drmTMB_newdata_mesh_label_message"
+    )
   }
   invisible(NULL)
 }

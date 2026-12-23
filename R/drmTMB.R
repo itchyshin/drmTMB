@@ -18835,7 +18835,11 @@ build_mesh_spatial_mu_structure <- function(term, data, env) {
     ),
     kappa_fixed = kappa,
     mesh = mesh,
-    observation_ids = as.character(model_ids)
+    observation_ids = as.character(model_ids),
+    # Fitted labels of the grouping column, kept so predict(newdata=) can say
+    # when it is given a label the fit did not see, also after the data are
+    # dropped.
+    group_levels = unique(drm_id_labels(data[[term$group]]))
   )
 }
 

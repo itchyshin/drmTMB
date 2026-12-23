@@ -281,3 +281,43 @@ test_that("mesh field-scale start calibration bounds projection solves", {
     0.25 * stats::sd(rep(c(0, 1), 40L)), tolerance = 1e-12
   )
 })
+
+test_that("predict(newdata) on a mesh fit says what a new site label gets", {
+  skip_if_not_installed("sf")
+  skip_if_not_installed("fmesher")
+  dat <- data.frame(
+    y = c(1.1, 1.7, 2.4, 2.0, 1.5, 1.9),
+    x = c(0.1, 0.5, -0.3, 0.2, 0.9, -1),
+    lon = c(-123.10, -123.05, -123.00, -123.07, -123.02, -123.08),
+    lat = c(49.20, 49.23, 49.21, 49.25, 49.22, 49.24),
+    site = letters[1:6]
+  )
+  xy <- spatial_coords(dat, lon, lat, crs_out = 32610)
+  mesh <- make_mesh(xy, kappa = 1 / 10000)
+  fit <- drmTMB(
+    bf(y ~ x + spatial(1 | site, mesh = mesh), sigma ~ 1),
+    family = gaussian(), data = dat,
+    control = drm_control(se = FALSE, keep_data = FALSE)
+  )
+  expect_identical(fit$model$structured$mesh_spatial_mu$group_levels, letters[1:6])
+  population <- predict(fit, newdata = data.frame(x = 0), dpar = "mu")
+  # The field is indexed by mesh vertex, not by site: a new label is not an
+  # unknown level, and it gets the fixed-effect value with a message.
+  expect_message(
+    new_site <- predict(
+      fit, newdata = data.frame(x = 0, site = "zz"), dpar = "mu"
+    ),
+    regexp = "without the spatial field",
+    class = "drmTMB_newdata_mesh_label_message"
+  )
+  expect_identical(new_site, population)
+  expect_no_message(
+    known <- predict(fit, newdata = data.frame(x = 0, site = "a"), dpar = "mu"),
+    class = "drmTMB_newdata_mesh_label_message"
+  )
+  expect_identical(known, population)
+  expect_no_message(
+    predict(fit, newdata = data.frame(x = 0, site = "zz"), dpar = "sigma"),
+    class = "drmTMB_newdata_mesh_label_message"
+  )
+})
