@@ -952,6 +952,150 @@ drm_fit_spec <- function(
   fit_call = NULL,
   priors = NULL
 ) {
+  if (is.null(fit_call)) {
+    fit_call <- match.call()
+  }
+  fit_once <- function(spec, control) {
+    drm_fit_spec_once(
+      spec = spec, formula = formula, family = family, control = control,
+      REML = REML, penalty = penalty, estimator = estimator,
+      fit_call = fit_call, priors = priors
+    )
+  }
+  if (!drm_skew_normal_slant_restarts_wanted(spec, control)) {
+    return(fit_once(spec, control))
+  }
+  drm_skew_normal_slant_restarts(spec, control, fit_once)
+}
+
+# Slant restarts for a skew-normal fit with random effects.
+#
+# In the mean-and-SD parameterisation that `skew_normal()` uses, the score in
+# the slant `nu` is exactly zero at `nu = 0`, so the Gaussian fit is always a
+# stationary point. The start takes the sign of the slant from the sample
+# skewness of the fixed-effect residuals (`skew_normal_nu_start()`). Without
+# random effects that sign is the sign of the likelihood's own preference, so
+# the optimiser moves away from zero. With random effects those residuals
+# still contain the group effects, the sign can be wrong, and the optimiser
+# then walks down to `nu = 0` and stops there with code 0 (19 of 120 simulated
+# `(1 | g)` data sets; which ones depended on the units of the response).
+#
+# The fit is therefore rerun from its own estimates with the slant intercept
+# at +2 and at -2 (other `nu` coefficients at 0). A rerun replaces the fit only
+# when its log-likelihood is higher by more than `gain` and
+# `convergence_status()` calls it "converged" or "boundary", so a slant that
+# runs away is never preferred. A user-supplied `start` or `multi_start > 1`
+# switches the reruns off. Same rule as DRModels.jl `_skew_re_slant_restarts`.
+drm_skew_normal_slant_restarts_wanted <- function(spec, control) {
+  identical(spec$model_type, "skew_normal") &&
+    length(spec$random_names) > 0L &&
+    isTRUE(NCOL(spec$X$nu) > 0L) &&
+    length(control$start) == 0L &&
+    is.null(spec[["start_override"]]) &&
+    !isTRUE(control$multi_start > 1L)
+}
+
+drm_skew_normal_slant_restarts <- function(
+  spec,
+  control,
+  fit_once,
+  slants = c(2, -2),
+  gain = 1e-5
+) {
+  # The reruns read the estimates from the TMB object, so every run keeps the
+  # whole fit; the user's storage settings are applied once, to the chosen fit.
+  control_run <- control
+  control_run$keep_tmb_object <- TRUE
+  control_run$keep_data <- TRUE
+  control_run$keep_model_frame <- TRUE
+  run <- function(spec) {
+    conditions <- list()
+    fit <- withCallingHandlers(
+      fit_once(spec, control_run),
+      warning = function(w) {
+        conditions[[length(conditions) + 1L]] <<- w
+        invokeRestart("muffleWarning")
+      },
+      message = function(m) {
+        conditions[[length(conditions) + 1L]] <<- m
+        invokeRestart("muffleMessage")
+      }
+    )
+    list(fit = fit, conditions = conditions)
+  }
+  best <- run(spec)
+  estimates <- tryCatch(
+    best$fit$obj$env$parList(
+      best$fit$opt$par,
+      par = best$fit$tmb_state$last.par.best
+    ),
+    error = function(e) NULL
+  )
+  attempts <- data.frame(
+    slant_start = NA_real_,
+    logLik = as.numeric(best$fit$logLik),
+    convergence_status = as.character(convergence_status(best$fit))[[1L]],
+    selected = TRUE,
+    stringsAsFactors = FALSE
+  )
+  usable <- !is.null(estimates) &&
+    all(is.finite(unlist(estimates[names(spec$start)], use.names = FALSE)))
+  if (usable) {
+    restart_spec <- spec
+    for (name in intersect(names(spec$start), names(estimates))) {
+      if (length(spec$start[[name]]) == length(estimates[[name]])) {
+        restart_spec$start[[name]][] <- estimates[[name]]
+      }
+    }
+    intercept <- match("(Intercept)", colnames(spec$X$nu), nomatch = 1L)
+    for (slant in slants) {
+      restart_spec$start$beta_nu[] <- 0
+      restart_spec$start$beta_nu[[intercept]] <- slant
+      candidate <- tryCatch(run(restart_spec), error = function(e) NULL)
+      row <- data.frame(
+        slant_start = slant,
+        logLik = NA_real_,
+        convergence_status = "error",
+        selected = FALSE,
+        stringsAsFactors = FALSE
+      )
+      if (!is.null(candidate)) {
+        row$logLik <- as.numeric(candidate$fit$logLik)
+        row$convergence_status <-
+          as.character(convergence_status(candidate$fit))[[1L]]
+        best_loglik <- as.numeric(best$fit$logLik)
+        if (
+          is.finite(row$logLik) &&
+            row$convergence_status %in% c("converged", "boundary") &&
+            (!is.finite(best_loglik) || row$logLik > best_loglik + gain)
+        ) {
+          best <- candidate
+          attempts$selected <- FALSE
+          row$selected <- TRUE
+        }
+      }
+      attempts <- rbind(attempts, row)
+    }
+  }
+  for (condition in best$conditions) {
+    if (inherits(condition, "warning")) warning(condition) else message(condition)
+  }
+  fit <- best$fit
+  fit$slant_restart_attempts <- attempts
+  drm_apply_storage_control(fit, control)
+}
+
+drm_fit_spec_once <- function(
+  spec,
+  formula,
+  family,
+  control,
+  REML = FALSE,
+  penalty = NULL,
+  estimator = "ml",
+  fit_call = NULL,
+  priors = NULL
+) {
   if (is.null(priors) && !is.null(spec$priors)) priors <- spec$priors
   if (is.null(fit_call)) {
     fit_call <- match.call()

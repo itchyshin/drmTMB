@@ -898,6 +898,7 @@ test-sd-regression-g4-semantics.R	suggests-package	environment	runs	5
 test-shard-selection.R	runtime-conditional	runtime	depends	1
 test-sigma-slope-sd-oracle-b29b.R	cran-lane	environment	runs	3
 test-simulate-re-form-phylo-interaction.R	cran-lane	environment	runs	1
+test-skew-normal-slant-restarts.R	cran-lane	environment	runs	3
 test-spatial-gaussian.R	cran-lane	environment	runs	1
 test-structured-plain-fits-no-sd-oracle.R	cran-lane	environment	runs	8
 test-structured-plain-fits-no-sd-oracle.R	suggests-package	environment	runs	3

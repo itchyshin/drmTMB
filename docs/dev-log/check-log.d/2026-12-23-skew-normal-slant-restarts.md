@@ -1,0 +1,50 @@
+# Skew-normal slant reruns for fits with random effects
+
+Reader: the next reviewer of a `skew_normal()` fit that reports slant 0.
+
+Goal: a `skew_normal()` fit with `(1 | g)` stopped at `nu = 0` (the Gaussian
+fit) with optimiser code 0 and status `"converged"` although a better optimum
+existed.
+
+Cause. `skew_normal()` uses the mean and SD parameterisation, in which the
+score in `nu` is exactly zero at `nu = 0`. `skew_normal_nu_start()` starts the
+slant at 0.1 to 5 in absolute value with the sign of the sample skewness of the
+fixed-effect residuals. Without random effects that sign is the one the
+likelihood prefers, so the optimiser leaves zero; this is why fixed-effect fits
+were not affected (0 of 120). With `(1 | g)` those residuals still contain the
+group effects, the sign can be wrong, and `nlminb()` then walks down to
+`nu = 0` and stops (trace on `sk.csv`: start 0.325, end 0.0014, true optimum
+-1.441). There was no restart mechanism to reuse, only the start rule.
+
+Fix. `drm_fit_spec()` now wraps the fit (`drm_fit_spec_once()`). For a
+skew-normal fit with random effects, no user `start` and `multi_start = 1`, it
+reruns from the first fit's estimates with the `nu` intercept at +2 and -2 and
+keeps a rerun only if its log-likelihood is higher by more than `1e-5` and
+`convergence_status()` is `"converged"` or `"boundary"`
+(`drm_skew_normal_slant_restarts()`; same rule as DRModels.jl
+`_skew_re_slant_restarts`, commit `f4ba6c1a7e`).
+
+Evidence, Totoro, R 4.6.1, installed package, 240 simulated data sets
+(`n = 200`, 20 groups, true slant 0 or 1, with and without `(1 | g)`, each
+fitted at five response scales):
+
+| | before | after |
+| --- | --- | --- |
+| `(1 | g)` fits stopped at slant 0 with a better fit at another scale | 19 of 120 | 0 of 120 |
+| largest log-likelihood gain from rescaling `y` | 3.107 | 3.2e-10 |
+| `(1 | g)` fits with status `"converged"` at scale 1 | 116 | 120 |
+| `(1 | g)` fits whose log-likelihood rose at scale 1 | | 26 (none fell) |
+| fixed-effect fits changed | | 0 of 120 |
+| median time of one `(1 | g)` fit, 8 fits running at once | 0.38 s | 0.94 s |
+
+`sk.csv`: log-likelihood -315.4943 before and -314.4436 after, at scales 1 and
+`1e-4`. At scale `1e4` the log-likelihood is -314.4437 before and after, and
+the status is `"not_converged"` before and after; that status at a large
+response scale is a separate matter and was not changed.
+
+Tests: `tests/testthat/test-skew-normal-slant-restarts.R`, 34 passed; on the
+code before the fix 3 of its 4 tests fail.
+
+Not covered: fixed-effect skew-normal fits get no reruns. `drm_control(start =
+)` cannot name a skew-normal `nu` coefficient, because `beta_nu` carries no
+names in the start; that was so before and is not changed here.
