@@ -1,14 +1,12 @@
 # Observation-weight policy for mi() imputation.
 #
-# Until Shinichi decides #1459, the Gaussian imputation prior is unweighted.
-# Audited C++ paths that do `nll -= dnorm(...)` with no weights(i):
-#   mi_family == 0 gaussian LS          src/drmTMB.cpp:1434
-#   has_mi2 == 1 second Gaussian        src/drmTMB.cpp:1475
-#   mi_family == 0 nbinom2 x Gaussian   src/drmTMB.cpp:4678
-# Every other family block multiplies the prior by weights(i)
-# (Dinnage M1). The nbinom2 x Gaussian copy is the same Gaussian prior
-# (family "gaussian") on the nbinom2 response model_type, not a separate
-# R family name. These helpers warn only on those unweighted paths.
+# A row weight multiplies the Gaussian imputation prior as well as the
+# response term (#1459), so weight k on a row with observed x equals k
+# repeated rows. The three C++ sites are the Gaussian `mi_family == 0` block,
+# the second Gaussian slot (`has_mi2 == 1`) and the nbinom2 x Gaussian copy.
+# A row with missing x keeps one latent x, for which multiplying by the
+# weight is not a repeated row, so drm_abort_mi_gaussian_weight_missing()
+# refuses a weight other than 1 there.
 
 drm_weights_are_unit <- function(weights) {
   if (is.null(weights)) {
@@ -39,34 +37,30 @@ drm_eval_call_weights <- function(call, data, env) {
   evaluate_likelihood_weights_arg(call$weights, data, env)
 }
 
-drm_mi_prior_path_unweighted <- function(missing_predictor,
-                                         missing_predictor2 = NULL) {
-  first <- is.list(missing_predictor) && isTRUE(missing_predictor$enabled)
-  first_gaussian <- first && (
-    is.null(missing_predictor$family) ||
-      identical(missing_predictor$family, "gaussian")
-  )
-  second <- is.list(missing_predictor2) && isTRUE(missing_predictor2$enabled)
-  second_gaussian <- second && (
-    is.null(missing_predictor2$family) ||
-      identical(missing_predictor2$family, "gaussian")
-  )
-  isTRUE(first_gaussian) || isTRUE(second_gaussian)
+drm_mi_term_is_gaussian <- function(mp) {
+  is.list(mp) && isTRUE(mp$enabled) &&
+    (is.null(mp$family) || identical(mp$family, "gaussian"))
 }
 
-drm_warn_mi_prior_ignores_weights <- function(weights, unweighted_prior) {
-  if (!isTRUE(unweighted_prior) || drm_weights_are_unit(weights)) {
+drm_abort_mi_gaussian_weight_missing <- function(weights, mp) {
+  if (!drm_mi_term_is_gaussian(mp) || is.null(weights) ||
+        length(weights) != length(mp$observed)) {
     return(invisible(FALSE))
   }
-  cli::cli_warn(
+  bad <- !as.logical(mp$observed) & !(weights %in% 1)
+  if (!any(bad)) {
+    return(invisible(FALSE))
+  }
+  variable <- mp$variable
+  cli::cli_abort(
     c(
-      "The Gaussian {.fn mi} imputation prior ignores observation weights.",
-      i = "A row weight multiplies the response term only on the unweighted Gaussian prior paths (src/drmTMB.cpp:1434, :1475, and the nbinom2 x Gaussian copy at :4678). Weight 2 is not the same as a duplicated row until a decision on #1459.",
-      i = "Beta, Gamma, and the other M1 families already multiply the prior by the row weight. Use {.code weights = NULL} or {.code weights = 1} when you want the Gaussian prior and the response to use the same multiplier."
+      "{.arg weights} other than 1 are not supported on a row whose Gaussian {.fn mi} predictor is missing.",
+      x = "{sum(bad)} row{?s} {?has/have} a missing {.val {variable}} value and a weight that is not 1.",
+      i = "A row weight acts as a repeated row. With an observed predictor it multiplies both the response and the imputation model. A row with a missing predictor has one latent value, and a weight on it is not a repeated row (#1459).",
+      i = "Give those rows weight 1, or repeat them in the data."
     ),
-    class = "drmTMB_mi_weights_prior_unweighted"
+    class = "drmTMB_mi_gaussian_weight_missing"
   )
-  invisible(TRUE)
 }
 
 drm_abort_mi_zero_weight_missing <- function(weights, observed_x, variable) {

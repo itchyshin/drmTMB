@@ -1,5 +1,18 @@
 # drmTMB 0.9.0
 
+* A row weight on a model with a Gaussian `mi()` predictor now multiplies the
+  imputation model as well as the response, so a weight of `k` on a row with an
+  observed predictor gives the same fit as repeating that row `k` times. Before,
+  the weight was applied to the response only and the fit warned with class
+  `drmTMB_mi_weights_prior_unweighted`; that warning is gone. Estimates change
+  for weighted Gaussian `mi()` fits, including NB2 responses with a Gaussian
+  `mi()` predictor and the second `mi()` term. A weight other than 1 on a row
+  whose Gaussian `mi()` predictor is missing now stops with an error of class
+  `drmTMB_mi_gaussian_weight_missing`, because such a row has one latent value
+  and a weight on it is not a repeated row; give those rows weight 1 or repeat
+  them in the data. Other `mi()` families already weighted the whole row and
+  are unchanged (refs #1459).
+
 * `engine = "julia"` Gaussian fits, including those with a `relmat()`,
   `animal()` or `spatial()` term, now run the same finite-value check as the
   native engine before handing off to Julia: `Inf` or `-Inf` in the response or

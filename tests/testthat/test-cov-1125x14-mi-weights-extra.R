@@ -82,15 +82,19 @@ test_that("drm_eval_call_weights() reads literal weights from the drmTMB call", 
   expect_null(drmTMB:::drm_eval_call_weights(quote(drmTMB(y ~ 1)), dat, env))
 })
 
-test_that("drm_warn_mi_prior_ignores_weights() warns on unweighted Gaussian priors", {
-  expect_invisible(
-    drmTMB:::drm_warn_mi_prior_ignores_weights(rep(2, 3), unweighted_prior = FALSE)
+test_that("drm_abort_mi_gaussian_weight_missing() refuses a weight on a missing Gaussian row", {
+  mp <- list(
+    enabled = TRUE, family = "gaussian", variable = "x",
+    observed = c(TRUE, FALSE, TRUE)
   )
   expect_invisible(
-    drmTMB:::drm_warn_mi_prior_ignores_weights(rep(1, 3), unweighted_prior = TRUE)
+    drmTMB:::drm_abort_mi_gaussian_weight_missing(c(2, 1, 2), mp)
   )
-  expect_warning(
-    drmTMB:::drm_warn_mi_prior_ignores_weights(rep(2, 3), unweighted_prior = TRUE),
-    class = "drmTMB_mi_weights_prior_unweighted"
+  expect_invisible(
+    drmTMB:::drm_abort_mi_gaussian_weight_missing(rep(1, 3), mp)
+  )
+  expect_error(
+    drmTMB:::drm_abort_mi_gaussian_weight_missing(rep(2, 3), mp),
+    class = "drmTMB_mi_gaussian_weight_missing"
   )
 })
