@@ -1,0 +1,1 @@
+* Native `biv_lognormal()` now fits one matched labelled random-intercept block, `(1 | p | group)`, in both `mu1` and `mu2`, with intercept-only `sigma1`, `sigma2` and `rho12`. The group SDs and correlation are on the log-response scale. Such a fit refuses partly missing response pairs.

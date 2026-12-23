@@ -46,6 +46,11 @@ biv_gaussian <- function() {
 #' Use `missing = miss_control(response = "include")`
 #' to retain one-sided observations in unweighted fixed-effect fits.
 #' Use complete predictor columns and at least one complete response pair.
+#' Native maximum-likelihood fits also allow one matched labelled
+#' random-intercept block, such as `(1 | p | site)` in both `mu1` and `mu2`,
+#' with intercept-only `sigma1`, `sigma2`, and `rho12` and complete response
+#' pairs. This models correlated site deviations in the two log-response
+#' locations.
 #' Fixed-effect `biv_lognormal()` models are admitted through
 #' `engine = "julia"`; see `vignette("julia-engine", package = "drmTMB")`.
 #'
