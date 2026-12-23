@@ -1,5 +1,7 @@
 # drmTMB 0.9.0
 
+* A bootstrap confidence interval is `conf.status = "bootstrap"` only when at least `max(10, R %/% 2)` refits return a finite estimate for that target, the same retained-refit floor as DRModels.jl. Fewer retained refits return `bootstrap_unavailable`, missing endpoints, and a `profile.message` that states how many refits were used, how many were attempted, and the floor. The Julia fixed-effect bridge uses the same rule (#1458).
+
 * `engine = "julia"` Gaussian fits, including those with a `relmat()`,
   `animal()` or `spatial()` term, now run the same finite-value check as the
   native engine before handing off to Julia: `Inf` or `-Inf` in the response or
