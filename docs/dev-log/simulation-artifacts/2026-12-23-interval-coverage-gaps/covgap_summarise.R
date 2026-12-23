@@ -14,6 +14,7 @@ s <- do.call(rbind, lapply(split(d, k), function(x) {
     coverage_usable = if (any(x$usable)) mean(x$cover[x$usable]) else NA,
     miss_low = mean(x$usable & x$truth < x$lower), miss_high = mean(x$usable & x$truth > x$upper),
     no_bounds = sum(!x$usable), infinite = mean(x$infinite),
+    upper_gt_10x = if (startsWith(x$parm[1], "sd:")) mean(x$usable & x$upper > 10 * x$truth) else NA,
     median_width = median((x$upper - x$lower)[x$usable & !x$infinite]),
     nonconverged = sum(!x$converged), errors = sum(!is.na(x$error)))
 }))

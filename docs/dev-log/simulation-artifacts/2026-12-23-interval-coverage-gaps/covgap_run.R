@@ -105,8 +105,9 @@ one_rep <- function(cl, rep) {
                     error = function(e) e)
     if (inherits(fit, "error")) {
       r <- rows_for(paste0(est, "_wald"), truth, stop(fit))
-      r2 <- r; r2$arm <- paste0(est, "_profile")
-      out <- c(out, list(cbind(rbind(r, r2), converged = FALSE)))
+      arms <- if (cl$gap == "C") c("ML_boot_percentile", "ML_boot_basic") else paste0(est, "_profile")
+      rr <- do.call(rbind, c(list(r), lapply(arms, function(a) { r$arm <- a; r })))
+      out <- c(out, list(cbind(rr, converged = FALSE)))
       next
     }
     conv <- isTRUE(fit$opt$convergence == 0)
@@ -120,7 +121,7 @@ one_rep <- function(cl, rep) {
     } else {
       boot <- NULL
       pct <- rows_for("ML_boot_percentile", truth, {
-        boot <- confint(fit, parm = parms, method = "bootstrap", R = BOOT_R, seed = seed)
+        boot <- confint(fit, parm = parms, method = "bootstrap", R = BOOT_R, seed = seed + 1000000000L)
         boot
       })
       basic <- rows_for("ML_boot_basic", truth, {

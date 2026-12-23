@@ -78,3 +78,9 @@ Summary: `pilot-summary.csv`. 50 replicates per cell (10 in C), so per-cell MCSE
 1. REML arms target only `sigma` coefficients and `sd:mu`; `mu` rows are recorded as not offered, not as misses.
 2. Each cell is split into chunks of 200 replicates (slowest cell is about 17 core-hours; slowest chunk about 1.7 h).
 3. Full run: 340 one-core tasks, `--time=03:00:00`, about 160 core-hours.
+
+## Amendment 2 (2026-12-23, made after seeing the pilot; pass bands unchanged)
+1. Bootstrap seed is now replicate seed + 1e9. It reused the data-generating seed, so early bootstrap draws reused the data's random numbers. Data seeds are unchanged.
+2. A failed fit in block C is now recorded under `ML_wald`, `ML_boot_percentile` and `ML_boot_basic`, so it counts in the bootstrap denominators.
+3. The summariser also reports, for SD targets, the share of intervals with upper bound above 10 x truth (descriptive only).
+Pilot block C bootstrap rows are not reused. Full run approved by the coordinating session under Shinichi's delegation ("Yes, if sound"), for this run only.
