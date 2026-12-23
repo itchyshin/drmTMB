@@ -221,7 +221,8 @@ the correlation scale.
 Bootstrap intervals simulate and refit direct targets. A row is
 \code{conf.status = "bootstrap"} only when at least \code{max(10, R \%/\% 2)} refits
 return a finite estimate for that target. With \code{R} below 10 no interval
-can be returned. Fewer retained refits are
+can be returned. The exception is \code{engine = "julia"} with an SD target,
+where DRModels.jl sets the status. Fewer retained refits are
 \code{conf.status = "bootstrap_unavailable"}: the endpoints are missing, and
 \code{profile.message} states how many refits were used, how many were
 attempted, and the floor. Inspect \code{attr(ci, "bootstrap.diagnostics")}

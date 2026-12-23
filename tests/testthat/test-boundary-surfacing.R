@@ -65,9 +65,10 @@ test_that("a well-identified random effect is not flagged", {
 
 test_that("too few retained draws cannot trip the boundary flag", {
   skip_on_cran()
-  # A share is not a statistic at R = 2: one boundary draw would read as 50%.
-  # Plumbing tests deliberately run that small, so the flag must stay silent
-  # rather than fire on noise.
+  # A share of a few draws is noise, so below `bootstrap_boundary_min_draws` (20)
+  # the flag must stay silent. R = 19 is above the retained-refit floor of 10,
+  # so an interval is returned and the draw count alone keeps the flag quiet:
+  # this same fit is flagged at R = 40 above.
   fit <- boundary_fit()
   parm <- sd_target(fit)
   expect_no_warning(
@@ -75,12 +76,12 @@ test_that("too few retained draws cannot trip the boundary flag", {
       fit,
       parm = parm,
       method = "bootstrap",
-      R = 2,
+      R = 19,
       refit_control = drm_control(se = FALSE)
     ),
     class = "drmTMB_bootstrap_boundary_warning"
   )
-  expect_false(identical(ci$conf.status, "bootstrap_at_boundary"))
+  expect_identical(ci$conf.status, "bootstrap")
 })
 
 test_that("the boundary share is measured on the natural scale", {

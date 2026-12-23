@@ -6,7 +6,7 @@
 
 ## Decision
 
-Owner decision, Shinichi, 2 Dec 2026. Twin of DRModels.jl #1650 and of `_mf_boot_status` from DRModels.jl #1051. This note uses `refs #1458` only.
+Proposed in this pull request; no owner decision is recorded yet. Twin of DRModels.jl #1650 and of `_mf_boot_status` from DRModels.jl #1051. This note uses `refs #1458` only.
 
 Open pull requests were checked before editing. The only open pull request that mentions #1458 is #1970, which changes refit success inside `bootstrap_refit_one()` to `is_converged()`. That line was left as `refit$opt$convergence == 0L`. No open pull request already applied this floor.
 

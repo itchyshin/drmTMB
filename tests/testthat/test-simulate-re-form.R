@@ -138,14 +138,14 @@ test_that("confint bootstrap_re_form threads through simulate() for a supported 
     fit,
     parm = "sd:mu:(1 | id)",
     method = "bootstrap",
-    R = 7,
+    R = 20,
     seed = 11
   )
   ci_marginal <- confint(
     fit,
     parm = "sd:mu:(1 | id)",
     method = "bootstrap",
-    R = 7,
+    R = 20,
     seed = 11,
     bootstrap_re_form = NA
   )
@@ -159,19 +159,12 @@ test_that("confint bootstrap_re_form threads through simulate() for a supported 
     fit,
     parm = "sd:mu:(1 | id)",
     method = "bootstrap",
-    R = 7,
+    R = 20,
     seed = 11,
     bootstrap_re_form = NULL
   )
-  # R = 7 is below the retained-refit floor, so both endpoint pairs are
-  # missing. The two bootstrap_re_form paths still have to change the refit
-  # estimates.
-  marginal_draws <- attr(ci_marginal, "bootstrap.diagnostics", exact = TRUE)
-  conditional_draws <- attr(ci_conditional, "bootstrap.diagnostics", exact = TRUE)
-  expect_false(isTRUE(all.equal(
-    marginal_draws$estimate,
-    conditional_draws$estimate
-  )))
+  expect_identical(ci_marginal$conf.status, "bootstrap")
+  expect_false(isTRUE(all.equal(ci_marginal$lower, ci_conditional$lower)))
 })
 
 test_that("confint bootstrap aborts by default on an unsupported RE structure, but bootstrap_re_form = NULL succeeds", {
