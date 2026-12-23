@@ -150,6 +150,46 @@ test_that("the bridge refuses a backend that dropped a measured half-pair", {
   )
 })
 
+test_that("the bridge residual refusal names the type that works and leaves other fits alone", {
+  # No live Julia needed: the refusal reads only the model type.
+  fake_fit <- function(model_type) {
+    structure(list(model = list(model_type = model_type)),
+              class = c("drmTMB_julia", "drmTMB"))
+  }
+  for (family in c("biv_lognormal", "biv_student")) {
+    for (type in c("pearson", "quantile")) {
+      err <- expect_error(
+        stats::residuals(fake_fit(family), type = type),
+        class = "drmTMB_julia_biv_residual_type"
+      )
+      message <- gsub("\\s+", " ", conditionMessage(err))
+      expect_match(
+        message,
+        paste0("\"", type, "\" residuals are not available for a \"", family,
+               "\" fit from `engine = \"julia\"`."),
+        fixed = TRUE
+      )
+      expect_match(message, "Only `type = \"response\"` is available.", fixed = TRUE)
+    }
+  }
+  # A univariate bridge fit keeps the old behaviour: the plain match.arg error.
+  err <- expect_error(stats::residuals(fake_fit("gaussian"), type = "pearson"))
+  expect_false(inherits(err, "drmTMB_julia_biv_residual_type"))
+  expect_match(conditionMessage(err), "should be")
+  # A bridge object whose model type cannot be recovered, or has length two,
+  # also keeps the old message and never fails with a length-zero condition.
+  no_type <- structure(list(), class = c("drmTMB_julia", "drmTMB"))
+  two_types <- fake_fit(c("biv_lognormal", "biv_student"))
+  for (odd in list(no_type, two_types)) {
+    for (type in c("pearson", "quantile")) {
+      err <- expect_error(stats::residuals(odd, type = type))
+      expect_false(inherits(err, "drmTMB_julia_biv_residual_type"))
+      expect_match(conditionMessage(err), "should be")
+      expect_no_match(conditionMessage(err), "length zero")
+    }
+  }
+})
+
 drm_biv_partial_roundtrip <- function(family) {
   callr::r(
     function(pkg, jl_path, dat, family) {
@@ -169,9 +209,14 @@ drm_biv_partial_roundtrip <- function(family) {
       complete <- fit("julia", "drop")
       columns <- function(x) unname(do.call(cbind, unname(x[c("mu1", "mu2")])))
       refusal <- function(type) {
-        tryCatch({ stats::residuals(julia, type = type); "RETURNED" },
-                 error = conditionMessage)
+        tryCatch({ stats::residuals(julia, type = type)
+                   list(message = "RETURNED", classes = character()) },
+                 error = function(e) {
+                   list(message = gsub("\\s+", " ", conditionMessage(e)),
+                        classes = class(e))
+                 })
       }
+      raw_residuals <- stats::residuals(julia, type = "response")
       list(
         nobs = c(native = stats::nobs(native), julia = stats::nobs(julia),
                  complete = stats::nobs(complete)),
@@ -185,6 +230,16 @@ drm_biv_partial_roundtrip <- function(family) {
         residuals_native = unname(as.matrix(stats::residuals(native))),
         residuals_julia = columns(stats::residuals(julia, type = "response")),
         pearson = refusal("pearson"), quantile = refusal("quantile"),
+        bridge_shape = list(
+          is_list = is.list(raw_residuals), is_matrix = is.matrix(raw_residuals),
+          names = names(raw_residuals),
+          numeric = vapply(raw_residuals, is.numeric, logical(1L)),
+          lengths = lengths(raw_residuals)
+        ),
+        native_shape = list(
+          is_matrix = is.matrix(stats::residuals(native)),
+          colnames = colnames(stats::residuals(native))
+        ),
         converged = drmTMB::is_converged(julia)
       )
     },
@@ -224,7 +279,33 @@ for (family in c("biv_lognormal", "biv_student")) {
     expect_equal(out$residuals_julia, response - out$fitted_julia, tolerance = 1e-10)
     expect_equal(out$residuals_julia, out$residuals_native, tolerance = 1e-3)
 
-    expect_false(identical(out$pearson, "RETURNED"))
-    expect_false(identical(out$quantile, "RETURNED"))
+    # The bridge returns a list of two numeric vectors, native R a matrix.
+    expect_true(out$bridge_shape$is_list)
+    expect_false(out$bridge_shape$is_matrix)
+    # The order of the two vectors depends on the Julia version, so go by name.
+    expect_setequal(out$bridge_shape$names, c("mu1", "mu2"))
+    expect_true(all(out$bridge_shape$numeric))
+    expect_identical(unname(out$bridge_shape$lengths), c(240L, 240L))
+    expect_true(out$native_shape$is_matrix)
+    expect_identical(out$native_shape$colnames, c("y1", "y2"))
+
+    # Pearson and quantile are refused with a message that names the family,
+    # the engine and the one type that works.
+    for (type in c("pearson", "quantile")) {
+      refused <- out[[type]]
+      expect_false(identical(refused$message, "RETURNED"), info = type)
+      expect_true("drmTMB_julia_biv_residual_type" %in% refused$classes, info = type)
+      expect_match(
+        refused$message,
+        paste0("\"", type, "\" residuals are not available for a \"", family,
+               "\" fit from `engine = \"julia\"`."),
+        fixed = TRUE, info = type
+      )
+      expect_match(
+        refused$message,
+        "Only `type = \"response\"` is available. It returns a list of two named vectors, `mu1` and `mu2`, of observed minus fitted values.",
+        fixed = TRUE, info = type
+      )
+    }
   })
 }

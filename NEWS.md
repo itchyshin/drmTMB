@@ -256,8 +256,8 @@
   largest fitted mean, so a large-count fit with a small but real
   overdispersion keeps its status. `is_converged()` stays `FALSE`. Estimates
   and standard errors do not change; the printed sigma standard error is still
-  the Wald value. Fits that stop short of -8, fits with `sigma` random
-  effects, and `engine = "julia"` fits are classified as before
+  the Wald value. Fits that stop short of -8, fits with any
+  random effect, and `engine = "julia"` fits are classified as before
   (refs #1535).
 * `check_drm()` adds a `beta_binomial_sigma_boundary` note when a
   `beta_binomial()` fit is near the binomial limit. It needs a sigma model
@@ -468,6 +468,11 @@
   including `TRUE`, a vector, an empty value and a number above the integer
   limit such as `1e10`. Text such as `nsim = "2"` used to be accepted and is
   now refused (refs #1696).
+* Asking for `residuals(type = "pearson")` or `residuals(type = "quantile")`
+  on a `biv_lognormal()` or `biv_student()` fit with `engine = "julia"` now
+  stops with a message that names the family and says only
+  `type = "response"` is available. It already stopped, but with R's generic
+  "'arg' should be" text. Fits of other families are unchanged (refs #2074).
 * `heritability()`, `icc()` and `repeatability()` now stop when `level` is not a
   single number between 0 and 1, instead of returning `NaN` or inverted
   intervals (refs #1480).

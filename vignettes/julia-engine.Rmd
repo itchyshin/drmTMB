@@ -102,7 +102,7 @@ The corresponding R and Julia fits in the [Julia Rosetta guide](https://itchyshi
 are both called `fit`. In Julia, `fixef(fit, :sigma)` returns a named
 tuple with `names` and `estimate`. Both fits report these coefficients
 on the log residual standard-deviation scale. The Julia call is not in
-DRModels.jl 0.9.0; the version you need is given at the end of
+DRModels.jl 0.9.0 release. It comes with DRModels.jl pull request 1844; see the end of
 [Fitted means for a Gamma animal model](#fitted-means-for-a-gamma-animal-model).
 
 ## Model variation between groups
@@ -389,8 +389,11 @@ from R with `engine = "julia"`, `fitted()` currently returns the
 zero-effect means, not the conditional ones.
 
 The Julia calls `fixef(fit, :sigma)` and
-`fitted(fit_j)` for this model are not in DRModels.jl 0.9.0. They need a later
-development version, which may still report itself as 0.9.0.
+`fitted(fit_j)` for this model are not in the DRModels.jl 0.9.0 release. They
+come with [DRModels.jl pull request 1844](https://github.com/itchyshin/DRModels.jl/pull/1844).
+No release number has been assigned to them yet, and a development build that
+has them may still report its version as 0.9.0. Until that pull request is
+released, a Julia session with 0.9.0 will stop at those two calls.
 
 ### Which interval routes can I use?
 
@@ -577,6 +580,17 @@ bivariate Lognormal and Student-t models. Set
 data. The fitted model reports the number of rows with at least one measured
 response on this Julia-backed route. Older Julia backends may require
 complete pairs for Lognormal on this bridge route.
+
+The residuals from these two families have a different shape in each route.
+With `engine = "tmb"`, `residuals(fit, type = "response")` returns a
+two-column matrix with columns `y1` and `y2`. With `engine = "julia"`, it
+returns a list of two numeric vectors named `mu1` and `mu2`, and `fitted()`
+has the same layout. Pick the vectors by name, because their order in the
+list can differ between Julia versions. In both routes a cell with no measured
+response is missing (`is.na()` is `TRUE`), and `biv_lognormal()` values are in
+the original response units. Pearson and quantile residuals are not available for
+`biv_lognormal()` or `biv_student()` in either route. Asking for them stops
+with a message that says so. Only `type = "response"` works.
 
 The `zi` and `hu` dpars are formula terms rather than separate families.
 Write zero inflation as `bf(y ~ x, zi ~ x)` with `poisson()` or `nbinom2()`.
