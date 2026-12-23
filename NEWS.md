@@ -1,5 +1,9 @@
 # drmTMB 0.9.0
 
+* `simulate()` on a fit with an `ou()` temporal effect now uses the right step
+  variance when the decay rate is so large that twice its value overflows.
+  Draws from other fits do not change (refs #2068).
+
 * `drmTMB()` and `drm_resolve_priors()` now stop when the priors include both a
   `residual_sd` prior and a fixed-effect prior on the `sigma` intercept. Both
   act on the same residual SD, and the fit used to apply the two together.
