@@ -398,6 +398,15 @@ drmTMB <- function(
   # The helper drops unused levels and puts that attribute back (#1495).
   data <- drm_droplevels_fixed_predictors(data, formula)
   engine <- match.arg(engine)
+  # Keep `weights` with the environment it was written in: a wrapper that
+  # forwards `...` can have a variable with the same name (#1450, #1792).
+  weights_expr <- NULL
+  weights_env <- parent.frame()
+  if (!base::missing(weights)) {
+    weights_quo <- rlang::enquo0(weights)
+    weights_expr <- rlang::quo_get_expr(weights_quo)
+    weights_env <- rlang::quo_get_env(weights_quo)
+  }
   estimator <- drm_match_estimator(estimator)
   if (is.data.frame(priors)) {
     priors <- drm_normalize_prior_table(priors, formula, family, data,
@@ -449,10 +458,10 @@ drmTMB <- function(
       inherits(p, c("drm_sd_prior", "drm_residual_sd_prior"))
     }, logical(1)))
     weights_absent <- drm_julia_weights_absent(
-      base::missing(weights), substitute(weights), data, parent.frame()
+      base::missing(weights), weights_expr, data, weights_env
     )
     if (has_prior_sd_target && !weights_absent) {
-      bridge_weights <- drm_julia_sd_prior_weights(substitute(weights), data, parent.frame())
+      bridge_weights <- drm_julia_sd_prior_weights(weights_expr, data, weights_env)
       return(drmTMB_julia_bridge(
         formula = formula, family = family, data = data, env = formula_env,
         weights_missing = FALSE, weights = bridge_weights, control = control,
@@ -490,11 +499,10 @@ drmTMB <- function(
   REML <- drm_control_flag(REML, "REML")
   penalty <- drm_parse_phylo_penalty(penalty)
 
-  weights_expr <- if (base::missing(weights)) NULL else substitute(weights)
   weights_full <- evaluate_likelihood_weights_arg(
     weights_expr = weights_expr,
     data = data,
-    env = parent.frame()
+    env = weights_env
   )
   drm_validate_fixed_prior_request(priors, formula, family, data,
     REML = REML, estimator = estimator, penalty = penalty, impute = impute,

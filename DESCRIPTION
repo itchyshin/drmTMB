@@ -24,6 +24,7 @@ Imports:
     lifecycle,
     Matrix (>= 1.6.0),
     methods,
+    rlang (>= 0.4.9),
     stats,
     TMB (>= 1.9.6),
     utils,
