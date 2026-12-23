@@ -35,6 +35,24 @@ test_that("two-response scale vectors come out as sigma1, sigma2, nu, rho12", {
   expect_identical(names(no_nu), c("sigma1", "sigma2", "rho12"))
 })
 
+test_that("one-response vectors keep the order they arrive in", {
+  # Only a two-response result is put in the fixed order. A one-response fit has
+  # no mu1/mu2/sigma1/sigma2, so names such as sigma, nu and zi stay as they came.
+  v <- list(sigma = c(0.5, 0.6), nu = c(5, 5), zi = c(0.1, 0.1))
+  for (arrival in list(
+    c("sigma", "nu"), c("nu", "sigma"),
+    c("zi", "nu", "sigma"), c("nu", "zi", "sigma"), c("sigma", "zi", "nu")
+  )) {
+    out <- drmTMB:::drm_julia_plain(v[arrival])
+    expect_identical(names(out), arrival, info = paste(arrival, collapse = ","))
+    expect_identical(out[[arrival[[1L]]]], v[[arrival[[1L]]]])
+  }
+  one <- drmTMB:::drm_julia_plain(list(mu = c(1, 2), sigma = c(3, 4)))
+  expect_identical(names(one), c("mu", "sigma"))
+  one <- drmTMB:::drm_julia_plain(list(sigma = c(3, 4), mu = c(1, 2)))
+  expect_identical(names(one), c("sigma", "mu"))
+})
+
 test_that("restoring the row order and decoding keep mu1, mu2 for either arrival order", {
   row_order <- c(2L, 3L, 1L)
   for (arrival in list(c("mu1", "mu2"), c("mu2", "mu1"))) {
@@ -59,6 +77,12 @@ test_that("other decoded shapes are untouched", {
   expect_identical(
     names(drmTMB:::drm_julia_plain(list(trials = 1, other = 2))),
     c("trials", "other")
+  )
+  # A stray two-response name beside unlisted ones still puts the listed names
+  # in the fixed order, and the unlisted ones after them in arrival order.
+  expect_identical(
+    names(drmTMB:::drm_julia_plain(list(other = 2, mu2 = 1, mu1 = 3, trials = 1))),
+    c("mu1", "mu2", "other", "trials")
   )
   m <- matrix(1:4, 2)
   expect_identical(drmTMB:::drm_julia_plain(m), m)

@@ -21,8 +21,12 @@ Measured on both versions before the fix:
 The `corpairs` slot is a plain vector and has no order to fix.
 
 Fix: one helper, `drm_julia_canonical_name_order()`, used inside
-`drm_julia_plain()`. Names come out as `mu1, mu2, sigma1, sigma2, nu, rho12`;
-any other names keep their arrival order after those. Values are not changed.
+`drm_julia_plain()`. In a two-response result (one with `mu1`, `mu2`, `sigma1`
+or `sigma2` among its names) the names come out as
+`mu1, mu2, sigma1, sigma2, nu, rho12`, and any other names keep their arrival
+order after those. A list with none of those names, such as the `sigma`, `nu`
+and `zi` of a one-response fit, is left in the order it arrived in (see the
+23 December correction below). Values are not changed.
 
 Tests:
 
@@ -90,3 +94,21 @@ which has no vector-order test).
   this branch (`R/julia-bridge.R` was already stale against the receipt on
   main). Renewing that receipt needs the live runner and is not part of this
   change.
+
+## Correction: one-response fits (23 December 2026)
+
+A reviewer found that the first version of the helper also reordered
+one-response fits. It ranked `nu` before any name outside its list, so
+`sigma(fit)` on a one-response Student-t Julia fit gave `nu, sigma` where main
+gave `sigma, nu` (on Julia 1.10.14; `nu, sigma` on 1.13.5). The comment above
+the helper also said unlisted names stay after the listed ones, which was wrong
+for that case.
+
+Fix: the fixed order now applies only when a response-numbered name (`mu1`,
+`mu2`, `sigma1` or `sigma2`) is present. Everything else keeps its arrival
+order, as on main. Callers: `drm_julia_plain()` decodes `fitted`, `residuals`,
+`sigma` and `corpairs`; `corpairs` is a plain numeric vector and is untouched.
+No other code calls the helper. New test: "one-response vectors keep the order
+they arrive in" in `tests/testthat/test-julia-bridge-vector-order.R`; it failed
+(3 failures) before the fix and passes after. NEWS and the vignette already
+limit the change to two-response fits and needed no edit.

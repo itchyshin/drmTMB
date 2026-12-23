@@ -9895,10 +9895,16 @@ drm_julia_opt_slot <- function(result) {
 # rho12, sigma2 on 1.10.14 and nu, sigma1, rho12, sigma2 on 1.13.5 for the
 # Student-t family). Put the names in one fixed order, the order the model's
 # parameters are documented in, so every accessor built on this decoding gives
-# the same answer. Names outside this set keep the order they arrived in, after
-# the listed ones.
+# the same answer. This applies only when a response-numbered name (mu1, mu2,
+# sigma1 or sigma2) is present, which marks a two-response result. Any other
+# list, such as the sigma, nu and zi of a one-response fit, keeps the order it
+# arrived in. Inside a two-response result, names outside the fixed set keep
+# their arrival order after the listed ones.
 drm_julia_canonical_name_order <- function(x) {
   canonical <- c("mu1", "mu2", "sigma1", "sigma2", "nu", "rho12")
+  if (!any(names(x) %in% c("mu1", "mu2", "sigma1", "sigma2"))) {
+    return(x)
+  }
   rank <- match(names(x), canonical, nomatch = length(canonical) + 1L)
   x[order(rank, seq_along(x))]
 }
