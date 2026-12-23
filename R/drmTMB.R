@@ -991,6 +991,7 @@ drm_fit_spec <- function(
   }
   spec <- drm_apply_start_override(spec)
   spec <- drm_complete_shared_tmb_parameters(spec)
+  drm_abort_if_nothing_to_estimate(spec, family)
 
   # First-slice response rescaling (#1751): fit simple Gaussian / Student-t
   # location-scale models on y / sd(y), then evaluate on the original data with
@@ -1396,6 +1397,47 @@ drm_complete_shared_tmb_parameters <- function(spec) {
   if (is.null(spec$map$u_coi) && !has_coi_re) spec$map$u_coi <- factor(NA)
   if (is.null(spec$map$log_sd_coi) && !has_coi_re) spec$map$log_sd_coi <- factor(NA)
   spec
+}
+
+# Number of parameters TMB would treat as free: every entry of `start`, less
+# the entries that `map` fixes (NA) or ties together (a shared factor level).
+drm_count_free_tmb_parameters <- function(start, map) {
+  n_free <- vapply(
+    names(start),
+    function(name) {
+      mapped <- map[[name]]
+      if (is.null(mapped)) {
+        return(length(start[[name]]))
+      }
+      length(unique(mapped[!is.na(mapped)]))
+    },
+    numeric(1)
+  )
+  sum(n_free)
+}
+
+# TMB::MakeADFun() ends the R process (a segfault while taping) when the model
+# has no free parameter at all, for example `poisson()` with `y ~ 0`. Stop
+# before TMB is called. A model with only random effects, or only a scale
+# parameter, still has free parameters and passes.
+drm_abort_if_nothing_to_estimate <- function(spec, family = NULL) {
+  if (drm_count_free_tmb_parameters(spec$start, spec$map) > 0L) {
+    return(invisible(spec))
+  }
+  family_name <- if (is.list(family) && is.character(family$family)) {
+    family$family[[1L]]
+  } else {
+    "this"
+  }
+  cli::cli_abort(
+    c(
+      "This model has nothing to estimate.",
+      "x" = "The formulas leave no coefficient, no random effect and no other parameter for the {.val {family_name}} family.",
+      "i" = "Add an intercept, a predictor or a random effect to a formula, for example {.code y ~ 1} instead of {.code y ~ 0}."
+    ),
+    class = "drmTMB_nothing_to_estimate_error",
+    call = NULL
+  )
 }
 
 # Build the starting points for a multi-start fit: the principled start
