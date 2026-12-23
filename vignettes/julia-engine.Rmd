@@ -94,6 +94,15 @@ are on the log standard-deviation scale: exponentiating a coefficient gives a
 multiplicative change in residual standard deviation, not residual variance.
 Compare the same estimator and requested outputs when checking the two fits.
 
+For the Gaussian model above, use `fixef(fit_r, dpar = "sigma")` to
+read the residual standard-deviation coefficients as a named vector.
+The corresponding R and Julia fits in the [Julia Rosetta guide](https://itchyshin.github.io/DRModels.jl/dev/rosetta.html#The-fit-call)
+are both called `fit`. In Julia, `fixef(fit, :sigma)` returns a named
+tuple with `names` and `estimate`. Both fits report these coefficients
+on the log residual standard-deviation scale. The Julia call is not in
+DRModels.jl 0.9.0 release. It comes with DRModels.jl pull request 1844; see the end of
+[Fitted means for a Gamma animal model](#fitted-means-for-a-gamma-animal-model).
+
 ## Model variation between groups
 
 In a location-scale-scale model, predictors can enter the mean, residual
@@ -231,6 +240,102 @@ that failure. A profile that did not cross the threshold within the searched
 range is a separate diagnostic. Generic Julia profiles now report failed
 nuisance solves, but successful optimizer termination does not by itself prove
 a global optimum or a practical large-tree runtime.
+
+### Fitted means for a Gamma animal model
+
+Simulate 16 observations on each of 32 animals. The model uses
+separate SD regressions for the intercept and slope, with group-level
+predictors `z0` and `z1`. The rows and columns of the relationship
+matrix `A` follow the animal labels in `ids`. Run this R block first,
+then run Julia from the same working directory.
+
+```r
+library(drmTMB)
+set.seed(20261030L)
+n_group <- 32L
+n_each <- 16L
+ids <- sprintf("animal_%02d", seq_len(n_group))
+A <- 0.45^abs(outer(seq_len(n_group), seq_len(n_group), "-"))
+dimnames(A) <- list(ids, ids)
+z0_group <- rep(c(-1, 1), each = n_group / 2L)
+z1_group <- rep(c(-1, 1), times = n_group / 2L)
+alpha0 <- c(`(Intercept)` = log(0.38), z0 = 0.35)
+alpha1 <- c(`(Intercept)` = log(0.30), z1 = -0.4)
+L <- t(chol(A))
+u0 <- drop(L %*% stats::rnorm(n_group))
+u1 <- drop(L %*% stats::rnorm(n_group))
+b0 <- exp(alpha0[[1L]] + alpha0[[2L]] * z0_group) * u0
+b1 <- exp(alpha1[[1L]] + alpha1[[2L]] * z1_group) * u1
+animal_index <- rep(seq_len(n_group), each = n_each)
+x <- rep(seq(-1.2, 1.2, length.out = n_each), times = n_group)
+mu <- exp(0.25 + 0.2 * x + b0[animal_index] + x * b1[animal_index])
+sigma <- 0.4
+shape <- sigma^-2
+data <- data.frame(
+  y = stats::rgamma(length(mu), shape = shape, rate = shape / mu),
+  x = x,
+  id = factor(ids[animal_index], levels = ids),
+  z0 = z0_group[animal_index],
+  z1 = z1_group[animal_index]
+)
+
+write.csv(data, "gamma-training.csv", row.names = FALSE)
+write.table(A, "gamma-relationship.csv", sep = ",",
+            row.names = FALSE, col.names = FALSE)
+writeLines(ids, "gamma-ids.txt")
+fit_r <- drmTMB(
+  bf(y ~ x + animal(1 + x | id, A = A), sigma ~ 1,
+     sd(id, level = "animal", dpar = "mu", coef = "(Intercept)") ~ z0,
+     sd(id, level = "animal", dpar = "mu", coef = "x") ~ z1),
+  family = Gamma(link = "log"), data = data, engine = "tmb"
+)
+```
+
+In Julia, load the same responses, relationship matrix and labels.
+
+```julia
+using DRModels, DelimitedFiles
+
+rows, _ = readdlm("gamma-training.csv", ','; header=true)
+data = (; y=Float64.(rows[:, 1]), x=Float64.(rows[:, 2]),
+        id=String.(rows[:, 3]), z0=Float64.(rows[:, 4]), z1=Float64.(rows[:, 5]))
+A = readdlm("gamma-relationship.csv", ',', Float64)
+ids = readlines("gamma-ids.txt")
+fit_j = drm(
+    bf(@formula(y ~ x + animal(1 + x | id)), @formula(sigma ~ 1),
+       @formula(sd(id, animal, coef(intercept)) ~ z0),
+       @formula(sd(id, animal, coef(x)) ~ z1)),
+    Gamma(); data, A, ids,
+)
+@assert is_converged(fit_j)
+```
+
+Keep the default `se = true` here. With `se = false`, Julia skips the
+curvature check, so `is_converged(fit_j)` returns `false` even for the
+same estimates.
+
+Compare the same prediction target across packages.
+
+| Target | Native drmTMB | Native DRModels.jl |
+| --- | --- | --- |
+| Conditional fitted means | `fitted(fit_r)` | `fitted(fit_j)` |
+| Fitted means with animal effects set to zero | `predict(fit_r, data, type = "response")` | `fitted(fit_j; re = :zero)` |
+
+The conditional fitted means include the estimated animal effects.
+On this one simulated dataset of 512 observations, the two packages
+agreed to about `1e-7` or better for both targets. Other datasets,
+machines or package versions may give different gaps.
+
+The table compares the two packages used directly. If you fit this model
+from R with `engine = "julia"`, `fitted()` currently returns the
+zero-effect means, not the conditional ones.
+
+The Julia calls `fixef(fit, :sigma)` and
+`fitted(fit_j)` for this model are not in the DRModels.jl 0.9.0 release. They
+come with [DRModels.jl pull request 1844](https://github.com/itchyshin/DRModels.jl/pull/1844).
+No release number has been assigned to them yet, and a development build that
+has them may still report its version as 0.9.0. Until that pull request is
+released, a Julia session with 0.9.0 will stop at those two calls.
 
 ### Which interval routes can I use?
 
