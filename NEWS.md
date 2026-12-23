@@ -622,14 +622,11 @@
   The equivalence check is the TMB objective at one shared parameter vector,
   which matches well inside the existing 1e-5 tolerance (#1703).
 
-* `model.frame()` on a `drmTMB` fit returns the rows used for the location
-  (`mu`) formula, with that formula's `terms` attribute. It no longer returns
-  the internal TMB specification in `fit$model`. `terms()` and `model.matrix()`
-  use the same location frame. A dropped frame
-  (`drm_control(keep_model_frame = FALSE)`) and a bivariate fit with separate
-  `mu1` and `mu2` formulas report that one frame is not available. An
-  `engine = "julia"` fit does not store this frame, so `model.frame()` stops
-  instead of returning bridge metadata (#1700).
+* `model.frame(fit)` now stops with an error that points to
+  `fit$model$model_frame$mu` (`fit$model$model_frame$mu1` for a bivariate fit).
+  It used to return the internal TMB specification in `fit$model`. An
+  `engine = "julia"` fit stores no model frame, so the error says to fit with
+  `engine = "tmb"` (refs #1700).
 
 * Gaussian location-scale models now abort before TMB when an observed
   response or fixed-effect design value is non-finite (`Inf` in `y` or in a

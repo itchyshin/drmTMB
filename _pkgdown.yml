@@ -205,7 +205,6 @@ reference:
       - icc
       - imputed
       - model-fit-extractors
-      - model.frame.drmTMB
       - anova.drmTMB
       - model-comparison
       - lrt-boundary

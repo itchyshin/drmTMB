@@ -10,6 +10,8 @@
 \alias{df.residual.drmTMB}
 \alias{deviance.drmTMB}
 \alias{terms.drmTMB}
+\alias{model.frame.drmTMB}
+\alias{model.frame.drmTMB_julia}
 \title{Extract standard model-fit quantities}
 \usage{
 \method{vcov}{drmTMB}(object, ..., dpar = NULL, type = "model", robust = FALSE)
@@ -27,9 +29,13 @@
 \method{deviance}{drmTMB}(object, ...)
 
 \method{terms}{drmTMB}(x, ...)
+
+\method{model.frame}{drmTMB}(formula, ...)
+
+\method{model.frame}{drmTMB_julia}(formula, ...)
 }
 \arguments{
-\item{object, x}{A \code{drmTMB} fit.}
+\item{object, x, formula}{A \code{drmTMB} fit.}
 
 \item{...}{Reserved for future extractor options.}
 
@@ -90,6 +96,13 @@ derived response-scale quantities.
 \code{terms()} stops with an error, because a fit has one formula per
 distributional parameter. Use \code{fit$model$terms$mu} for the location formula
 (\code{fit$model$terms$mu1} for a bivariate fit).
+
+\code{model.frame()} stops with an error for the same reason. Use
+\code{fit$model$model_frame$mu} for the rows and variables of the location formula
+(\code{fit$model$model_frame$mu1} for a bivariate fit). The other formulas, such as
+\code{sigma}, have their own frames in \code{fit$model$model_frame}, and the location
+frame does not hold random-effect grouping variables. An \code{engine = "julia"}
+fit does not store model frames.
 }
 \section{Experimental MSPL fits}{
 

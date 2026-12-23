@@ -2,16 +2,11 @@
 
 # `model.frame()`
 
-`model.frame()` on a `drmTMB` fit returns the rows used for the location
-(`mu`) formula, with that formula's `terms` attribute (#1700). It does not
-bind scale, shape, or other distributional frames into that data frame.
-A bivariate fit has separate `mu1` and `mu2` location formulas, and one
-combined frame is not defined; the stored frames stay at
-`fit$model$model_frame$mu1` and `fit$model$model_frame$mu2`. An
-`engine = "julia"` fit does not store a location model frame, so
-`model.frame()` stops instead of returning bridge metadata. Refit with
-`engine = "tmb"` for the frame, and with
-`drm_control(keep_model_frame = TRUE)` if a native fit dropped it.
+`model.frame()` on a `drmTMB` fit stops with an error (#1700), because a fit
+has one formula per distributional parameter. The stored frames are in
+`fit$model$model_frame` (`$mu`, or `$mu1` and `$mu2` for a bivariate fit), if
+the fit kept them (`drm_control(keep_model_frame = TRUE)`, the default). An
+`engine = "julia"` fit does not store a model frame.
 
 # Native discrete-family SD regression
 
