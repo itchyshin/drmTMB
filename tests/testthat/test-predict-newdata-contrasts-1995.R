@@ -164,3 +164,63 @@ test_that("julia newdata designs keep treatment coding after options() changes",
     c("(Intercept)", "fb", "fc")
   )
 })
+
+test_that("factor() terms keep the fitted levels when the fit stores no data", {
+  d <- make_contrast_data_1995()
+  d$g <- as.character(d$f)
+  d$id <- factor(rep(1:9, times = 5))
+  old <- options(contrasts = c("contr.sum", "contr.poly"))
+  on.exit(options(old), add = TRUE)
+  fit <- drmTMB(
+    bf(y ~ factor(g) + (1 | id), sigma ~ 1, sd(id) ~ factor(h)),
+    data = transform(d, h = c("u", "v", "w")[(as.integer(id) - 1L) %/% 3L + 1L]),
+    control = drm_control(se = FALSE, keep_data = FALSE, keep_model_frame = FALSE)
+  )
+  expect_equal(
+    as.numeric(predict(fit, newdata = d[c(40, 1), ])),
+    as.numeric(predict(fit, newdata = d))[c(40L, 1L)],
+    tolerance = 1e-10
+  )
+  # As many levels as the fit, but not the same ones.
+  expect_error(
+    predict(fit, newdata = data.frame(g = c("b", "c", "z"))),
+    "new level"
+  )
+  sd_all <- predict(fit, newdata = data.frame(h = c("u", "v", "w")), dpar = "sd(id)")
+  expect_equal(
+    unname(predict(fit, newdata = data.frame(h = "w"), dpar = "sd(id)")),
+    unname(sd_all)[3L],
+    tolerance = 1e-10
+  )
+  expect_error(
+    predict(fit, newdata = data.frame(h = c("v", "w", "z")), dpar = "sd(id)"),
+    "new level"
+  )
+})
+
+test_that("a factor binary mi() predictor predicts newdata without a warning", {
+  set.seed(1997)
+  d <- data.frame(x = stats::rnorm(200))
+  d$b <- stats::rbinom(200, 1L, stats::plogis(d$x))
+  d$y <- 0.3 + 0.9 * d$b + 0.25 * d$x + stats::rnorm(200, sd = 0.5)
+  d$b <- factor(ifelse(d$b == 1L, "yes", "no"))
+  d$b[seq(1, 200, 7)] <- NA
+  nd <- data.frame(x = c(0, 1), b = factor(c("no", "yes")))
+  for (keep_data in c(TRUE, FALSE)) {
+    fit <- drmTMB(
+      bf(y ~ mi(b) + x, sigma ~ 1),
+      data = d,
+      impute = list(b = impute_model(b ~ x, family = stats::binomial())),
+      missing = miss_control(predictor = "model"),
+      control = drm_control(
+        se = FALSE, keep_data = keep_data, keep_model_frame = FALSE
+      )
+    )
+    expect_no_warning(pred <- predict(fit, newdata = nd))
+    expect_equal(
+      as.numeric(pred),
+      as.numeric(cbind(1, c(0, 1), nd$x) %*% coef(fit, "mu")[c("(Intercept)", "mi(b)", "x")]),
+      tolerance = 1e-10
+    )
+  }
+})

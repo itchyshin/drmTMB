@@ -493,6 +493,9 @@ drm_control_optimizer_preset <- function(optimizer_preset) {
 
 drm_apply_storage_control <- function(fit, control) {
   fit$control <- control
+  if (!isTRUE(control$keep_model_frame)) {
+    fit <- drm_store_xlevels(fit)
+  }
   if (!isTRUE(control$keep_data)) {
     fit$data <- NULL
     fit$model$data <- NULL
@@ -503,6 +506,27 @@ drm_apply_storage_control <- function(fit, control) {
   }
   if (!isTRUE(control$keep_tmb_object)) {
     fit$obj <- NULL
+  }
+  fit
+}
+
+# predict(newdata=) reads the fitted factor levels from the model frames or the
+# data. Keep just the levels, before either of those is dropped (#1995).
+drm_store_xlevels <- function(fit) {
+  for (dpar in names(fit$model$terms)) {
+    fit$model$xlevels[[dpar]] <- drm_fitted_xlevels(
+      stats::delete.response(fit$model$terms[[dpar]]),
+      drm_prediction_template_data(fit, dpar)
+    )
+  }
+  for (name in names(fit$model$random_scale)) {
+    target <- fit$model$random_scale[[name]]
+    for (dpar in names(target$terms_list)) {
+      fit$model$random_scale[[name]]$xlevels_list[[dpar]] <- drm_fitted_xlevels(
+        stats::delete.response(target$terms_list[[dpar]]),
+        target$model_frame_list[[dpar]]
+      )
+    }
   }
   fit
 }

@@ -125,9 +125,11 @@ before returning lower and upper bounds on the correlation scale.
 
 In the coefficient table, \code{rho12} rows (estimates, standard errors and
 interval limits) are on the Fisher-z (\code{atanh}) link scale, not the
-correlation scale. The \code{rho12} row of the parameter table,
-\code{confint(fit, parm = "rho12")} and \code{\link[=rho12]{rho12()}} are
-correlations between -1 and 1.
+correlation scale. When \code{rho12} is intercept-only (\code{rho12 = ~ 1}),
+the \code{rho12} row of the parameter table and
+\code{confint(fit, parm = "rho12")} are correlations between -1 and 1. With
+predictors, \code{confint()} returns coefficient intervals on the link scale.
+\code{\link[=rho12]{rho12()}} always returns correlations.
 }
 \examples{
 dat <- data.frame(y = c(0.2, 0.5, 1.1, 1.4), x = c(-1, 0, 1, 2))

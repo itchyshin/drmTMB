@@ -5057,8 +5057,10 @@ round.drmTMB_biv_sigma <- function(x, digits = 0) {
 #'
 #' In the coefficient table, `rho12` rows (estimates, standard errors and
 #' interval limits) are on the Fisher-z (`atanh`) link scale, not the
-#' correlation scale. The `rho12` row of the parameter table, `confint(fit,
-#' parm = "rho12")` and [rho12()] are correlations between -1 and 1.
+#' correlation scale. When `rho12` is intercept-only (`rho12 = ~ 1`), the `rho12`
+#' row of the parameter table and `confint(fit, parm = "rho12")` are correlations
+#' between -1 and 1. With predictors, `confint()` returns coefficient intervals
+#' on the link scale. [rho12()] always returns correlations.
 #'
 #' @param object A `drmTMB` fit.
 #' @param conf.int Logical; include confidence intervals when `TRUE`.
@@ -6846,6 +6848,7 @@ drm_prediction_matrix <- function(object, newdata, dpar) {
     newdata = newdata,
     fit_matrix = object$model$X[[dpar]],
     template = drm_prediction_template_data(object, dpar),
+    xlev = object$model$xlevels[[dpar]],
     sparse = drm_fixed_effect_is_sparse(object, dpar),
     ordinal = identical(object$model$model_type, "cumulative_logit") &&
       dpar %in% c("mu", "disc")
@@ -6857,12 +6860,16 @@ drm_prediction_matrix <- function(object, newdata, dpar) {
 # `options("contrasts")` default at fit time), and the fitted factor levels, so
 # that `factor(g)` on rows holding only some levels keeps every column and an
 # unfitted level is an error. `template` is the fitted model frame, or the data
-# when the fit kept no model frame.
+# when the fit kept no model frame. A fit made without model frames passes the
+# levels it stored as `xlev`.
 drm_newdata_design_matrix <- function(terms, newdata, fit_matrix, template,
-                                      sparse = FALSE, ordinal = FALSE) {
+                                      xlev = NULL, sparse = FALSE,
+                                      ordinal = FALSE) {
   terms <- stats::delete.response(terms)
   fit_contrasts <- attr(fit_matrix, "contrasts")
-  xlev <- drm_fitted_xlevels(terms, template)
+  if (is.null(xlev)) {
+    xlev <- drm_fitted_xlevels(terms, template)
+  }
   if (length(fit_contrasts) > 0L || length(xlev) > 0L) {
     if (is.null(attr(newdata, "terms"))) {
       newdata <- stats::model.frame(
@@ -6904,7 +6911,10 @@ drm_fitted_xlevels <- function(terms, template) {
     }
     template <- stats::model.frame(terms, data = template, na.action = stats::na.pass)
   }
-  stats::.getXlevels(terms, template)
+  xlev <- stats::.getXlevels(terms, template)
+  # An mi() column is rebuilt from the missing-predictor metadata and is numeric
+  # in `newdata`, so it has no levels to reapply.
+  xlev[!startsWith(as.character(names(xlev)), "mi(")]
 }
 
 drm_fixed_effect_basis <- function(
@@ -7916,7 +7926,8 @@ predict_random_scale_dpar <- function(
       terms = sd_target$terms_list[[dpar]],
       newdata = newdata,
       fit_matrix = sd_target$X_list[[dpar]],
-      template = sd_target$model_frame_list[[dpar]]
+      template = sd_target$model_frame_list[[dpar]],
+      xlev = sd_target$xlevels_list[[dpar]]
     )
     if (!identical(colnames(X), names(object$coefficients[[dpar]]))) {
       cli::cli_abort(c(

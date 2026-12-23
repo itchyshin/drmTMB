@@ -380,7 +380,8 @@
   including `sd()` formulas and `cumulative_logit()` fits, and
   `engine = "julia"`. A term such as `factor(g)` now also works when `newdata`
   holds only some of the fitted levels, and a level that was not in the fit is
-  an error (refs #1995).
+  an error, also for fits made with `keep_data = FALSE` and
+  `keep_model_frame = FALSE`, which now store the fitted levels (refs #1995).
 * `predict(fit, type = "quantile", quantile = 0.5)` now stops with an error of
   class `drmTMB_predict_quantile_prob` that points to `prob =`, instead of saying
   that `...` is reserved. `probs =` gets the same message (refs #1989).
