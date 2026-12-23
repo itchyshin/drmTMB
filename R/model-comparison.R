@@ -34,6 +34,9 @@
 #' vanishes as \eqn{n \to \infty}. Prefer AICc over AIC when \eqn{n / k} is
 #' small (a common rule of thumb is \eqn{n / k < 40}). Like AIC, AICc compares
 #' models fit by maximum likelihood on the same data; lower is better.
+#' For a `drmTMB` fit \eqn{n} is [nobs()], which includes rows whose prior weight
+#' is zero, whereas [BIC()] on an `engine = "tmb"` fit counts only rows with
+#' weight above zero.
 #' For penalized / MAP fits, AICc is returned with a warning as a diagnostic:
 #' it uses the unpenalized data log-likelihood at the penalized estimate and a
 #' nominal parameter count, not an estimated effective degrees of freedom.
