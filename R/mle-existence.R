@@ -19,9 +19,12 @@
 #    #1509 verdict, computed here so convergence_status() does not need
 #    a fit-time store).
 #
-# Random-effect, phylogenetic, mi() predictor, and MSPL routes are not
-# screened: a random intercept can absorb part of the ray, and MSPL is
-# already a finite estimator.
+# Ordinary random-effect fits are screened on the fixed-effect design alone
+# (#1754): a ray in X that separates the data stays a ray for the marginal
+# likelihood whatever the random effects do, so the screen is sound there
+# (it can miss a ray only a random effect would create). Phylogenetic, mi()
+# predictor, and MSPL routes are not screened: MSPL is already a finite
+# estimator.
 #
 # This file does not change coefficient values, vcov(), or Inf masking.
 # It only classifies the fit. The 238/750 twin-flag contract (#1554) is
@@ -36,10 +39,6 @@ drm_sep_max_iter <- function(q) 20L * q + 200L
 
 drm_fe_mle_screen_applicable <- function(spec) {
   if (is.null(spec) || drm_is_mspl(spec$estimator)) {
-    return(FALSE)
-  }
-  n_re <- spec$random$mu$n_re
-  if (!is.null(n_re) && !identical(as.integer(n_re), 0L)) {
     return(FALSE)
   }
   if (isTRUE(spec$structured$phylo_mu$has)) {
@@ -364,7 +363,8 @@ check_mle_existence <- function(object) {
   message <- switch(
     hit$reason,
     binomial_separation = paste(
-      "Binomial / Bernoulli fixed-effect fit has (quasi-)complete separation;",
+      "The fixed-effect design of this binomial / Bernoulli fit has",
+      "(quasi-)complete separation;",
       "the maximum-likelihood estimate does not exist. Reported coefficients",
       "are an arbitrary optimiser stop. Affected terms:",
       flagged,
@@ -372,8 +372,8 @@ check_mle_existence <- function(object) {
       "penalised estimator = \"mspl\" fit."
     ),
     count_mle_nonexistent = paste(
-      "Poisson / NB2 fixed-effect maximum-likelihood estimate does not exist",
-      "(all-zero counts, or positives only on a face of the covariate cone;",
+      "The fixed-effect design of this Poisson / NB2 fit has no finite",
+      "maximum-likelihood estimate (all-zero counts, or positives only on a face of the covariate cone;",
       "Haberman 1974; Santos Silva and Tenreyro 2010). Affected terms:",
       flagged,
       "."

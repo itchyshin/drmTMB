@@ -24,8 +24,9 @@
 #' `drm_control(se = FALSE)`, or a failed `sdreport()`), finite fixed-effect standard errors, standard errors that
 #' are finite but inflated relative to the others despite a positive-definite
 #' Hessian (a weakly identified, near-flat direction such as a boundary
-#' correlation), whether a fixed-effect binomial, Poisson, or NB2 MLE exists
-#' and whether a continuous location-scale likelihood is unbounded
+#' correlation), whether a finite binomial, Poisson, or NB2 MLE exists
+#' (screened on the fixed-effect design, including for fits with ordinary
+#' random effects) and whether a continuous location-scale likelihood is unbounded
 #' (`mle_existence`), dropped rows,
 #' positive scale parameters, random-effect standard deviations near the lower
 #' boundary, bivariate residual-correlation `rho12` values near the boundary,
@@ -3065,7 +3066,9 @@ check_known_v <- function(object) {
       symmetric = TRUE,
       only.values = TRUE
     )$values
-    tol <- sqrt(.Machine$double.eps) * max(abs(eig), 1)
+    # Scale-relative rank tolerance (#710): no absolute floor, so a well-
+    # conditioned V with tiny variances is not called rank-deficient.
+    tol <- sqrt(.Machine$double.eps) * max(abs(eig))
     rank <- sum(eig > tol)
     positive_eig <- eig[eig > tol]
     condition <- if (length(positive_eig) == 0L) {
