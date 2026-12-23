@@ -1532,8 +1532,9 @@ validate_interval_method <- function(method, choices, caller) {
     cli::cli_abort("{.arg method} must be a single character value.")
   }
 
+  method_lc <- tolower(method)
   if (
-    method %in% c("bootstrap", "parametric_bootstrap") && !method %in% choices
+    method_lc %in% c("bootstrap", "parametric_bootstrap") && !method_lc %in% choices
   ) {
     cli::cli_abort(c(
       "{.arg method} = {.val {method}} is not implemented for {.fn {caller}} intervals yet.",
@@ -1542,7 +1543,7 @@ validate_interval_method <- function(method, choices, caller) {
     ))
   }
 
-  matched <- pmatch(tolower(method), choices, duplicates.ok = FALSE)
+  matched <- pmatch(method_lc, choices, duplicates.ok = FALSE)
   if (is.na(matched)) {
     cli::cli_abort(
       "{.arg method} must be one of {.val {choices}}."
@@ -5733,6 +5734,10 @@ profile_match_targets <- function(targets, parm) {
   index <- match(parm, targets$parm)
   missing_index <- is.na(index)
   if (any(missing_index)) {
+    profile_abort_missing_constant_scale_aliases(
+      targets,
+      parm[missing_index]
+    )
     available <- paste(utils::head(targets$parm, 10L), collapse = ", ")
     cli::cli_abort(c(
       "Unknown profile target{?s}: {.val {parm[missing_index]}}.",
@@ -5740,6 +5745,26 @@ profile_match_targets <- function(targets, parm) {
     ))
   }
   targets[index, , drop = FALSE]
+}
+
+# profile() draws one curve per target, so a bare dpar name that has a formula
+# is not expanded there as confint() and summary() do; name the coefficients.
+profile_abort_missing_constant_scale_aliases <- function(targets, missing_parm) {
+  requested <- intersect(missing_parm, c("sigma", "sigma1", "sigma2", "rho12"))
+  for (alias in requested) {
+    fixef_parm <- targets$parm[
+      targets$dpar == alias & targets$target_class == "fixed-effect"
+    ]
+    if (!length(fixef_parm)) {
+      next
+    }
+    cli::cli_abort(c(
+      "{.val {alias}} is not a single profile target in this fit, because {.code {alias}} has its own formula.",
+      i = "Profile one of its coefficients: {.val {fixef_parm}}.",
+      i = "For response-scale intervals use {.code confint(fit, parm = \"{alias}\", newdata = ..., method = \"profile\")}."
+    ), class = "drmTMB_confint_scale_alias_error")
+  }
+  invisible(NULL)
 }
 
 profile_match_confint_targets <- function(targets, parm, fixed_only) {

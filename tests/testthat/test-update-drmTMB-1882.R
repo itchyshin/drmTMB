@@ -86,3 +86,41 @@ test_that("update() on a Julia-engine fit evaluates where it is called", {
   expect_identical(refit(fit), list(data = "caller data"))
   expect_error(update(fit, bf(y ~ 1)), "not implemented")
 })
+
+test_that("update() replaces the sigma formula as well as the mean formula", {
+  set.seed(4)
+  x <- rep(0:1, each = 20)
+  dat <- data.frame(x = x, y = rnorm(length(x), sd = 1 + 2 * x))
+  fit <- drmTMB(bf(y ~ x, sigma ~ 1), family = gaussian(), data = dat)
+  updated <- update(fit, bf(y ~ 1, sigma ~ x))
+  direct <- drmTMB(bf(y ~ 1, sigma ~ x), family = gaussian(), data = dat)
+  expect_identical(names(coef(updated)$sigma), c("(Intercept)", "x"))
+  expect_equal(
+    as.numeric(logLik(updated)), as.numeric(logLik(direct)), tolerance = 1e-8
+  )
+})
+
+test_that("update() replaces other arguments and can return the call", {
+  set.seed(2)
+  dat <- data.frame(y = rnorm(30), x = rnorm(30))
+  dat2 <- dat[1:20, ]
+  fit <- drmTMB(bf(y ~ x, sigma ~ 1), family = gaussian(), data = dat)
+  expect_equal(nobs(update(fit, data = dat2)), 20L)
+  cl <- update(fit, REML = TRUE, evaluate = FALSE)
+  expect_true(is.call(cl))
+  expect_true(isTRUE(cl$REML))
+  expect_identical(cl[[1]], quote(drmTMB))
+})
+
+test_that("update() refuses unnamed and repeated arguments", {
+  set.seed(3)
+  dat <- data.frame(y = rnorm(20), x = rnorm(20))
+  fit <- drmTMB(bf(y ~ x, sigma ~ 1), family = gaussian(), data = dat)
+  expect_error(update(fit, bf(y ~ 1), 5), "must be named")
+  expect_error(update(fit, bf(y ~ 1), 5, REML = TRUE), "must be named")
+  expect_error(
+    update(fit, data = dat, data = dat[1:10, ]), "unique names"
+  )
+  fit$call <- NULL
+  expect_error(update(fit, bf(y ~ 1)), "stores its original")
+})

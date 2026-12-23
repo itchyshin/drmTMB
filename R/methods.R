@@ -2465,24 +2465,44 @@ vcov.drmTMB <- function(object, ..., dpar = NULL, type = "model", robust = FALSE
     cov_primary,
     drm_sdreport_coefficient_parameter_names(object)
   )
-  # Under REML the outer variance-structure coefficients (e.g. the sd_phylo betas)
-  # are not ADREPORTed into `sdr$value`, so they are absent from the joint `sdr$cov`
-  # used above; their (co)variances live in `cov.fixed` / `opt$par`. Fill those gaps.
+  # Under REML an outer variance-structure coefficient that its route does not
+  # ADREPORT into `sdr$value` is absent from the joint `sdr$cov` used above; its
+  # (co)variances live in `cov.fixed` / `opt$par`. Fill those gaps.
   if (isTRUE(object$REML) && anyNA(diag(out))) {
     out <- fill_from(out, object$sdr$cov.fixed, names(object$opt$par))
   }
   if (drm_has_temporal_mu(object)) {
     mean_labels <- labels[startsWith(labels, "mu:")]
     out <- out[mean_labels, mean_labels, drop = FALSE]
-    if (!is.null(dpar)) {
-      out <- drm_vcov_subset_dpar(object, out, dpar)
-    }
-    return(out)
   }
   if (!is.null(dpar)) {
     out <- drm_vcov_subset_dpar(object, out, dpar)
   }
+  # pdHess = TRUE only says TMB built a covariance matrix. A beta fit with
+  # three points can still fill that matrix with NaN (#1987). Returning it
+  # makes summary() standard errors silently NA. Abort, as collinear fits
+  # already do when the Hessian is not positive definite (#1470).
+  if (any(is.nan(out))) {
+    cli::cli_abort(
+      c(
+        "Fixed-effect covariance contains {.code NaN} values.",
+        "x" = "{.code se = TRUE} was set and TMB reported {.code pdHess = TRUE}, but the coefficient covariance is not usable.",
+        "i" = "This often happens with sparse data, aliased predictors, or weakly identified scale parameters. See {.fn check_drm}."
+      ),
+      class = "drmTMB_vcov_nonfinite",
+      vcov = out
+    )
+  }
   out
+}
+
+# For summaries and checks that judge each entry themselves: the matrix with its
+# NaN cells, so one bad cell does not remove the usable standard errors.
+drm_vcov_allow_nan <- function(object) {
+  tryCatch(
+    stats::vcov(object),
+    drmTMB_vcov_nonfinite = function(e) e$vcov
+  )
 }
 
 drm_vcov_subset_dpar <- function(object, vcov, dpar) {
@@ -2553,6 +2573,60 @@ drm_has_sdreport_covariance_matrix <- function(object) {
   !is.null(object$sdr) &&
     !is.null(object$sdr$cov.fixed) &&
     is.matrix(object$sdr$cov.fixed)
+}
+
+# REML mean-block SE convention label (#1201, owner decision 2026-10-11).
+# The two engines report different, both legitimate, REML SEs for the mean
+# block: native TMB reports `sdreport` SEs over a random set that contains
+# beta_mu ("sdreport-inflated": variance-parameter uncertainty is propagated
+# into that block), DRM.jl reports the closed-form `(Xmu' Vhat^-1 Xmu)^-1`
+# ("canonical GLS"). Neither engine changes; the SEs are labelled instead, and
+# the mean-block REML SE comparison is excluded from cross-engine parity gates.
+drm_reml_se_convention <- function(object) {
+  if (!identical(object$estimator, "REML")) {
+    return(NA_character_)
+  }
+  if (!inherits(object, "drmTMB_julia")) {
+    return("sdreport-inflated")
+  }
+  # The q4 phylogenetic route finite-differences its objective instead of
+  # computing the GLS form, and a point-only fit has no SEs to label.
+  if (
+    !is.null(object$formula) &&
+      identical(drm_julia_biv_phylo_dimension(object$formula), "q4")
+  ) {
+    return(NA_character_)
+  }
+  coefs <- drm_julia_summary_coefficients(object)
+  if (!any(startsWith(coefs$dpar, "mu") & is.finite(coefs$std.error))) {
+    return(NA_character_)
+  }
+  "canonical GLS"
+}
+
+drm_reml_se_convention_note <- function(convention) {
+  if (is.null(convention) || length(convention) != 1L || is.na(convention)) {
+    return(NULL)
+  }
+  detail <- switch(
+    convention,
+    "sdreport-inflated" = paste0(
+      "TMB sdreport over a random set containing beta_mu, so ",
+      "variance-parameter uncertainty is propagated into the mean block; ",
+      "not directly comparable with engine = \"julia\" REML SEs"
+    ),
+    "canonical GLS" = paste0(
+      "DRM.jl closed-form (Xmu' Vhat^-1 Xmu)^-1 at the estimated variance ",
+      "parameters; not directly comparable with engine = \"tmb\" REML SEs"
+    ),
+    NULL
+  )
+  if (is.null(detail)) {
+    return(NULL)
+  }
+  paste0(
+    "REML mean-block standard errors: ", convention, " convention (", detail, ")"
+  )
 }
 
 drm_uncertainty_status <- function(object) {
@@ -2682,12 +2756,14 @@ drm_standard_error_status <- function(object) {
 #' absolute negative twice log-likelihood value, not a saturated-model GLM
 #' deviance. `vcov()` returns the fixed-effect covariance matrix from
 #' `TMB::sdreport()` when the fit contains an `sdreport` object with
-#' `pdHess = TRUE`; the same object is available as `fit$sdr` and
-#' `fit$sdreport`. If `sdreport()` was skipped, failed, or returned
-#' `pdHess = FALSE`, Wald standard errors and Wald confidence intervals are
-#' unavailable while point estimates remain usable. `vcov()` intentionally does
-#' not include random-effect conditional modes or derived response-scale
-#' quantities.
+#' `pdHess = TRUE` and the translated coefficient covariance is free of
+#' `NaN`. The same object is available as `fit$sdr` and `fit$sdreport`.
+#' If `pdHess` is `TRUE` but that covariance contains `NaN`, `vcov()`
+#' errors with class `drmTMB_vcov_nonfinite`. If `sdreport()` was skipped,
+#' failed, or returned `pdHess = FALSE`, Wald standard errors and Wald
+#' confidence intervals are unavailable while point estimates remain usable.
+#' `vcov()` intentionally does not include random-effect conditional modes or
+#' derived response-scale quantities.
 #'
 #' `terms()` stops with an error, because a fit has one formula per
 #' distributional parameter. Use `fit$model$terms$mu` for the location formula
@@ -4811,7 +4887,9 @@ round.drmTMB_biv_sigma <- function(x, digits = 0) {
 #' @param ci_parm Optional character or integer vector selecting confidence
 #'   interval targets. For `method = "wald"` and `method = "profile"`, targets
 #'   use the [profile_targets()] namespace, such as `"sigma"`, `"rho12"`,
-#'   `"sd:mu:(1 | id)"`, or `"cor:mu:cor((Intercept),x | id)"`. `NULL` selects
+#'   `"sd:mu:(1 | id)"`, or `"cor:mu:cor((Intercept),x | id)"`. The name of a
+#'   parameter with its own formula, such as `"sigma"` with `sigma ~ x`, selects
+#'   the coefficients of that formula. `NULL` selects
 #'   all direct Wald-ready targets for Wald intervals and currently ready direct
 #'   non-fixed targets for profile intervals. This keeps large profile runs
 #'   focused on scale, variance-component, and correlation rows unless
@@ -5013,6 +5091,7 @@ summary.drmTMB <- function(
     mspl = if (drm_is_mspl(object)) object$mspl else NULL,
     estimator = object$estimator,
     estimator_exact = object$estimator_exact,
+    se_convention = drm_reml_se_convention(object),
     convergence_status = convergence_info_native$convergence_status,
     converged = convergence_info_native$converged,
     boundary_params = convergence_info_native$boundary_params,
@@ -5082,6 +5161,8 @@ print.summary.drmTMB <- function(x, ...) {
       cli::cli_text(
         "standard errors: unavailable; coefficient and parameter tables are point estimates only ({drm_uncertainty_message(x)})"
       )
+    } else if (!is.null(se_note <- drm_reml_se_convention_note(x$se_convention))) {
+      cli::cli_text("{se_note}")
     }
   }
   if (
@@ -5237,6 +5318,12 @@ drm_summary_coefficients <- function(object) {
     return(drm_mspl_summary_coefficients(object, labels, est))
   }
   vcov <- tryCatch(stats::vcov(object), error = function(e) e)
+  vcov_message <- if (inherits(vcov, "error")) conditionMessage(vcov)
+  if (
+    inherits(vcov, "drmTMB_vcov_nonfinite") && any(is.finite(diag(vcov$vcov)))
+  ) {
+    vcov <- vcov$vcov
+  }
   if (inherits(vcov, "error")) {
     out <- data.frame(
       estimate = est,
@@ -5244,8 +5331,12 @@ drm_summary_coefficients <- function(object) {
       row.names = labels,
       check.names = FALSE
     )
-    out$std_error.status <- drm_standard_error_status(object)
-    attr(out, "std_error.message") <- conditionMessage(vcov)
+    status <- drm_standard_error_status(object)
+    if (inherits(vcov, "drmTMB_vcov_nonfinite") && identical(status, "ok")) {
+      status <- "covariance_nonfinite"
+    }
+    out$std_error.status <- status
+    attr(out, "std_error.message") <- vcov_message
     return(out)
   }
   variances <- rep(NA_real_, length(est))
@@ -5259,12 +5350,14 @@ drm_summary_coefficients <- function(object) {
   se <- rep(NA_real_, length(variances))
   ok <- is.finite(variances) & variances >= 0
   se[ok] <- sqrt(variances[ok])
-  data.frame(
+  out <- data.frame(
     estimate = est,
     std_error = se,
     row.names = labels,
     check.names = FALSE
   )
+  attr(out, "std_error.message") <- vcov_message
+  out
 }
 
 drm_summary_parameters <- function(object) {
@@ -5974,6 +6067,8 @@ drm_summary_profile_confint <- function(
       return(empty_summary_confint())
     }
     ci_parm <- targets$parm
+  } else {
+    ci_parm <- profile_expand_confint_target_sets(targets, ci_parm)
   }
   profile_args <- profile_precision_args(profile_precision, list(...))
   do.call(
@@ -6893,7 +6988,7 @@ validate_fixed_effect_basis_covariance <- function(covariance) {
 
 drm_fixed_effect_basis_covariance <- function(object, dpar, terms) {
   labels <- paste0(dpar, ":", terms)
-  V <- vcov(object)
+  V <- drm_vcov_allow_nan(object)
   missing <- setdiff(labels, row.names(V))
   if (length(missing) > 0L) {
     cli::cli_abort(c(

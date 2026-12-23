@@ -32,6 +32,44 @@
   return; it now stops too. The `zi` and `hu` formulas are not checked yet. Rows
   with an `NA` predictor are still dropped as before (#1729, #1730).
 
+* `simulate()` works again on `engine = "julia"` Gamma fits with a formula for
+  the animal-effect SD; it stopped with "Julia Gamma SD predictions do not
+  align with animal groups". `predict()` on such an SD keeps the `dpar:group`
+  names that `simulate()` matches, for example `sd_animal(id):animal_01`; the
+  values do not change (refs #1745).
+* `update()` on a fit now stops when an extra argument has no name, as in
+  `update(fit, bf(y ~ 1), 5)`, or when the same argument is given twice.
+  Before, the extra value was ignored or passed on by position (refs #1882).
+* `vcov()` now stops, with class `drmTMB_vcov_nonfinite`, when TMB reports a
+  positive-definite Hessian but the coefficient covariance contains `NaN`. It
+  used to return that matrix with no message. With `dpar`, only the requested
+  block is checked. `summary()` still gives `NA` for the standard errors that
+  are not finite and keeps the others; the `vcov()` message is stored as the
+  `std_error.message` attribute of its coefficient table. If none is finite,
+  the `std_error.status` column says `"covariance_nonfinite"` (refs #1987).
+* Gaussian phylogenetic models with a formula for the group SDs, with one or
+  two responses, now also list the coefficients of that formula
+  (`beta_sd_mu`) in the raw TMB report, as the other families did. With
+  `REML = TRUE`, `vcov()` therefore gives the covariances between those
+  coefficients and the mean coefficients, which used to be `NA`. Estimates and
+  standard errors do not change (refs #1694).
+* `summary()` of a `REML` fit now says how the standard errors of the mean
+  coefficients were computed (`summary(fit)$se_convention`, also printed). With
+  `engine = "tmb"` they are `"sdreport-inflated"`: they include the uncertainty
+  of the variance parameters. With `engine = "julia"` they are
+  `"canonical GLS"`, `(Xmu' Vhat^-1 Xmu)^-1` at the estimated variances. The
+  label is `NA` for ML fits, for Julia fits without usable standard errors, and
+  for the four-axis (q4) phylogenetic Julia route. No standard error changes
+  (refs #1201).
+* Interval functions without a bootstrap route now give the same "not
+  implemented, use profile" message for `method = "Bootstrap"` as for
+  `"bootstrap"`; upper and lower case already did not matter for the other
+  methods.
+* `summary(fit, conf.int = TRUE, method = "profile", ci_parm = "sigma")` now
+  returns the intervals of the `sigma` coefficients when `sigma` has its own
+  formula, as `confint()` and the Wald summary already did. It used to stop
+  with "Unknown profile target". `profile(fit, parm = "sigma")` still stops for
+  such a fit, but the error now names the coefficients to use (refs #1939).
 * With `multi_start > 1`, a start that converged is no longer replaced by one
   that did not converge but reports a lower objective. Among converged starts
   the lowest objective still wins, and if none converged the lowest finite
@@ -3074,9 +3112,9 @@ every item above.
   oracle confirms DRM.jl to `4.5e-08`, and the two engines' SEs differ by
   `4.84e-05`, `1.50e-03` and `1.42e-07` relative on the three coefficients.
   This is a construction difference, not an error on either side: the test
-  asserts DRM.jl-vs-oracle agreement at rtol `~5e-7` and bounds the
-  cross-engine gap at rtol `2.5e-3`, not a bare rtol-`1e-3` cross-engine
-  match. Tracked in #1201.
+  asserts DRM.jl-vs-oracle agreement at rtol `~5e-7`; the cross-engine
+  mean-block SE bound was later dropped and the convention labelled instead
+  (#1201).
   **Scope**: `phylo()` with an intercept-only `sigma` only. A `sigma`
   predictor, an ordinary `(1 | g)` bar alongside the phylo term, `relmat()` /
   `animal()` / `spatial()`, and a non-default `missing` response engine all
