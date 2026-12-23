@@ -85,3 +85,13 @@ Summary: `pilot-summary.csv`. 50 replicates per cell (10 in C), so per-cell MCSE
 3. The summariser also reports, for SD targets, the share of intervals with upper bound above 10 x truth (descriptive only).
 Pilot block C bootstrap rows are not reused. Full run approved by the coordinating session under Shinichi's delegation ("Yes, if sound"), for this run only.
 Full-run results and logs go to `rorqual:/home/snakagaw/covgap-full/` (scratch and project are at their file limits). Results are written to a temporary name, read back, then renamed.
+
+## Amendment 3 (2026-12-23 about 08:30): where cells ran
+| cells | tasks | host | R | TMB | raw |
+|---|---|---|---|---|---|
+| block A (1-16) | 0-159, job 30090893 | rorqual | 4.5.0 | 1.9.27 | `~/covgap-full/raw` |
+| blocks B, C (17-36) | 160-339 | totoro, GNU parallel, 80 jobs | 4.6.1 | 1.9.27 (private library) | `~/covgap-totoro/raw` |
+
+drmTMB `508e262b0` on both. Moved because rorqual ran only about 9 tasks at once. Before the move, cells 17 and 34, replicates 1-2, gave the same bounds, statuses and convergence on both hosts (largest relative difference 1.3e-10, bootstrap included). Tasks 160-339 were cancelled on rorqual and none had produced a file there.
+
+A first cross-host run on Totoro used drmTMB 0.7.0 because `~/.Renviron` overrides `R_LIBS_USER`; it was caught by the comparison and discarded. The runner script now pins the library and checks the version. The same override sent a TMB 1.9.27 install into the shared `~/R/lib`; it was restored to 1.9.25.
