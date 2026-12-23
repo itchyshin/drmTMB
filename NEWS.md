@@ -1,5 +1,13 @@
 # drmTMB 0.9.0
 
+* `fitted()` and `residuals()` on an `engine = "julia"` fit of a two-response
+  model (`biv_gaussian()`, `biv_lognormal()`, `biv_student()`) now always return
+  the two vectors in the order `mu1`, `mu2`. Before, the order followed the
+  Julia version: `mu1`, `mu2` on Julia 1.13.5 but `mu2`, `mu1` on 1.10.14.
+  `sigma()` on such a fit had the same problem and now returns `sigma1`,
+  `sigma2`, then `nu` (Student-t only), then `rho12`. The values do not change,
+  and code that picks the vectors by name is unaffected.
+
 * `drm_provenance()` no longer reports the word `HEAD` as the commit when
   drmTMB was installed from a folder inside a git repository that has no
   commits yet. It now reports `source = "baked-without-git"` and a missing

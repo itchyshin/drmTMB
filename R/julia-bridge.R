@@ -9852,6 +9852,20 @@ drm_julia_opt_slot <- function(result) {
   )
 }
 
+# The named vectors of a two-response fit (fitted, residuals and sigma) arrive
+# as a Julia Dict, and the order of a Dict's keys depends on the Julia version
+# (measured: fitted mu1, mu2 on 1.13.5 but mu2, mu1 on 1.10.14; sigma sigma1,
+# rho12, sigma2 on 1.10.14 and nu, sigma1, rho12, sigma2 on 1.13.5 for the
+# Student-t family). Put the names in one fixed order, the order the model's
+# parameters are documented in, so every accessor built on this decoding gives
+# the same answer. Names outside this set keep the order they arrived in, after
+# the listed ones.
+drm_julia_canonical_name_order <- function(x) {
+  canonical <- c("mu1", "mu2", "sigma1", "sigma2", "nu", "rho12")
+  rank <- match(names(x), canonical, nomatch = length(canonical) + 1L)
+  x[order(rank, seq_along(x))]
+}
+
 drm_julia_plain <- function(x) {
   if (is.null(x)) {
     return(NULL)
@@ -9864,7 +9878,7 @@ drm_julia_plain <- function(x) {
       return(list())
     }
     if (!is.null(names(x)) && all(nzchar(names(x)))) {
-      return(lapply(x, function(value) {
+      return(lapply(drm_julia_canonical_name_order(x), function(value) {
         as.numeric(unlist(value, use.names = FALSE))
       }))
     }
