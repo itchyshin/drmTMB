@@ -458,17 +458,11 @@ test_that("cumulative-logit validates ordinal scope and malformed responses", {
   )
   expect_error(
     drmTMB(
-      bf(y_binary ~ x),
+      bf(y_one ~ x),
       family = cumulative_logit(),
-      data = transform(
-        dat,
-        y_binary = ordered(
-          c("low", "high", "low", "high", "low", "high"),
-          levels = c("low", "high")
-        )
-      )
+      data = transform(dat, y_one = ordered(rep("low", 6L), levels = "low"))
     ),
-    "at least three ordered categories"
+    "at least two ordered categories"
   )
   expect_error(
     drmTMB(
@@ -536,4 +530,21 @@ test_that("cumulative-logit validates ordinal scope and malformed responses", {
     ),
     "single ordered response"
   )
+})
+
+test_that("cumulative-logit with two categories matches binary logit (#1714)", {
+  set.seed(1714)
+  n <- 300
+  x <- stats::rnorm(n)
+  y <- rbinom(n, 1L, stats::plogis(0.5 + x))
+  dat <- data.frame(
+    y = ordered(c("lo", "hi")[y + 1L], levels = c("lo", "hi")),
+    yb = y,
+    x = x
+  )
+  fit <- drmTMB(bf(y ~ x), family = cumulative_logit(), data = dat)
+  ref <- stats::glm(yb ~ x, family = stats::binomial(), data = dat)
+  expect_equal(fit$ordinal$n_categories, 2L)
+  expect_equal(unname(coef(fit, "mu")), unname(coef(ref)[["x"]]), tolerance = 1e-3)
+  expect_equal(as.numeric(logLik(fit)), as.numeric(logLik(ref)), tolerance = 1e-4)
 })

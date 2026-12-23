@@ -15,7 +15,9 @@ categories, with a location formula \code{mu ~ ...}, ordered cutpoints, and an
 optional discrimination (scale) formula \code{disc ~ ...}. The location
 intercept is dropped internally, as in standard cumulative-link models,
 because a free location intercept and free cutpoints are not jointly
-identifiable.
+identifiable. At least two ordered categories are needed; with exactly two
+the model is the binary logit with one cutpoint, so \code{\link[=binomial]{binomial()}} is the
+more direct choice for a plain binary response.
 }
 \details{
 The implemented contract is
