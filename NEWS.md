@@ -1,5 +1,15 @@
 # drmTMB 0.9.0
 
+* `convergence_status()` now reads a `student()` or `biv_student()` fit whose
+  degrees of freedom ran to the Gaussian limit as `"boundary"` instead of
+  `"degenerate"`. The rule applies when every fitted `nu` is above 1000;
+  `convergence_info()$boundary_params` then has a row named `nu` of the new
+  kind `"gaussian_limit"`. With `nu ~ x`, a fit where only some rows are above
+  1000 keeps its status, and a fit with an aliased fixed-effect design or no
+  finite maximiser stays `"degenerate"`. `is_converged()` stays `FALSE`, and
+  estimates are unchanged. `engine = "julia"` fits are not changed, so the two
+  engines can differ for such a fit (#2000).
+
 * `engine = "julia"` Gaussian fits, including those with a `relmat()`,
   `animal()` or `spatial()` term, now run the same finite-value check as the
   native engine before handing off to Julia: `Inf` or `-Inf` in the response or
@@ -447,6 +457,43 @@
   contribution set to zero; a fitted level returns that same value.
   `engine = "julia"` is unchanged (#1991).
 
+* Gaussian and Student-t location-scale fits no longer depend on the units of
+  the response when the default `logsigma_clamp` is on (#1751). First slice: for
+  fixed effects with ordinary `(1 | g)` mean random intercepts, a response whose
+  standard deviation lies outside about 0.01 to 100 is fitted on `y / sd(y)`
+  and mapped back, so a response in other units (for example `1e-6 * y`) no
+  longer hits the absolute `log(sigma)` band, and optimizer tolerances act the
+  same way. Estimates, standard errors, predictions and simulations are on the
+  original scale, offsets are divided by the scale internally, and `logLik()` is
+  the original-scale value (the same number an un-rescaled fit with an inactive
+  clamp gives). Every other model shape (structured, slopes, known sampling
+  variance, priors, REML, aggregation, `drm_control(start = )`, bivariate,
+  lognormal) is fitted on the original scale exactly as before. In rescaled fits
+  `logsigma_clamp` applies on the standardised scale: the band of the fitted
+  object is shifted by `log(sd(y))`, so profiles see the same likelihood as the
+  optimizer. `convergence_status()` is unit-free for these fits too: the
+  Newton step and the Hessian check use the standardised fit, and standard
+  errors stay finite for a response scaled by `1e9`. A fit that used to stop
+  early because of its units can therefore change from `"not_converged"` to
+  `"converged"`; `cars` with `dist * 1e4` is one. `fit$optimizer_attempts`
+  objectives are all on the original scale. Limits: the rule looks at `sd(y)`,
+  not at the residual scale, so a near-perfect fit whose `sd(y)` is inside the
+  window can still meet the clamp; and only maximum-likelihood fits with fixed
+  effects and `(1 | g)` mean intercepts are covered (#1751 stays open for the
+  rest). `check_drm()` still has two absolute rules (standard-error floor,
+  random-effect SD boundary) that can read a rescaled response as
+  non-converged; they are not changed here.
+
+* `cumulative_logit()` now accepts a response with exactly two ordered
+  categories (K = 2), matching DRModels.jl; it is the binary logit with one
+  cutpoint and agrees with `glm(family = binomial)`. The family documentation
+  points to `binomial()` for plain binary responses. Responses with fewer than
+  two categories are still refused. With two categories a `disc` formula with
+  predictors, such as `disc ~ z`, is an error, because the `disc` and `mu`
+  coefficients are then not separately identified. A two-level ordered
+  `mi()` predictor with a `cumulative_logit()` imputation model is accepted
+  as well (#1714).
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
@@ -499,6 +546,24 @@
   parameter with no covariance rows (such as `sigma` on a temporal fit) is now
   an error. `vcov(fit)` is unchanged, and the `engine = "julia"` methods still
   ignore `dpar` (#1914).
+
+* `confint(method = "profile")` with the default `profile_engine = "auto"`
+  no longer cuts a fixed-effect interval short when the profile bends between
+  `TMB::tmbprofile()` grid points. Each limit is now solved on the
+  constrained profile between the two grid points that bracket it instead of
+  being read off by linear interpolation. For the skew-normal slant intercept
+  in #1738 the lower 95% limit moves from -0.6137 (profile deviance 3.805) to
+  -0.6262, the exact limit. The solve is as accurate for a coefficient on a
+  predictor with large units, where the grid step is small or, for a
+  coefficient near 1e-6, far wider than the interval (checked up to a
+  predictor times 1e7; at 1e8 the fit itself reads `"degenerate"` and its
+  limits can still be the interpolated ones).
+  `summary(conf.int = TRUE, method = "profile")` uses the same solved limits
+  when no `TMB::tmbprofile()` controls are supplied, so it agrees with
+  `confint()` for the same target; this applies to every target it profiles,
+  not only fixed effects. `profile_engine = "tmbprofile"` and calls that pass
+  `TMB::tmbprofile()` controls (including `profile_precision = "fast"`) keep
+  the interpolated limits, as does `corpairs()` (#1738).
 
 * Tweedie `nu` models now apply a C1-soft clamp to the logit link linear
   predictor before calling `dtweedie()`, so interior fits are unchanged while

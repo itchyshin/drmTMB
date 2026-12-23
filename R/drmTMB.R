@@ -992,6 +992,21 @@ drm_fit_spec <- function(
   spec <- drm_apply_start_override(spec)
   spec <- drm_complete_shared_tmb_parameters(spec)
 
+  # First-slice response rescaling (#1751): fit simple Gaussian / Student-t
+  # location-scale models on y / sd(y), then evaluate on the original data with
+  # the clamp band shifted by log(scale), so the retained objective is the
+  # fitted likelihood in original units. NULL = ordinary path.
+  rescale_pre <- NULL
+  rescale_plan <- drm_rescale_plan(spec, control, REML, estimator, priors, penalty)
+  if (!is.null(rescale_plan)) {
+    rescale_pre <- drm_rescale_prefit(spec, control, rescale_plan)
+    if (!is.null(rescale_pre)) {
+      spec$tmb_data$logsigma_clamp[1:2] <-
+        spec$tmb_data$logsigma_clamp[1:2] + log(rescale_plan$scale)
+      spec$rescale_y <- list(scale = rescale_plan$scale)
+    }
+  }
+
   mi_quad_abort <- drm_spec_uses_mi_quadrature_abort(spec)
   obj <- tryCatch(
     TMB::MakeADFun(
@@ -1032,13 +1047,18 @@ drm_fit_spec <- function(
       "i" = "Temporal fits use fixed structure-specific starting values instead; inspect {.code fit$temporal_start_attempts}."
     ))
   }
-  optimizer <- drm_optimize_with_preset_retry(
-    obj,
-    control,
-    starts = temporal_starts
-  )
-  if (length(temporal_starts) > 1L || isTRUE(control$multi_start > 1L)) {
-    drm_restore_start_state(obj, optimizer$opt)
+  if (!is.null(rescale_pre)) {
+    rescale_pre <- drm_rescale_finish(rescale_pre, obj)
+    optimizer <- rescale_pre$optimizer
+  } else {
+    optimizer <- drm_optimize_with_preset_retry(
+      obj,
+      control,
+      starts = temporal_starts
+    )
+    if (length(temporal_starts) > 1L || isTRUE(control$multi_start > 1L)) {
+      drm_restore_start_state(obj, optimizer$opt)
+    }
   }
   attr(optimizer$opt, "drm_start_state") <- NULL
   if (!is.null(temporal_starts) && is.data.frame(optimizer$start_attempts)) {
@@ -1068,7 +1088,7 @@ drm_fit_spec <- function(
     }
   }
   opt <- optimizer$opt
-  if (isTRUE(control$newton_polish)) {
+  if (isTRUE(control$newton_polish) && is.null(rescale_pre)) {
     opt <- drm_newton_polish(opt, obj$fn, obj$gr)
     optimizer$opt <- opt
     optimizer$selected$objective <- opt$objective
@@ -1083,12 +1103,12 @@ drm_fit_spec <- function(
       opt$message
     }
   }
-  restarted <- drm_restart_false_convergence(
+  restarted <- if (is.null(rescale_pre)) drm_restart_false_convergence(
     opt,
     obj,
     control = optimizer$selected$control,
     method = control$optimizer_method
-  )
+  ) else opt
   if (!identical(restarted, opt)) {
     opt <- restarted
     optimizer$opt <- opt
@@ -1118,6 +1138,9 @@ drm_fit_spec <- function(
   # immediately after -- this evaluation must not leak into what `report()`
   # sees below, per the selected-optimum invariant (docs/design/35).
   fit_gradient <- drm_fit_gradient(obj, opt)
+  # A rescaled fit reports the gradient the optimizer actually drove to zero (on
+  # the standardised scale), so the convergence flag does not depend on units.
+  if (!is.null(rescale_pre)) fit_gradient <- rescale_pre$gradient
   drm_pin_tmb_object_to_optimum(obj, opt, tmb_state)
   if (!is.null(spec$resolved_sd_prior)) {
     checked <- drm_sd_prior_check_score(opt, fit_gradient$gradient, spec$tmb_data$prior_sd_index + 1L)
@@ -1136,13 +1159,22 @@ drm_fit_spec <- function(
     obj,
     opt,
     control,
-    estimator = spec$estimator
+    estimator = spec$estimator,
+    hessian_fixed = if (!is.null(rescale_pre)) rescale_pre$hessian else NULL
   )
   sdr <- uncertainty$sdr
   prior_active <- drm_fixed_priors_active(priors)
   prior_hessian <- drm_fit_hessian_diagnostics(obj, opt, sdr, spec, prior_active)
   drm_pin_tmb_object_to_optimum(obj, opt, tmb_state)
-  relative_gradient <- drm_convergence_relative_gradient(
+  relative_gradient <- if (!is.null(rescale_pre)) {
+    # The stored gradient is the standardised one; pair it with the
+    # standardised parameters and objective.
+    drm_convergence_relative_gradient(
+      fit_gradient$gradient,
+      rescale_pre$par_internal,
+      rescale_pre$objective_internal
+    )
+  } else drm_convergence_relative_gradient(
     fit_gradient$gradient,
     opt$par,
     opt$objective
@@ -1313,6 +1345,20 @@ drm_fit_spec <- function(
   class(fit) <- "drmTMB"
   fit$relative_gradient <- relative_gradient
   fit$pd_hessian <- prior_hessian$pd_penalized
+  if (!is.null(rescale_pre)) {
+    # Unit-free convergence inputs for a rescaled fit (#1751): the standardised
+    # covariance goes with the standardised gradient stored above, and
+    # definiteness is read from the standardised Hessian, because the
+    # original-unit covariance cannot be inverted back for a large scale.
+    if (is.matrix(rescale_pre$convergence_covariance)) {
+      fit$convergence_covariance <- rescale_pre$convergence_covariance
+    }
+    if (
+      !is.null(rescale_pre$pd_hessian) && !is.null(sdr) && isTRUE(sdr$pdHess)
+    ) {
+      fit$pd_hessian <- rescale_pre$pd_hessian
+    }
+  }
   if (is.null(sdr) || is.null(sdr$cov.fixed)) {
     fit$convergence_covariance <- prior_hessian$covariance_penalized
   }
@@ -4264,7 +4310,7 @@ drm_fit_df <- function(spec, opt) {
   df
 }
 
-drm_compute_uncertainty <- function(obj, opt, control, estimator = "ML") {
+drm_compute_uncertainty <- function(obj, opt, control, estimator = "ML", hessian_fixed = NULL) {
   if (identical(estimator, "MSPL")) {
     return(list(
       sdr = NULL,
@@ -4309,6 +4355,7 @@ drm_compute_uncertainty <- function(obj, opt, control, estimator = "ML") {
     TMB::sdreport(
       obj,
       par.fixed = opt$par,
+      hessian.fixed = hessian_fixed,
       getReportCovariance = report_covariance,
       skip.delta.method = isTRUE(control$se_skip_delta_method)
     ),
@@ -10791,6 +10838,15 @@ drm_build_cumulative_logit_spec <- function(
   )
   sd_mu <- build_sd_mu_structure(sd_mu_entries, sd_mu_targets, re_mu, data_model)
   disc <- ordinal_disc_design(f_disc, data_model)
+  if (isTRUE(disc$has) && identical(ordinal$n_categories, 2L)) {
+    # One cutpoint: the single logit is disc * (theta - mu), so a predictor in
+    # `disc` is confounded with the location coefficients (#1714).
+    cli::cli_abort(c(
+      "A {.fn cumulative_logit} model with two ordered categories cannot have predictors in {.code disc}.",
+      "x" = "With one cutpoint the single logit is {.code disc * (theta - mu)}, so the {.code disc} and {.code mu} coefficients are not separately identified.",
+      "i" = "Drop the {.code disc} formula, or use {.fn binomial} for a binary response."
+    ))
+  }
 
   spec <- list(
     model_type = "cumulative_logit",
@@ -22537,9 +22593,9 @@ prepare_ordinal_response <- function(y, response) {
 
 validate_ordinal_codes <- function(y, levels, response) {
   n_categories <- length(levels)
-  if (n_categories < 3L) {
+  if (n_categories < 2L) {
     cli::cli_abort(c(
-      "{.fn cumulative_logit} needs at least three ordered categories.",
+      "{.fn cumulative_logit} needs at least two ordered categories (use {.fn binomial} for a plain binary response).",
       "x" = "Response {.val {response}} has {n_categories} categor{?y/ies} after filtering."
     ))
   }

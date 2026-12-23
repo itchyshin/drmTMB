@@ -699,7 +699,9 @@ beta_binomial <- function() {
 #' optional discrimination (scale) formula `disc ~ ...`. The location
 #' intercept is dropped internally, as in standard cumulative-link models,
 #' because a free location intercept and free cutpoints are not jointly
-#' identifiable.
+#' identifiable. At least two ordered categories are needed; with exactly two
+#' the model is the binary logit with one cutpoint, so [binomial()] is the
+#' more direct choice for a plain binary response.
 #'
 #' The implemented contract is
 #' `Pr(y_i <= k) = logit^-1(disc_i * (theta_k - mu_i))`, with
@@ -735,10 +737,12 @@ beta_binomial <- function() {
 #' intended. Use an ordered factor when labels carry the biological ordering.
 #'
 #' @section Twin note (minimum category count):
-#' `drmTMB` requires at least three ordered categories (\eqn{K \ge 3}). For
-#' two ordered levels, use [stats::binomial()] (or an equivalent binary logit model).
-#' The Julia twin DRModels.jl accepts \eqn{K = 2} on integer-coded
-#' cumulative-logit routes; see issue #1714 for the documented divergence.
+#' `drmTMB` accepts two or more ordered categories (\eqn{K \ge 2}), as the
+#' Julia twin DRModels.jl does (#1714). With two categories the model is the
+#' binary logit with one cutpoint, and a `disc` formula with predictors is
+#' refused: the single logit is `disc * (theta - mu)`, so the `disc` and `mu`
+#' coefficients are not separately identified. [stats::binomial()] is the
+#' more direct choice for a plain binary response.
 #'
 #' @return A `drm_family` object.
 #' @export

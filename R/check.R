@@ -325,8 +325,12 @@ is_converged.drmTMB <- function(object, include_hessian = FALSE, ...) {
 #'     `sigma`, or a `sigma` coefficient such as the one of a group, is at
 #'     the Poisson limit: in the rows it describes `log(sigma)` is at or
 #'     below -8 and the excess variance over Poisson, `sigma^2 * mu`, is
-#'     below 1e-3, and the other rows do not determine it. This step is not
-#'     applied to `engine = "julia"` fits.}
+#'     below 1e-3, and the other rows do not determine it. A `student()` or
+#'     `biv_student()` fit is a boundary fit when every fitted `nu` is above
+#'     1000, the Gaussian limit, unless the fixed-effect design is aliased or
+#'     the likelihood has no finite maximiser; with `nu ~ x`, a fit with only
+#'     some rows above 1000 keeps its status. These two steps are not applied
+#'     to `engine = "julia"` fits.}
 #'   \item{`"degenerate"`}{The Hessian is singular, a standard error is
 #'     non-finite or inflated, the fixed-effect design is aliased, or the
 #'     likelihood has no finite maximiser (separation, Poisson / NB2 rays,
@@ -753,7 +757,7 @@ drm_boundary_params_from_values <- function(
 #' `convergence_info()` returns every field behind [convergence_status()]:
 #' `converged`, `convergence_status`, `boundary_params` (a data frame with
 #' `name` and `kind`; kinds are `"re_sd"`, `"rho12"`, `"heywood"`,
-#' `"temporal"`, `"dispersion"`), `pd_hessian`, `max_gradient`,
+#' `"temporal"`, `"dispersion"`, `"gaussian_limit"`), `pd_hessian`, `max_gradient`,
 #' `optimizer_code` and `optimizer_message`. `max_gradient` is the Newton step
 #' in SE units, `max_i |(H^-1 g)_i| / SE_i`, which is the quantity the
 #' not-converged rule cuts at 1e-3; it is `NA` when no positive-definite
@@ -866,8 +870,42 @@ drm_native_boundary_params <- function(object) {
       stringsAsFactors = FALSE
     ))
   }
+  if (drm_student_gaussian_limit(object)) {
+    out <- rbind(out, data.frame(
+      name = "nu",
+      kind = "gaussian_limit",
+      stringsAsFactors = FALSE
+    ))
+  }
   rownames(out) <- NULL
   out
+}
+
+# Student-t df -> infinity is the Gaussian limit: a boundary of the nu
+# parameter, not a degenerate likelihood. The nu direction is flat there, so
+# the Hessian and standard-error screens would otherwise read the fit as
+# "degenerate". The fit is at the limit only when EVERY fitted nu is above the
+# cut: with `nu ~ x`, rows below it still identify the nu coefficients. An
+# aliased design or a non-existent MLE stays "degenerate".
+drm_student_nu_infinity <- 1e3
+
+drm_student_nu_all_above <- function(nu, cut = drm_student_nu_infinity) {
+  nu <- suppressWarnings(as.numeric(nu))
+  nu <- nu[!is.na(nu)]
+  length(nu) > 0L && all(nu > cut)
+}
+
+drm_student_gaussian_limit <- function(object) {
+  if (!object$model$model_type %in% c("student", "biv_student")) {
+    return(FALSE)
+  }
+  nu <- tryCatch(
+    suppressWarnings(predict(object, dpar = "nu")),
+    error = function(e) NA_real_
+  )
+  drm_student_nu_all_above(nu) &&
+    !drm_fixed_effect_rank_deficient(object) &&
+    !drm_mle_nonexistent_is_true(object)
 }
 
 # NB2 Poisson limit (#1535, #1496; rule of 18 Nov 2026 on #1554: a dispersion

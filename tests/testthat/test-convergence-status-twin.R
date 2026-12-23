@@ -304,16 +304,43 @@ test_that("cars response scaled by 1e4 is not_converged when the gradient is lar
   fml <- bf(dist ~ speed, sigma ~ speed)
   d2 <- cars
   d2$dist <- cars$dist * 1e4
+  # User start values keep the fit on the original response scale (no internal
+  # rescaling, #1751), where the optimizer stops with a large gradient.
   fit <- drmTMB(
     fml,
     family = gaussian(),
     data = d2,
-    control = drm_control(logsigma_clamp = c(-30, 30))
+    control = drm_control(
+      logsigma_clamp = c(-30, 30),
+      start = list("fixef:sigma:speed" = 0)
+    )
   )
+  expect_null(fit$model$rescale_y)
   expect_identical(fit$opt$convergence, 0L)
   expect_identical(convergence_status(fit), "not_converged")
   expect_false(is_converged(fit))
   expect_gt(convergence_info(fit)$max_gradient, 1e-3)
+})
+
+test_that("cars response scaled by 1e4 converges on the default path (#1751)", {
+  d2 <- cars
+  d2$dist <- cars$dist * 1e4
+  fml <- bf(dist ~ speed, sigma ~ speed)
+  control <- drm_control(logsigma_clamp = c(-30, 30))
+  ref <- drmTMB(fml, family = gaussian(), data = cars, control = control)
+  fit <- drmTMB(fml, family = gaussian(), data = d2, control = control)
+  expect_false(is.null(fit$model$rescale_y))
+  expect_identical(convergence_status(fit), "converged")
+  expect_lt(convergence_info(fit)$max_gradient, 1e-3)
+  expect_equal(
+    unname(fit$coefficients$mu / 1e4), unname(ref$coefficients$mu),
+    tolerance = 1e-5
+  )
+  expect_equal(
+    unname(fit$coefficients$sigma - c(log(1e4), 0)),
+    unname(ref$coefficients$sigma),
+    tolerance = 1e-5
+  )
 })
 
 # D4 (17 Dec 2026): the SD-prior score gate uses the scale-relative rule.
