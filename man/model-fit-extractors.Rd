@@ -11,7 +11,7 @@
 \alias{deviance.drmTMB}
 \title{Extract standard model-fit quantities}
 \usage{
-\method{vcov}{drmTMB}(object, ..., type = "model", robust = FALSE)
+\method{vcov}{drmTMB}(object, ..., dpar = NULL, type = "model", robust = FALSE)
 
 \method{logLik}{drmTMB}(object, ...)
 
@@ -29,6 +29,12 @@
 \item{object}{A \code{drmTMB} fit.}
 
 \item{...}{Reserved for future extractor options.}
+
+\item{dpar}{For \code{vcov()}, an optional distributional-parameter name, such
+as \code{"mu"}, \code{"sigma"}, or \code{"sd(id)"}. When supplied, only the
+fixed-effect covariance block for that parameter is returned. The names
+must match those used by \code{\link[=coef.drmTMB]{coef.drmTMB()}}. Native \code{engine = "tmb"} fits
+only: \code{engine = "julia"} fits ignore \code{dpar} and return their whole matrix.}
 
 \item{type}{For \code{vcov()}, \code{"model"} (the default) for the model-based
 covariance matrix. \code{"robust"} is not implemented and errors rather than
@@ -122,5 +128,6 @@ deviance(fit)
 AIC(fit)
 BIC(fit)
 vcov(fit)
+vcov(fit, dpar = "mu")
 
 }

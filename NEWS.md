@@ -60,6 +60,20 @@
   missing response.
   `residuals(type = "response")` now works for native fits of these two families.
   Pearson and quantile residuals remain unavailable.
+* `predict(newdata = )` now says once per session that fitted random effects
+  are left out, when the fit has random effects that `newdata = NULL` would
+  condition on. Predicted values are unchanged. Functions that call
+  `predict(newdata = )` internally, such as `predict_parameters()`, can show
+  the message too (refs #1870).
+* `drmTMB()` now refuses a stats `family` object whose name collides with a
+  drmTMB constructor, such as `glmmTMB::nbinom2()` or `glmmTMB::beta_family()`
+  after `library(glmmTMB)`, with a message that names the `drmTMB::`
+  constructor to use (also for `truncated_nbinom2()`, `tweedie()` and
+  `lognormal()`) instead of listing it as a supported family (#1706).
+* `simulate()` now stops with an error when `nsim` is not a whole number, such
+  as `nsim = 1.5`, instead of silently truncating it. A value that is whole up
+  to floating-point error, such as `0.29 * 100`, is rounded to that whole number
+  (29 simulations; it was previously truncated to 28) (#1696).
 * Asking for `residuals(type = "pearson")` or `residuals(type = "quantile")`
   on a `biv_lognormal()` or `biv_student()` fit with `engine = "julia"` now
   stops with a message that names the family and says only
@@ -115,6 +129,12 @@
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
 
+* Binomial fits now leave rows with `weights = 0` out of the likelihood and the
+  starting values, as `glm()` does. Before, such a row could push the fit far
+  from the `glm()` solution or make the likelihood non-finite. Starting values
+  for other non-unit weights are now weighted too, so those estimates can move
+  within optimiser tolerance. Unit-weight fits are unchanged (#1904).
+
 * `convergence_status()` now follows the adopted converged rule. It returns
   `"converged"`, `"not_converged"`, `"boundary"` or `"degenerate"`, checked in
   that order, and every non-converged status is a warning in `check_drm()`.
@@ -129,6 +149,13 @@
   `boundary_params` (name and kind), `pd_hessian`, `max_gradient` (the Newton step in SE units) and the
   optimiser code and message; `summary()` carries the same fields.
   `is_converged()` is unchanged: `TRUE` only for `"converged"` (#1452).
+
+* `vcov(fit, dpar = )` on a native (`engine = "tmb"`) fit now returns only that
+  parameter's fixed-effect covariance block. `dpar` was previously ignored and
+  the whole matrix returned. An unknown name, more than one name, or a
+  parameter with no covariance rows (such as `sigma` on a temporal fit) is now
+  an error. `vcov(fit)` is unchanged, and the `engine = "julia"` methods still
+  ignore `dpar` (#1914).
 
 * Tweedie `nu` models now apply a C1-soft clamp to the logit link linear
   predictor before calling `dtweedie()`, so interior fits are unchanged while
@@ -220,6 +247,11 @@
   predictor no longer reaches TMB's `NA/NaN/Inf in 'y'` / `'x'` errors).
   Missing (`NA`) and not-a-number (`NaN`) responses are still dropped by the
   existing missingness rules (#1697).
+
+* A failed `engine = "julia"` fit, including a cross-family one, now warns, is
+  flagged `fit_failed`, and prints a FAILED FIT line. The warning shows `logLik()` is `NaN`, and `summary()`
+  marks the coefficient table of a failed fit as not valid. Successful fits
+  print as before.
 
 * Added internal `sha256_file_portable()` so parity-evidence scripts and tests can
   compute file SHA-256 digests on every R version in `Depends`, using

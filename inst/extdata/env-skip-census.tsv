@@ -239,6 +239,7 @@ test-fix-1661-lrt-row-identity.R	suggests-package	environment	runs	1
 test-fix-1702-sha256-portable.R	external-tool	environment	runs	3
 test-fix-1702-sha256-portable.R	runtime-conditional	runtime	depends	3
 test-fix-1702-sha256-portable.R	suggests-package	environment	runs	2
+test-fix-1706-foreign-family.R	suggests-package	environment	runs	1
 test-fix-1750-julia-xfam-gaussian-link.R	suggests-package	environment	runs	1
 test-fixed-priors-gaussian-ranef.R	engine-drm-jl	environment	skips	1
 test-formula-double-bar.R	cran-lane	environment	runs	2
@@ -496,6 +497,8 @@ test-julia-cumulative-logit-sd-slope-parity.R	env-var-optin	environment	skips	1
 test-julia-diagnostics.R	build-premise	build	skips	1
 test-julia-diagnostics.R	engine-drm-jl	environment	skips	4
 test-julia-diagnostics.R	suggests-package	environment	runs	3
+test-julia-failed-fit-message.R	cran-lane	environment	runs	1
+test-julia-failed-fit-message.R	runtime-conditional	runtime	depends	1
 test-julia-family-beta_binomial.R	engine-drm-jl	environment	skips	1
 test-julia-family-beta_binomial.R	suggests-package	environment	runs	1
 test-julia-family-biv_lognormal.R	engine-drm-jl	environment	skips	1
@@ -795,6 +798,8 @@ test-poisson-spatial-sd-sensitivity-b26.R	cran-lane	environment	runs	2
 test-poisson-structured-q2-sd-regression.R	cran-lane	environment	runs	4
 test-positive-continuous-structured-mu.R	build-premise	build	skips	1
 test-positive-continuous-structured-mu.R	suggests-package	environment	runs	4
+test-predict-newdata-random-effects-warning.R	cran-lane	environment	runs	2
+test-predict-newdata-random-effects-warning.R	suggests-package	environment	runs	1
 test-prior-table-bivariate-mixed.R	suggests-package	environment	runs	1
 test-prior-table-bridge.R	env-var-optin	environment	skips	1
 test-prior-table-bridge.R	suggests-package	environment	runs	1
@@ -848,6 +853,7 @@ test-reml-route-table.R	build-premise	build	skips	3
 test-reml-scale-structured.R	cran-lane	environment	runs	3
 test-reml-structured-location.R	cran-lane	environment	runs	3
 test-reml-structured-location.R	env-var-optin	environment	skips	2
+test-residuals-type-invalid.R	suggests-package	environment	runs	1
 test-scale-phylo-identifiability.R	cran-lane	environment	runs	5
 test-scale-phylo-identifiability.R	runtime-conditional	runtime	depends	3
 test-scale-phylo-identifiability.R	suggests-package	environment	runs	2

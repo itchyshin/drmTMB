@@ -362,6 +362,20 @@ drmTMB <- function(
     )
   }
   if (!is.data.frame(data)) {
+    if (is.data.frame(family)) {
+      cli::cli_abort(c(
+        "{.fn drmTMB} expects {.code (formula, family, data)}, not {.code (formula, data, family)} as in {.fn glm}.",
+        "x" = "{.arg family} received a data frame and {.arg data} received a family object.",
+        "i" = "Use {.code drmTMB(bf(...), family = gaussian(), data = mydata)} or pass arguments in {.pkg drmTMB} order."
+      ))
+    }
+    if (drm_is_likely_family_object(data)) {
+      cli::cli_abort(c(
+        "{.fn drmTMB} expects {.code (formula, family, data)}, not {.code (formula, data, family)} as in {.fn glm}.",
+        "x" = "{.arg data} must be a data frame, not a family object.",
+        "i" = "Pass the data frame as {.code data = ...} or as the third positional argument after {.arg family}."
+      ))
+    }
     cli::cli_abort("{.arg data} must be a data frame.")
   }
   # An unused factor level (e.g. left over from a `subset()` without
@@ -4760,6 +4774,7 @@ drm_family_type <- function(family) {
       "i" = "Only {.code family = c(gaussian(), gaussian())} or {.code family = list(gaussian(), gaussian())} is currently routed to the bivariate Gaussian engine."
     ))
   }
+  drm_maybe_abort_foreign_stats_family(family)
   cli::cli_abort(
     "Currently supported families are {.code gaussian()}, {.fn student}, {.fn skew_normal}, {.fn lognormal}, {.fn biv_lognormal}, {.fn biv_student}, {.code Gamma(link = \"log\")}, {.fn tweedie}, {.fn beta_family}, {.fn zero_one_beta}, {.fn beta_binomial}, {.code binomial(link = \"logit\"/\"probit\"/\"cloglog\")}, {.fn cumulative_logit}, {.code poisson(link = \"log\")}, {.fn nbinom2}, {.fn truncated_nbinom2}, {.fn biv_gaussian}, {.code c(gaussian(), gaussian())}, and {.code list(gaussian(), gaussian())}. Zero-inflated Poisson and NB2 models use the same family route plus a {.code zi ~ ...} formula; hurdle NB2 models use {.fn truncated_nbinom2} plus a {.code hu ~ ...} formula."
   )
@@ -4804,6 +4819,10 @@ drm_composed_families <- function(family) {
 
 is_r_family_object <- function(x) {
   inherits(x, "family") && is.character(x$family) && length(x$family) == 1L
+}
+
+drm_is_likely_family_object <- function(x) {
+  inherits(x, "drm_family") || is_r_family_object(x)
 }
 
 drm_build_gaussian_ls_spec <- function(
@@ -10302,6 +10321,7 @@ drm_build_binomial_spec <- function(
       sd_mu = sd_mu,
       observed_y = observed_y,
       link = link,
+      weights = weights_model,
       phylo_mu = phylo_mu,
       sd_phylo = sd_phylo,
       phylo_mu2 = phylo_mu2,
@@ -23018,6 +23038,7 @@ binomial_start <- function(
   sd_mu = empty_sd_mu_structure(re_mu$n_re),
   observed_y = rep(TRUE, length(successes)),
   link = "logit",
+  weights = NULL,
   phylo_mu = empty_phylo_mu_structure(),
   sd_phylo = empty_sd_phylo_structure(),
   phylo_mu2 = empty_phylo_mu_structure(),
@@ -23040,17 +23061,30 @@ binomial_start <- function(
   link_fun <- stats::make.link(link)$linkfun
   n <- length(successes)
   off_full <- if (length(offset_mu) == n) offset_mu else rep(0, n)
-  s_obs <- successes[observed_y]
-  f_obs <- failures[observed_y]
-  X_mu_obs <- X_mu[observed_y, , drop = FALSE]
-  off_obs <- off_full[observed_y]
+  weights_full <- if (is.null(weights)) {
+    rep(1, n)
+  } else {
+    as.numeric(weights)
+  }
+  if (length(weights_full) != n) {
+    cli::cli_abort(
+      "Internal binomial start error: {.arg weights} length does not match the response."
+    )
+  }
+  use_for_fit <- observed_y & is.finite(weights_full) & weights_full > 0
+  s_obs <- successes[use_for_fit]
+  f_obs <- failures[use_for_fit]
+  X_mu_obs <- X_mu[use_for_fit, , drop = FALSE]
+  off_obs <- off_full[use_for_fit]
+  w_obs <- weights_full[use_for_fit]
   beta_mu <- tryCatch(
     suppressWarnings(
       stats::glm.fit(
         X_mu_obs,
         cbind(s_obs, f_obs),
         family = stats::binomial(link = link),
-        offset = off_obs
+        offset = off_obs,
+        weights = w_obs
       )$coefficients
     ),
     error = function(e) rep(0, ncol(X_mu))
@@ -23069,8 +23103,8 @@ binomial_start <- function(
   prop_all <- (successes + 0.5) / (trials_all + 1)
   link_y <- link_fun(pmin(pmax(prop_all, 1e-4), 1 - 1e-4))
   resid <- link_y - eta_mu
-  resid[!observed_y] <- 0
-  y_scale <- stats::sd(link_y[observed_y])
+  resid[!observed_y | !use_for_fit] <- 0
+  y_scale <- stats::sd(link_y[use_for_fit])
   if (!is.finite(y_scale) || y_scale <= 0) {
     y_scale <- 1
   }
