@@ -2291,6 +2291,9 @@ drm_se_reference_scales <- function(object, labels) {
     return(1)
   }
   dpar <- sub(":.*$", "", labels)
+  # Temporal fits label the full covariance with raw TMB names ("beta_mu",
+  # "beta_mu_1", ...; see drm_check_covariance()).
+  dpar <- sub("^beta_(mu[12]?)(_[0-9]+)?$", "\\1", dpar)
   vapply(
     dpar,
     function(d) drm_re_sd_reference_scale(object, d),

@@ -1,0 +1,1 @@
+* In fits with a `temporal()` term, the inflated standard error check now compares mean coefficient standard errors with the standard deviation of the response, as other Gaussian fits already do. Before, changing the units of `y` (for example multiplying it by 10,000) could make a healthy fit report inflated standard errors and fail to read as converged.
