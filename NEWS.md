@@ -1,5 +1,134 @@
 # drmTMB 0.9.0
 
+* `drm_provenance()` no longer reports the word `HEAD` as the commit when
+  drmTMB was installed from a folder inside a git repository that has no
+  commits yet. It now reports `source = "baked-without-git"` and a missing
+  `git_sha`, with the reason (refs #1912).
+* `anova()` on fits with equal numbers of parameters but different numbers of
+  rows now stops with a message that gives the observation counts. Before, it
+  said only that the models have equal numbers of parameters (refs #1899).
+
+* Binomial, Poisson and NB2 fits with ordinary random effects are now screened
+  for a maximum-likelihood estimate that does not exist, as fixed-effect fits
+  already were. The screen looks at the fixed-effect design only, so a
+  separated or all-zero level is found whatever the random effects are. For
+  such a fit `convergence_status()` now returns `"degenerate"`, or `"boundary"`
+  when a random-effect SD is also near zero. In both cases `is_converged()`
+  returns `FALSE` and `check_drm()` adds a warning-level `mle_existence` row;
+  before, the fit could read as converged. The estimates do
+  not change. Phylogenetic, `mi()` predictor and MSPL routes are still not
+  screened (#1754).
+
+* `engine = "julia"` no longer refuses a `drm_control()` setting that equals
+  its default but is stored as an integer or an empty list
+  (`logsigma_clamp_margin = 3L`, `logsigma_clamp = c(-12L, 12L)`, `start =
+  list()`). Genuinely changed settings are still refused (#1471).
+
+* `predict()` on an `engine = "julia"` fit now defaults `dpar` to `"mu"`,
+  matching the native engine. It previously took the first coefficient block
+  the bridge listed, which is `hu` for a hurdle NB2 fit, so the default call
+  returned hu probabilities instead of the mean. An explicit `dpar =` is
+  unchanged.
+
+* On `engine = "julia"`, a Gaussian fit of `y ~ x + (1 | g), sd(g) ~ z` now
+  uses the exported conditional modes in `fitted()`, `residuals()` and
+  `predict()`. Before, `fitted()` and `residuals()` silently fell back to the
+  fixed-effects-only values (about 2 units from the TMB engine in the
+  reproducer) and `predict()` aborted. Fits with a second random effect or a
+  random slope beside `sd(g)`, and Student-t fits, still behave as before
+  (refs #1757).
+
+* Two refusals now say what to use instead. `spatial(mesh = )` on a route that
+  does not fit a mesh points to `relmat(K = )` or `spatial(coords = )`, and
+  `hu` on `poisson()` points to `truncated_nbinom2()` with `hu ~ ...`.
+  `?cumulative_logit` now states that at least three ordered categories are
+  needed. Fitted models are unchanged (#968, #1267, #1714).
+* `drmTMB()` now stops with a `drmTMB_formula_marker_dots_error` when
+  `meta_V()` or `meta_known_V()` is passed as an argument of `drmTMB()`, outside
+  `bf()`. Before, the known sampling variances were silently dropped and the
+  model was fitted without them. Write the marker in the location formula, as
+  in `bf(yi ~ x + meta_V(V = vi), sigma ~ 1)` (refs #1900).
+* `meta_V()` now reports a `V` whose length or dimensions do not match the
+  data rows with an error that names `meta_V()`, the size of `V` and the
+  number of rows (#1919).
+* The refusal of `phylo()` or `relmat()` on `beta_binomial()` now says that
+  these two are deferred, that this is not a statistical limit, and that
+  `animal()` intercepts and single slopes are available. Nothing new is fitted
+  (#1282).
+* `engine = "julia"` now treats a supplied `weights = NULL` (the formal
+  default) as no weights instead of refusing it, also when a random-effect or
+  residual SD has a prior. Fits without an SD prior still refuse any other
+  `weights`, and fits with one still need unit weights (#1450).
+* A censored response now fails early with one classed error
+  (`drmTMB_censoring_unsupported`). A `Surv()` response or a `cens()` marker
+  used to give an internal model-frame mismatch, `Ops.Surv`, or `could not find
+  function "cens"`. The message states that censored responses are not
+  supported and points to `survival::survreg()` or `brms`. The capability
+  page and README list the same not-supported row. The check is by name, so
+  any function called `cens()` or `Surv()` anywhere in a model formula is
+  refused, including your own; rename such a function, or compute the column
+  first. Estimates of other models do not change (#1455).
+* `predict(newdata = )` now reuses the factor contrasts of the fit, so it works
+  for factors fitted with sum, Helmert or other non-default contrasts, which
+  used to stop with an error, and it no longer changes when
+  `options("contrasts")` changes after the fit. The `mu` and `disc` parts of
+  `cumulative_logit()` fits are not covered yet (refs #1995).
+* `predict(fit, type = "quantile", quantile = 0.5)` now stops with an error of
+  class `drmTMB_predict_quantile_prob` that points to `prob =`, instead of saying
+  that `...` is reserved (refs #1989).
+* `print(summary(fit))` now warns when `convergence_status` is `"boundary"`,
+  `"degenerate"` or `"not_converged"` even though the optimizer code is 0. The
+  warning names the status and has class `drmTMB_convergence_warning`
+  (refs #1951).
+* `summary(conf.int = TRUE, method = "wald")` with `ci_parm` naming a
+  distributional parameter, such as `"rho12"` or `"sigma"`, now also fills the
+  Wald bounds of that parameter's coefficient rows. They used to stay `NA`
+  while the parameter table was filled (refs #1932).
+* `simulate()` on bivariate fits (`biv_gaussian()`, `biv_lognormal()`,
+  `biv_student()`) now returns `NA` for a first or second response that was
+  missing under `miss_control(response = "include")`, as documented and as
+  univariate fits already did (refs #1906).
+* `simulate()` now works on `engine = "julia"` fixed-effect fits (before, it
+  aborted with "Could not align the mu design matrix") and draws the structural
+  zeros of zero-inflated Poisson and NB2 Julia fits (`zi ~`) and the hurdle
+  zeros of hurdle NB2 fits (`hu ~`). Julia fits with `meta_V()`, hurdle Poisson
+  Julia fits, and random-effect Julia fits outside the documented simulate
+  routes are refused with an error. Draws are `NA` where the response was
+  missing under `miss_control(response = "include")` (refs #1807).
+* `BIC()` now leaves zero-weight rows out of its sample size: it uses the number
+  of likelihood rows with weight > 0, not `nobs()` and not `sum(weights)`, so it
+  matches a fit that drops those rows. Weights remain prior weights, not
+  frequency weights. `nobs()` still counts every likelihood row after
+  complete-case filtering, including zero-weight rows, and `df.residual()` and
+  `aicc()` follow `nobs()`. `BIC()` is unchanged when every weight is positive
+  (refs #1699, #1863, #1895).
+* `print(summary(fit))` now says that `rho12` coefficient rows are on the
+  Fisher-z (`atanh`) link and points to `rho12()` for residual correlations.
+  The numbers are unchanged (refs #1913).
+* `confint(method = "bootstrap")` now drops a refit when its
+  `convergence_status()` is `"not_converged"`, not only when the optimizer
+  code is nonzero. A refit with optimizer code 0 but a non-finite likelihood or
+  gradient, or a Newton step above 1e-3 standard errors, no longer enters the
+  interval, so endpoints and `bootstrap.failed` can change. The Newton-step part
+  needs `refit_control = drm_control(se = TRUE)`. Boundary and
+  degenerate refits are kept, because dropping boundary refits can bias SD
+  intervals away from zero. `refit_message` in the bootstrap diagnostics now
+  gives the convergence status of every refit that is not `"converged"`
+  (refs #1458).
+* `engine = "julia"` no longer sends a correlation label for a binomial
+  `animal(1 + x | id)` term with one `sd()` formula per coefficient, which
+  current DRModels.jl versions refuse. This unlabelled form has independent
+  intercept and slope effects: no correlation is reported, and `simulate()`
+  draws the two effects independently. Write `animal(1 + x | p | id)` to
+  estimate the correlation; the label `p` is now passed on to DRModels.jl for
+  this model (refs itchyshin/DRModels.jl#1401).
+* The help page of `predict()` now says that, for a random-effect SD such as
+  `dpar = "sd(id)"`, each `newdata` row is its own group-level scenario, so rows
+  of one group may have different predictor values (refs #1922).
+* `predict()` without `dpar` on a native `biv_gaussian()`, `biv_student()` or
+  `biv_lognormal()` fit now says once per session that it returns `mu1` only.
+  Use `fitted()` for both responses or `dpar = "mu2"` for the other one. The
+  predicted values are unchanged (refs #1938).
 * `update(fit, bf(...))` now refits a `drmTMB` fit with the new formula; it
   used to stop with "need an object with call component". The stored call is
   still evaluated where `update()` is called, as before. `engine = "julia"` fits
@@ -36,6 +165,21 @@
   as `nsim = 1.5`, instead of silently truncating it. A value that is whole up
   to floating-point error, such as `0.29 * 100`, is rounded to that whole number
   (29 simulations; it was previously truncated to 28) (#1696).
+* Asking for `residuals(type = "pearson")` or `residuals(type = "quantile")`
+  on a `biv_lognormal()` or `biv_student()` fit with `engine = "julia"` now
+  stops with a message that names the family and says only
+  `type = "response"` is available. It already stopped, but with R's generic
+  "'arg' should be" text. Fits of other families are unchanged (refs #2074).
+* `heritability()`, `icc()` and `repeatability()` now stop when `level` is not a
+  single number between 0 and 1, instead of returning `NaN` or inverted
+  intervals (refs #1480).
+* `formula()` and `as.formula()` on a `bf()` object now return its location
+  formula (`mu`, or `mu1` for a bivariate model) as an ordinary formula, so it
+  can be passed to `model.frame()`; they used to stop with "invalid formula".
+  `formula(fit)` still returns the whole `bf()` object (refs #1949).
+* `check_drm()` now judges the rank of a known sampling covariance matrix `V`
+  relative to the size of `V`. A well-conditioned `V` with very small variances
+  is no longer reported as rank-deficient; fits are unchanged (refs #710).
 
 * A Gamma SD-prior fit that the optimiser reports as successful is now
   judged by the scale-relative stationarity rule
@@ -110,6 +254,24 @@
   (#1468). `check_drm()` reports `tweedie_eta_nu_cap` when the optimum lies in
   the saturated tail. DRModels.jl's `_logit12` link has no matching guard yet
   (twin gap).
+
+* `confint(method = "bootstrap")` gains an opt-in `bootstrap_interval = "basic"`
+  (reflected interval, `2 * estimate - q*`, on the link scale for log-, logit-
+  and atanh-linked targets), and `?confint.drmTMB` now documents that the
+  default percentile interval inherits the ML bias twice and can under-cover a
+  biased target such as a `sigma` intercept at small n, recommending Wald or
+  profile there. The default is unchanged; BCa is not offered. For a REML fit
+  the basic interval refits by REML, while the percentile interval still
+  refits by ML. The coverage of the basic interval has not been measured.
+  Thanks to Russell Dinnage for the report (#1315).
+* `check_drm()`'s `hessian_conditioning` condition number is now unit-free: it
+  is computed on the correlation form of the fixed-effect covariance, so an
+  unscaled predictor next to a log-scale intercept no longer raises a spurious
+  note on a clean fit (the `airquality` Gaussian location-scale example read
+  cond = 5e8, now ok). The negative-eigenvalue warning and `min_eig` are
+  unchanged. A clearly negative eigenvalue on the correlation form gives a
+  note, even when it is within the roundoff floor on the raw scale. MSPL fits
+  still use the raw Hessian scale (#1251).
 
 * `engine = "julia"` now refuses a random-effect grouping variable whose groups
   are all singletons, with the same message as `engine = "tmb"`. Before, the

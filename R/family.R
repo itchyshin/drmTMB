@@ -253,6 +253,11 @@ lognormal <- function() {
 #' bivariate Tweedie models, structured effects, zero-inflation aliases, and
 #' hurdle aliases remain unsupported.
 #'
+#' A power `nu` near 2 makes the likelihood slow, and the fit often returns
+#' `convergence_status()` `"degenerate"`. In a stress grid, powers near 2 took
+#' about 20 to 90 seconds per fit. Keep the power `nu` nearer 1.5. When the
+#' response has no exact zeros, fit `Gamma(link = "log")` instead.
+#'
 #' @return A `drm_family` object.
 #' @export
 #'
@@ -604,6 +609,12 @@ beta_binomial <- function() {
 #' codes are used at face value in increasing numeric order; `drmTMB` cannot
 #' infer whether those numbers represent the scientific ordering the analyst
 #' intended. Use an ordered factor when labels carry the biological ordering.
+#'
+#' @section Twin note (minimum category count):
+#' `drmTMB` requires at least three ordered categories (\eqn{K \ge 3}). For
+#' two ordered levels, use [stats::binomial()] (or an equivalent binary logit model).
+#' The Julia twin DRModels.jl accepts \eqn{K = 2} on integer-coded
+#' cumulative-logit routes; see issue #1714 for the documented divergence.
 #'
 #' @return A `drm_family` object.
 #' @export

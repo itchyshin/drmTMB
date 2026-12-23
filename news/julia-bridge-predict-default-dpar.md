@@ -1,0 +1,1 @@
+* `predict()` on an `engine = "julia"` fit now defaults `dpar` to `"mu"`, matching the native engine. It previously took the first coefficient block the bridge listed, which is `hu` for a hurdle NB2 fit, so the default call returned hu probabilities instead of the mean. An explicit `dpar =` is unchanged.

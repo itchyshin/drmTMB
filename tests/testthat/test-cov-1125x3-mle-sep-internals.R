@@ -1,6 +1,6 @@
 # Coverage for untested internals in R/mle-existence.R.
 
-test_that("drm_fe_mle_screen_applicable() honours MSPL, RE, phylo, and mi()", {
+test_that("drm_fe_mle_screen_applicable() admits RE and refuses MSPL, phylo, and mi()", {
   ok <- drmTMB:::drm_fe_mle_screen_applicable
   base <- list(
     estimator = NULL,
@@ -14,7 +14,7 @@ test_that("drm_fe_mle_screen_applicable() honours MSPL, RE, phylo, and mi()", {
   expect_false(ok(mspl))
   re <- base
   re$random$mu$n_re <- 1L
-  expect_false(ok(re))
+  expect_true(ok(re))
   phy <- base
   phy$structured$phylo_mu$has <- TRUE
   expect_false(ok(phy))

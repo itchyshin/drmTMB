@@ -1707,7 +1707,12 @@ drm_julia_conditional_gaussian_components_spec <- function(formula, family_type,
   }
   dpars <- vapply(entries, `[[`, character(1L), "dpar")
   mu_pos <- which(dpars == "mu")
-  if (length(mu_pos) != 1L || any(!dpars %in% c("mu", "sigma"))) {
+  # A plain `sd(g) ~ x` entry scales the ordinary random effect of group g; it
+  # is admitted here (and checked against a lone `(1 | g)` below) so the exported
+  # conditional modes are used for fitted()/residuals()/predict() (#1757).
+  sd_groups <- lapply(entries, drm_julia_plain_sd_group)
+  is_sd <- !vapply(sd_groups, is.null, logical(1L))
+  if (length(mu_pos) != 1L || any(!(dpars %in% c("mu", "sigma") | is_sd))) {
     return(NULL)
   }
   if (any(vapply(entries, function(entry) {
@@ -1759,7 +1764,30 @@ drm_julia_conditional_gaussian_components_spec <- function(formula, family_type,
       (any(kinds == "correlated") && length(components) != 1L)) {
     return(NULL)
   }
+  # DRM.jl keeps conditional modes for the single `(1 | g)` route only; its
+  # multi-component `sd()` route has none, so asking for them would stop a fit
+  # that otherwise runs.
+  if (any(is_sd) && (length(components) != 1L ||
+      !identical(components[[1L]]$loading_source, "(Intercept)") ||
+      !all(unlist(sd_groups[is_sd]) %in% groups))) {
+    return(NULL)
+  }
   list(dpar = "mu", components = unname(components))
+}
+
+## Group name of a plain `sd(g) ~ x` random-effect scale entry (no `level`,
+## `dpar`, `coef` or `block` selectors), or NULL for any other entry.
+drm_julia_plain_sd_group <- function(entry) {
+  lhs <- entry$lhs
+  if (is.null(lhs) || !is_random_scale_lhs(lhs)) {
+    return(NULL)
+  }
+  parsed <- parse_sd_lhs(lhs)
+  if (!identical(parsed$fun, "sd") || isTRUE(parsed$explicit) ||
+      !is.na(parsed$level)) {
+    return(NULL)
+  }
+  parsed$group
 }
 
 # Validate only the source columns that this adapter will serialize. This runs
@@ -1797,14 +1825,25 @@ drm_julia_conditional_gaussian_ri_spec <- function(formula, family_type) {
   list(group = spec$components[[1L]]$group, dpar = spec$dpar)
 }
 
+# `identical()` is type-strict, so a setting equal to its default but stored as
+# an integer (`3L` for `3`) or as an empty list (`start = list()` for `NULL`)
+# would read as "changed" (drmTMB#1471). Normalise both before comparing.
+drm_julia_same_setting <- function(a, b) {
+  norm <- function(x) {
+    if (is.list(x) && length(x) == 0L) return(NULL)
+    if (is.integer(x)) storage.mode(x) <- "double"
+    x
+  }
+  identical(norm(a), norm(b))
+}
+
 # All-or-nothing control gate, still used by the cross-family and general-
 # covariance structured bridges, whose option payloads have no optimizer
 # passthrough yet. The main univariate / bivariate bridge uses
 # `drm_julia_translate_control()` instead.
 drm_julia_default_control <- function(control) {
   if (inherits(control, "drm_control")) {
-    default <- drm_control()
-    return(identical(control, default))
+    return(length(drm_julia_nondefault_control_fields(control)) == 0L)
   }
   is.null(control) || (is.list(control) && length(control) == 0L)
 }
@@ -1830,11 +1869,17 @@ drm_julia_nondefault_control_fields <- function(control) {
   default <- drm_control()
   changed <- character()
   for (field in setdiff(names(default), "optimizer")) {
-    if (!identical(control[[field]], default[[field]])) {
+    if (!drm_julia_same_setting(control[[field]], default[[field]])) {
       changed <- c(changed, field)
     }
   }
+  # A field `drm_control()` does not have can only come from editing the object.
+  changed <- c(changed, setdiff(names(control), names(default)))
   optimizer <- control$optimizer
+  if (!is.null(optimizer) &&
+      (!is.list(optimizer) || length(names(optimizer)) != length(optimizer))) {
+    changed <- c(changed, "optimizer")
+  }
   if (!is.list(optimizer)) {
     optimizer <- list()
   }
@@ -1843,7 +1888,8 @@ drm_julia_nondefault_control_fields <- function(control) {
     default_optimizer <- list()
   }
   for (name in names(optimizer)) {
-    if (!identical(optimizer[[name]], default_optimizer[[name]])) {
+    if (!name %in% names(default_optimizer) ||
+        !drm_julia_same_setting(optimizer[[name]], default_optimizer[[name]])) {
       changed <- c(changed, paste0("optimizer$", name))
     }
   }
@@ -1940,7 +1986,7 @@ drm_julia_translate_control <- function(control) {
   default <- drm_control()
   unsupported <- character()
   for (field in drm_julia_unsupported_control_fields()) {
-    if (!identical(control[[field]], default[[field]])) {
+    if (!drm_julia_same_setting(control[[field]], default[[field]])) {
       unsupported <- c(unsupported, field)
     }
   }
@@ -5157,10 +5203,13 @@ drm_julia_ordinary_binomial_recov_label <- function(formula, family_type) {
   structured_terms <- mu_entries[[1L]]$structured
   if (length(random_terms) == 0L && length(structured_terms) == 1L) {
     term <- structured_terms[[1L]]
-    # The Binomial animal q2 fitter also estimates the correlation between
-    # its intercept and slope. DRM.jl reports this as `recov_<group>` with
-    # the same label convention as an ordinary correlated (1 + x | g) block.
+    # The labelled Binomial animal q2 form `animal(1 + x | p | id)` estimates
+    # the correlation between its intercept and slope. DRM.jl reports this as
+    # `recov_<group>` with the same label convention as an ordinary correlated
+    # (1 + x | g) block. The unlabelled form has independent fields and no
+    # `recov` block, so it gets no label (DRModels.jl#1401).
     if (identical(term$type, "animal") &&
+        !is.null(term$covariance_label) &&
         length(term$coef_names) == 2L &&
         identical(term$coef_names[[1L]], "(Intercept)") &&
         length(term$variables) == 1L &&
@@ -6947,11 +6996,12 @@ drm_julia_formula_spec <- function(formula, phylo_payload = NULL) {
   out
 }
 
-drm_julia_formula_entry <- function(entry, coupled_phylo_tag = NULL) {
+drm_julia_formula_entry <- function(entry, coupled_phylo_tag = NULL,
+                                    keep_block_label = FALSE) {
   rhs <- drm_julia_strip_phylo_tree(entry$rhs)
   if (!is.null(coupled_phylo_tag)) {
     rhs <- drm_julia_rewrite_coupled_phylo(rhs, coupled_phylo_tag)
-  } else {
+  } else if (!keep_block_label) {
     rhs <- drm_julia_collapse_phylo_block(rhs)
   }
   rhs <- deparse1(
@@ -8218,8 +8268,10 @@ drm_julia_conditional_gaussian_components_source <- function() {
     "    is_v4 = prior_mode === :v4",
     "    is_v5 = prior_mode === :v5",
     "    prior_requested = versioned || haskey(opts, :priors) || haskey(opts, :prior_expected)",
+    "    # An sd(g) submodel needs base-R coefficient names, as on the ordinary bridge entry.",
+    "    use_labels = prior_requested || any(k -> startswith(String(k), \"sd\"), keys(get(opts, :coef_labels, Dict())))",
     "    bridge_labels = nothing",
-    "    if prior_requested",
+    "    if use_labels",
     "        bundle, dat, bridge_labels = drmTMB_backend._bridge_formula(formula, family, dat; labels = true)",
     "    else",
     "        bundle, dat = drmTMB_backend._bridge_formula(formula, family, dat)",
@@ -8302,7 +8354,7 @@ drm_julia_conditional_gaussian_components_source <- function() {
     "        eta_sigma = Xsigma * fit.theta[last(fit.blocks[sigma_block])]",
     "        sigma_clamp_active = any(abs.(eta_sigma) .>= 30.0)",
     "    end",
-    "    out = is_v5 ? drmTMB_backend._bridge_flatten(fit; family = String(family), labels = bridge_labels, prior_contract_version = :v5) : prior_requested ? drmTMB_backend._bridge_flatten(fit; family = String(family), labels = bridge_labels) : drmTMB_backend._bridge_flatten(fit; family = String(family))",
+    "    out = is_v5 ? drmTMB_backend._bridge_flatten(fit; family = String(family), labels = bridge_labels, prior_contract_version = :v5) : use_labels ? drmTMB_backend._bridge_flatten(fit; family = String(family), labels = bridge_labels) : drmTMB_backend._bridge_flatten(fit; family = String(family))",
     "    is_v2 && drmTMB_backend._bridge_attach_priors_v2!(out, fit, v2_records, bridge_labels)",
     "    is_v3 && drmTMB_backend._bridge_attach_priors_v3!(out, fit, v3_records, bridge_labels)",
     "    is_v4 && drmTMB_backend._bridge_attach_priors_v4!(out, fit, v4_records, bridge_labels)",
@@ -11464,8 +11516,33 @@ drm_julia_structured_retained_response <- function(object) {
   y
 }
 
+# A bivariate Lognormal or Student-t bridge fit has response residuals only.
+# Say so in plain words, and name the one type that works, instead of letting
+# `match.arg()` print its generic "'arg' should be ..." text. Any other fit
+# keeps the old behaviour.
+drm_julia_refuse_biv_residual_type <- function(object, type) {
+  if (!is.character(type) || length(type) != 1L || !type %in% c("pearson", "quantile")) {
+    return(invisible(NULL))
+  }
+  model_type <- tryCatch(
+    drm_julia_predict_model_object(object)$model$model_type,
+    error = function(cnd) NULL
+  )
+  if (!isTRUE(model_type %in% c("biv_lognormal", "biv_student"))) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(
+    c(
+      "{.val {type}} residuals are not available for a {.val {model_type}} fit from {.code engine = \"julia\"}.",
+      "i" = "Only {.code type = \"response\"} is available. It returns a list of two named vectors, {.code mu1} and {.code mu2}, of observed minus fitted values."
+    ),
+    class = "drmTMB_julia_biv_residual_type"
+  )
+}
+
 #' @export
 residuals.drmTMB_julia <- function(object, type = c("response"), ...) {
+  drm_julia_refuse_biv_residual_type(object, type)
   match.arg(type)
   out <- drm_julia_fitted_recomputed(object)
   if (is.null(out)) {
@@ -12355,8 +12432,8 @@ drm_julia_reconstruct_trials <- function(object, newdata) {
 #' @param object A `drmTMB_julia` fit.
 #' @param newdata Optional data frame. When supplied, predictions are
 #'   population-level (random effects set to zero).
-#' @param dpar Distributional parameter to predict. Defaults to the first
-#'   retained fixed-effect dpar. For `type = "quantile"` on a bivariate
+#' @param dpar Distributional parameter to predict. Defaults to `"mu"`.
+#'   For `type = "quantile"` on a bivariate
 #'   `biv_gaussian` fit, `dpar` instead selects which response's marginal
 #'   quantile to compute.
 #' @param type `"response"` (default), `"link"`, or `"quantile"`.
@@ -12383,7 +12460,13 @@ predict.drmTMB_julia <- function(
   type <- match.arg(type)
   object <- drm_julia_predict_model_object(object)
   if (is.null(dpar)) {
-    dpar <- names(object$coefficients)[[1L]]
+    # Default to the location parameter like the native engine; the bridge
+    # lists blocks in the engine's own order (a hurdle fit starts with "hu").
+    dpar <- if ("mu" %in% names(object$coefficients)) {
+      "mu"
+    } else {
+      names(object$coefficients)[[1L]]
+    }
   }
   sd_aliases <- drm_julia_lss_dpar_aliases(object)
   sd_target <- if (length(dpar) == 1L && dpar %in% names(sd_aliases)) {
@@ -13128,6 +13211,17 @@ drm_julia_structured_payload <- function(formula, family_type, data, env) {
     }
   }
   formula_spec <- drm_julia_formula_spec(formula)
+  if (binomial_animal_q2_sd && !is.null(term$covariance_label)) {
+    # Here the block label requests a free intercept-slope correlation; without
+    # it DRM.jl fits independent fields (DRModels.jl#1401). Other routes still
+    # drop the label.
+    mu_entry <- Filter(
+      function(entry) identical(entry$dpar, "mu"), formula$entries
+    )[[1L]]
+    formula_spec[["mu"]] <- drm_julia_formula_entry(
+      mu_entry, keep_block_label = TRUE
+    )
+  }
   matrix <- resolved$matrix
   kwarg <- resolved$kwarg
   matrix_labels <- resolved$labels
