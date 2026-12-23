@@ -20,7 +20,9 @@ binomial, hurdle, Gamma, Tweedie). `drm_dpar_coefficient_labels()` gives no
 label for an empty block. `drm_abort_if_nothing_to_estimate()` refuses a model
 with no parameter (`bf(y ~ 0, sigma ~ 0)` crashed R inside `TMB::MakeADFun()`
 once the placeholder was gone) and one with no outer parameter (`REML = TRUE`,
-`sigma ~ 0`, no random effect).
+`sigma ~ 0`, no random effect). After the merge with the next batch there is
+one such function and one error class, `drmTMB_nothing_to_estimate_error`;
+`news/nothing-to-estimate.md` describes both refusals.
 
 Evidence, Totoro, R 4.6.1, `n = 80`:
 

@@ -100,12 +100,12 @@ test_that("a model with nothing to estimate is refused with a next step", {
   d <- empty_formula_data()
   expect_error(
     drmTMB(bf(c ~ 0, sigma ~ 0), family = gaussian(), data = d),
-    regexp = "no parameter to estimate",
-    class = "drmTMB_nothing_to_estimate"
+    regexp = "nothing to estimate",
+    class = "drmTMB_nothing_to_estimate_error"
   )
   expect_error(
     drmTMB(bf(c ~ x, sigma ~ 0), family = gaussian(), data = d, REML = TRUE),
     regexp = "REML = FALSE",
-    class = "drmTMB_nothing_to_estimate"
+    class = "drmTMB_nothing_to_estimate_error"
   )
 })
