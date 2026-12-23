@@ -44,3 +44,18 @@ test_that("rank checks retain an active sigma SD design", {
   expect_identical(check$status, "warning")
   expect_match(check$value, "sd_sigma:rank=0/ncol=1")
 })
+
+test_that("a duplicated sigma predictor fits and is labelled degenerate (#1478)", {
+  set.seed(1478)
+  dat <- data.frame(x = stats::rnorm(80))
+  dat$xdup <- dat$x
+  dat$y <- 0.3 + 0.5 * dat$x + stats::rnorm(80)
+  fit <- suppressWarnings(
+    drmTMB(bf(y ~ x, sigma ~ x + xdup), family = gaussian(), data = dat)
+  )
+  expect_s3_class(fit, "drmTMB")
+  expect_identical(convergence_status(fit), "degenerate")
+  check <- drmTMB:::check_fixed_effect_rank_deficiency(fit)
+  expect_identical(check$status, "warning")
+  expect_match(check$value, "sigma:rank=2/ncol=3", fixed = TRUE)
+})
