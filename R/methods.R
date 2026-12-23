@@ -3798,7 +3798,7 @@ simulate.drmTMB <- function(
       sigma <- predict(object, dpar = "sigma")
       sims <- replicate(nsim, mu + sigma * stats::rt(length(mu), df = nu))
     }
-    sims <- as.data.frame(sims)
+    sims <- drm_simulate_data_frame(sims, nsim)
     names(sims) <- paste0("sim_", seq_len(nsim))
     sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
@@ -3848,7 +3848,7 @@ simulate.drmTMB <- function(
         rskew_normal_public(length(mu), mu = mu, sigma = sigma, nu = nu)
       )
     }
-    sims <- as.data.frame(sims)
+    sims <- drm_simulate_data_frame(sims, nsim)
     names(sims) <- paste0("sim_", seq_len(nsim))
     sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
@@ -3870,7 +3870,7 @@ simulate.drmTMB <- function(
         stats::rlnorm(length(mu), meanlog = mu, sdlog = sigma)
       )
     }
-    sims <- as.data.frame(sims)
+    sims <- drm_simulate_data_frame(sims, nsim)
     names(sims) <- paste0("sim_", seq_len(nsim))
     sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
@@ -3894,7 +3894,7 @@ simulate.drmTMB <- function(
         stats::rgamma(length(mu), shape = native$shape, scale = native$scale)
       )
     }
-    sims <- as.data.frame(sims)
+    sims <- drm_simulate_data_frame(sims, nsim)
     names(sims) <- paste0("sim_", seq_len(nsim))
     sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
@@ -3916,7 +3916,7 @@ simulate.drmTMB <- function(
         rtweedie_compound(length(mu), mu = mu, phi = sigma^2, power = nu)
       )
     }
-    sims <- as.data.frame(sims)
+    sims <- drm_simulate_data_frame(sims, nsim)
     names(sims) <- paste0("sim_", seq_len(nsim))
     sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
@@ -3947,7 +3947,7 @@ simulate.drmTMB <- function(
         )
       )
     }
-    sims <- as.data.frame(sims)
+    sims <- drm_simulate_data_frame(sims, nsim)
     names(sims) <- paste0("sim_", seq_len(nsim))
     sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
@@ -3987,7 +3987,7 @@ simulate.drmTMB <- function(
         ifelse(boundary, as.numeric(one), interior)
       })
     }
-    sims <- as.data.frame(sims)
+    sims <- drm_simulate_data_frame(sims, nsim)
     names(sims) <- paste0("sim_", seq_len(nsim))
     sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
@@ -4023,7 +4023,7 @@ simulate.drmTMB <- function(
         stats::rbinom(length(mu), size = trials, prob = p)
       })
     }
-    sims <- as.data.frame(sims)
+    sims <- drm_simulate_data_frame(sims, nsim)
     names(sims) <- paste0("sim_", seq_len(nsim))
     sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
@@ -4041,7 +4041,7 @@ simulate.drmTMB <- function(
       mu <- predict(object, dpar = "mu")
       sims <- replicate(nsim, stats::rbinom(length(mu), size = trials, prob = mu))
     }
-    sims <- as.data.frame(sims)
+    sims <- drm_simulate_data_frame(sims, nsim)
     names(sims) <- paste0("sim_", seq_len(nsim))
     sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
@@ -4086,7 +4086,7 @@ simulate.drmTMB <- function(
       mu <- predict(object, dpar = "mu")
       sims <- replicate(nsim, stats::rpois(length(mu), lambda = mu))
     }
-    sims <- as.data.frame(sims)
+    sims <- drm_simulate_data_frame(sims, nsim)
     names(sims) <- paste0("sim_", seq_len(nsim))
     sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
@@ -4108,7 +4108,7 @@ simulate.drmTMB <- function(
         ifelse(structural_zero, 0L, stats::rpois(length(mu), lambda = mu))
       })
     }
-    sims <- as.data.frame(sims)
+    sims <- drm_simulate_data_frame(sims, nsim)
     names(sims) <- paste0("sim_", seq_len(nsim))
     sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
@@ -4130,7 +4130,7 @@ simulate.drmTMB <- function(
         stats::rnbinom(length(mu), size = drm_nbinom2_size(sigma), mu = mu)
       )
     }
-    sims <- as.data.frame(sims)
+    sims <- drm_simulate_data_frame(sims, nsim)
     names(sims) <- paste0("sim_", seq_len(nsim))
     sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
@@ -4159,7 +4159,7 @@ simulate.drmTMB <- function(
         stats::qnbinom(u, size = size, mu = mu)
       })
     }
-    sims <- as.data.frame(sims)
+    sims <- drm_simulate_data_frame(sims, nsim)
     names(sims) <- paste0("sim_", seq_len(nsim))
     sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
@@ -4197,7 +4197,7 @@ simulate.drmTMB <- function(
         )
       })
     }
-    sims <- as.data.frame(sims)
+    sims <- drm_simulate_data_frame(sims, nsim)
     names(sims) <- paste0("sim_", seq_len(nsim))
     sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
@@ -4231,7 +4231,7 @@ simulate.drmTMB <- function(
         )
       })
     }
-    sims <- as.data.frame(sims)
+    sims <- drm_simulate_data_frame(sims, nsim)
     names(sims) <- paste0("sim_", seq_len(nsim))
     sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
@@ -4246,7 +4246,7 @@ simulate.drmTMB <- function(
         nsim,
         temporal_homtoep_marginal_draw(object, mu)
       )
-      sims <- as.data.frame(sims)
+      sims <- drm_simulate_data_frame(sims, nsim)
       names(sims) <- paste0("sim_", seq_len(nsim))
       return(drm_mask_zero_weight_values(object, sims))
     }
@@ -4286,7 +4286,7 @@ simulate.drmTMB <- function(
         sims <- replicate(nsim, stats::rnorm(length(mu), mean = mu, sd = sigma))
       }
     }
-    sims <- as.data.frame(sims)
+    sims <- drm_simulate_data_frame(sims, nsim)
     names(sims) <- paste0("sim_", seq_len(nsim))
     sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
@@ -4372,6 +4372,15 @@ simulate.drmTMB <- function(
     object,
     drm_mask_biv_simulate_data_frame(object, as.data.frame(out))
   )
+}
+
+# replicate() returns one-row draws as a plain vector of length `nsim`; restore
+# the 1 x nsim shape before naming the simulation columns.
+drm_simulate_data_frame <- function(sims, nsim) {
+  if (is.null(dim(sims)) && nsim > 1L) {
+    sims <- matrix(sims, ncol = nsim)
+  }
+  as.data.frame(sims)
 }
 
 rskew_normal_public <- function(n, mu, sigma, nu) {

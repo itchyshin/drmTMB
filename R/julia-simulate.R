@@ -266,7 +266,7 @@ simulate.drmTMB_julia <- function(
     probability <- drm_inverse_link(object, "mu", eta)
     stats::rbinom(nrow(data), size = trials, prob = probability)
   })
-  draws <- as.data.frame(draws)
+  draws <- drm_simulate_data_frame(draws, nsim)
   names(draws) <- paste0("sim_", seq_len(nsim))
   draws[] <- lapply(draws, function(col) drm_mask_missing_response_values(object, col))
   draws
@@ -537,7 +537,7 @@ drm_julia_simulate_gamma_animal_sd <- function(
       scale = gamma_parameters$scale
     )
   })
-  draws <- as.data.frame(draws)
+  draws <- drm_simulate_data_frame(draws, nsim)
   names(draws) <- paste0("sim_", seq_len(nsim))
   draws[] <- lapply(draws, function(col) drm_mask_missing_response_values(object, col))
   draws
@@ -659,7 +659,7 @@ drm_julia_simulate_nbinom2_animal_sd_slope <- function(
     mu <- drm_inverse_link(object, "mu", eta)
     stats::rnbinom(nrow(data), size = drm_nbinom2_size(sigma), mu = mu)
   })
-  draws <- as.data.frame(draws)
+  draws <- drm_simulate_data_frame(draws, nsim)
   names(draws) <- paste0("sim_", seq_len(nsim))
   draws[] <- lapply(draws, function(col) drm_mask_missing_response_values(object, col))
   draws

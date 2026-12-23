@@ -53,6 +53,11 @@ drm_o3_cluster_ll <- function(u, beta, theta, family, Xm, zm, ym, trials) {
 # cannot change the answer. Robust golden-section fallback if a Newton step misbehaves.
 drm_o3_mode <- function(beta, theta, sd, family, Xm, zm, ym, trials, u0 = 0) {
   inv_s2 <- 1 / sd^2; h <- 1e-4
+  # A row with zero loading does not depend on u. Leave it out: its (possibly huge)
+  # constant would swamp the finite differences below.
+  uses_u <- zm != 0
+  Xm <- Xm[uses_u, , drop = FALSE]
+  zm <- zm[uses_u]; ym <- ym[uses_u]; trials <- trials[uses_u]
   cll <- function(uu) drm_o3_cluster_ll(uu, beta, theta, family, Xm, zm, ym, trials)
   u <- u0; ok <- TRUE
   for (it in seq_len(50L)) {
@@ -65,8 +70,18 @@ drm_o3_mode <- function(beta, theta, sd, family, Xm, zm, ym, trials, u0 = 0) {
     if (abs(step) < 1e-9) break
   }
   if (!ok) {
-    f <- function(uu) -(cll(uu) + stats::dnorm(uu, 0, sd, log = TRUE))
-    u <- stats::optimize(f, c(-8 * sd, 8 * sd), tol = 1e-9)$minimum
+    f <- function(uu) {
+      val <- -(cll(uu) + stats::dnorm(uu, 0, sd, log = TRUE))
+      if (is.finite(val)) val else .Machine$double.xmax
+    }
+    # The prior does not confine the mode to +-8 SD. g is convex, so a minimum at
+    # the edge of the interval means the mode is further out: double that side.
+    r <- 8 * sd
+    u <- stats::optimize(f, c(-r, r), tol = 1e-9)$minimum
+    while (abs(u) > 0.99 * r && f(u) < .Machine$double.xmax) {
+      r <- 2 * r
+      u <- stats::optimize(f, if (u > 0) c(0, r) else c(-r, 0), tol = 1e-9)$minimum
+    }
   }
   f0 <- cll(u); fp <- cll(u + h); fm <- cll(u - h)
   g2 <- -(fp - 2 * f0 + fm) / (h * h) + inv_s2

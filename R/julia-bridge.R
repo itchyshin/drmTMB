@@ -13690,9 +13690,10 @@ drm_julia_call_structured <- function(
 # Constructors that produce the required base-R `family` objects:
 #   gaussian()  poisson()  binomial()                       (Tier 1, stats)
 #   glmmTMB::nbinom2()                  -> family "nbinom2"  (Tier 2, NB2)
-#   MASS::negative.binomial(theta)      -> family "Negative Binomial(theta)"
 #   glmmTMB::beta_family()              -> family "beta"     (Tier 2, Beta)
 #   Gamma(link = "log")                 -> family "Gamma"    (Tier 2, Gamma)
+# MASS::negative.binomial(theta) fixes the size at theta, which the route cannot
+# do, so it is refused here rather than fitted with an estimated size (#2064).
 drm_julia_xfam_family_tag <- function(family) {
   if (!is_r_family_object(family)) {
     return(NULL)
@@ -13715,7 +13716,14 @@ drm_julia_xfam_family_tag <- function(family) {
     }
     return("binomial")
   }
-  if (identical(family$family, "nbinom2") || drm_is_nbinom_family(family)) {
+  if (drm_is_mass_nbinom_family(family)) {
+    cli::cli_abort(c(
+      "{.code engine = \"julia\"} cross-family models do not support {.code MASS::negative.binomial(theta)}.",
+      x = "That family fixes the size at {.arg theta}, but this route estimates the size.",
+      i = "Use {.code glmmTMB::nbinom2()}, which estimates the size, for this axis."
+    ))
+  }
+  if (identical(family$family, "nbinom2")) {
     if (!identical(family$link, "log")) {
       return(NULL)
     }
@@ -13739,9 +13747,8 @@ drm_julia_xfam_family_tag <- function(family) {
 }
 
 # MASS::negative.binomial(theta) tags its family as "Negative Binomial(<theta>)"
-# rather than "nbinom2". Treat any such object as an NB2 axis; DRM.jl re-fits the
-# size parameter, so the embedded theta is not used.
-drm_is_nbinom_family <- function(family) {
+# rather than "nbinom2".
+drm_is_mass_nbinom_family <- function(family) {
   is.character(family$family) &&
     length(family$family) == 1L &&
     grepl("^Negative Binomial", family$family)

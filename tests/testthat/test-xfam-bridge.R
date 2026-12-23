@@ -35,12 +35,38 @@ test_that("Tier-2 family tags map nbinom2 / beta / gamma axes", {
   # Wrong link -> rejected (DRM.jl's Gamma axis is log-mean only).
   expect_null(drmTMB:::drm_julia_xfam_family_tag(Gamma()))
   expect_null(drmTMB:::drm_julia_xfam_family_tag(Gamma(link = "inverse")))
+})
 
-  # MASS NB2 tags its family as "Negative Binomial(theta)"; treat as nbinom2.
+test_that("MASS::negative.binomial(theta) is refused, not fitted with an estimated size", {
+  # The route estimates the size, so the user's fixed theta would be ignored
+  # (#2064). The refusal must come before any Julia set-up.
   skip_if_not_installed("MASS")
-  expect_equal(
-    drmTMB:::drm_julia_xfam_family_tag(MASS::negative.binomial(1.5)),
-    "nbinom2"
+  skip_if_not_installed("glmmTMB")
+  dat <- data.frame(y1 = c(0, 2, 1, 4, 3, 1), y2 = c(0.1, 0.5, -0.2, 1.1, 0.7, 0.3))
+  local_mocked_bindings(
+    drm_julia_call_xfam = function(...) stop("Julia was called"),
+    .package = "drmTMB"
+  )
+  for (family in list(
+    list(MASS::negative.binomial(0.5), gaussian()),
+    list(gaussian(), MASS::negative.binomial(50)),
+    c(MASS::negative.binomial(0.5), gaussian())
+  )) {
+    expect_error(
+      drmTMB(
+        bf(mu1 = y1 ~ 1, mu2 = y2 ~ 1),
+        family = family, data = dat, engine = "julia"
+      ),
+      "fixes the size at .*theta.*nbinom2\\(\\)"
+    )
+  }
+  # The estimated-size constructor still reaches the engine call.
+  expect_error(
+    drmTMB(
+      bf(mu1 = y1 ~ 1, mu2 = y2 ~ 1),
+      family = list(glmmTMB::nbinom2(), gaussian()), data = dat, engine = "julia"
+    ),
+    "Julia was called"
   )
 })
 

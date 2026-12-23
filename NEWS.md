@@ -60,6 +60,37 @@
   and a weight on it is not a repeated row; give those rows weight 1 or repeat
   them in the data. Other `mi()` families already weighted the whole row and
   are unchanged (refs #1459).
+* The Poisson log-likelihood is now exact for extremely small fitted rates, below
+  about 1e-308, for example with an offset of -745 or -800. Before, the value was
+  slightly wrong or infinite there. Ordinary Poisson fits are unchanged to
+  rounding. Zero-inflated Poisson models and Poisson models with imputed
+  predictors still use the old form (refs #2068).
+
+* `simulate()` on a fit with an `ou()` temporal effect now uses the right step
+  variance when the decay rate is so large that twice its value overflows.
+  Draws from other fits do not change (refs #2068).
+
+* `drmTMB()` and `drm_resolve_priors()` now stop when the priors include both a
+  `residual_sd` prior and a fixed-effect prior on the `sigma` intercept. Both
+  act on the same residual SD, and the fit used to apply the two together.
+  Keep one of them. The Julia package already refuses this (refs #2067).
+
+* `convergence_status()` on an `engine = "julia"` fit now returns `"boundary"`
+  whenever Julia reports that status, and `is_converged()` is then `FALSE`.
+  Before, a fit that Julia stopped at its lower limit for an SD could read
+  `"converged"` in R. Estimates and standard errors do not change (refs #2067).
+
+* A mixed-family model with `engine = "julia"` now refuses
+  `MASS::negative.binomial(theta)`. That family fixes the size at `theta`, but
+  the Julia route ignored `theta` and estimated the size. Use
+  `glmmTMB::nbinom2()` for that response to fit a model with an estimated size
+  (refs #2064).
+
+* `simulate()` with `nsim` greater than 1 now works on a fit to one row of data.
+  It returns a data frame with one row and `nsim` columns, as the help page
+  says, for native fits and for the `engine = "julia"` routes. Before, it
+  stopped with "'names' attribute must be the same length as the vector".
+  Data with more than one row are unaffected (refs #2063).
 
 * `engine = "julia"` Gaussian fits, including those with a `relmat()`,
   `animal()` or `spatial()` term, now run the same finite-value check as the

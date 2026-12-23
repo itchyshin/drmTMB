@@ -5502,7 +5502,10 @@ Type objective_function<Type>::operator()()
       // observed_y is integer DATA, so the masked row's dpois is never taped.
       if (observed_y(i) == 1 &&
           !(has_mi == 1 && mi_family != 0 && mi_observed(i) == 0)) {
-        nll -= weights(i) * dpois(y(i), mu(i), true);
+        // y * eta, not y * log(mu): mu = exp(eta) loses digits when it is
+        // subnormal and is zero below eta of about -745.
+        nll -= weights(i) *
+          (y(i) * eta_mu(i) - mu(i) - lgamma(y(i) + Type(1.0)));
       }
     }
     REPORT(eta_mu);

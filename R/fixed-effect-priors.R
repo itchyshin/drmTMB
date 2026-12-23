@@ -357,6 +357,13 @@ drm_apply_fixed_priors_spec <- function(spec, priors, formula = NULL, family = N
   }
   resolved <- do.call(rbind, rows)
   if (anyDuplicated(resolved[c("dpar", "matrix_column")])) cli::cli_abort("Prior selections overlap for the same coefficient.")
+  if (length(residual_sd_priors) &&
+      any(resolved$dpar == "sigma" & resolved$coefficient == "(Intercept)")) {
+    cli::cli_abort(c(
+      "A residual-SD prior and a fixed-effect prior overlap on the {.code sigma} intercept.",
+      i = "Both are priors on the same residual SD. Keep one of them."
+    ))
+  }
   active <- resolved$precision > 0
   spec$resolved_priors <- resolved
   beta_blocks <- c(mu = 0L, sigma = 1L, mu1 = 2L, mu2 = 3L)
