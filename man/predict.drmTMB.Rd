@@ -22,7 +22,14 @@ are used. When supplied, \code{newdata} must include the predictors used by the
 requested \code{dpar}; required predictor values must be complete, required
 numeric predictors must be finite, and factor predictors must use fitted
 levels. Transformed predictor terms, such as \code{log(size)}, must also
-evaluate to finite design-matrix values. \code{newdata} rows always omit fitted
+evaluate to finite design-matrix values. If \code{newdata} includes the grouping
+column of a random effect on the requested \code{dpar}, a missing value or a
+level that is not in the fit is an error; leave the column out for a
+population-level prediction. The rule also covers \code{spatial(coords = )},
+\code{phylo()}, \code{phylo_interaction()}, \code{animal()} and \code{relmat()} terms. A tree
+tip without data is not in the fit, whereas an \code{animal()} or \code{relmat()}
+level without data is in the fit when the matrix or pedigree lists it. The
+grouping column of a \code{spatial(mesh = )} term is not checked. \code{newdata} rows always omit fitted
 random effects; the first such request in a session emits a one-time
 message when the fit includes random effects that \code{newdata = NULL} would
 condition on. The check is per fit, not per \code{dpar}, so the message can also
@@ -50,7 +57,8 @@ training rows are predicted conditionally on the fitted random effects and
 
 \item{...}{Reserved for future prediction options; any value is an error
 (for example \code{se.fit}, which \code{predict()} does not compute; use
-\code{\link[=predict_parameters]{predict_parameters()}} with \code{conf.int = TRUE} for standard errors).}
+\code{\link[=predict_parameters]{predict_parameters()}} with \code{newdata} and \code{conf.int = TRUE} for standard
+errors).}
 }
 \value{
 A numeric vector for \code{type} \code{"response"}/\code{"link"}/\code{"mean"}. For

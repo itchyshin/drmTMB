@@ -285,6 +285,15 @@
 
 * The Julia cross-family bridge no longer tags `gaussian(link = ...)` with a
   non-identity link as an identity Gaussian axis (#1750).
+
+* `predict(newdata = ...)` now also refuses a missing or unknown level in the
+  grouping column of a `spatial(coords = )`, `phylo()`, `phylo_interaction()`,
+  `animal()` or `relmat()` term on the requested `dpar`, as it does for
+  ordinary random effects. A tree tip without data counts as unknown. Omit the
+  column to keep the population-level prediction, with the structured
+  contribution set to zero; a fitted level returns that same value.
+  `engine = "julia"` is unchanged (#1991).
+
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
@@ -365,6 +374,37 @@
 * The error for a factor or ordered response in Gaussian, Student-t and
   skew-normal fits now has class `drmTMB_factor_response`, so scripts can catch
   it. The message is unchanged (refs #1481).
+
+* `predict(fit, se.fit = TRUE)` now says that `se.fit` is not available and that
+  `predict()` does not compute standard errors, and points to
+  `predict_parameters()` with `newdata` and `conf.int = TRUE`. Other unknown
+  arguments still abort as reserved options (#1733).
+
+* `predict(fit, weights = w)` now says that `predict()` does not accept
+  `weights`, instead of saying only that `...` is reserved. Unit weights are
+  still ignored (#1897).
+
+* `predict(newdata = ...)` now stops when the grouping column of a random
+  effect on the requested `dpar` holds a missing value or a level that was not
+  in the fit. It used to return the population-level value silently. Leave the
+  column out of `newdata` to get that value, which has not changed.
+  `predict_parameters()` follows the same rule. `engine = "julia"` fits are
+  unchanged (#1898).
+
+* `coef()`, `fixef()` and `vcov()` now need the exact `dpar` name, as
+  `predict()` already did. A shortened name such as `dpar = "s"` used to return
+  the `sigma` values silently; it is now an error of class
+  `drmTMB_unknown_dpar` that suggests the closest name (#1698).
+
+* On `engine = "julia"` fits, `coef()`, `fixef()` and `predict()` now also need
+  the exact `dpar` name and give the same error for a shortened one. `vcov()`
+  on these fits still ignores `dpar` (#1724).
+
+* `fitted(fit, dpar = "sigma")` now stops with class
+  `drmTMB_fitted_dpar_unsupported`, on `engine = "julia"` fits as well, instead
+  of ignoring `dpar` and returning the fitted response means. Use
+  `predict(fit, dpar = ..., type = "response")` for `sigma`, `nu` and other
+  distributional parameters (#1929).
 
 * `engine = "julia"` now matches native `drmTMB()` on an ordinary mean
   `(1 | g)` with its `sd(g)` formula for `poisson()`, `nbinom2()`, `Gamma()`,

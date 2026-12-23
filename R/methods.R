@@ -115,7 +115,8 @@ print.drmTMB <- function(x, ...) {
 #' @param object A `drmTMB` fit.
 #' @param dpar Optional distributional parameter name, such as `"mu"`,
 #'   `"sigma"`, `"hu"`, `"rho12"`, `"sd(id)"`, or
-#'   `"sd_phylo(species)"`.
+#'   `"sd_phylo(species)"`. The exact name is needed; a shortened name is an
+#'   error.
 #' @param ... Reserved for future extractor options.
 #'
 #' @return A named numeric vector when `dpar` is supplied, otherwise a named
@@ -2332,7 +2333,7 @@ response_name_from_model_frame <- function(object, dpar, fallback) {
 #' `rho12`.
 #'
 #' @param object A `drmTMB` fit.
-#' @param ... Reserved for future fitted-value options.
+#' @param ... Reserved for future fitted-value options; `dpar` is an error.
 #'
 #' @return A numeric vector for univariate fits, or a two-column matrix for
 #'   bivariate Gaussian, bivariate lognormal, or bivariate Student-t fits.
@@ -2343,7 +2344,29 @@ response_name_from_model_frame <- function(object, dpar, fallback) {
 #' fit <- drmTMB(bf(y ~ x, sigma ~ 1), data = dat)
 #' fitted(fit)
 fitted.drmTMB <- function(object, ...) {
+  drm_refuse_fitted_dpar(...names())
   drm_fitted_response(object)
+}
+
+# `fitted()` returns response means only; a `dpar` passed through `...` used to
+# be ignored silently (#1929). Callers pass `...names()`, so no dot argument is
+# evaluated.
+drm_refuse_fitted_dpar <- function(
+  dot_names,
+  hint = "Use {.code predict(fit, dpar = ..., type = \"response\")} for a non-location distributional parameter such as {.code sigma} or {.code nu}.",
+  call = parent.frame()
+) {
+  if ("dpar" %in% dot_names) {
+    cli::cli_abort(
+      c(
+        "{.fn fitted} does not take {.arg dpar}; it returns the fitted response means only.",
+        "i" = hint
+      ),
+      class = "drmTMB_fitted_dpar_unsupported",
+      call = call
+    )
+  }
+  invisible(NULL)
 }
 
 #' @rdname fixef
@@ -2352,7 +2375,7 @@ coef.drmTMB <- function(object, dpar = NULL, ...) {
   if (is.null(dpar)) {
     return(object$coefficients)
   }
-  dpar <- match.arg(dpar, names(object$coefficients))
+  dpar <- drm_resolve_fitted_dpar_name(dpar, names(object$coefficients))
   object$coefficients[[dpar]]
 }
 
@@ -2463,10 +2486,7 @@ vcov.drmTMB <- function(object, ..., dpar = NULL, type = "model", robust = FALSE
 }
 
 drm_vcov_subset_dpar <- function(object, vcov, dpar) {
-  if (!is.character(dpar) || length(dpar) != 1L || is.na(dpar)) {
-    cli::cli_abort("{.arg dpar} must be a single distributional-parameter name.")
-  }
-  dpar <- match.arg(dpar, names(object$coefficients))
+  dpar <- drm_resolve_fitted_dpar_name(dpar, names(object$coefficients))
   keep <- paste0(dpar, ":", names(object$coefficients[[dpar]]))
   if (!all(keep %in% rownames(vcov))) {
     cli::cli_abort(c(
@@ -2676,8 +2696,8 @@ drm_standard_error_status <- function(object) {
 #' @param object,x A `drmTMB` fit.
 #' @param dpar For `vcov()`, an optional distributional-parameter name, such
 #'   as `"mu"`, `"sigma"`, or `"sd(id)"`. When supplied, only the
-#'   fixed-effect covariance block for that parameter is returned. The names
-#'   must match those used by [coef.drmTMB()]. Native `engine = "tmb"` fits
+#'   fixed-effect covariance block for that parameter is returned. The name
+#'   must exactly match one used by [coef.drmTMB()]. Native `engine = "tmb"` fits
 #'   only: `engine = "julia"` fits ignore `dpar` and return their whole matrix.
 #' @param ... Reserved for future extractor options.
 #' @param k Numeric penalty per parameter for `AIC()`; the default is `2`.
@@ -3077,7 +3097,14 @@ terms.drmTMB <- function(x, ...) {
 #'   requested `dpar`; required predictor values must be complete, required
 #'   numeric predictors must be finite, and factor predictors must use fitted
 #'   levels. Transformed predictor terms, such as `log(size)`, must also
-#'   evaluate to finite design-matrix values. `newdata` rows always omit fitted
+#'   evaluate to finite design-matrix values. If `newdata` includes the grouping
+#'   column of a random effect on the requested `dpar`, a missing value or a
+#'   level that is not in the fit is an error; leave the column out for a
+#'   population-level prediction. The rule also covers `spatial(coords = )`,
+#'   `phylo()`, `phylo_interaction()`, `animal()` and `relmat()` terms. A tree
+#'   tip without data is not in the fit, whereas an `animal()` or `relmat()`
+#'   level without data is in the fit when the matrix or pedigree lists it. The
+#'   grouping column of a `spatial(mesh = )` term is not checked. `newdata` rows always omit fitted
 #'   random effects; the first such request in a session emits a one-time
 #'   message when the fit includes random effects that `newdata = NULL` would
 #'   condition on. The check is per fit, not per `dpar`, so the message can also
@@ -3100,7 +3127,8 @@ terms.drmTMB <- function(x, ...) {
 #'   `newdata` rows at the population level. Any other value is an error.
 #' @param ... Reserved for future prediction options; any value is an error
 #'   (for example `se.fit`, which `predict()` does not compute; use
-#'   [predict_parameters()] with `conf.int = TRUE` for standard errors).
+#'   [predict_parameters()] with `newdata` and `conf.int = TRUE` for standard
+#'   errors).
 #'
 #' @return A numeric vector for `type` `"response"`/`"link"`/`"mean"`. For
 #'   `type = "quantile"`, a numeric matrix with one row per observation and
@@ -3207,12 +3235,24 @@ predict.drmTMB <- function(
   if (drm_weights_are_unit(dots[["weights"]])) {
     dots[["weights"]] <- NULL
   }
+  if ("weights" %in% names(dots)) {
+    cli::cli_abort(c(
+      "{.fn predict} does not accept {.arg weights}.",
+      "i" = "Fitted-row predictions use the model as fit; {.arg newdata} rows are population-level predictions without re-weighting."
+    ))
+  }
   if (length(dots) > 0L) {
     if ("quantile" %in% names(dots)) {
       cli::cli_abort(c(
         "{.code type = \"quantile\"} uses {.arg prob}, not {.arg quantile}.",
         "i" = "Try {.code predict(fit, type = \"quantile\", prob = 0.5, dpar = \"mu\")}."
       ), class = "drmTMB_predict_quantile_prob")
+    }
+    if ("se.fit" %in% names(dots)) {
+      cli::cli_abort(c(
+        "{.arg se.fit} is not available from {.fn predict}.",
+        "i" = "{.fn predict} does not compute standard errors. Use {.code predict_parameters(fit, newdata = ..., conf.int = TRUE)}."
+      ))
     }
     cli::cli_abort("{.arg ...} is reserved for future options.")
   }
@@ -3254,16 +3294,7 @@ predict.drmTMB <- function(
   }
   # Exact match only: SD keys such as `sd(id, coef = "x")` share prefixes, so
   # partial matching could silently resolve to a different SD formula.
-  if (
-    !is.character(dpar) ||
-      length(dpar) != 1L ||
-      !dpar %in% names(object$coefficients)
-  ) {
-    cli::cli_abort(c(
-      "{.arg dpar} must exactly match one fitted parameter name.",
-      "i" = "Available names: {.val {names(object$coefficients)}}."
-    ))
-  }
+  dpar <- drm_resolve_fitted_dpar_name(dpar, names(object$coefficients))
   if (drm_has_temporal_mu(object) && !is.null(newdata)) {
     temporal_structure <- toupper(object$model$structured$temporal_mu$structure)
     cli::cli_abort(c(
@@ -6560,7 +6591,7 @@ drm_fixed_effect_basis <- function(
   if (is.null(dpar)) {
     dpar <- object$model$dpars[[1L]]
   }
-  dpar <- match.arg(dpar, names(object$coefficients))
+  dpar <- drm_resolve_fitted_dpar_name(dpar, names(object$coefficients))
   validate_fixed_effect_basis_covariance(covariance)
   if (is_random_scale_dpar(object, dpar)) {
     cli::cli_abort(c(
@@ -6609,10 +6640,86 @@ drm_fixed_effect_basis <- function(
   )
 }
 
+# `newdata` rows are predicted at the population level, so a supplied grouping
+# column does not change the prediction. A missing or unfitted value in it is
+# still refused, like an unknown fixed-effect factor level; leaving the column
+# out stays allowed (#1898, #1991). Levels come from the stored random-effect
+# structure, so fits with `keep_data = FALSE` are checked too.
+drm_check_newdata_group_levels <- function(object, newdata, dpar) {
+  random <- object$model$random
+  for (re in random) {
+    for (k in which(re$dpars %in% dpar)) {
+      drm_abort_unknown_group_levels(
+        newdata, re$group_names[[k]], re$groups[[k]], "random-effect"
+      )
+    }
+  }
+  # Labelled blocks with more than two members are kept only in the registry.
+  members <- random$covariance_blocks$members
+  for (k in which(members$dpar %in% dpar)) {
+    drm_abort_unknown_group_levels(
+      newdata, members$group[[k]], members$group_levels[[k]], "random-effect"
+    )
+  }
+  # `group_levels` are the levels the fitted term holds: observed levels for
+  # spatial() and phylo() (whose tree is pruned to them), and every row of the
+  # matrix or pedigree for animal() and relmat().
+  for (term in object$model$structured[c("phylo_mu", "phylo_mu2")]) {
+    if (!isTRUE(term$has) || !dpar %in% phylo_mu_dpars(term)) {
+      next
+    }
+    kind <- structured_mu_corpair_level(term)
+    if (identical(kind, "phylo_interaction")) {
+      drm_abort_unknown_group_levels(
+        newdata, term$group1, term$partner1_levels, kind
+      )
+      drm_abort_unknown_group_levels(
+        newdata, term$group2, term$partner2_levels, kind
+      )
+    } else {
+      drm_abort_unknown_group_levels(
+        newdata, term$group, term$group_levels, kind
+      )
+    }
+  }
+  invisible(NULL)
+}
+
+drm_abort_unknown_group_levels <- function(newdata, group, fitted, kind) {
+  if (!group %in% names(newdata)) {
+    return(invisible(NULL))
+  }
+  values <- unique(newdata[[group]])
+  hint <- "Use fitted levels, or leave {.var {group}} out of {.arg newdata} for a population-level prediction."
+  if (anyNA(values)) {
+    cli::cli_abort(
+      c(
+        "New prediction data contains missing values for {kind} grouping column {.var {group}}.",
+        "i" = hint
+      ),
+      class = "drmTMB_newdata_group_level"
+    )
+  }
+  unknown <- setdiff(drm_id_labels(values), drm_id_labels(fitted))
+  if (length(unknown) > 0L) {
+    cli::cli_abort(
+      c(
+        "{cli::qty(unknown)}New prediction data contains unknown level{?s} for {kind} grouping column {.var {group}}.",
+        "x" = "Unknown level{?s}: {.val {unknown}}.",
+        "i" = "Fitted level{?s}: {.val {fitted}}.",
+        "i" = hint
+      ),
+      class = "drmTMB_newdata_group_level"
+    )
+  }
+  invisible(NULL)
+}
+
 drm_prepare_prediction_newdata <- function(object, newdata, dpar) {
   if (!is.data.frame(newdata)) {
     return(newdata)
   }
+  drm_check_newdata_group_levels(object, newdata, dpar)
   newdata <- drm_prepare_missing_predictor_prediction_newdata(object, newdata, dpar)
   template <- drm_prediction_template_data(object, dpar)
   if (!is.data.frame(template)) {

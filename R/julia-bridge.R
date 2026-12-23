@@ -10048,7 +10048,7 @@ coef.drmTMB_julia <- function(object, dpar = NULL, ...) {
   if (length(dpar) == 1L && dpar %in% names(aliases)) {
     dpar <- unname(aliases[[dpar]])
   }
-  dpar <- match.arg(dpar, names(object$coefficients))
+  dpar <- drm_resolve_fitted_dpar_name(dpar, names(object$coefficients))
   object$coefficients[[dpar]]
 }
 
@@ -11501,6 +11501,7 @@ drm_julia_fitted_recomputed <- function(object) {
 
 #' @export
 fitted.drmTMB_julia <- function(object, ...) {
+  drm_refuse_fitted_dpar(...names())
   out <- drm_julia_fitted_recomputed(object)
   if (is.null(out)) {
     return(object$fitted)
@@ -12513,7 +12514,7 @@ predict.drmTMB_julia <- function(
     }
     return(values)
   }
-  dpar <- match.arg(dpar, names(object$coefficients))
+  dpar <- drm_resolve_fitted_dpar_name(dpar, names(object$coefficients))
   drm_julia_predict_check_dpar(object, dpar)
   if (identical(type, "quantile")) {
     return(drm_julia_predict_quantile(
@@ -14603,7 +14604,7 @@ coef.drmTMB_julia_xfam <- function(object, dpar = NULL, ...) {
   # sub-model blocks (sigma1 / sigma2). The latter are zero-length for a
   # dispersionless axis (Poisson / Binomial).
   blocks <- c(object$coefficients, object$sigma_coef)
-  dpar <- match.arg(dpar, names(blocks))
+  dpar <- drm_resolve_fitted_dpar_name(dpar, names(blocks))
   blocks[[dpar]]
 }
 
@@ -14711,6 +14712,10 @@ summary.drmTMB_julia_xfam <- function(object, conf.int = FALSE, ...) {
 
 #' @export
 fitted.drmTMB_julia_xfam <- function(object, ...) {
+  drm_refuse_fitted_dpar(
+    ...names(),
+    hint = "Use {.code predict(fit, dpar = \"mu1\")} or {.code predict(fit, dpar = \"mu2\")} for one response."
+  )
   object$fitted
 }
 
@@ -14733,7 +14738,7 @@ predict.drmTMB_julia_xfam <- function(
   if (is.null(dpar)) {
     dpar <- "mu1"
   }
-  dpar <- match.arg(dpar, c("mu1", "mu2"))
+  dpar <- drm_resolve_fitted_dpar_name(dpar, c("mu1", "mu2"))
   if (is.null(newdata)) {
     if (identical(type, "link")) {
       return(object$fitted_link[[dpar]])
