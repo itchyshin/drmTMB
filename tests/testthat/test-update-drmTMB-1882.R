@@ -124,3 +124,22 @@ test_that("update() refuses unnamed and repeated arguments", {
   fit$call <- NULL
   expect_error(update(fit, bf(y ~ 1)), "stores its original")
 })
+
+test_that("update() with replacement data matches the DRModels.jl reference", {
+  # refs #2046: the reference check from that pull request, kept with the
+  # base R rule that the stored call is evaluated where update() is called.
+  skip_on_cran()
+  ctl <- drm_control(parallel = "none", se = FALSE)
+  fit <- drmTMB(bf(mpg ~ I(wt^2)), data = mtcars, control = ctl)
+  dat <- mtcars[1:20, ]
+  refit <- update(fit, data = dat)
+  reference <- drmTMB(bf(mpg ~ I(wt^2)), data = dat, control = ctl)
+
+  expect_identical(nobs(refit), nrow(dat))
+  expect_equal(coef(refit), coef(reference), tolerance = 1e-6)
+  expect_equal(logLik(refit), logLik(reference), tolerance = 1e-6)
+  # DRModels.jl ffe6b6f33, Julia 1.12.6: update() with the same 20 rows
+  # and a precomputed wt^2 column in the Gaussian location formula.
+  expect_lt(abs(as.numeric(logLik(refit)) - (-53.54971013443884)), 1e-8)
+  expect_identical(nobs(update(fit)), nrow(mtcars))
+})
