@@ -4148,7 +4148,8 @@ drm_julia_refuse_ordinary_mean_re_unlabelled <- function(formula, family_type) {
 # dpar "sdtarget_<hex>"` Julia error after the fit. One target keeps the
 # existing route (the one-hashed-key adapter in julia-coefficient-labels.R).
 # This fence refuses two or more ordinary SD targets before Julia starts; it
-# changes no fitted route.
+# changes no fitted route. Remove it once DRModels.jl returns one coefficient
+# block per SD target for Poisson.
 drm_julia_ordinary_sd_target_labels <- function(formula) {
   labels <- character()
   for (entry in formula$entries) {
@@ -11675,7 +11676,9 @@ drm_julia_conditional_structured_fitted <- function(object, model_type) {
 # These are recomputed here from the bridged dpars (the same path
 # predict.drmTMB_julia() uses), through the shared native helpers. Every other
 # route keeps the bridge slot. A fit whose dpars cannot be rebuilt R-side (a
-# random effect without a retained payload, or an offset) also keeps the slot.
+# random effect without a retained payload, or an offset) returns NULL here;
+# the callers then use the slot, except that non-Gaussian fits with an ordinary
+# random-effect bar are refused (#1775, drm_julia_refuse_population_fitted()).
 # The relmat(), animal() and spatial() routes whose Julia fitter exports the
 # conditional field (drm_julia_conditional_structured_fitted(), above this
 # comment) return the conditional mean like native fitted(). Any
@@ -11719,8 +11722,9 @@ drm_julia_fitted_recomputed <- function(object) {
 
 # #1775: when nothing above could rebuild the conditional mean, the bridge slot
 # is DRModels.jl's population-level value (random effects at zero). For a
-# non-Gaussian fit with an ordinary `(1 | g)` / `(0 + x | g)` bar in a mean
-# dpar (mu, zi or hu) that differs from engine = "tmb" by whole units (3 to
+# non-Gaussian fit with an ordinary `(1 | g)` / `(0 + x | g)` bar in a dpar the
+# mean uses (mu, zi or hu; also sigma for lognormal and truncated or hurdle
+# NB2) that differs from engine = "tmb" by whole units (3 to
 # 11 on the #1775 grid), with no warning. Refuse loudly instead, with the same
 # reason predict() already gives for these fits. Gaussian keeps its documented
 # slot fallback (#1566, #1757), and structured phylo/relmat/animal/spatial
@@ -11734,9 +11738,13 @@ drm_julia_refuse_population_fitted <- function(object, fn) {
       identical(model_type, "gaussian") || !is.list(object$formula$entries)) {
     return(invisible(NULL))
   }
+  mean_dpars <- c("mu", "zi", "hu")
+  if (model_type %in% c("lognormal", "truncated_nbinom2", "hurdle_nbinom2")) {
+    mean_dpars <- c(mean_dpars, "sigma")
+  }
   dpars <- Filter(
     function(dpar) drm_julia_dpar_has_ordinary_bar(object$formula, dpar),
-    c("mu", "zi", "hu")
+    mean_dpars
   )
   if (length(dpars) == 0L) {
     return(invisible(NULL))

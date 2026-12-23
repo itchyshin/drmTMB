@@ -18,11 +18,12 @@ test_that("Gaussian mi() matches the prepared joint likelihood with both masks",
   )
   expect_true(converged(fit))
   expect_equal(nobs(fit), 45L)
-  expect_identical(fit$missing_data$original_row, i)
-  expect_identical(fit$missing_data$observed_y, !is.na(dat$y))
+  expect_identical(fit[["missing_data"]][["original_row"]], i)
+  expect_identical(fit[["missing_data"]][["observed_y"]], !is.na(dat$y))
 
   # Totoro, Julia 1.12.6, DRModels.jl ffe6b6f33d7076e07797a1c5d5d850d9572fd11d.
   # prepared_joint_model(y, x, [1 z], [1], [1 z w]; predictor=:gaussian).
+  # Script: tools/drmjl-parity/make-reference-prepared-joint.jl.
   expect_equal(as.numeric(logLik(fit)), 42.911335149003655, tolerance = 1e-8)
   expect_equal(coef(fit, "mu"), c(
     "(Intercept)" = 0.6816155140212258, z = -0.35185402063452625,

@@ -46,6 +46,8 @@
 #'   attributes. `nobs()`, `df.residual()`, and `deviance()` return scalars;
 #'   `df.residual` is `nobs - df` and `deviance` is `-2 * logLik`. `fitted()`
 #'   and `residuals()` return stored fitted values and response residuals.
+#'   Both stop with an error for a non-Gaussian fit whose ordinary random
+#'   effects cannot be included; use `engine = "tmb"` for those values.
 #'   `sigma()` returns the stored fitted scale value(s), in the structure
 #'   retained for that Julia-backed family. `rho12()` returns the stored
 #'   residual-correlation vector and errors if the fit has no residual `rho12`

@@ -20,7 +20,8 @@ laplace = drm(bf(@formula(y ~ x + f), @formula(sigma ~ 1 + (1 | g))),
 @assert all(is_converged, (ml, reml, laplace))
 @assert laplace.marginal === :Laplace
 
-# The inverse of a symmetric positive definite Hessian is positive definite.
+# This flag is positive-definiteness of the stored covariance, vcov(). The
+# inverse of a symmetric positive definite Hessian is positive definite.
 pd = isposdef(Symmetric(vcov(laplace)))
 println("ml_method,reml_method,laplace_pd_hessian,laplace_loglik")
 println(join((estimation_method(ml), estimation_method(reml),

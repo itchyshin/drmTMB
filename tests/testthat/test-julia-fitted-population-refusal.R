@@ -51,6 +51,18 @@ test_that("a random effect only in zi or hu is refused too (#1775)", {
   expect_error(stats::fitted(hu_only), "did not retain its random-effect payload", fixed = TRUE)
 })
 
+test_that("a random effect in sigma is refused when the mean uses sigma (#1775)", {
+  for (cs in list(
+    list(bf(y ~ x, sigma ~ 1 + (1 | g)), "lognormal", lognormal()),
+    list(bf(y ~ x, sigma ~ 1 + (1 | g)), "truncated_nbinom2", truncated_nbinom2()),
+    list(bf(y ~ x, hu ~ z, sigma ~ 1 + (1 | g)), "hurdle_nbinom2", truncated_nbinom2())
+  )) {
+    fit <- population_fit(cs[[1]], cs[[2]], cs[[3]])
+    expect_error(stats::fitted(fit), "did not retain its random-effect payload", fixed = TRUE)
+    expect_error(stats::residuals(fit), "did not retain its random-effect payload", fixed = TRUE)
+  }
+})
+
 test_that("fixed-effect, Gaussian (incl. sd(g) ~ x) and structured fits keep the slot (#1775, #1759)", {
   fe <- population_fit(bf(y ~ x), "poisson", stats::poisson())
   expect_identical(stats::fitted(fe), c(9, 8, 7, 6))

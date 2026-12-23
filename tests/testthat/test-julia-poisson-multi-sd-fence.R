@@ -40,17 +40,23 @@ test_that("Poisson with two ordinary sd() targets is refused before Julia (#1758
   expect_match(conditionMessage(crossed), refusal, fixed = TRUE)
 })
 
-test_that("one ordinary sd() target and other families are not refused by this fence", {
+test_that("one ordinary sd() target and other families pass this fence", {
+  # A sentinel at the next admission gate shows the call got past the fence
+  # without starting Julia.
+  testthat::local_mocked_bindings(
+    drm_julia_refuse_gaussian_ordinary_re_factor_fe = function(...) {
+      stop("sentinel: past the Poisson sd() fence")
+    },
+    .package = "drmTMB"
+  )
   one <- multi_sd_error(bf(y ~ x + (1 | g), sd(g) ~ 1))
-  expect_s3_class(one, "error")
-  expect_false(grepl(refusal, conditionMessage(one), fixed = TRUE))
+  expect_match(conditionMessage(one), "sentinel: past", fixed = TRUE)
 
   nb <- multi_sd_error(
     bf(y ~ x + (1 | g) + (1 | h), sigma ~ 1, sd(g) ~ 1, sd(h) ~ 1),
     family = nbinom2()
   )
-  expect_s3_class(nb, "error")
-  expect_false(grepl("more than one ordinary", conditionMessage(nb), fixed = TRUE))
+  expect_match(conditionMessage(nb), "sentinel: past", fixed = TRUE)
 })
 
 test_that("the target helper counts ordinary mu sd() targets only", {
@@ -58,4 +64,5 @@ test_that("the target helper counts ordinary mu sd() targets only", {
   expect_length(helper(bf(y ~ x + (1 | g), sd(g) ~ 1)), 1L)
   expect_length(helper(bf(y ~ x + (1 | g) + (1 | h), sd(g) ~ 1, sd(h) ~ 1)), 2L)
   expect_length(helper(bf(y ~ x + (1 | g), sd(g, level = "animal") ~ 1)), 0L)
+  expect_length(helper(bf(y ~ x + (1 | g), sd(g, dpar = "sigma") ~ 1)), 0L)
 })

@@ -1,0 +1,1 @@
+* `engine = "julia"` now refuses a Poisson model with two or more ordinary `sd()` targets before Julia starts, with a message pointing to `engine = "tmb"`. These models already failed after the fit with a raw Julia error (refs #1758). Two related Gaussian cases in #1758 are not covered.

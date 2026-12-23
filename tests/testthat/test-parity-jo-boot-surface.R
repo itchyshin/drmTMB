@@ -33,6 +33,8 @@ test_that("Gaussian ML estimates match DRModels.jl bootstrap_summary point estim
   intervals <- confint(fit, parm = targets, method = "bootstrap", R = 10L, seed = 20261203L)
   expect_setequal(intervals$parm, targets)
   expect_identical(intervals$method, rep("bootstrap", length(targets)))
+  expect_true(all(is.finite(intervals$lower) & is.finite(intervals$upper)))
+  expect_true(all(intervals$lower < intervals$upper))
 
   coefficients <- fixef(fit)
   actual <- vapply(seq_along(terms), function(i) {
@@ -51,6 +53,7 @@ test_that("objective_at profiles match the DRModels.jl two-coefficient surface",
   expect_equal(nrow(reference), 9L)
   expect_equal(length(unique(reference$mu_intercept)), 3L)
   expect_equal(length(unique(reference$mu_x)), 3L)
+  expect_identical(anyDuplicated(reference[c("mu_intercept", "mu_x")]), 0L)
 
   coefficients <- fixef(fit)
   nuisance <- c(

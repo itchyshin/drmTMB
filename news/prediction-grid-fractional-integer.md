@@ -1,0 +1,1 @@
+* `prediction_grid()` now keeps a requested fractional value, such as 1.5, for a predictor stored as whole numbers, instead of truncating it to 1. A fraction mixed with a non-finite value in the same request is still truncated.

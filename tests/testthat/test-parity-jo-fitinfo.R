@@ -1,6 +1,7 @@
 # DRModels.jl scorecard #1689: jo_estimation_method and the fitted-model
 # curvature check from re_gaussian_sigma_re. Julia's integration_diagnostics()
 # reports quadrature errors for PairAssociation objects.
+# The Julia flag is positive-definiteness of the stored covariance, vcov().
 # Data: y, x, z, f, g from scorecard main.csv (gen_data.R, seed 20261203).
 # Reference: tools/drmjl-parity/make-reference-jo-fitinfo.jl.
 test_that("Gaussian estimator labels and Laplace curvature match DRModels.jl", {
@@ -25,6 +26,7 @@ test_that("Gaussian estimator labels and Laplace curvature match DRModels.jl", {
   )
   info <- convergence_info(laplace)
   expect_true(info$converged)
+  expect_true(info$pd_hessian)
   expect_identical(info$pd_hessian, ref$laplace_pd_hessian)
   expect_lt(abs(as.numeric(logLik(laplace)) - ref$laplace_loglik), 1e-6)
 })
