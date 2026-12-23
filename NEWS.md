@@ -457,6 +457,12 @@
   ordered response by its integer level codes, so calls that returned a fit now
   give an error of class `drmTMB_factor_response` (#1481).
 
+* `model.frame(fit)` now stops with an error that points to
+  `fit$model$model_frame$mu` (`fit$model$model_frame$mu1` for a bivariate fit).
+  It used to return the internal TMB specification in `fit$model`. An
+  `engine = "julia"` fit stores no model frame, so the error says to fit with
+  `engine = "tmb"` (refs #1700).
+
 * Binomial fits now leave rows with `weights = 0` out of the likelihood and the
   starting values, as `glm()` does. Before, such a row could push the fit far
   from the `glm()` solution or make the likelihood non-finite. Starting values
@@ -637,12 +643,6 @@
   fallback stop at different points on a flat unstructured-correlation ridge.
   The equivalence check is the TMB objective at one shared parameter vector,
   which matches well inside the existing 1e-5 tolerance (#1703).
-
-* `model.frame(fit)` now stops with an error that points to
-  `fit$model$model_frame$mu` (`fit$model$model_frame$mu1` for a bivariate fit).
-  It used to return the internal TMB specification in `fit$model`. An
-  `engine = "julia"` fit stores no model frame, so the error says to fit with
-  `engine = "tmb"` (refs #1700).
 
 * Gaussian location-scale models now abort before TMB when an observed
   response or fixed-effect design value is non-finite (`Inf` in `y` or in a
