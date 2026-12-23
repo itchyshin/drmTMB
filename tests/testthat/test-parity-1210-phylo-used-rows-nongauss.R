@@ -307,10 +307,10 @@ test_that("the remaining phylo() families give the same warning (#2020)", {
     list(bf(count ~ 1, sigma ~ 1 + phylo(1 + x | species, tree = tree)), nbinom2())
   )
   for (model in models) {
-    # catch_cnd() stops at the warning, so no optimisation is run here.
-    cnd <- rlang::catch_cnd(
+    # tryCatch() stops at the warning, so no optimisation is run here.
+    cnd <- tryCatch(
       drmTMB(model[[1L]], family = model[[2L]], data = d),
-      classes = "drmTMB_phylo_species_not_in_tree_warning"
+      drmTMB_phylo_species_not_in_tree_warning = identity
     )
     expect_s3_class(cnd, "drmTMB_phylo_species_not_in_tree_warning")
   }
