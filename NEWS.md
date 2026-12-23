@@ -70,6 +70,32 @@
   formula, as `confint()` and the Wald summary already did. It used to stop
   with "Unknown profile target". `profile(fit, parm = "sigma")` still stops for
   such a fit, but the error now names the coefficients to use (refs #1939).
+* `engine = "julia"` now refuses, in R and with a classed drmTMB message, an
+  `sd()` regression on a random effect in `mu` combined with a `sigma`
+  predictor for beta, Gamma and NB2 models. Native `engine = "tmb"` fits these
+  models; DRM.jl needs `sigma ~ 1` there and previously raised a raw Julia
+  `ArgumentError` (#2012).
+
+* `corpairs()`, and `predict()` on an `engine = "julia"` fit, now report an
+  unused extra argument with their own message even when evaluating that
+  argument would fail (refs #2041).
+
+* The examples in `?predict.drmTMB` and `?sigma.drmTMB` now fit 120 simulated
+  rows. The old six-row `predict()` example did not converge (refs #1707).
+
+* `?weights.drmTMB` now says that likelihood weights are not frequency weights:
+  a weight of 2 on every row matches repeated rows for `logLik()` and `AIC()`,
+  but not for `nobs()` or `BIC()` (refs #1863).
+
+* `?predict.drmTMB`, `?exceedance` and `?residuals.drmTMB` now say what the code
+  does: on the fitted rows (`newdata = NULL`) of a random-effect fit,
+  `predict(type = "quantile")`, `exceedance()` and
+  `residuals(type = "quantile")` are conditional on the random-effect modes,
+  not fixed-effect-only or marginal; with `newdata` they stay
+  population-level. `?worm_plot`, `?qq_plot` and the subtitles of the two plots
+  now say "conditional-model adequacy" instead of "fixed-effect adequacy". The
+  computed values are unchanged (refs #1568).
+
 * With `multi_start > 1`, a start that converged is no longer replaced by one
   that did not converge but reports a lower objective. Among converged starts
   the lowest objective still wins, and if none converged the lowest finite
@@ -147,7 +173,8 @@
   in `bf(yi ~ x + meta_V(V = vi), sigma ~ 1)` (refs #1900).
 * `meta_V()` now reports a `V` whose length or dimensions do not match the
   data rows with an error that names `meta_V()`, the size of `V` and the
-  number of rows (#1919).
+  number of rows (#1919). `?meta_V` states that `V` must match `data` as
+  supplied, before `drmTMB()` drops any row.
 * A univariate Gaussian fit with `meta_V()` now warns once when one or more of
   the known sampling variances it uses are zero, because such a row is fitted
   as having no sampling error. The estimates do not change. Bivariate fits and
@@ -266,6 +293,10 @@
   as `nsim = 1.5`, instead of silently truncating it. A value that is whole up
   to floating-point error, such as `0.29 * 100`, is rounded to that whole number
   (29 simulations; it was previously truncated to 28) (#1696).
+* `simulate()` now gives the same clear error for every other invalid `nsim`,
+  including `TRUE`, a vector, an empty value and a number above the integer
+  limit such as `1e10`. Text such as `nsim = "2"` used to be accepted and is
+  now refused (refs #1696).
 * `heritability()`, `icc()` and `repeatability()` now stop when `level` is not a
   single number between 0 and 1, instead of returning `NaN` or inverted
   intervals (refs #1480).
@@ -300,8 +331,7 @@
   states the same caveat (Dinnage audit A-6, #1336).
 * A non-finite or too large `nsim` (such as `Inf`, `NaN` or `1e10`) on
   quantile residuals, pair-association `simulate()` and the Julia
-  random-effect simulation routes now gives one clear error. `simulate()` on
-  an ordinary `drmTMB` fit is unchanged (#1719).
+  random-effect simulation routes now gives one clear error (#1719).
 * `anova()` and `lrt_boundary()` now refuse two fits whose likelihood
   response values differ, even when both report the same number of
   observations. A different observation count still reports that count. This
@@ -341,6 +371,15 @@
   from the `glm()` solution or make the likelihood non-finite. Starting values
   for other non-unit weights are now weighted too, so those estimates can move
   within optimiser tolerance. Unit-weight fits are unchanged (#1904).
+* `associate_pairs()` no longer depends on the order of the two margins or on
+  the platform at the 1e-8 level. The association estimate was taken from the
+  best of three optimiser starts; at an interior optimum the three objectives
+  tie at rounding error while the stopping points differ by about 1e-8, so the
+  start that was kept changed with floating-point noise
+  (`associate_pairs(a, b)` and `associate_pairs(b, a)` differed by 2e-8 in
+  `eta` on Apple Silicon). The kept start is now moved onto the stationary
+  point by Newton steps on the central-difference score; a step that would
+  raise the objective is not taken. Estimates change by about 1e-8 at most.
 
 * `convergence_status()` now follows the adopted converged rule. It returns
   `"converged"`, `"not_converged"`, `"boundary"` or `"degenerate"`, checked in

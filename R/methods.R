@@ -766,6 +766,12 @@ structured_effects_integer <- function(x) {
 #' log-likelihood contributions. They are not known sampling variances or known
 #' sampling covariance; use [meta_V()] for that meta-analytic role.
 #'
+#' These weights are **not** frequency weights. With weight `2` on every row,
+#' `logLik()` and `AIC()` match a fit with each row of `data` repeated twice,
+#' but `nobs()` and `BIC()` do not. `nobs()` counts every likelihood row once,
+#' including a row with weight zero, and `BIC()` uses the number of rows with
+#' weight > 0, not `sum(weights)`. See [model-fit-extractors].
+#'
 #' @param object A `drmTMB` fit.
 #' @param ... Reserved for future extractor options.
 #'
@@ -989,7 +995,7 @@ corpairs.drmTMB <- function(
       "{.fn corpairs} profile intervals are not implemented for model type {.val {object$model$model_type}}; interval and profile claims are deferred."
     )
   }
-  if (!conf.int && length(list(...)) > 0L) {
+  if (!conf.int && ...length() > 0L) {
     cli::cli_abort(
       "Additional arguments in {.arg ...} are only used when {.code conf.int = TRUE}."
     )
@@ -3153,8 +3159,12 @@ terms.drmTMB <- function(x, ...) {
 #' `type = "quantile"` returns per-row conditional quantiles of the fitted
 #' RESPONSE distribution (not of a linear predictor): `qnorm`-style inverse
 #' CDF evaluation via [fitted_distribution()]`$q()` at [predict_parameters()]'s
-#' fixed-effect, population-level parameter estimates -- see
-#' [fitted_distribution()] for the fixed-effect-only scope and the
+#' parameter estimates. With `newdata = NULL` (the fitted rows) of a
+#' random-effect fit, those estimates are conditional on the random-effect
+#' modes, exactly as the fitted-row predictions above, so the quantiles are
+#' conditional on the modes and are not marginal or fixed-effect-only; with
+#' `newdata` supplied they are fixed-effect, population-level. See
+#' [fitted_distribution()] for the
 #' `"spike"`/`"unimplemented"` status rules this inherits (a `"spike"`-status
 #' family emits a one-time warning; an unregistered `model_type` raises a
 #' clear error). For bivariate `biv_gaussian` fits, `dpar` selects which
@@ -3273,9 +3283,13 @@ terms.drmTMB <- function(x, ...) {
 #'   [exceedance()]
 #'
 #' @examples
+#' set.seed(20261110)
+#' n <- 120
+#' x <- seq(-1.5, 1.5, length.out = n)
+#' sigma_true <- exp(-0.35 + 0.2 * x)
 #' dat <- data.frame(
-#'   y = c(0.2, 0.5, 1.1, 1.4, 1.8, 2.2),
-#'   x = c(-1, -0.5, 0, 0.5, 1, 1.5)
+#'   y = 0.4 + 0.7 * x + stats::rnorm(n, sd = sigma_true),
+#'   x = x
 #' )
 #' fit <- drmTMB(bf(y ~ x, sigma ~ x), data = dat)
 #' predict(fit, dpar = "mu")
@@ -3612,9 +3626,7 @@ simulate.drmTMB <- function(
     }
     nsim <- round(nsim)
   }
-  if (length(nsim) != 1L || is.na(nsim) || nsim < 1L || nsim == Inf) {
-    cli::cli_abort("{.arg nsim} must be one positive whole number.")
-  }
+  nsim <- drm_abort_unless_positive_finite_whole(nsim)
   if (!base::missing(re.form)) {
     drm_simulate_re_form_semantics_message()
   }
@@ -4323,8 +4335,11 @@ rtweedie_compound <- function(n, mu, phi, power) {
 #' residuals are unavailable for these two families.
 #'
 #' `type = "quantile"` returns Dunn-Smyth randomized quantile residuals from
-#' [drm_quantile_residuals()]: `qnorm(F(y; theta_hat))` at the fitted,
-#' fixed-effect distributional parameters.
+#' [drm_quantile_residuals()]: `qnorm(F(y; theta_hat))` at the fitted-row
+#' distributional parameters from [predict_parameters()]. For a fit with
+#' random effects these parameters are conditional on the random-effect modes,
+#' as for the fitted-row predictions in [predict.drmTMB()]; they are not
+#' fixed-effect-only and not marginal.
 #' Quantile residuals are available for bivariate
 #' `biv_gaussian` (where `response` -- `1` or `2` -- is REQUIRED and selects
 #' which response's MARGINAL residuals to compute; omitting it errors
@@ -4332,11 +4347,11 @@ rtweedie_compound <- function(n, mu, phi, power) {
 #' [fitted_distribution()]). Families whose distributional
 #' diagnostics have not been evaluated by simulation emit a one-time warning
 #' that the residual is exploratory; none currently have this status. See
-#' [drm_quantile_residuals()] for the fixed-effect-only adequacy caveat: for
-#' random-effect or structured fits, these residuals are conditional on the
-#' fixed-effect prediction, not marginal, so a departure (or its absence) is
-#' evidence about fixed-effect adequacy only -- never a general validity
-#' claim. Pass `seed`, `nsim`, and/or `response` through `...` to
+#' [drm_quantile_residuals()] for the adequacy caveat: for random-effect or
+#' structured fits, these residuals are conditional on the random-effect
+#' modes, not marginal, so they are not guaranteed to be marginally N(0,1) and
+#' a departure (or its absence) is evidence about the conditional model only
+#' -- never a general validity claim. Pass `seed`, `nsim`, and/or `response` through `...` to
 #' [drm_quantile_residuals()].
 #'
 #' **What this detects -- and does not.** The evidence used 400 seeds across
@@ -4744,7 +4759,14 @@ residuals.drmTMB <- function(
 #'   bivariate Student-t models.
 #'
 #' @examples
-#' dat <- data.frame(y = c(0.2, 0.5, 1.1, 1.4), x = c(-1, 0, 1, 2))
+#' set.seed(20261110)
+#' n <- 120
+#' x <- seq(-1.5, 1.5, length.out = n)
+#' sigma_true <- exp(-0.35 + 0.2 * x)
+#' dat <- data.frame(
+#'   y = 0.4 + 0.7 * x + stats::rnorm(n, sd = sigma_true),
+#'   x = x
+#' )
 #' fit <- drmTMB(bf(y ~ x, sigma ~ x), data = dat)
 #' sigma(fit)
 #' @export

@@ -284,6 +284,32 @@ test_that("meta_V works with random-effect scale formulas", {
   )
 })
 
+test_that("meta_V needs one value per row of data as supplied, not per kept row (#1919)", {
+  dat <- data.frame(
+    yi = c(0.12, NA, -0.05, 0.22, 0.31, 0.18),
+    vi = c(0.04, 0.02, 0.03, 0.05, 0.02, 0.04)
+  )
+  keep <- !is.na(dat$yi)
+  vi_data <- dat$vi
+  fit <- drmTMB(
+    bf(yi ~ 1 + meta_V(V = vi_data), sigma ~ 1),
+    family = gaussian(),
+    data = dat
+  )
+  expect_equal(fit$nobs, sum(keep))
+  expect_equal(fit$model$V_known_diag, vi_data[keep])
+
+  vi_kept <- vi_data[keep]
+  expect_error(
+    drmTMB(
+      bf(yi ~ 1 + meta_V(V = vi_kept), sigma ~ 1),
+      family = gaussian(),
+      data = dat
+    ),
+    "has length 5"
+  )
+})
+
 test_that("meta_V rejects malformed marker calls", {
   dat <- data.frame(
     yi = stats::rnorm(20),

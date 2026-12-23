@@ -89,8 +89,12 @@ predictions for the supplied rows.
 \code{type = "quantile"} returns per-row conditional quantiles of the fitted
 RESPONSE distribution (not of a linear predictor): \code{qnorm}-style inverse
 CDF evaluation via \code{\link[=fitted_distribution]{fitted_distribution()}}\verb{$q()} at \code{\link[=predict_parameters]{predict_parameters()}}'s
-fixed-effect, population-level parameter estimates -- see
-\code{\link[=fitted_distribution]{fitted_distribution()}} for the fixed-effect-only scope and the
+parameter estimates. With \code{newdata = NULL} (the fitted rows) of a
+random-effect fit, those estimates are conditional on the random-effect
+modes, exactly as the fitted-row predictions above, so the quantiles are
+conditional on the modes and are not marginal or fixed-effect-only; with
+\code{newdata} supplied they are fixed-effect, population-level. See
+\code{\link[=fitted_distribution]{fitted_distribution()}} for the
 \code{"spike"}/\code{"unimplemented"} status rules this inherits (a \code{"spike"}-status
 family emits a one-time warning; an unregistered \code{model_type} raises a
 clear error). For bivariate \code{biv_gaussian} fits, \code{dpar} selects which
@@ -163,9 +167,13 @@ so rows of one group may have different predictor values and each row gets
 the SD for its own values.
 }
 \examples{
+set.seed(20261110)
+n <- 120
+x <- seq(-1.5, 1.5, length.out = n)
+sigma_true <- exp(-0.35 + 0.2 * x)
 dat <- data.frame(
-  y = c(0.2, 0.5, 1.1, 1.4, 1.8, 2.2),
-  x = c(-1, -0.5, 0, 0.5, 1, 1.5)
+  y = 0.4 + 0.7 * x + stats::rnorm(n, sd = sigma_true),
+  x = x
 )
 fit <- drmTMB(bf(y ~ x, sigma ~ x), data = dat)
 predict(fit, dpar = "mu")
