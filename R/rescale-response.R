@@ -13,8 +13,8 @@
 #
 # Back-transform (y = s * y*, offsets o = s * o*):
 #   beta_mu      = s * beta_mu*
-#   beta_sigma_0 = beta_sigma_0* + log(s)   (intercept column only)
-#   beta_sigma_j = beta_sigma_j*            (other columns)
+#   beta_sigma   = beta_sigma* + a log(s)   (X_sigma a = 1: a is 1 on an
+#                  intercept and 0 elsewhere, or 1 on every level of `0 + f`)
 #   log_sd_mu    = log_sd_mu* + log(s)      (ordinary (1 | g) intercepts)
 #   u_mu         = u_mu*                    (unit-normal latent; mu adds sd * u)
 #   beta_nu      = beta_nu*                 (Student df is unit-free)
@@ -48,14 +48,30 @@ drm_rescale_plan <- function(spec, control, REML, estimator, priors, penalty) {
   if (td$n_mu_re_terms > 0L && !all(td$mu_re_value == 1)) return(NULL)  # intercept-only
   if (!is.null(spec$structured) &&
       any(vapply(spec$structured, function(z) is.list(z) && isTRUE(z$has), logical(1)))) return(NULL)
-  sigma_cols <- colnames(spec$X$sigma)
-  if (!"(Intercept)" %in% sigma_cols) return(NULL)
+  sigma_shift <- drm_rescale_sigma_shift(spec$X$sigma)
+  if (is.null(sigma_shift)) return(NULL)
   w <- if (is.null(spec$weights)) rep(1, length(spec$y)) else spec$weights
   keep <- is.finite(w) & w > 0
   s <- stats::sd(spec$y[keep])
   if (!is.finite(s) || s <= 0) return(NULL)
   if (s >= drm_rescale_window[[1L]] && s <= drm_rescale_window[[2L]]) return(NULL)
-  list(scale = s, sigma_intercept = match("(Intercept)", sigma_cols))
+  list(scale = s, sigma_shift = sigma_shift)
+}
+
+# Coefficients `a` with X_sigma %*% a = 1, so that adding a * log(s) adds log(s)
+# to log(sigma) in every row. An intercept column gives a unit vector; without
+# one, the columns can still span the constant, as in `sigma ~ 0 + f`. NULL when
+# they do not (`sigma ~ 0 + x`): that model itself depends on the units of y.
+drm_rescale_sigma_shift <- function(X) {
+  intercept <- match("(Intercept)", colnames(X))
+  if (!is.na(intercept)) {
+    return(replace(numeric(ncol(X)), intercept, 1))
+  }
+  X <- as.matrix(X)
+  shift <- unname(qr.coef(qr(X), rep(1, nrow(X))))
+  shift[is.na(shift)] <- 0  # aliased columns
+  if (any(abs(X %*% shift - 1) > 1e-10)) return(NULL)
+  shift
 }
 
 # Map a named parameter list (start values or the optimum) between the
@@ -69,12 +85,12 @@ drm_rescale_map_par <- function(par, plan, to = c("original", "internal")) {
   pick <- function(name) which(nm == name)
   if (is.list(par)) {
     if (!is.null(out$beta_mu)) out$beta_mu <- if (f > 0) out$beta_mu * s else out$beta_mu / s
-    if (!is.null(out$beta_sigma)) out$beta_sigma[plan$sigma_intercept] <-
-      out$beta_sigma[plan$sigma_intercept] + f * log(s)
+    if (!is.null(out$beta_sigma)) out$beta_sigma <-
+      out$beta_sigma + f * plan$sigma_shift * log(s)
     if (!is.null(out$log_sd_mu)) out$log_sd_mu <- out$log_sd_mu + f * log(s)
   } else {
     i <- pick("beta_mu"); out[i] <- if (f > 0) out[i] * s else out[i] / s
-    i <- pick("beta_sigma")[plan$sigma_intercept]; out[i] <- out[i] + f * log(s)
+    i <- pick("beta_sigma"); out[i] <- out[i] + f * plan$sigma_shift * log(s)
     i <- pick("log_sd_mu"); out[i] <- out[i] + f * log(s)
   }
   out
@@ -90,6 +106,14 @@ drm_rescale_prefit <- function(spec, control, plan) {
   spec_s$tmb_data$y <- spec_s$tmb_data$y / s
   spec_s$tmb_data$offset_mu <- spec_s$tmb_data$offset_mu / s
   spec_s$start <- drm_rescale_map_par(spec_s$start, plan, to = "internal")
+  if (!"(Intercept)" %in% colnames(spec$X$sigma)) {
+    # The `sigma` start limits every coefficient after the first, taking it for
+    # a slope. Under `0 + f` those are levels that carry the units, so mapping
+    # the original start back would not give the start of a fit to y / s.
+    spec_s$start$beta_sigma <- gaussian_ls_start(
+      spec_s$tmb_data$y - spec_s$tmb_data$offset_mu, spec$X$mu, spec$X$sigma
+    )$beta_sigma
+  }
   res <- tryCatch({
     obj <- TMB::MakeADFun(
       data = spec_s$tmb_data, parameters = spec_s$start, map = spec_s$map,

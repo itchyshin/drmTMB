@@ -216,7 +216,7 @@ test_that("optimizer attempts of a rescaled fit are on the original scale", {
 
 test_that("the rebuild seeds the inner solve and rescales every attempt", {
   s <- 1e4
-  plan <- list(scale = s, sigma_intercept = 1L)
+  plan <- list(scale = s, sigma_shift = c(1, 0))
   state <- c(beta_mu = 0.5, beta_sigma = -0.2, beta_sigma = 0.1,
              log_sd_mu = -1, u_mu = 0.7, u_mu = -1.3)
   seen <- NULL
@@ -254,4 +254,74 @@ test_that("the rebuild seeds the inner solve and rescales every attempt", {
   expect_equal(out$optimizer$attempts$objective, c(29, NA, 25))
   expect_identical(out$optimizer$attempts$convergence, c(1L, 1L, 0L))
   expect_identical(out$optimizer$attempts$message, c("a", "b", "ok"))
+})
+
+test_that("a sigma formula without an intercept is rescaled when it spans one", {
+  data <- rescale_test_data()
+  data$f <- factor(rep(c("a", "b", "c"), length.out = nrow(data)))
+  data$y0 <- data$y0 * c(a = 0.5, b = 1, c = 3)[as.character(data$f)]
+  n <- nrow(data)
+  fit_k <- function(k, sigma, family) {
+    d <- transform(data, y = y0 * k, off = 0.3 * x * k)
+    suppressWarnings(drmTMB(
+      bf(y ~ x + offset(off) + (1 | g), sigma), family = family, data = d
+    ))
+  }
+  contrast <- rbind(c(1, 0, 0), c(1, 1, 0), c(1, 0, 1))
+  for (family in list(gaussian(), student())) {
+    ref <- fit_k(1, sigma ~ 0 + f, family)
+    expect_null(ref$model$rescale_y)
+    for (k in c(1e-6, 1e6)) {
+      levels_fit <- fit_k(k, sigma ~ 0 + f, family)
+      base_fit <- fit_k(k, sigma ~ f, family)
+      expect_equal(levels_fit$model$rescale_y, base_fit$model$rescale_y)
+      expect_identical(convergence_status(levels_fit), "converged")
+      # Same model, two codings of `sigma`.
+      expect_equal(
+        as.numeric(logLik(levels_fit)), as.numeric(logLik(base_fit)),
+        tolerance = 1e-8
+      )
+      expect_equal(
+        unname(levels_fit$coefficients$sigma),
+        as.vector(contrast %*% base_fit$coefficients$sigma),
+        tolerance = 1e-5
+      )
+      expect_equal(
+        unname(as.matrix(vcov(levels_fit, dpar = "sigma"))),
+        unname(contrast %*% vcov(base_fit, dpar = "sigma") %*% t(contrast)),
+        tolerance = 1e-4
+      )
+      # Same fit as in the original units.
+      expect_equal(
+        as.numeric(logLik(levels_fit)) + n * log(k), as.numeric(logLik(ref)),
+        tolerance = 1e-6
+      )
+      expect_equal(
+        levels_fit$coefficients$sigma - log(k), ref$coefficients$sigma,
+        tolerance = 1e-5
+      )
+      expect_equal(
+        levels_fit$coefficients$mu / k, ref$coefficients$mu, tolerance = 1e-5
+      )
+      expect_equal(
+        unname(sqrt(diag(vcov(levels_fit)))[1:2] / k),
+        unname(sqrt(diag(vcov(ref)))[1:2]),
+        tolerance = 1e-4
+      )
+    }
+  }
+})
+
+test_that("a sigma design that cannot represent a constant is not rescaled", {
+  shift <- drmTMB:::drm_rescale_sigma_shift
+  x <- c(-1, 0.5, 2, 1)
+  f <- factor(c("a", "b", "a", "b"))
+  expect_identical(shift(stats::model.matrix(~ x)), c(1, 0))
+  expect_equal(shift(stats::model.matrix(~ 0 + f + x)), c(1, 1, 0))
+  expect_null(shift(stats::model.matrix(~ 0 + x)))
+
+  data <- rescale_test_data()
+  data$y <- data$y0 * 1e3
+  fit <- suppressWarnings(drmTMB(bf(y ~ x, sigma ~ 0 + x), data = data))
+  expect_null(fit$model$rescale_y)
 })

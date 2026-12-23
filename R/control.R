@@ -120,7 +120,9 @@
 #'   `y / sd(y)` and mapped back, so the band applies on the standardised scale
 #'   and the result does not depend on the units of `y`. This covers
 #'   maximum-likelihood fits without priors, known sampling variances or
-#'   `start` values only. The rule looks at `sd(y)`, not at the residual
+#'   `start` values only, and a `sigma` formula that can represent a constant,
+#'   such as `~ x`, `~ f` or `~ 0 + f`; with `~ 0 + x` the model itself depends
+#'   on the units. The rule looks at `sd(y)`, not at the residual
 #'   scale, so a near-perfect fit whose `sd(y)` is inside that range can still
 #'   meet the band. For a very large response (`sd(y)` from about 1e5), a
 #'   profile limit can be `NA` or differ slightly from the unscaled fit; use

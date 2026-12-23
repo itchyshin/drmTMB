@@ -110,7 +110,9 @@ standard deviation is outside about 0.01 to 100, the model is fitted on
 \code{y / sd(y)} and mapped back, so the band applies on the standardised scale
 and the result does not depend on the units of \code{y}. This covers
 maximum-likelihood fits without priors, known sampling variances or
-\code{start} values only. The rule looks at \code{sd(y)}, not at the residual
+\code{start} values only, and a \code{sigma} formula that can represent a constant,
+such as \code{~ x}, \code{~ f} or \code{~ 0 + f}; with \code{~ 0 + x} the model itself depends
+on the units. The rule looks at \code{sd(y)}, not at the residual
 scale, so a near-perfect fit whose \code{sd(y)} is inside that range can still
 meet the band. For a very large response (\code{sd(y)} from about 1e5), a
 profile limit can be \code{NA} or differ slightly from the unscaled fit; use

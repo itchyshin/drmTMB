@@ -229,7 +229,7 @@ rebuilds the TMB object on the original data at the mapped optimum. With
 | Quantity | Original from standardised |
 |---|---|
 | `beta_mu` | `s * beta_mu*` |
-| `beta_sigma` intercept | `beta_sigma_0* + log(s)`; slopes unchanged |
+| `beta_sigma` | `beta_sigma* + a log(s)` with `X_sigma a = 1`: `log(s)` on the intercept, or on every level of `sigma ~ 0 + f`; slopes unchanged |
 | `log_sd_mu` (`(1 | g)`) | `log_sd_mu* + log(s)` |
 | `beta_nu` (Student df) | unchanged |
 | `logLik` | `logLik* - sum(w) log(s)` (original-scale density) |
@@ -247,6 +247,8 @@ and reads positive-definiteness from `H*`, so `convergence_status()` does not
 depend on `s`. `fit$optimizer_attempts` objectives are shifted to the original
 scale. The window uses the marginal `sd(y)`, not the residual scale, so a
 near-perfect fit inside the window can still meet the clamp.
+A `sigma` design that does not span the constant (`sigma ~ 0 + x`) is untouched,
+because that model itself depends on the units.
 Other shapes (structured, slopes, known V, priors, REML, aggregation,
 `drm_control(start = )`, bivariate, lognormal) are untouched. Lognormal is not
 included: scaling `y` only shifts `log y`, leaving `sigma` and the clamp
