@@ -118,8 +118,9 @@
   the column, instead of `model.matrix()`'s contrasts error. This covers main
   effects, interactions and formulas without an intercept. A one-level column
   used only inside a call, such as `interaction(f, g)` or `offset()`, still
-  fits. A text predictor that is left with one value only after rows with
-  missing values are dropped still gives the old error (#1731).
+  fits. Levels are counted over the rows the fit uses, so the same error is
+  given when rows with a missing response or predictor are dropped and one
+  level is left (refs #1731).
 
 * Lognormal, Gamma, Tweedie, beta, zero-one beta, beta-binomial, binomial,
   cumulative logit, Poisson, NB2 and truncated NB2 models now stop before the

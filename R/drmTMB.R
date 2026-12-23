@@ -396,7 +396,15 @@ drmTMB <- function(
   # `droplevels()` itself rebuilds the factor and drops a contrasts
   # attribute, so `contrasts(f) <- contr.sum(3)` became treatment columns.
   # The helper drops unused levels and puts that attribute back (#1495).
-  data <- drm_droplevels_fixed_predictors(data, formula)
+  # `missing = miss_control(response = "include")` keeps rows with a missing
+  # response; a malformed `missing` is reported by its own check below.
+  keeps_missing_response <- identical(
+    tryCatch(drm_parse_missing_control(missing)$response, error = function(e) NULL),
+    "include"
+  )
+  data <- drm_droplevels_fixed_predictors(
+    data, formula, drop_response = !keeps_missing_response
+  )
   engine <- match.arg(engine)
   estimator <- drm_match_estimator(estimator)
   if (is.data.frame(priors)) {
@@ -16214,7 +16222,9 @@ drm_abort_unused_dots <- function(
 # A factor or text column that enters the design as itself needs two observed
 # levels, or `model.matrix()` stops with its contrasts error (#1731). A column
 # used only inside a call such as `interaction()` or `offset()` does not.
-drm_droplevels_fixed_predictors <- function(data, formula) {
+# Levels are counted over the rows the fit will use: rows complete in the
+# fixed-effect predictors and, when `drop_response` is TRUE, in the responses.
+drm_droplevels_fixed_predictors <- function(data, formula, drop_response = TRUE) {
   entries <- formula$entries
   if (is.null(entries)) {
     return(data)
@@ -16223,9 +16233,13 @@ drm_droplevels_fixed_predictors <- function(data, formula) {
   protect <- character(0)
   use <- character(0)
   direct <- character(0)
+  response <- character(0)
   for (entry in entries) {
     if (!is.null(entry$lhs)) {
       protect <- c(protect, all.vars(entry$lhs))
+      if (!is.null(entry$response) && !is.na(entry$response)) {
+        response <- c(response, all.vars(entry$lhs))
+      }
     }
     if (is.null(entry$rhs)) {
       next
@@ -16241,16 +16255,29 @@ drm_droplevels_fixed_predictors <- function(data, formula) {
     }
   }
   cols <- setdiff(intersect(unique(use), names(data)), unique(protect))
+  complete_in <- c(cols, if (drop_response) intersect(response, names(data)))
+  rows <- rep(TRUE, nrow(data))
+  for (name in unique(complete_in)) {
+    rows <- rows & stats::complete.cases(data[[name]])
+  }
+  # With no usable row, the later missing-data checks give the clearer error.
+  if (!any(rows)) {
+    rows <- !logical(nrow(data))
+  }
   for (col in cols) {
     column <- data[[col]]
     if (col %in% direct && (is.factor(column) || is.character(column))) {
-      present <- column[!is.na(column)]
-      used <- unique(as.character(present))
+      used <- unique(as.character(column[rows & !is.na(column)]))
       if (length(used) < 2L) {
-        detail <- if (length(used) == 0L) {
-          "{.field {col}} has no non-missing values in {.arg data}."
+        where <- if (length(unique(as.character(column[!is.na(column)]))) > length(used)) {
+          "the rows of {.arg data} that the fit uses"
         } else {
-          "{.field {col}} has only {length(used)} level{?s} present in {.arg data}: {.val {used}}."
+          "{.arg data}"
+        }
+        detail <- if (length(used) == 0L) {
+          paste0("{.field {col}} has no non-missing values in ", where, ".")
+        } else {
+          paste0("{.field {col}} has only {length(used)} level{?s} present in ", where, ": {.val {used}}.")
         }
         cli::cli_abort(
           c(
