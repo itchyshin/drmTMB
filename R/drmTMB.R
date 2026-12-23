@@ -1151,6 +1151,7 @@ drm_fit_spec_once <- function(
   }
   spec <- drm_apply_start_override(spec)
   spec <- drm_complete_shared_tmb_parameters(spec)
+  drm_abort_if_nothing_to_estimate(spec, REML)
 
   # First-slice response rescaling (#1751): fit simple Gaussian / Student-t
   # location-scale models on y / sd(y), then evaluate on the original data with
@@ -1534,6 +1535,46 @@ drm_fit_spec_once <- function(
   }
   drm_warn_if_degenerate_status(fit)
   drm_apply_storage_control(fit, control)
+}
+
+# A formula without columns (`y ~ 0`, `sigma ~ 0`) has no coefficient. When that
+# leaves no parameter at all, or none outside the block that REML integrates
+# out, there is nothing for the optimiser to do: say so instead of failing
+# inside TMB or `nlminb()`.
+drm_abort_if_nothing_to_estimate <- function(spec, REML = FALSE) {
+  free <- vapply(names(spec$start), function(name) {
+    map <- spec$map[[name]]
+    if (is.null(map)) length(spec$start[[name]]) else sum(!is.na(map))
+  }, numeric(1L))
+  if (sum(free) == 0) {
+    cli::cli_abort(
+      c(
+        "The model has no parameter to estimate.",
+        "x" = "Every formula is without columns, as in {.code bf(y ~ 0, sigma ~ 0)}.",
+        "i" = "Add an intercept or a predictor to at least one formula, for example {.code sigma ~ 1}."
+      ),
+      class = "drmTMB_nothing_to_estimate"
+    )
+  }
+  if (sum(free[!names(free) %in% spec$tmb_random_names]) == 0) {
+    cli::cli_abort(
+      c(
+        "The model has no parameter left to optimise.",
+        "x" = if (isTRUE(REML)) {
+          "{.code REML = TRUE} integrates the mean coefficients out, and no scale or variance parameter is estimated."
+        } else {
+          "Every parameter is a random effect, and no fixed coefficient or variance parameter is estimated."
+        },
+        "i" = if (isTRUE(REML)) {
+          "Use {.code REML = FALSE}, or give the scale formula a column, for example {.code sigma ~ 1}."
+        } else {
+          "Give at least one formula a column, for example {.code sigma ~ 1}."
+        }
+      ),
+      class = "drmTMB_nothing_to_estimate"
+    )
+  }
+  invisible(NULL)
 }
 
 drm_complete_shared_tmb_parameters <- function(spec) {
@@ -23156,6 +23197,16 @@ gaussian_ls_start <- function(
   )
 }
 
+# Put `value` in the first coefficient of a start vector. A formula without
+# columns, such as `sigma ~ 0`, has no coefficient: the start then stays empty,
+# so no parameter is estimated or counted for it.
+drm_start_first <- function(beta, value) {
+  if (length(beta) > 0L) {
+    beta[[1L]] <- value
+  }
+  beta
+}
+
 gaussian_sigma_fixed_start <- function(
   resid,
   X_sigma,
@@ -23165,7 +23216,7 @@ gaussian_sigma_fixed_start <- function(
 ) {
   beta_sigma <- numeric(ncol(X_sigma))
   names(beta_sigma) <- colnames(X_sigma)
-  beta_sigma[[1L]] <- log(sigma0)
+  beta_sigma <- drm_start_first(beta_sigma, log(sigma0))
   if (ncol(X_sigma) <= 1L || sum(observed_y) <= ncol(X_sigma)) {
     return(beta_sigma)
   }
@@ -23311,7 +23362,7 @@ student_nu_start <- function(
   }
   nu0 <- max(min(nu0, 30), 3)
   beta_nu <- numeric(ncol(X_nu))
-  beta_nu[[1L]] <- log(nu0 - 2)
+  beta_nu <- drm_start_first(beta_nu, log(nu0 - 2))
   beta_nu
 }
 
@@ -23553,7 +23604,7 @@ beta_ls_start <- function(
   ratio <- min(max(ratio, 1e-4), 0.95)
   sigma0 <- sqrt(ratio / (1 - ratio))
   beta_sigma <- rep(0, ncol(X_sigma))
-  beta_sigma[[1L]] <- log(max(sigma0, 1e-4))
+  beta_sigma <- drm_start_first(beta_sigma, log(max(sigma0, 1e-4)))
   link_y <- stats::qlogis(pmin(pmax(y, 1e-4), 1 - 1e-4))
   resid <- link_y - eta_mu
   resid[!observed_y] <- 0
@@ -23700,7 +23751,7 @@ beta_binomial_start <- function(
   beta_sigma <- rep(0, ncol(X_sigma))
   names(beta_mu) <- colnames(X_mu)
   names(beta_sigma) <- colnames(X_sigma)
-  beta_sigma[[1L]] <- log(0.35)
+  beta_sigma <- drm_start_first(beta_sigma, log(0.35))
   eta_mu <- as.vector(X_mu %*% beta_mu)
   link_y <- stats::qlogis((successes + 0.5) / (trials + 1))
   resid <- link_y - eta_mu
@@ -23959,7 +24010,7 @@ zero_one_beta_start <- function(
     beta_mu[[1L]] <- stats::qlogis(
       min(max(mean(y_obs[interior]), 1e-4), 1 - 1e-4)
     )
-    beta_sigma[[1L]] <- log(0.5)
+    beta_sigma <- drm_start_first(beta_sigma, log(0.5))
   }
   names(beta_mu) <- colnames(X_mu)
   names(beta_sigma) <- colnames(X_sigma)
@@ -23975,8 +24026,8 @@ zero_one_beta_start <- function(
   beta_coi <- numeric(ncol(X_coi))
   names(beta_zoi) <- colnames(X_zoi)
   names(beta_coi) <- colnames(X_coi)
-  beta_zoi[[1L]] <- stats::qlogis(zoi0)
-  beta_coi[[1L]] <- stats::qlogis(coi0)
+  beta_zoi <- drm_start_first(beta_zoi, stats::qlogis(zoi0))
+  beta_coi <- drm_start_first(beta_coi, stats::qlogis(coi0))
 
   eta_mu <- as.vector(X_mu %*% beta_mu)
   link_y <- stats::qlogis(pmin(pmax(y, 1e-4), 1 - 1e-4))
@@ -24269,8 +24320,7 @@ nbinom2_start <- function(
     0.3
   }
   sigma0 <- min(max(sigma0, 0.05), 2)
-  beta_sigma <- numeric(ncol(X_sigma))
-  beta_sigma[[1L]] <- log(sigma0)
+  beta_sigma <- drm_start_first(numeric(ncol(X_sigma)), log(sigma0))
   sigma_re_start <- gaussian_sigma_re_start(re_sigma)
   beta_sd_sigma <- numeric(ncol(sd_sigma$X))
   if (sd_sigma$n_models > 0L) {
@@ -24398,7 +24448,7 @@ hurdle_nbinom2_start <- function(
   phylo_start <- gaussian_phylo_start(as.numeric(y == 0), phylo_mu)
   hu0 <- min(max(mean(y == 0), 0.02), 0.8)
   beta_hu <- numeric(ncol(X_hu))
-  beta_hu[[1L]] <- stats::qlogis(hu0)
+  beta_hu <- drm_start_first(beta_hu, stats::qlogis(hu0))
   nb$beta_zi <- beta_hu
   nb$u_phylo <- phylo_start$u_phylo
   nb$log_sd_phylo <- phylo_start$log_sd_phylo
@@ -24545,7 +24595,7 @@ gamma_ls_start <- function(
     beta_sd_mu <- 0
   }
   beta_sigma <- rep(0, ncol(X_sigma))
-  beta_sigma[[1L]] <- log(max(cv0, 1e-3))
+  beta_sigma <- drm_start_first(beta_sigma, log(max(cv0, 1e-3)))
   c(
     list(
       beta_mu = beta_mu,
@@ -24617,7 +24667,7 @@ tweedie_ls_start <- function(
   }
   sigma0 <- sqrt(min(max(phi0, 1e-4), 9))
   beta_sigma <- numeric(ncol(X_sigma))
-  beta_sigma[[1L]] <- log(max(sigma0, 1e-4))
+  beta_sigma <- drm_start_first(beta_sigma, log(max(sigma0, 1e-4)))
   beta_nu <- numeric(ncol(X_nu))
   beta_nu[[1L]] <- stats::qlogis(nu0 - 1)
   y_scale <- stats::sd(log_y_start)
@@ -25139,7 +25189,7 @@ biv_gaussian_start <- function(
     sigma_floor = sigma_floor,
     observed_y = observed_y2
   )
-  beta_rho12[1L] <- atanh(rho)
+  beta_rho12 <- drm_start_first(beta_rho12, atanh(rho))
 
   y1_scale <- stats::sd(resid1[observed_y1])
   y2_scale <- stats::sd(resid2[observed_y2])

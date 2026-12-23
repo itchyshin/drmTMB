@@ -2528,7 +2528,7 @@ drm_vcov_allow_nan <- function(object) {
 
 drm_vcov_subset_dpar <- function(object, vcov, dpar) {
   dpar <- drm_resolve_fitted_dpar_name(dpar, names(object$coefficients))
-  keep <- paste0(dpar, ":", names(object$coefficients[[dpar]]))
+  keep <- drm_dpar_coefficient_labels(dpar, object$coefficients[[dpar]])
   if (!all(keep %in% rownames(vcov))) {
     cli::cli_abort(c(
       "No covariance rows are available for {.code dpar = {.val {dpar}}}.",
@@ -7818,10 +7818,19 @@ rho_response <- function(eta, guard = 0.999999) {
   guard * tanh(eta)
 }
 
+# `dpar:name` labels of one coefficient block. A parameter without
+# coefficients (`sigma ~ 0`) gets no label; paste0() alone would give "sigma:".
+drm_dpar_coefficient_labels <- function(dpar, coefficients) {
+  if (length(coefficients) == 0L) {
+    return(character())
+  }
+  paste0(dpar, ":", names(coefficients))
+}
+
 coefficient_labels <- function(object) {
   unlist(
     lapply(names(object$coefficients), function(dpar) {
-      paste0(dpar, ":", names(object$coefficients[[dpar]]))
+      drm_dpar_coefficient_labels(dpar, object$coefficients[[dpar]])
     }),
     use.names = FALSE
   )
