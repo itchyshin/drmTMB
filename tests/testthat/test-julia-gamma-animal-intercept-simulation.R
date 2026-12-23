@@ -48,8 +48,8 @@ test_that("Julia Gamma animal intercept SD fits support marginal simulation", {
 
   simulation_seed <- 20261035L
   set.seed(simulation_seed)
-  normalized_A <- A / outer(sqrt(diag(A)), sqrt(diag(A)))
-  u <- drop(t(chol(normalized_A)) %*% stats::rnorm(n_group))
+  # The relationship matrix is used as supplied, not rescaled to a correlation.
+  u <- drop(t(chol(A)) %*% stats::rnorm(n_group))
   eta <- as.numeric(predict(
     fit, newdata = dat, dpar = "mu", type = "link"
   )) + unname(predict(fit, dpar = dpar))[match(dat$id, groups)] * u[match(dat$id, groups)]
