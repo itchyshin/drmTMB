@@ -84,3 +84,4 @@ Summary: `pilot-summary.csv`. 50 replicates per cell (10 in C), so per-cell MCSE
 2. A failed fit in block C is now recorded under `ML_wald`, `ML_boot_percentile` and `ML_boot_basic`, so it counts in the bootstrap denominators.
 3. The summariser also reports, for SD targets, the share of intervals with upper bound above 10 x truth (descriptive only).
 Pilot block C bootstrap rows are not reused. Full run approved by the coordinating session under Shinichi's delegation ("Yes, if sound"), for this run only.
+Full-run results and logs go to `rorqual:/home/snakagaw/covgap-full/` (scratch and project are at their file limits). Results are written to a temporary name, read back, then renamed.

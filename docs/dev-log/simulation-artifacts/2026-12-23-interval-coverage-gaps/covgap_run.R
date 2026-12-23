@@ -147,6 +147,11 @@ if (length(args) == 4L) {
   reps <- seq.int(as.integer(args[2]), as.integer(args[3]))
   dir.create(args[4], showWarnings = FALSE, recursive = TRUE)
   res <- do.call(rbind, lapply(reps, function(r) one_rep(cl, r)))
-  saveRDS(res, file.path(args[4], sprintf("cell%03d_%05d-%05d.rds", cl$cell_id, min(reps), max(reps))))
+  out_file <- file.path(args[4], sprintf("cell%03d_%05d-%05d.rds", cl$cell_id, min(reps), max(reps)))
+  # Write under a temporary name, check it reads back, then rename: a half-written file must not look done.
+  tmp <- paste0(out_file, ".tmp")
+  saveRDS(res, tmp)
+  stopifnot(identical(dim(readRDS(tmp)), dim(res)))
+  if (!file.rename(tmp, out_file)) stop("could not rename ", tmp)
   cat("done", nrow(res), "rows\n")
 }
