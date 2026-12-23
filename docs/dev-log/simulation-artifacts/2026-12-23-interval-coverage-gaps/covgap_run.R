@@ -96,6 +96,10 @@ one_rep <- function(cl, rep) {
   if (cl$family == "gaussian" && cl$gap != "C") estimators <- c("ML", "REML")
   out <- list()
   for (est in estimators) {
+    # REML integrates out mu, so mu coefficients have no interval (plan amendment 1).
+    truth <- targets_for(cl, sim$truth)
+    if (est == "REML") truth <- truth[!startsWith(names(truth), "fixef:mu:")]
+    parms <- names(truth)
     fit <- tryCatch(suppressWarnings(drmTMB(model_formula(cl), family = family_object(cl$family),
                                             data = sim$data, REML = est == "REML")),
                     error = function(e) e)
