@@ -34,6 +34,9 @@
 #' vanishes as \eqn{n \to \infty}. Prefer AICc over AIC when \eqn{n / k} is
 #' small (a common rule of thumb is \eqn{n / k < 40}). Like AIC, AICc compares
 #' models fit by maximum likelihood on the same data; lower is better.
+#' For a `drmTMB` fit \eqn{n} is [nobs()], which includes rows whose prior weight
+#' is zero, whereas [BIC()] on an `engine = "tmb"` fit counts only rows with
+#' weight above zero.
 #' For penalized / MAP fits, AICc is returned with a warning as a diagnostic:
 #' it uses the unpenalized data log-likelihood at the penalized estimate and a
 #' nominal parameter count, not an estimated effective degrees of freedom.
@@ -96,6 +99,7 @@ aicc.default <- function(object, ...) {
 #' @export
 aicc.drmTMB <- function(object, ...) {
   drm_abort_mspl_inference(object, "aicc")
+  drm_warn_ic_convergence_status(list(object), "AICc")
   drm_warn_information_criterion(list(object), "AICc")
   drm_aicc_from_loglik(object$logLik, object$df, object$nobs, what = "drmTMB")
 }
@@ -103,8 +107,19 @@ aicc.drmTMB <- function(object, ...) {
 #' @rdname model-comparison
 #' @export
 aicc.drmTMB_julia <- function(object, ...) {
+  drm_warn_ic_convergence_status(list(object), "AICc")
   drm_warn_information_criterion(list(object), "AICc")
-  NextMethod()
+  drm_muffle_ic_convergence_warning(NextMethod())
+}
+
+# AIC(), BIC() and aicc() on an `engine = "julia"` fit warn once themselves
+# and then defer to the stats default, which calls logLik() on every fit. The
+# nested logLik() warning is dropped so each call warns once (#1892).
+drm_muffle_ic_convergence_warning <- function(expr) {
+  withCallingHandlers(
+    expr,
+    drmTMB_ic_convergence_warning = function(w) invokeRestart("muffleWarning")
+  )
 }
 
 # AICc from its three ingredients. DRM.jl comparison.jl:209-215:
@@ -127,11 +142,10 @@ drm_aicc_from_loglik <- function(loglik, k, n, what = "object") {
   aic + 2 * k * (k + 1) / (n - k - 1)
 }
 
-# Response values that entered the likelihood, sorted so that row order, row
-# names and input class (tibbles renumber rows 1..n) do not matter. `model$y`
-# survives `keep_data = FALSE`. Unobserved responses kept by
-# `miss_control(response = "include")` are masked. Julia fits store no response
-# here and are not compared (#1661).
+# Response values that entered the likelihood, one row per observation.
+# `model$y` survives `keep_data = FALSE`. Unobserved responses kept by
+# `miss_control(response = "include")` are masked and dropped. Julia fits store
+# no response here and are not compared (#1661).
 drm_likelihood_response <- function(object) {
   model <- object$model
   mask <- function(y, observed) {
@@ -146,35 +160,87 @@ drm_likelihood_response <- function(object) {
       y1 = mask(model$y1, miss$observed_y1),
       y2 = mask(model$y2, miss$observed_y2)
     )
-    out <- out[!is.na(out$y1) | !is.na(out$y2), , drop = FALSE]
+    keep <- !is.na(out$y1) | !is.na(out$y2)
   } else if (!is.null(model$y)) {
     out <- data.frame(y = mask(model$y, miss$observed_y))
     out$trials <- model$trials
-    out <- out[!is.na(out$y), , drop = FALSE]
+    keep <- !is.na(out$y)
   } else {
     return(NULL)
   }
-  out[do.call(order, unname(out)), , drop = FALSE]
+  list(
+    response = out[keep, , drop = FALSE],
+    columns = lapply(drm_likelihood_columns(model, nrow(out)), `[`, keep)
+  )
 }
 
-# Different response values prove different observations. Equal values do not
-# prove the same rows (likely for binary or count responses); such a pair is
-# let through rather than refusing a valid comparison.
+# Plain model-frame columns by name, pooled over the distributional parameters.
+# Group-level `sd()` and correlation frames are left out (their rows are not
+# observations), and so are matrix columns such as poly(). Factors become
+# character so that unused levels do not matter. Empty when
+# `keep_model_frame = FALSE`.
+drm_likelihood_columns <- function(model, n) {
+  frames <- model$model_frame
+  row_level <- grepl("^(mu|sigma|nu|zi|hu|zoi|coi|rho)[0-9]*$", names(frames))
+  out <- list()
+  for (frame in frames[row_level]) {
+    if (!is.data.frame(frame) || nrow(frame) != n) {
+      next
+    }
+    for (name in setdiff(names(frame), names(out))) {
+      x <- frame[[name]]
+      if (is.atomic(x) && is.null(dim(x))) {
+        out[[name]] <- if (is.factor(x)) as.character(x) else as.vector(x)
+      }
+    }
+  }
+  out
+}
+
+# Different values prove different observations. The response is compared
+# together with every model-frame column that both fits hold, because responses
+# alone often match for binary or count data (#1661). Rows are sorted, so row
+# order, row names and input class (tibbles renumber rows 1..n) do not matter.
+# A column held as a number in one fit and as a factor in the other is skipped.
+# Equal values do not prove the same rows; such a pair is let through rather
+# than refusing a valid comparison.
 drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
-  y_a <- drm_likelihood_response(a)
-  y_b <- drm_likelihood_response(b)
+  a <- drm_likelihood_response(a)
+  b <- drm_likelihood_response(b)
   if (
-    is.null(y_a) ||
-      is.null(y_b) ||
-      !identical(names(y_a), names(y_b)) ||
-      isTRUE(all.equal(y_a, y_b, check.attributes = FALSE))
+    is.null(a) ||
+      is.null(b) ||
+      !identical(names(a$response), names(b$response))
   ) {
+    return(invisible(NULL))
+  }
+  shared <- intersect(names(a$columns), names(b$columns))
+  shared <- shared[vapply(
+    shared,
+    function(name) mode(a$columns[[name]]) == mode(b$columns[[name]]),
+    logical(1L)
+  )]
+  same <- function(x, y) {
+    sorted <- function(values) {
+      values <- unname(as.list(values))
+      rows <- do.call(order, values)
+      lapply(values, `[`, rows)
+    }
+    isTRUE(all.equal(sorted(x), sorted(y), check.attributes = FALSE))
+  }
+  reason <- if (!same(a$response, b$response)) {
+    "The response values that entered the two likelihoods differ."
+  } else if (
+    !same(c(a$response, a$columns[shared]), c(b$response, b$columns[shared]))
+  ) {
+    "The response values match, but the predictor values that go with them differ."
+  } else {
     return(invisible(NULL))
   }
   cli::cli_abort(
     c(
       "{.fn {fn}}: the two fits do not use the same rows.",
-      "x" = "The response values that entered the two likelihoods differ.",
+      "x" = reason,
       "i" = "A likelihood ratio needs one set of observations. Missing values must drop the same rows in both fits."
     ),
     class = "drmTMB_lrt_row_mismatch"
@@ -193,8 +259,8 @@ drm_lrtest <- function(reduced, full) {
   drm_abort_mspl_inference(reduced, "lrtest")
   drm_abort_mspl_inference(full, "lrtest")
   drm_lrtest_map_guard(reduced, full)
-  ll_reduced <- stats::logLik(reduced)
-  ll_full <- stats::logLik(full)
+  ll_reduced <- drm_stored_loglik(reduced)
+  ll_full <- drm_stored_loglik(full)
   n_reduced <- attr(ll_reduced, "nobs")
   n_full <- attr(ll_full, "nobs")
   if (!identical(as.numeric(n_reduced), as.numeric(n_full))) {
@@ -468,7 +534,7 @@ drm_anova_lrt <- function(fits, labels, test = NULL) {
   }
 
   k <- length(fits)
-  loglik <- vapply(fits, function(f) as.numeric(stats::logLik(f)), numeric(1L))
+  loglik <- vapply(fits, function(f) as.numeric(drm_stored_loglik(f)), numeric(1L))
   chisq <- df <- p <- rep(NA_real_, k)
   p_method <- rep(NA_character_, k)
   for (i in seq.int(2L, k)) {
@@ -582,15 +648,19 @@ anova.drmTMB_julia <- function(object, ..., test = NULL) {
 #' @param k Penalty per parameter, as in [stats::AIC()].
 #' @export
 AIC.drmTMB_julia <- function(object, ..., k = 2) {
-  drm_warn_information_criterion(c(list(object), list(...)), "AIC")
-  NextMethod()
+  fits <- c(list(object), list(...))
+  drm_warn_ic_convergence_status(fits, "AIC")
+  drm_warn_information_criterion(fits, "AIC")
+  drm_muffle_ic_convergence_warning(NextMethod())
 }
 
 #' @rdname model-comparison
 #' @export
 BIC.drmTMB_julia <- function(object, ...) {
-  drm_warn_information_criterion(c(list(object), list(...)), "BIC")
-  NextMethod()
+  fits <- c(list(object), list(...))
+  drm_warn_ic_convergence_status(fits, "BIC")
+  drm_warn_information_criterion(fits, "BIC")
+  drm_muffle_ic_convergence_warning(NextMethod())
 }
 
 #' Prior weights of an `engine = "julia"` fit
@@ -648,6 +718,12 @@ drm_update_drmTMB_fit <- function(object, formula., extras, evaluate, envir) {
     call$formula <- formula.
   }
   if (length(extras)) {
+    if (is.null(names(extras)) || any(!nzchar(names(extras)))) {
+      cli::cli_abort("Extra arguments to {.fn update} must be named.")
+    }
+    if (anyDuplicated(names(extras))) {
+      cli::cli_abort("Extra arguments to {.fn update} must have unique names.")
+    }
     existing <- !is.na(match(names(extras), names(call)))
     for (a in names(extras)[existing]) {
       call[[a]] <- extras[[a]]

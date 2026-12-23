@@ -1510,3 +1510,82 @@ test_that("check_known_v() verdict is invariant to the scale of V (#710)", {
     expect_match(row$value, "rank=5", info = format(s))
   }
 })
+
+# #1273: flag-only boundary row for beta-binomial sigma near 0 (log sigma <= -8).
+test_that("check_drm() flags beta_binomial sigma at the binomial limit (#1273)", {
+  set.seed(1)
+  n <- 100
+  x <- rnorm(n)
+  y <- pmin(10, pmax(0, round(10 * plogis(0.2 + 0.5 * x) + rnorm(n, 0, 0.4))))
+  dat <- data.frame(y = y, f = 10 - y, x = x)
+  fit <- drmTMB(drm_formula(cbind(y, f) ~ x), family = beta_binomial(), data = dat)
+  expect_lte(unname(fit$opt$par[names(fit$opt$par) == "beta_sigma"]), -8)
+  chk <- check_drm(fit)
+  expect_identical(chk$status[chk$check == "beta_binomial_sigma_boundary"], "note")
+})
+
+test_that("check_drm() has no beta_binomial boundary row when overdispersed (#1273)", {
+  set.seed(2)
+  n <- 150
+  x <- rnorm(n)
+  p <- rbeta(n, 2 * plogis(0.2 + 0.5 * x) * 4, 2 * (1 - plogis(0.2 + 0.5 * x)) * 4)
+  y <- rbinom(n, 20, p)
+  dat <- data.frame(y = y, f = 20 - y, x = x)
+  fit <- drmTMB(drm_formula(cbind(y, f) ~ x), family = beta_binomial(), data = dat)
+  expect_gt(unname(fit$opt$par[names(fit$opt$par) == "beta_sigma"]), -8)
+  expect_false("beta_binomial_sigma_boundary" %in% check_drm(fit)$check)
+})
+
+test_that("beta-binomial boundary row needs an intercept-only sigma and includes -8 (#1273)", {
+  dat <- data.frame(z = c(0, -1))
+  fit <- list(
+    model = list(
+      model_type = "beta_binomial",
+      X = list(sigma = stats::model.matrix(~ 1, data = dat)),
+      trials = c(10, 20)
+    ),
+    opt = list(par = c(beta_sigma = -9))
+  )
+  expect_identical(check_beta_binomial_sigma_boundary(fit)$status, "note")
+
+  # One coefficient that is a slope: log(sigma) is 0 and 9, not -9.
+  slope <- fit
+  slope$model$X$sigma <- stats::model.matrix(~ 0 + z, data = dat)
+  expect_null(check_beta_binomial_sigma_boundary(slope))
+
+  offset <- fit
+  offset$model$offset <- list(sigma = c(0, 2))
+  expect_null(check_beta_binomial_sigma_boundary(offset))
+
+  random <- fit
+  random$model$random <- list(sigma = list(n_re = 3L))
+  expect_null(check_beta_binomial_sigma_boundary(random))
+
+  fit$opt$par[["beta_sigma"]] <- -8
+  expect_identical(check_beta_binomial_sigma_boundary(fit)$status, "note")
+  fit$opt$par[["beta_sigma"]] <- -8 + 1e-6
+  expect_null(check_beta_binomial_sigma_boundary(fit))
+
+  # Same sigma, many trials: (trials - 1) * sigma^2 is 0.56, not negligible.
+  fit$opt$par[["beta_sigma"]] <- -8
+  fit$model$trials <- c(10, 5e6)
+  expect_null(check_beta_binomial_sigma_boundary(fit))
+})
+
+test_that("no beta_binomial boundary row for real overdispersion at many trials (#1273)", {
+  set.seed(11)
+  n <- 300
+  trials <- 5e7
+  phi <- exp(2 * 8.5)
+  p <- rbeta(n, 0.4 * phi, 0.6 * phi)
+  y <- rbinom(n, trials, p)
+  dat <- data.frame(y = y, f = trials - y)
+  fit <- drmTMB(drm_formula(cbind(y, f) ~ 1), family = beta_binomial(), data = dat)
+  log_sigma <- unname(fit$opt$par[names(fit$opt$par) == "beta_sigma"])
+  expect_lte(log_sigma, -8)
+  se <- sqrt(diag(vcov(fit)))
+  expect_lt(unname(se[grepl("sigma", names(se))]), 0.5)
+  # The row function is called directly: check_drm() also runs the residual
+  # checks, which sum the pmf over 0:trials and are slow at this many trials.
+  expect_null(check_beta_binomial_sigma_boundary(fit))
+})

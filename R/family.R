@@ -174,7 +174,10 @@ student <- function() {
 #' slopes are unreliable near the Gaussian null because the information matrix
 #' is singular at `nu = 0`. [check_drm()] records a note on such fits; compare
 #' a Gaussian model. Profile and likelihood-ratio inference do not reliably fix
-#' this.
+#' this. On either engine, [check_drm()] warns, and a Wald [confint()] for `nu`
+#' warns, when the fit is compatible with `nu = 0`: every fitted `|nu|` is
+#' below 0.5, or a 95% Wald test that the `nu` coefficients are all zero does
+#' not reject.
 #'
 #' Ordinary unlabelled random intercepts and independent numeric slopes such as
 #' `(1 | id)` and `(0 + x | id)` may enter `mu`. Correlated or labelled `mu`
@@ -432,6 +435,126 @@ drm_maybe_abort_foreign_stats_family <- function(family) {
   ))
 }
 
+drm_foreign_near_name_constructor <- function(name) {
+  if (!is.character(name) || length(name) != 1L || is.na(name)) {
+    return(NULL)
+  }
+  key <- gsub("[^a-z0-9]", "", tolower(name))
+  switch(
+    key,
+    betabinomial = "beta_binomial",
+    skewnormal = "skew_normal",
+    NULL
+  )
+}
+
+drm_maybe_abort_foreign_near_name_family <- function(family) {
+  if (!inherits(family, "family") || inherits(family, "drm_family")) {
+    return(invisible(NULL))
+  }
+  hint <- drm_foreign_near_name_constructor(family$family)
+  if (is.null(hint)) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(
+    c(
+      "Family {.val {family$family}} is not a {.pkg drmTMB} family.",
+      "i" = "Use {.code drmTMB::{hint}()}."
+    ),
+    class = "drmTMB_foreign_near_name_family"
+  )
+}
+
+#' Foreign zero-inflated, hurdle, and truncated families
+#'
+#' `drmTMB()` and [impute_model()] refuse stats `family` objects from other
+#' packages that encode zero inflation, a hurdle, or truncation in the family
+#' itself. The usual example is `glmmTMB::ziGamma()`, whose `family` component
+#' is `"Gamma"`: without this check, that object would be fitted as a plain
+#' `Gamma(link = "log")` model and the zero inflation would be dropped without
+#' a message.
+#'
+#' Zero-inflated counts use a supported count family plus a `zi ~ ...`
+#' formula. Hurdle counts use [truncated_nbinom2()] plus `hu ~ ...`. There
+#' is no zero-inflated or hurdle Gamma family; for a plain Gamma mean-CV
+#' model use `Gamma(link = "log")`.
+#'
+#' The error has class `drmTMB_foreign_inflation_family`.
+#'
+#' @name foreign-inflation-families
+#' @seealso [truncated_nbinom2()], [nbinom2()]
+NULL
+
+# glmmTMB::ziGamma() keeps `family = "Gamma"`; only its `initialize` expression
+# names `ziformula`. glmmTMB::beta_family() and glmmTMB::lognormal() name it too
+# without being zero-inflated, so callers must also check the family name.
+#' @keywords internal
+drm_initialize_references_ziformula <- function(family) {
+  "ziformula" %in% all.names(family$initialize)
+}
+
+#' @keywords internal
+drm_foreign_zi_family_name <- function(fname) {
+  grepl("^zi([A-Z_])", fname) ||
+    grepl("^zi(pois|nb|bin|gamma)", fname, ignore.case = TRUE)
+}
+
+# Refuse a stats `family` object that carries zero inflation, a hurdle or
+# truncation, alone or inside a two-family list (#1716). Names that have a
+# drmTMB constructor, such as "truncated_nbinom2", pass through here and get
+# their hint from drm_maybe_abort_foreign_stats_family().
+#' @keywords internal
+drm_maybe_abort_foreign_inflation_family <- function(family) {
+  composed <- drm_composed_families(family)
+  if (!is.null(composed)) {
+    lapply(composed, drm_maybe_abort_foreign_inflation_family)
+    return(invisible(NULL))
+  }
+  if (!is_r_family_object(family) || inherits(family, "drm_family")) {
+    return(invisible(NULL))
+  }
+  fname <- family$family
+  if (is.na(fname)) {
+    return(invisible(NULL))
+  }
+  zi_gamma <- identical(fname, "Gamma") &&
+    drm_initialize_references_ziformula(family)
+  zero_inflated <- drm_foreign_zi_family_name(fname)
+  hurdle <- grepl("^hurdle", fname, ignore.case = TRUE)
+  truncated <- grepl("^truncated_", fname) &&
+    !fname %in% names(drm_foreign_stats_family_constructors())
+  if (!zi_gamma && !zero_inflated && !hurdle && !truncated) {
+    return(invisible(NULL))
+  }
+  received <- if (zi_gamma) {
+    cli::format_inline(
+      "a zero-inflated Gamma {.code family} object, such as {.code glmmTMB::ziGamma()}"
+    )
+  } else {
+    cli::format_inline(
+      "a stats {.code family} object with {.code family = \"{fname}\"}"
+    )
+  }
+  hints <- if (zi_gamma || grepl("gamma", fname, ignore.case = TRUE)) {
+    c(
+      "i" = "{.pkg drmTMB} has no zero-inflated or hurdle Gamma family.",
+      "i" = "Use {.code Gamma(link = \"log\")} for a plain Gamma model without zero inflation."
+    )
+  } else if (zero_inflated) {
+    c("i" = "For zero-inflated counts use {.code poisson(link = \"log\")} or {.fn nbinom2} plus a {.code zi ~ ...} formula.")
+  } else {
+    c("i" = "For zero-truncated counts use {.fn truncated_nbinom2}; for hurdle counts add a {.code hu ~ ...} formula to it.")
+  }
+  cli::cli_abort(
+    c(
+      "Received {received}, which is not supported in {.pkg drmTMB}.",
+      "x" = "{.pkg drmTMB} does not accept zero inflation, a hurdle or truncation built into another package's {.code family} object.",
+      hints
+    ),
+    class = "drmTMB_foreign_inflation_family"
+  )
+}
+
 drm_eval_family_arg <- function(expr, env) {
   if (drm_is_bare_euler_beta_call(expr)) {
     drm_abort_base_beta_as_family()
@@ -450,6 +573,7 @@ drm_eval_family_arg <- function(expr, env) {
   if (is.function(family) && identical(family, base::beta)) {
     drm_abort_base_beta_as_family()
   }
+  drm_maybe_abort_foreign_inflation_family(family)
   family
 }
 
@@ -575,7 +699,9 @@ beta_binomial <- function() {
 #' optional discrimination (scale) formula `disc ~ ...`. The location
 #' intercept is dropped internally, as in standard cumulative-link models,
 #' because a free location intercept and free cutpoints are not jointly
-#' identifiable.
+#' identifiable. At least two ordered categories are needed; with exactly two
+#' the model is the binary logit with one cutpoint, so [binomial()] is the
+#' more direct choice for a plain binary response.
 #'
 #' The implemented contract is
 #' `Pr(y_i <= k) = logit^-1(disc_i * (theta_k - mu_i))`, with
@@ -611,10 +737,12 @@ beta_binomial <- function() {
 #' intended. Use an ordered factor when labels carry the biological ordering.
 #'
 #' @section Twin note (minimum category count):
-#' `drmTMB` requires at least three ordered categories (\eqn{K \ge 3}). For
-#' two ordered levels, use [stats::binomial()] (or an equivalent binary logit model).
-#' The Julia twin DRModels.jl accepts \eqn{K = 2} on integer-coded
-#' cumulative-logit routes; see issue #1714 for the documented divergence.
+#' `drmTMB` accepts two or more ordered categories (\eqn{K \ge 2}), as the
+#' Julia twin DRModels.jl does (#1714). With two categories the model is the
+#' binary logit with one cutpoint, and a `disc` formula with predictors is
+#' refused: the single logit is `disc * (theta - mu)`, so the `disc` and `mu`
+#' coefficients are not separately identified. [stats::binomial()] is the
+#' more direct choice for a plain binary response.
 #'
 #' @return A `drm_family` object.
 #' @export
@@ -671,12 +799,17 @@ cumulative_logit <- function() {
 #' NB2 models overdispersion only: `sigma` is positive, so the variance
 #' cannot fall below the Poisson limit `Var(y) = mu`. Counts that are
 #' underdispersed (variance smaller than the mean) push `sigma` to that
-#' boundary (limit), and the fit returns a degenerate result rather than a
-#' sub-Poisson variance. drmTMB has no underdispersed count family. For such
+#' boundary (limit) rather than to a sub-Poisson variance. A fixed-effect fit
+#' that reaches it (`log(sigma)` at or below -8 and negligible excess
+#' variance, for all rows or for the rows of one `sigma` group) reports
+#' [convergence_status()] `"boundary"`; a fit that stops short of -8, or has
+#' random effects on `sigma`, can still read `"degenerate"`. drmTMB has no
+#' underdispersed count family. For such
 #' data use `glmmTMB::compois()` (Conway-Maxwell-Poisson) or
 #' `glmmTMB::genpois()` (generalised Poisson).
 #'
 #' @return A `drm_family` object.
+#' @seealso [foreign-inflation-families]
 #' @export
 #'
 #' @examples
@@ -717,6 +850,7 @@ nbinom2 <- function() {
 #' overdispersion-side random effects are not supported.
 #'
 #' @return A `drm_family` object.
+#' @seealso [foreign-inflation-families]
 #' @export
 #'
 #' @examples

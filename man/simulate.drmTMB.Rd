@@ -47,7 +47,9 @@ simulation for independent ordinary random intercepts, coefficient-specific
 SDs in one correlated ordinary block, and selected structured effects.
 Gamma fits support complete-data animal intercept SDs
 and an animal intercept-plus-numeric-slope model with separate
-coefficient-specific SD formulas. Binomial animal intercept-plus-slope
+coefficient-specific SD formulas. Those simulations match group-level
+SD predictions named \code{dpar:group} to the fitted animal groups.
+Binomial animal intercept-plus-slope
 blocks with separate coefficient-specific SD formulas use the fitted animal
 covariance for marginal simulation, with independent intercept and slope
 effects for \code{animal(1 + x | id)} and the fitted coefficient correlation for
@@ -63,7 +65,9 @@ fixed-range covariance passed through the Julia related-matrix route.
 Binomial animal intercept may be combined with one independent ordinary
 random intercept when both have matching SD formulas; other combinations
 of structured and ordinary effects are refused.
-These routes require complete data and location-side SD targets.
+These routes require complete data and location-side SD targets. They
+stop with an error when given an extra argument such as \code{newdata}, as the
+native simulator does.
 
 \code{simulate()} draws new response values from the fitted \code{drmTMB} model. For
 univariate Gaussian models with known sampling covariance, simulation uses
@@ -157,6 +161,11 @@ For a fit made with \code{missing = miss_control(response = "include")},
 \code{simulate()} returns \code{NA} at masked rows for every family, matching
 \code{residuals()}, so posterior-predictive tools such as
 \code{DHARMa::createDHARMa()} see draws only where a response was observed.
+
+A row with likelihood weight 0 stays in the model frame and contributes
+nothing to the likelihood. \code{simulate()} returns \code{NA} on that row in every
+draw. Positive weights multiply the log-likelihood and do not rescale the
+draw.
 }
 \examples{
 dat <- data.frame(y = c(0.2, 0.5, 1.1, 1.4), x = c(-1, 0, 1, 2))

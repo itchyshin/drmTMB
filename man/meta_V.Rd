@@ -10,10 +10,14 @@ meta_V(V)
 \item{V}{A column name, vector, diagonal matrix, block-diagonal matrix, or
 full covariance matrix. Diagonal/vector \code{V} represents independent known
 sampling variances. A matrix represents the known covariance among rows.
-\code{meta_V()} matches \code{V} to the model frame by row position after ordinary
-\code{drmTMB()} row handling; it does not reorder a covariance matrix by row
-names or dimnames. Put the rows of \code{data} and the rows and columns of \code{V}
-in the same order before fitting.}
+\code{V} must match \code{data} as you supply it: one variance per row, or a matrix
+with one row and one column per row. When \code{drmTMB()} drops a row of \code{data},
+for example for a missing response, it drops the matching entries of \code{V}, so
+do not shorten \code{V} yourself. A bivariate model needs the \verb{2n} by \verb{2n} matrix
+for \code{n} rows that \code{\link[=meta_vcov_bivariate]{meta_vcov_bivariate()}} builds.
+\code{meta_V()} matches \code{V} to \code{data} by row position; it does not reorder a
+covariance matrix by row names or dimnames. Put the rows of \code{data} and the
+rows and columns of \code{V} in the same order before fitting.}
 }
 \value{
 A formula marker; never evaluated by users.

@@ -35,12 +35,38 @@ test_that("Tier-2 family tags map nbinom2 / beta / gamma axes", {
   # Wrong link -> rejected (DRM.jl's Gamma axis is log-mean only).
   expect_null(drmTMB:::drm_julia_xfam_family_tag(Gamma()))
   expect_null(drmTMB:::drm_julia_xfam_family_tag(Gamma(link = "inverse")))
+})
 
-  # MASS NB2 tags its family as "Negative Binomial(theta)"; treat as nbinom2.
+test_that("MASS::negative.binomial(theta) is refused, not fitted with an estimated size", {
+  # The route estimates the size, so the user's fixed theta would be ignored
+  # (#2064). The refusal must come before any Julia set-up.
   skip_if_not_installed("MASS")
-  expect_equal(
-    drmTMB:::drm_julia_xfam_family_tag(MASS::negative.binomial(1.5)),
-    "nbinom2"
+  skip_if_not_installed("glmmTMB")
+  dat <- data.frame(y1 = c(0, 2, 1, 4, 3, 1), y2 = c(0.1, 0.5, -0.2, 1.1, 0.7, 0.3))
+  local_mocked_bindings(
+    drm_julia_call_xfam = function(...) stop("Julia was called"),
+    .package = "drmTMB"
+  )
+  for (family in list(
+    list(MASS::negative.binomial(0.5), gaussian()),
+    list(gaussian(), MASS::negative.binomial(50)),
+    c(MASS::negative.binomial(0.5), gaussian())
+  )) {
+    expect_error(
+      drmTMB(
+        bf(mu1 = y1 ~ 1, mu2 = y2 ~ 1),
+        family = family, data = dat, engine = "julia"
+      ),
+      "fixes the size at .*theta.*nbinom2\\(\\)"
+    )
+  }
+  # The estimated-size constructor still reaches the engine call.
+  expect_error(
+    drmTMB(
+      bf(mu1 = y1 ~ 1, mu2 = y2 ~ 1),
+      family = list(glmmTMB::nbinom2(), gaussian()), data = dat, engine = "julia"
+    ),
+    "Julia was called"
   )
 })
 
@@ -195,6 +221,59 @@ make_xfam_mock_fit <- function(
   )
 }
 
+test_that("cross-family status is converged without a covariance (point-estimate route)", {
+  # Regression: xfam fits carry vcov = NULL by design. The shared twin rules
+  # read "no standard errors" as degenerate, so every xfam fit reported
+  # "degenerate" and is_converged() FALSE even with optimizer code 0.
+  fit <- make_xfam_mock_fit()$fit
+  expect_null(fit$vcov)
+  expect_identical(as.integer(fit$opt$convergence), 0L)
+  expect_identical(convergence_status(fit), "converged")
+  expect_true(is_converged(fit))
+  expect_true(converged(fit))
+  # No covariance exists, so Hessian-level readiness stays FALSE.
+  expect_false(is_converged(fit, include_hessian = TRUE))
+  expect_match(
+    paste(cli::cli_fmt(print(fit)), collapse = "\n"),
+    "convergence_status: converged"
+  )
+  expect_identical(summary(fit)$convergence_status, "converged")
+
+  # A failed optimizer, a non-finite or sentinel log-likelihood and a bridge
+  # "not_converged" are not_converged, as for the other fit classes.
+  bad_opt <- fit
+  bad_opt$opt$convergence <- 1L
+  expect_identical(convergence_status(bad_opt), "not_converged")
+  expect_false(is_converged(bad_opt))
+  for (ll in list(NA_real_, -Inf, Inf, -1e15)) {
+    bad_ll <- fit
+    bad_ll$logLik <- ll
+    expect_identical(convergence_status(bad_ll), "not_converged")
+  }
+  not_conv <- fit
+  not_conv$bridge[["convergence_status"]] <- "not_converged"
+  expect_identical(convergence_status(not_conv), "not_converged")
+  # A bridge "boundary" passes through, and a latent correlation beyond the
+  # shared 0.98 cut is a boundary; both outrank the Julia geometry flag.
+  bridge_boundary <- fit
+  bridge_boundary$bridge[["convergence_status"]] <- "boundary"
+  expect_identical(convergence_status(bridge_boundary), "boundary")
+  expect_false(is_converged(bridge_boundary))
+  for (rho in c(0.985, -0.985)) {
+    near_one <- fit
+    near_one$rho_latent <- rho
+    expect_identical(convergence_status(near_one), "boundary")
+  }
+  inside <- fit
+  inside$rho_latent <- 0.98
+  expect_identical(convergence_status(inside), "converged")
+  # Only the Julia geometry flag is "degenerate".
+  flagged <- fit
+  flagged$bridge[["convergence_status"]] <- "degenerate"
+  expect_identical(convergence_status(flagged), "degenerate")
+  expect_error(convergence_status(fit, extra = 1), "reserved")
+})
+
 test_that("legacy cross-family extractors are typed or fail loudly", {
   mock <- make_xfam_mock_fit()
   fit <- mock$fit
@@ -249,7 +328,7 @@ test_that("legacy cross-family extractor contract includes dispersion covariates
   expect_equal(attr(logLik(fit), "df"), 8L)
   expect_error(
     predict(fit, dpar = "sigma1"),
-    "should be one of"
+    "`dpar` must exactly match one fitted parameter name."
   )
 })
 
@@ -308,6 +387,7 @@ test_that("Gaussian x Poisson cross-family fit returns latent rho + profile CI",
   expect_gt(ci$upper, ci$lower)
 
   expect_true(is_converged(fit))
+  expect_identical(convergence_status(fit), "converged")
   expect_equal(names(coef(fit)), c("mu1", "mu2"))
 })
 

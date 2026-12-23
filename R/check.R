@@ -29,10 +29,12 @@
 #' correlation), whether a finite binomial, Poisson, or NB2 MLE exists
 #' (screened on the fixed-effect design, including for fits with ordinary
 #' random effects) and whether a continuous location-scale likelihood is unbounded
-#' (`mle_existence`), dropped rows,
+#' (`mle_existence`; a `"note"` with value `"inconclusive"`
+#' when the separation check stops before it can decide), dropped rows,
 #' positive scale parameters, random-effect standard deviations near the lower
 #' boundary, bivariate residual-correlation `rho12` values near the boundary,
-#' Student-t `nu` boundary behaviour, skew-normal `nu` finite-value checks,
+#' Student-t `nu` boundary behaviour, skew-normal `nu` finite-value and
+#' near-Gaussian checks (see [skew_normal()]),
 #' a flag-only note when at least two quantile residuals and more than 1% lie
 #' beyond |3|
 #' (`residual_outliers`, a sign of a damaged response such as a sentinel code;
@@ -317,15 +319,29 @@ is_converged.drmTMB <- function(object, include_hessian = FALSE, ...) {
 #'   \item{`"boundary"`}{The optimizer finished but a random-effect SD is
 #'     near zero, a residual correlation is near +/-1, a temporal parameter
 #'     is at its limit, or the residual SD has collapsed (the Heywood case).
-#'     This is tested before the Hessian, so a boundary fit never reads
-#'     `"degenerate"`. Random-effect SDs on the response scale are compared
+#'     This is tested before the Hessian, so a flat Hessian at a boundary does
+#'     not read `"degenerate"`. Random-effect SDs on the response scale are compared
 #'     with the response SD, so the cut-off does not depend on the units of
-#'     `y`.}
+#'     `y`. A fixed-effect `nbinom2()` fit is also a boundary fit when
+#'     `sigma`, or a `sigma` coefficient such as the one of a group, is at
+#'     the Poisson limit: in the rows it describes `log(sigma)` is at or
+#'     below -8 and the excess variance over Poisson, `sigma^2 * mu`, is
+#'     below 1e-3, and the other rows do not determine it. A `student()` or
+#'     `biv_student()` fit is a boundary fit when every fitted `nu` is above
+#'     1000, the Gaussian limit, unless the fixed-effect design is aliased or
+#'     the likelihood has no finite maximiser; with `nu ~ x`, a fit with only
+#'     some rows above 1000 keeps its status. These two steps are not applied
+#'     to `engine = "julia"` fits.}
 #'   \item{`"degenerate"`}{The Hessian is singular, a standard error is
 #'     non-finite or inflated, the fixed-effect design is aliased, or the
 #'     likelihood has no finite maximiser (separation, Poisson / NB2 rays,
 #'     unbounded location-scale). For a prior fit this also includes missing
-#'     gradient or covariance information needed for the Newton-step check.}
+#'     gradient or covariance information needed for the Newton-step check.
+#'     One case is tested before `"boundary"`: a `gaussian()`, `student()` or
+#'     `tweedie()` fit whose observed responses are all the same value (all
+#'     zero, for example) and are reproduced exactly by the location model.
+#'     Its likelihood has no finite maximum. This case is not applied to
+#'     `engine = "julia"` fits, prior fits or fits with `meta_V()`.}
 #' }
 #'
 #' [is_converged()] and [converged()] are `TRUE` only for `"converged"`.
@@ -336,6 +352,15 @@ is_converged.drmTMB <- function(object, include_hessian = FALSE, ...) {
 #' DRModels.jl (`docs/design/278-twin-convergence-status.md`).
 #' For prior fits, the gradient and covariance describe the penalized
 #' objective. Unpenalized curvature is reported separately.
+#'
+#' Cross-family Julia fits (`drmTMB_julia_xfam`) are point-estimate only and
+#' carry no covariance matrix, so the standard-error rules do not apply to
+#' them. Their status is `"not_converged"` when the optimizer failed or the
+#' log-likelihood is not finite, `"boundary"` when the latent correlation is
+#' beyond +/-0.98 or DRModels.jl reports a boundary, `"degenerate"` when
+#' DRModels.jl flags the likelihood geometry, and `"converged"` otherwise.
+#' `"converged"` never means that standard errors or intervals exist;
+#' `is_converged(include_hessian = TRUE)` stays `FALSE` for these fits.
 #'
 #' @param object A `drmTMB` fit.
 #' @param ... Reserved for future options.
@@ -515,11 +540,54 @@ convergence_status.drmTMB_julia <- function(object, ...) {
     )
   )
   # A Julia-side "boundary" (DRModels.jl adopting the same rule) outranks
-  # degenerate: boundary is tested before the Hessian steps.
-  if (identical(bridge_status, "boundary") && identical(status, "degenerate")) {
+  # degenerate: boundary is tested before the Hessian steps. It also outranks
+  # converged: Julia flags a residual SD at its log-SD floor, which none of the
+  # parts above can see (#2067).
+  if (
+    identical(bridge_status, "boundary") &&
+      status %in% c("converged", "degenerate")
+  ) {
     return("boundary")
   }
   status
+}
+
+#' @rdname convergence_status
+#' @export
+convergence_status.drmTMB_julia_xfam <- function(object, ...) {
+  dots <- list(...)
+  if (length(dots) > 0L) {
+    cli::cli_abort(
+      "{.arg ...} is reserved for future {.fn convergence_status} options."
+    )
+  }
+  # Cross-family fits are point-estimate only: the bridge returns no
+  # coefficient covariance, so the twin rules (which read "no standard errors"
+  # as degenerate) cannot apply. The order is the shared one: not_converged,
+  # then boundary, then degenerate (here only the Julia geometry flag). The
+  # status never certifies uncertainty; `is_converged(include_hessian = TRUE)`
+  # stays FALSE.
+  bridge_status <- as.character(object$bridge[["convergence_status"]])
+  loglik <- object$logLik
+  if (
+    !drm_julia_optimizer_ok(object) ||
+      !isTRUE(is.finite(loglik)) ||
+      isTRUE(loglik <= drm_twin_sentinel_loglik) ||
+      identical(bridge_status, "not_converged")
+  ) {
+    return("not_converged")
+  }
+  rho <- suppressWarnings(as.numeric(object$rho_latent))
+  if (
+    identical(bridge_status, "boundary") ||
+      (length(rho) == 1L && is.finite(rho) && abs(rho) > drm_twin_rho12_boundary)
+  ) {
+    return("boundary")
+  }
+  if (drm_julia_bridge_degenerate(object)) {
+    return("degenerate")
+  }
+  "converged"
 }
 
 # Twin-contract numeric predicates. Keep bitwise identical to
@@ -695,7 +763,7 @@ drm_boundary_params_from_values <- function(
 #' `convergence_info()` returns every field behind [convergence_status()]:
 #' `converged`, `convergence_status`, `boundary_params` (a data frame with
 #' `name` and `kind`; kinds are `"re_sd"`, `"rho12"`, `"heywood"`,
-#' `"temporal"`), `pd_hessian`, `max_gradient`,
+#' `"temporal"`, `"dispersion"`, `"gaussian_limit"`), `pd_hessian`, `max_gradient`,
 #' `optimizer_code` and `optimizer_message`. `max_gradient` is the Newton step
 #' in SE units, `max_i |(H^-1 g)_i| / SE_i`, which is the quantity the
 #' not-converged rule cuts at 1e-3; it is `NA` when no positive-definite
@@ -800,8 +868,155 @@ drm_native_boundary_params <- function(object) {
       stringsAsFactors = FALSE
     ))
   }
+  nb2_limit <- drm_nb2_poisson_limit_params(object)
+  if (length(nb2_limit) > 0L) {
+    out <- rbind(out, data.frame(
+      name = nb2_limit,
+      kind = "dispersion",
+      stringsAsFactors = FALSE
+    ))
+  }
+  if (drm_student_gaussian_limit(object)) {
+    out <- rbind(out, data.frame(
+      name = "nu",
+      kind = "gaussian_limit",
+      stringsAsFactors = FALSE
+    ))
+  }
   rownames(out) <- NULL
   out
+}
+
+# Student-t df -> infinity is the Gaussian limit: a boundary of the nu
+# parameter, not a degenerate likelihood. The nu direction is flat there, so
+# the Hessian and standard-error screens would otherwise read the fit as
+# "degenerate". The fit is at the limit only when EVERY fitted nu is above the
+# cut: with `nu ~ x`, rows below it still identify the nu coefficients. An
+# aliased design or a non-existent MLE stays "degenerate".
+drm_student_nu_infinity <- 1e3
+
+drm_student_nu_all_above <- function(nu, cut = drm_student_nu_infinity) {
+  nu <- suppressWarnings(as.numeric(nu))
+  nu <- nu[!is.na(nu)]
+  length(nu) > 0L && all(nu > cut)
+}
+
+drm_student_gaussian_limit <- function(object) {
+  if (!isTRUE(object$model$model_type %in% c("student", "biv_student"))) {
+    return(FALSE)
+  }
+  nu <- tryCatch(
+    suppressWarnings(predict(object, dpar = "nu")),
+    error = function(e) NA_real_
+  )
+  drm_student_nu_all_above(nu) &&
+    !drm_fixed_effect_rank_deficient(object) &&
+    !drm_mle_nonexistent_is_true(object)
+}
+
+# NB2 Poisson limit (#1535, #1496; rule of 18 Nov 2026 on #1554: a dispersion
+# at its limit is boundary, tested before the Hessian). Var(y) = mu +
+# sigma^2 * mu^2, so the excess over Poisson is the factor sigma^2 * mu. A
+# small sigma alone is not the limit: with large counts it can be real,
+# well-estimated overdispersion. A row is therefore at the limit only when
+# log sigma <= -8 and the excess is negligible at its fitted mean.
+drm_nb2_poisson_limit_log_sigma <- -8
+drm_nb2_poisson_limit_excess <- 1e-3
+
+drm_nb2_poisson_limit_rows <- function(eta_sigma, eta_mu) {
+  out <- eta_sigma <= drm_nb2_poisson_limit_log_sigma &
+    exp(2 * eta_sigma + eta_mu) < drm_nb2_poisson_limit_excess
+  out[is.na(out)] <- FALSE
+  out
+}
+
+# Columns of X that its rows do not determine: those with a non-zero entry in
+# the null space of X. With no rows, every column.
+drm_design_undetermined_columns <- function(X) {
+  p <- ncol(X)
+  if (nrow(X) == 0L) {
+    return(rep(TRUE, p))
+  }
+  decomposition <- svd(X, nu = 0L, nv = p)
+  d <- c(decomposition$d, rep(0, p - length(decomposition$d)))
+  null <- d <= drm_twin_rank_tol * max(d)
+  if (!any(null)) {
+    return(rep(FALSE, p))
+  }
+  rowSums(abs(decomposition$v[, null, drop = FALSE]) > drm_twin_rank_tol) > 0
+}
+
+# Names of the sigma coefficients of a fixed-effect nbinom2 fit that sit at
+# the Poisson limit: the coefficients that the rows away from the limit do
+# not determine. With `sigma ~ 1` that is the whole dispersion (name
+# "sigma") when every row is at the limit; with `sigma ~ group` it is the
+# coefficient of a group at the limit under treatment coding, and can be
+# every sigma coefficient under sum coding. Rows at the limit that leave all
+# coefficients determined (a continuous sigma predictor, say) name nothing.
+# The sigma predictor is read as X %*% beta, so a sigma offset or a random
+# effect gives no rows. A rank-deficient design and a non-existent MLE stay
+# "degenerate": boundary is tested first, so they are excluded here.
+drm_nb2_poisson_limit_params <- function(object) {
+  model <- object$model
+  if (!identical(model$model_type, "nbinom2")) {
+    return(character())
+  }
+  par <- object$opt$par
+  par_names <- names(par)
+  if (
+    is.null(par_names) ||
+      !all(par_names %in% c("beta_mu", "beta_sigma"))
+  ) {
+    return(character())
+  }
+  beta_sigma <- unname(par[par_names == "beta_sigma"])
+  beta_mu <- unname(par[par_names == "beta_mu"])
+  X_sigma <- model$X[["sigma"]]
+  X_mu <- model$X[["mu"]]
+  if (
+    !is.matrix(X_sigma) || !is.matrix(X_mu) || nrow(X_sigma) == 0L ||
+      nrow(X_mu) != nrow(X_sigma) ||
+      length(beta_sigma) == 0L || ncol(X_sigma) != length(beta_sigma) ||
+      ncol(X_mu) != length(beta_mu) || !all(is.finite(c(beta_sigma, beta_mu)))
+  ) {
+    return(character())
+  }
+  sigma_offset <- model$offset[["sigma"]]
+  if (length(sigma_offset) > 0L && !isTRUE(all(sigma_offset == 0))) {
+    return(character())
+  }
+  eta_sigma <- as.numeric(X_sigma %*% beta_sigma)
+  eta_mu <- as.numeric(X_mu %*% beta_mu)
+  offset_mu <- model$offset[["mu"]]
+  if (length(offset_mu) == length(eta_mu)) {
+    eta_mu <- eta_mu + offset_mu
+  }
+  at_limit <- drm_nb2_poisson_limit_rows(eta_sigma, eta_mu)
+  if (!any(at_limit)) {
+    return(character())
+  }
+  undetermined <- drm_design_undetermined_columns(
+    X_sigma[!at_limit, , drop = FALSE]
+  )
+  if (
+    !any(undetermined) ||
+      drm_fixed_effect_rank_deficient(object) ||
+      drm_mle_nonexistent_is_true(object)
+  ) {
+    return(character())
+  }
+  if (ncol(X_sigma) == 1L && isTRUE(all(X_sigma[, 1L] == 1))) {
+    return("sigma")
+  }
+  labels <- colnames(X_sigma)
+  if (is.null(labels)) {
+    labels <- as.character(seq_len(ncol(X_sigma)))
+  }
+  paste0("sigma:", labels[undetermined])
+}
+
+drm_nb2_poisson_limit <- function(object) {
+  length(drm_nb2_poisson_limit_params(object)) > 0L
 }
 
 # Newton step in SE units (CONV-GRADIENT-CUT, Shinichi 19 Nov 2026):
@@ -847,6 +1062,8 @@ drm_newton_step_se_tol <- 1e-3
 # status is a warning, never an error:
 #   not_converged: optimiser did not finish, non-finite likelihood, or a Newton step
 #                  above 1e-3 SE;
+#   degenerate:    constant response reproduced exactly (Gaussian, Student-t,
+#                  Tweedie; not prior or MSPL fits), so no finite MLE;
 #   boundary:      SD ~ 0, |rho12| ~ 1, Heywood (collapsed residual SD),
 #                  temporal limits; tested before the Hessian;
 #   degenerate:    non-PD Hessian, non-finite or inflated SEs, aliased design,
@@ -865,6 +1082,12 @@ drm_convergence_info <- function(object) {
       identical(newton_step, Inf)
   ) {
     "not_converged"
+  } else if (
+    !drm_is_mspl(object) &&
+      !isTRUE(object$penalised) &&
+      !is.null(drm_constant_response(object))
+  ) {
+    "degenerate"
   } else if (nrow(boundary) > 0L) {
     "boundary"
   } else if (drm_is_mspl(object)) {
@@ -1048,6 +1271,7 @@ check_drm.drmTMB <- function(
     check_rho12_boundary(object, rho_boundary = rho_boundary),
     check_student_nu(object),
     check_tweedie_eta_nu_cap(object),
+    check_beta_binomial_sigma_boundary(object),
     check_skew_normal_nu(object),
     check_residual_outliers(object),
     check_known_v(object),
@@ -1991,7 +2215,7 @@ drm_check_covariance <- function(object) {
   # OU fits refuse vcov() by design (Wald inference is deferred); only that
   # call is skipped, and the same full covariance feeds the checks.
   if (!drm_has_temporal_mu(object)) {
-    return(stats::vcov(object))
+    return(drm_vcov_allow_nan(object))
   }
   cov_fixed <- drm_sdreport_cov_fixed(object)
   labels <- make.unique(names(object$opt$par), sep = "_")
@@ -2183,8 +2407,8 @@ check_convergence_status <- function(object) {
       ),
       boundary = paste(
         "The optimizer finished but variance-component, residual-correlation,",
-        "Heywood (collapsed residual SD) or temporal parameters are at a",
-        "boundary; the Hessian was not consulted. See",
+        "Heywood (collapsed residual SD), temporal or dispersion parameters",
+        "are at a boundary; the Hessian was not consulted. See",
         "convergence_info()$boundary_params. The estimate is valid but is",
         "not an interior optimum, so is_converged() is FALSE."
       ),
@@ -2927,6 +3151,71 @@ check_tweedie_eta_nu_cap <- function(object) {
   )
 }
 
+# Flag-only (#1273): a beta-binomial fit with an intercept-only sigma that is
+# near the binomial limit (log sigma -> -Inf), where engines can stop at
+# different points. The extra-binomial variance factor is about
+# (trials - 1) * sigma^2, so a small sigma alone is not the limit: with many
+# trials it can be real, well-estimated overdispersion. The row therefore
+# needs both log sigma <= -8 (the nbinom2 Poisson-limit cut) and a negligible
+# excess at the largest number of trials. No estimate or likelihood is
+# changed.
+drm_betabinom_log_sigma_boundary <- -8
+drm_betabinom_excess_variance_boundary <- 1e-3
+
+check_beta_binomial_sigma_boundary <- function(object) {
+  model <- object$model
+  if (!identical(model$model_type, "beta_binomial")) {
+    return(NULL)
+  }
+  # The single coefficient is log(sigma) only when the sigma design is one
+  # column of ones with no offset and no sigma random effect.
+  X_sigma <- model$X[["sigma"]]
+  if (
+    !is.matrix(X_sigma) || ncol(X_sigma) != 1L || nrow(X_sigma) == 0L ||
+      !isTRUE(all(X_sigma[, 1L] == 1))
+  ) {
+    return(NULL)
+  }
+  sigma_offset <- model$offset[["sigma"]]
+  if (length(sigma_offset) > 0L && !isTRUE(all(sigma_offset == 0))) {
+    return(NULL)
+  }
+  if (isTRUE(model$random$sigma$n_re > 0L)) {
+    return(NULL)
+  }
+  par_names <- names(object$opt$par)
+  if (is.null(par_names) || sum(par_names == "beta_sigma") != 1L) {
+    return(NULL)
+  }
+  log_sigma <- unname(object$opt$par[par_names == "beta_sigma"])
+  if (!isTRUE(is.finite(log_sigma) && log_sigma <= drm_betabinom_log_sigma_boundary)) {
+    return(NULL)
+  }
+  trials <- model$trials
+  if (length(trials) == 0L || !all(is.finite(trials))) {
+    return(NULL)
+  }
+  excess <- (max(trials) - 1) * exp(2 * log_sigma)
+  if (!isTRUE(excess < drm_betabinom_excess_variance_boundary)) {
+    return(NULL)
+  }
+  check_row(
+    "beta_binomial_sigma_boundary",
+    "note",
+    paste0(
+      "log_sigma=",
+      format_check_number(log_sigma),
+      "; boundary=",
+      format_check_number(drm_betabinom_log_sigma_boundary)
+    ),
+    paste(
+      "The beta-binomial sigma is near the binomial limit: the extra-binomial",
+      "variance is negligible at the largest number of trials.",
+      "Compare with a binomial() fit."
+    )
+  )
+}
+
 check_student_nu <- function(object) {
   if (!object$model$model_type %in% c("student", "biv_student")) {
     return(NULL)
@@ -2982,6 +3271,86 @@ check_student_nu <- function(object) {
   )
 }
 
+# Shared near-Gaussian rule for the skew-normal slant (#1540, decision of
+# 25 Oct 2026; the cut of DRModels.jl #1064). The information matrix is
+# singular at nu = 0, so Wald inference for nu is unreliable when the fit is
+# compatible with nu = 0: every fitted |nu| is below 0.5, or a 95% Wald test
+# that the whole nu coefficient block is zero does not reject. The second half
+# is needed because on symmetric data the estimate is often near +/-1 with a
+# large standard error. As in DRModels.jl, a missing or non-finite covariance
+# leaves the Wald test unevaluated, and a singular nu-block covariance counts
+# as unreliable. Used by check_drm() and by the Wald confint() warning, on
+# both engines.
+drm_skew_normal_slant_wald_abs_threshold <- function() {
+  0.5
+}
+
+# Returns "all_below", "wald_not_rejected", "singular_covariance", or
+# NA_character_ when the rule does not fire.
+drm_skew_normal_nu_wald_reason <- function(
+  nu,
+  theta = numeric(),
+  V = matrix(0, 0L, 0L)
+) {
+  if (length(nu) == 0L || !all(is.finite(nu))) {
+    return(NA_character_)
+  }
+  if (max(abs(nu)) < drm_skew_normal_slant_wald_abs_threshold()) {
+    return("all_below")
+  }
+  k <- length(theta)
+  if (
+    k == 0L || !is.matrix(V) || !identical(dim(V), c(k, k)) ||
+      !all(is.finite(V)) || !all(is.finite(theta))
+  ) {
+    return(NA_character_)
+  }
+  w <- tryCatch(
+    sum(theta * solve((V + t(V)) / 2, theta)),
+    error = function(e) NULL
+  )
+  if (is.null(w)) {
+    return("singular_covariance")
+  }
+  if (is.finite(w) && w < stats::qchisq(0.95, df = k)) {
+    return("wald_not_rejected")
+  }
+  NA_character_
+}
+
+# The nu coefficients and their covariance block for a native or
+# `engine = "julia"` skew-normal fit; empty when no covariance is stored.
+drm_skew_normal_nu_block <- function(object) {
+  empty <- list(theta = numeric(), V = matrix(0, 0L, 0L))
+  theta <- tryCatch(as.numeric(stats::coef(object)[["nu"]]), error = function(e) NULL)
+  V <- tryCatch(stats::vcov(object), error = function(e) NULL)
+  if (is.null(theta) || !is.matrix(V) || is.null(rownames(V))) {
+    return(empty)
+  }
+  idx <- which(
+    startsWith(rownames(V), "nu:") | startsWith(rownames(V), "nu_")
+  )
+  if (length(idx) == 0L || length(idx) != length(theta)) {
+    return(empty)
+  }
+  list(theta = theta, V = unname(V[idx, idx, drop = FALSE]))
+}
+
+drm_skew_normal_nu_wald_fit_reason <- function(object, nu) {
+  block <- drm_skew_normal_nu_block(object)
+  drm_skew_normal_nu_wald_reason(nu, block$theta, block$V)
+}
+
+drm_skew_normal_nu_wald_reason_text <- function(reason) {
+  thr <- drm_skew_normal_slant_wald_abs_threshold()
+  switch(
+    reason,
+    all_below = paste0("every fitted |nu| is below ", thr),
+    wald_not_rejected = "a 95% Wald test that the nu coefficients are zero does not reject",
+    singular_covariance = "the covariance of the nu coefficients is singular"
+  )
+}
+
 check_skew_normal_nu <- function(object) {
   if (!identical(object$model$model_type, "skew_normal")) {
     return(NULL)
@@ -3010,6 +3379,8 @@ check_skew_normal_nu <- function(object) {
   value <- paste0(
     "max_abs=",
     format_check_number(max_abs),
+    "; wald_abs_thr=",
+    format_check_number(drm_skew_normal_slant_wald_abs_threshold()),
     if (has_nu_covariates) "; nu_regression=TRUE" else ""
   )
   if (max_abs > 10) {
@@ -3018,6 +3389,20 @@ check_skew_normal_nu <- function(object) {
       "note",
       value,
       "At least one fitted skew-normal slant value is large; inspect the profile target, residual shape, and Gaussian or Student-t sensitivity models before interpreting skewness."
+    ))
+  }
+  near_gaussian <- drm_skew_normal_nu_wald_fit_reason(object, nu)
+  if (!is.na(near_gaussian)) {
+    return(check_row(
+      "skew_normal_nu",
+      "warning",
+      value,
+      paste0(
+        "The fit is compatible with the Gaussian null (nu = 0): ",
+        drm_skew_normal_nu_wald_reason_text(near_gaussian),
+        ". Wald standard errors and intervals for nu are unreliable there",
+        " because the information matrix is singular; compare a Gaussian model."
+      )
     ))
   }
   if (has_nu_covariates) {

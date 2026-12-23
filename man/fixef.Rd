@@ -19,11 +19,14 @@ fixef(object, ...)
 
 \item{dpar}{Optional distributional parameter name, such as \code{"mu"},
 \code{"sigma"}, \code{"hu"}, \code{"rho12"}, \code{"sd(id)"}, or
-\code{"sd_phylo(species)"}.}
+\code{"sd_phylo(species)"}. The exact name is needed; a shortened name is an
+error.}
 }
 \value{
 A named numeric vector when \code{dpar} is supplied, otherwise a named
-list of coefficient vectors.
+list of coefficient vectors. Coefficients are on the link scale of their
+parameter. For \code{rho12} this is the Fisher-z (\code{atanh}) scale; use
+\code{\link[=rho12]{rho12()}} for correlations between -1 and 1.
 }
 \description{
 \code{fixef()} returns the fixed-effect coefficients for one distributional

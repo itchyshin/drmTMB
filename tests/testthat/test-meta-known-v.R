@@ -284,6 +284,32 @@ test_that("meta_V works with random-effect scale formulas", {
   )
 })
 
+test_that("meta_V needs one value per row of data as supplied, not per kept row (#1919)", {
+  dat <- data.frame(
+    yi = c(0.12, NA, -0.05, 0.22, 0.31, 0.18),
+    vi = c(0.04, 0.02, 0.03, 0.05, 0.02, 0.04)
+  )
+  keep <- !is.na(dat$yi)
+  vi_data <- dat$vi
+  fit <- drmTMB(
+    bf(yi ~ 1 + meta_V(V = vi_data), sigma ~ 1),
+    family = gaussian(),
+    data = dat
+  )
+  expect_equal(fit$nobs, sum(keep))
+  expect_equal(fit$model$V_known_diag, vi_data[keep])
+
+  vi_kept <- vi_data[keep]
+  expect_error(
+    drmTMB(
+      bf(yi ~ 1 + meta_V(V = vi_kept), sigma ~ 1),
+      family = gaussian(),
+      data = dat
+    ),
+    "has length 5"
+  )
+})
+
 test_that("meta_V rejects malformed marker calls", {
   dat <- data.frame(
     yi = stats::rnorm(20),
@@ -488,6 +514,88 @@ test_that("meta_V rejects length-mismatched V with a meta_V-specific error (#191
       data = dat
     ),
     "4 by 4"
+  )
+})
+
+test_that("meta_V warns once when some known sampling variances are zero (#1918)", {
+  set.seed(11270401)
+  K <- 20L
+  vi <- stats::runif(K, 0.02, 0.10)
+  yi <- stats::rnorm(K, mean = 0.30, sd = sqrt(vi + 0.10^2))
+  dat <- data.frame(yi = yi, vi = vi, vi_zero = replace(vi, 1L, 0))
+  zero_class <- "drmTMB_meta_v_zero_sampling_variance_warning"
+  count_zero_warnings <- function(expr) {
+    messages <- character()
+    withCallingHandlers(expr, warning = function(w) {
+      if (inherits(w, zero_class)) {
+        messages <<- c(messages, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    })
+    messages
+  }
+  form <- bf(yi ~ 1 + meta_V(V = vi_zero), sigma ~ 1)
+
+  messages <- count_zero_warnings(
+    fit <- drmTMB(form, family = gaussian(), data = dat)
+  )
+  expect_length(messages, 1L)
+  expect_match(messages, "1 known sampling variance is zero", fixed = TRUE)
+  expect_true(is_converged(fit))
+
+  V <- diag(dat$vi_zero)
+  V[2, 3] <- V[3, 2] <- 0.005
+  expect_length(count_zero_warnings(drmTMB(
+    bf(yi ~ 1 + meta_V(V = V), sigma ~ 1),
+    family = gaussian(),
+    data = dat
+  )), 1L)
+
+  # A zero in a row that is not used does not count.
+  dat_missing <- dat
+  dat_missing$yi[[1L]] <- NA
+  expect_length(count_zero_warnings(
+    drmTMB(form, family = gaussian(), data = dat_missing)
+  ), 0L)
+  expect_length(count_zero_warnings(drmTMB(
+    form,
+    family = gaussian(),
+    data = dat_missing,
+    missing = miss_control(response = "include")
+  )), 0L)
+
+  # Bootstrap refits do not repeat the warning.
+  expect_length(count_zero_warnings(stats::confint(
+    fit,
+    parm = "fixef:mu:(Intercept)",
+    method = "bootstrap",
+    R = 2,
+    seed = 1
+  )), 0L)
+})
+
+test_that("Gaussian fits without a zero known variance do not warn (#1918)", {
+  set.seed(11270401)
+  dat <- data.frame(vi = stats::runif(20L, 0.02, 0.10))
+  dat$yi <- stats::rnorm(20L, mean = 0.30, sd = sqrt(dat$vi + 0.10^2))
+  expect_no_warning(
+    drmTMB(bf(yi ~ 1, sigma ~ 1), family = gaussian(), data = dat)
+  )
+  # The heterogeneity SD of this fit is estimated at zero, so the fit is
+  # "degenerate" and drmTMB() says so at fit time (#1996). Only the
+  # zero-variance warning is asserted absent here.
+  expect_no_warning(
+    withCallingHandlers(
+      drmTMB(
+        bf(yi ~ 1 + meta_V(V = vi), sigma ~ 1),
+        family = gaussian(),
+        data = dat
+      ),
+      drmTMB_degenerate_status_warning = function(w) {
+        invokeRestart("muffleWarning")
+      }
+    ),
+    class = "drmTMB_meta_v_zero_sampling_variance_warning"
   )
 })
 

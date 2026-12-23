@@ -166,16 +166,17 @@ test_that("bootstrap cluster refits match the serial refits", {
   x <- stats::rnorm(40)
   dat <- data.frame(y = 0.2 + 0.5 * x + stats::rnorm(40, sd = 0.7), x = x)
   fit <- drmTMB(bf(y ~ x, sigma ~ 1), family = gaussian(), data = dat)
-  serial <- confint(fit, parm = "fixef:mu:x", method = "bootstrap", R = 3, seed = 7)
+  serial <- confint(fit, parm = "fixef:mu:x", method = "bootstrap", R = 10, seed = 7)
   cluster <- confint(
     fit,
     parm = "fixef:mu:x",
     method = "bootstrap",
-    R = 3,
+    R = 10,
     seed = 7,
     parallel = "cluster",
     workers = 2
   )
+  expect_true(all(is.finite(c(serial$lower, serial$upper))))
   expect_identical(cluster$lower, serial$lower)
   expect_identical(cluster$upper, serial$upper)
   expect_equal(cluster$bootstrap.parallel, "cluster")

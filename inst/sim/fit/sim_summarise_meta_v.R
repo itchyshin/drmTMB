@@ -78,7 +78,8 @@ phase18_meta_v_sigma_interval <- function(fit) {
   lower <- as.numeric(ci$lower[[1L]])
   upper <- as.numeric(ci$upper[[1L]])
   conf_status <- as.character(ci$conf.status[[1L]])
-  boundary <- identical(conf_status, "wald") && identical(lower, 0) && is.infinite(upper)
+  boundary <- conf_status %in% c("wald", "wald_nonfinite") &&
+    identical(lower, 0) && is.infinite(upper)
   status <- if (boundary) {
     "degenerate_zero_infinite"
   } else if (identical(conf_status, "wald") && is.finite(lower) && is.finite(upper)) {

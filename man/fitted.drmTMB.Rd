@@ -9,7 +9,7 @@
 \arguments{
 \item{object}{A \code{drmTMB} fit.}
 
-\item{...}{Reserved for future fitted-value options.}
+\item{...}{Reserved for future fitted-value options; \code{dpar} is an error.}
 }
 \value{
 A numeric vector for univariate fits, or a two-column matrix for

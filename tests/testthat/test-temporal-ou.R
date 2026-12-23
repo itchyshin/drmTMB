@@ -287,3 +287,29 @@ test_that("temporal OU summaries withhold sigma and SD standard errors", {
     expect_message(print(s), "standard errors are withheld")
   )
 })
+
+test_that("a fresh OU draw keeps its innovation variance when 2 * decay overflows", {
+  # #2068: decay 1e308 and gap 1e-309 give decay * gap = 0.1, an ordinary step.
+  ou_draw <- function(decay, gap) {
+    temporal <- list(
+      structure = "ou", label = "ou(1 | id)", group = "id", n_re = 2L,
+      n_series = 1L, starts = NULL, series_start0 = c(0L, 2L),
+      gap = c(0, gap), observation_node_index = 1:2
+    )
+    fit <- list(
+      model = list(structured = list(temporal_mu = temporal)),
+      sdpars = list(mu = stats::setNames(1, temporal_mu_sd_label(temporal))),
+      decaypars = list(
+        temporal = stats::setNames(decay, temporal_mu_decay_label(temporal))
+      )
+    )
+    set.seed(2068)
+    drm_fresh_temporal_mu_values(fit)
+  }
+  set.seed(2068)
+  z <- stats::rnorm(2)
+  expected <- c(z[[1L]], exp(-0.1) * z[[1L]] + sqrt(1 - exp(-0.2)) * z[[2L]])
+  expect_equal(ou_draw(1e308, 1e-309), expected, tolerance = 1e-12)
+  # The same step from ordinary values.
+  expect_equal(ou_draw(0.5, 0.2), expected, tolerance = 1e-12)
+})

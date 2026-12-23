@@ -394,15 +394,15 @@ test_that("correlated Bernoulli q2 SD point and outputs compare across engines",
     julia,
     parm = correlation_parm,
     method = "bootstrap",
-    R = 5L,
+    R = 20L,
     seed = 2026101919L
   )
   expect_identical(bootstrap_interval$parm, correlation_parm)
   expect_equal(
     bootstrap_interval$bootstrap.n + bootstrap_interval$bootstrap.failed,
-    5L
+    20L
   )
-  expect_true(bootstrap_interval$bootstrap.n >= 2L)
+  expect_true(bootstrap_interval$bootstrap.n >= 10L)
   expect_true(is.finite(bootstrap_interval$lower))
   expect_true(is.finite(bootstrap_interval$upper))
   expect_lt(bootstrap_interval$lower, bootstrap_interval$upper)
@@ -667,13 +667,13 @@ test_that("Julia bridge fits separate Bernoulli SD targets on one group", {
   )
   expect_equal(slope_bootstrap$parm, slope_profile_name)
   expect_equal(slope_bootstrap$method, "bootstrap")
-  expect_equal(slope_bootstrap$conf.status, "bootstrap")
+  expect_equal(slope_bootstrap$conf.status, "bootstrap_unavailable")
   expect_equal(
     slope_bootstrap$bootstrap.n + slope_bootstrap$bootstrap.failed,
     3L
   )
   expect_gte(slope_bootstrap$bootstrap.n, 1L)
   expect_gte(slope_bootstrap$bootstrap.failed, 0L)
-  expect_true(is.finite(slope_bootstrap$lower))
-  expect_true(is.finite(slope_bootstrap$upper))
+  expect_identical(slope_bootstrap$lower, NA_real_)
+  expect_identical(slope_bootstrap$upper, NA_real_)
 })

@@ -685,7 +685,8 @@ drm_fresh_temporal_mu_values <- function(object) {
         }
         latent[[node]] <- transition * latent[[node - 1L]] +
           sqrt(if (identical(temporal$structure, "ou")) {
-            -expm1(-2 * temporal_parameter * temporal$gap[[node]])
+            # Multiply by the gap first: 2 * decay can overflow on its own.
+            -expm1(-2 * (temporal_parameter * temporal$gap[[node]]))
           } else {
             1 - transition^2
           }) * stats::rnorm(1L)

@@ -56,7 +56,8 @@ check_drm.drmTMB_julia <- function(
     check_julia_fixed_gradient(object, gradient_tolerance = gradient_tolerance),
     check_julia_bridge_covariance(object),
     check_julia_bridge_standard_errors(object),
-    check_julia_dropped_rows(object)
+    check_julia_dropped_rows(object),
+    check_skew_normal_nu(object)
   )
   rows <- Filter(Negate(is.null), rows)
   out <- do.call(rbind, rows)

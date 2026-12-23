@@ -28,3 +28,29 @@ test_that('prior tables reject malformed inputs and unsupported targets', {
   missing <- d; missing$y[1] <- NA_real_
   expect_error(drmTMB(f,data=missing,priors=p))
 })
+
+test_that("a residual-SD prior and a sigma-intercept prior cannot be combined", {
+  # #2067: both rows are priors on the same residual SD; DRModels.jl refuses too.
+  dat <- data.frame(y = c(0.2, 1.1, -0.4, 0.8, 1.9, 0.3))
+  formula <- bf(y ~ 1, sigma ~ 1)
+  priors <- data.frame(
+    prior = c("normal(0,1)", "gamma(1,2)"),
+    class = c("fixef", "residual_sd"),
+    dpar = "sigma",
+    coef = "(Intercept)",
+    scale = c("link", "natural_sd")
+  )
+  expect_error(
+    drm_resolve_priors(formula, stats::gaussian(), dat, priors),
+    "overlap on the .*sigma.* intercept"
+  )
+  expect_error(
+    drmTMB(formula, data = dat, priors = priors),
+    "overlap on the .*sigma.* intercept"
+  )
+  # Each prior alone is accepted, as is a residual-SD prior with a mu prior.
+  expect_equal(nrow(drm_resolve_priors(formula, stats::gaussian(), dat, priors[1, ])), 1L)
+  expect_equal(nrow(drm_resolve_priors(formula, stats::gaussian(), dat, priors[2, ])), 1L)
+  priors$dpar[[1L]] <- "mu"
+  expect_equal(nrow(drm_resolve_priors(formula, stats::gaussian(), dat, priors)), 2L)
+})

@@ -270,7 +270,7 @@ test_that("a plain sd(g) ~ x entry keeps the conditional payload in use (#1757)"
 
 # Live: the same sd(g) ~ x fit on both engines. fitted(), residuals() and
 # predict() must use the exported conditional modes and so agree with TMB;
-# newdata (seen and unseen levels) stays population-level on both engines.
+# newdata stays population-level on both engines; native refuses unseen levels.
 test_that("live: sd(g) ~ x fit gives TMB-equal fitted, residuals and predict (#1757)", {
   skip_if_not_installed("JuliaCall")
   drm_skip_live_julia()
@@ -317,8 +317,13 @@ test_that("live: sd(g) ~ x fit gives TMB-equal fitted, residuals and predict (#1
     x = c(0.2, -0.5), z = c(1, -1),
     id = factor(c("new", "1"), levels = c(levels(id), "new"))
   )
+  # The native engine refuses the unseen level (#1898); the Julia engine still
+  # returns the population-level value.
+  expect_error(predict(fit_tmb, newdata = unseen, dpar = "mu"),
+               class = "drmTMB_newdata_group_level")
   expect_equal(as.numeric(predict(fit_julia, newdata = unseen, dpar = "mu")),
-               as.numeric(predict(fit_tmb, newdata = unseen, dpar = "mu")),
+               as.numeric(predict(fit_tmb, newdata = unseen[c("x", "z")],
+                                  dpar = "mu")),
                tolerance = 1e-4)
 
   # Factor and transformed predictors keep their base-R coefficient names on

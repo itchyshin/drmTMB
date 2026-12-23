@@ -342,6 +342,19 @@ drm_abort_foreign_impute_family <- function(family) {
     return(invisible(NULL))
   }
   fname <- family$family
+  near_name <- drm_foreign_near_name_constructor(fname)
+  if (identical(near_name, "skew_normal")) {
+    # drmTMB::skew_normal() is itself refused as a predictor-model family, so
+    # the message must not point there (#1718).
+    cli::cli_abort(
+      c(
+        "Received a stats {.code family} object with {.code family = \"{fname}\"}, which is not a {.pkg drmTMB} family.",
+        "x" = "Skew-normal models are not available for missing predictors.",
+        "i" = "See {.fn impute_model} for the predictor-model families that can be fitted."
+      ),
+      class = "drmTMB_foreign_impute_family"
+    )
+  }
   constructors <- c(
     nbinom2 = "nbinom2",
     truncated_nbinom2 = "truncated_nbinom2",
@@ -349,15 +362,18 @@ drm_abort_foreign_impute_family <- function(family) {
     beta = "beta_family",
     lognormal = "lognormal"
   )
-  if (
-    !is.character(fname) ||
-      length(fname) != 1L ||
-      is.na(fname) ||
-      !fname %in% names(constructors)
+  if (!is.null(near_name)) {
+    drm_fun <- near_name
+  } else if (
+    is.character(fname) &&
+      length(fname) == 1L &&
+      !is.na(fname) &&
+      fname %in% names(constructors)
   ) {
+    drm_fun <- unname(constructors[[fname]])
+  } else {
     return(invisible(NULL))
   }
-  drm_fun <- unname(constructors[[fname]])
   cli::cli_abort(
     c(
       "Received a stats {.code family} object with {.code family = \"{fname}\"}, which is not a {.pkg drmTMB} family.",
@@ -707,6 +723,49 @@ drm_mask_missing_response_values <- function(object, value) {
   # Plain NA keeps integer draws integer, also when no response is missing.
   value[!observed_y] <- NA
   value
+}
+
+# A weight of 0 keeps the row in the model frame and multiplies its
+# log-likelihood contribution by zero. Pearson and quantile residuals and
+# simulate() report NA there (#1988). Response residuals are left unchanged.
+drm_mask_zero_weight_values <- function(object, value) {
+  weights <- object$model$weights
+  if (is.null(weights) || length(weights) == 0L) {
+    return(value)
+  }
+  zero <- which(weights == 0)
+  if (length(zero) == 0L) {
+    return(value)
+  }
+  if (is.data.frame(value) || is.matrix(value)) {
+    if (nrow(value) != length(weights)) {
+      cli::cli_abort(c(
+        "Internal error: cannot mask zero-weight rows because of a length mismatch.",
+        "x" = "Received {nrow(value)} row{?s} but the weight vector has {length(weights)} entr{?y/ies}.",
+        "i" = "Zero-weight rows stay in the model frame and are reported as {.val NA} by Pearson and quantile residuals and {.fn simulate}."
+      ))
+    }
+    value[zero, ] <- NA
+    return(value)
+  }
+  if (length(value) != length(weights)) {
+    cli::cli_abort(c(
+      "Internal error: cannot mask zero-weight rows because of a length mismatch.",
+      "x" = "Received {length(value)} value{?s} but the weight vector has {length(weights)} entr{?y/ies}.",
+      "i" = "Zero-weight rows stay in the model frame and are reported as {.val NA} by Pearson and quantile residuals and {.fn simulate}."
+    ))
+  }
+  # Plain NA keeps integer draws integer.
+  value[zero] <- NA
+  value
+}
+
+# Both masks, for the univariate Pearson and quantile residuals and simulate().
+drm_mask_missing_and_zero_weight_values <- function(object, value) {
+  drm_mask_zero_weight_values(
+    object,
+    drm_mask_missing_response_values(object, value)
+  )
 }
 
 drm_mask_biv_missing_response_values <- function(object, value) {
@@ -1886,9 +1945,9 @@ drm_ordinal_missing_predictor_response <- function(x, variable) {
 
 drm_validate_ordinal_missing_predictor <- function(value, levels, variable) {
   n_category <- length(levels)
-  if (n_category < 3L) {
+  if (n_category < 2L) {
     cli::cli_abort(c(
-      "{.fn cumulative_logit} missing-predictor models need at least three ordered categories.",
+      "{.fn cumulative_logit} missing-predictor models need at least two ordered categories.",
       "x" = "Predictor {.val {variable}} has {n_category} categor{?y/ies}."
     ))
   }
@@ -4288,14 +4347,15 @@ drm_tmb_missing_predictor_data <- function(spec) {
     drm_empty_missing_predictor_model()
   }
   if (isTRUE(model$enabled)) {
-    drm_warn_mi_prior_ignores_weights(
-      spec$weights,
-      drm_mi_prior_path_unweighted(model, spec$missing_predictor2)
-    )
     drm_abort_mi_zero_weight_missing(
       spec$weights,
       model$observed,
       model$variable
+    )
+    drm_abort_mi_gaussian_weight_missing(spec$weights, model)
+    drm_abort_mi_gaussian_weight_missing(
+      spec$weights,
+      spec$missing_predictor2
     )
   }
   dummy_sparse <- Matrix::sparseMatrix(

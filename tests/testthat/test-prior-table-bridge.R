@@ -46,7 +46,7 @@ testthat::test_that('table priors agree across native and Julia bridge routes', 
   expect_identical(attr(zfits$table$priors,'input_table'),ztab)
   expect_equal(zfits$table$resolved_priors,zfits$constructor$resolved_priors)
   for (method in c('profile','bootstrap')) {
-    ci <- lapply(zfits,function(fit) suppressWarnings(confint(fit,parm='fixef:mu:x',method=method,R=3L,seed=17)))
+    ci <- lapply(zfits,function(fit) suppressWarnings(confint(fit,parm='fixef:mu:x',method=method,R=20L,seed=17)))
     comparable <- lapply(ci,function(x) x[,setdiff(names(x),'julia.elapsed'),drop=FALSE])
     expect_equal(comparable$table,comparable$constructor,tolerance=1e-6,ignore_attr=TRUE)
     expect_equal(comparable$table,comparable$plain,tolerance=1e-6,ignore_attr=TRUE)

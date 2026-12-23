@@ -31,8 +31,10 @@ model types.}
 \value{
 A numeric vector (\code{nsim = 1}) or an \code{n}-by-\code{nsim} matrix
 (\code{nsim > 1}) of approximately N(0,1) residuals under a correctly
-specified fixed-effect model. Missing-response rows (see
-\code{drm_mask_missing_response_values()}) are \code{NA}.
+specified conditional model (for a random-effect fit, conditional on the
+random-effect modes). Missing-response rows (see
+\code{drm_mask_missing_response_values()}) and rows with likelihood weight 0
+are \code{NA}.
 }
 \description{
 \code{drm_quantile_residuals()} computes Dunn-Smyth (1996) randomized quantile

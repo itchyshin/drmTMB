@@ -3,8 +3,8 @@
 # marginal covariance is D A D with D = diag(exp(Zsd gamma)); with an iid residual,
 # V = D A D + sigma^2 I. REML restricts for the mean fixed effects, so drmTMB's REML
 # must match an exact restricted-likelihood reference. The second test guards the REML
-# coefficient standard errors: the sd_phylo betas are NOT ADREPORTed into sdr$value, so
-# vcov() falls back to cov.fixed for them (regression guard for that fix).
+# coefficient standard errors: they equal the cov.fixed ones, and the covariances with
+# the mean coefficients are filled because the sd_phylo betas are ADREPORTed (#1694).
 
 sdphylo_fixture <- function(n_tip = 150L, seed = 5L) {
   set.seed(seed)
@@ -53,7 +53,7 @@ test_that("phylogenetic direct-SD REML matches an exact restricted-likelihood re
   expect_equal(cf["sigma:(Intercept)", "estimate"], ref$log_sigma, tolerance = 2e-2)
 })
 
-test_that("REML sd_phylo coefficient SEs are finite in summary()/vcov (cov.fixed fallback)", {
+test_that("REML sd_phylo coefficient SEs are finite in summary()/vcov", {
   skip_on_cran()
   fx <- sdphylo_fixture()
   dat <- fx$data; tree <- fx$tree
@@ -67,5 +67,11 @@ test_that("REML sd_phylo coefficient SEs are finite in summary()/vcov (cov.fixed
   expect_true(length(sd_rows) >= 1L)
   expect_true(all(is.finite(cf[sd_rows, "std_error"])))
   vc <- vcov(fit)
-  expect_true(all(is.finite(diag(vc)[grep("^sd_phylo", rownames(vc))])))
+  expect_true(all(is.finite(vc)))
+  sd_fixed <- names(fit$opt$par) == "beta_sd_mu"
+  expect_equal(
+    unname(vc[sd_rows, sd_rows]),
+    unname(fit$sdr$cov.fixed[sd_fixed, sd_fixed]),
+    tolerance = 1e-8
+  )
 })

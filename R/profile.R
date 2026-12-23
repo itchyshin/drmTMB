@@ -9,7 +9,15 @@
 #' Correlation Wald intervals are computed on the fitted TMB correlation-link
 #' scale, equivalent to a guarded Fisher z/atanh transform, and then returned on
 #' the correlation scale.
-#' Bootstrap intervals simulate and refit direct targets. For positive scale and
+#' Bootstrap intervals simulate and refit direct targets. A row is
+#' `conf.status = "bootstrap"` only when at least `max(10, R %/% 2)` refits
+#' return a finite estimate for that target. With `R` below 10 no interval
+#' can be returned. The exception is `engine = "julia"` with an SD target,
+#' where DRModels.jl sets the status. Fewer retained refits are
+#' `conf.status = "bootstrap_unavailable"`: the endpoints are missing, and
+#' `profile.message` states how many refits were used, how many were
+#' attempted, and the floor. Inspect `attr(ci, "bootstrap.diagnostics")`
+#' before increasing `R`. For positive scale and
 #' SD targets, percentile endpoints are taken on the fitted log scale before
 #' back-transforming to the response scale.
 #' Profile-likelihood intervals are slower because nuisance parameters are
@@ -94,9 +102,13 @@
 #' @param profile_engine Profile engine for direct fitted-object targets.
 #'   `"auto"` uses a scalar endpoint solver for direct scale, SD, and
 #'   correlation targets when no [TMB::tmbprofile()] controls are supplied, and
-#'   otherwise uses [TMB::tmbprofile()]. `"endpoint"` requires the scalar
-#'   endpoint solver, while `"tmbprofile"` preserves the previous full-profile
-#'   route for comparison and debugging.
+#'   otherwise uses [TMB::tmbprofile()]. When `"auto"` uses
+#'   [TMB::tmbprofile()] without user controls, each interval limit is then
+#'   solved on the constrained profile between the two grid points that
+#'   bracket it, rather than read off by linear interpolation. `"endpoint"`
+#'   requires the scalar endpoint solver, while `"tmbprofile"` preserves the
+#'   previous full-profile route, with interpolated limits, for comparison and
+#'   debugging.
 #' @param profile_endpoint_max_eval Optional positive whole number limiting
 #'   constrained endpoint evaluations per endpoint side when the scalar
 #'   endpoint engine is used. This is a diagnostic escape hatch for long
@@ -108,6 +120,9 @@
 #'   `"not_converged"` is dropped and counted in `bootstrap.failed`. Refits
 #'   with status `"boundary"` or `"degenerate"` are kept, because dropping
 #'   boundary refits can bias SD intervals away from zero.
+#'   A target is reported as `conf.status = "bootstrap"` only when at least
+#'   `max(10, R %/% 2)` of those refits return a finite estimate. Fewer
+#'   retained refits are `bootstrap_unavailable`.
 #' @param seed Optional seed for bootstrap simulation.
 #' @param parallel Profile or bootstrap backend: `"none"`, Unix
 #'   `"multicore"`, or socket `"cluster"` (PSOCK, any platform including
@@ -198,7 +213,12 @@
 #'   when the input `parm` used a compact label such as `sigma:z`. Normalize
 #'   names before joining the result back to user-supplied compact labels.
 #'   Successful rows currently use
-#'   `conf.status = "wald"`, `"profile"`, or `"bootstrap"`. Failed numeric
+#'   `conf.status = "wald"`, `"profile"`, or `"bootstrap"`. A bootstrap row
+#'   uses `"bootstrap"` only when at least `max(10, R %/% 2)` refits return a
+#'   finite estimate for that target. Fewer retained refits use
+#'   `"bootstrap_unavailable"`, with missing endpoints and a
+#'   `profile.message` that states how many refits were used, how many were
+#'   attempted, and that floor. Failed numeric
 #'   profile rows use `"profile_failed"` with missing endpoints; profile rows
 #'   mark intervals that land near a lower SD boundary or correlation boundary.
 #'   Bootstrap interval results carry a `"bootstrap.diagnostics"` attribute
@@ -268,6 +288,16 @@
 #' the upper to lower Wald endpoint exceed about 50. This width does not
 #' establish coverage. Treat any such
 #' `wald_at_boundary` SD row as unreliable.
+#'
+#' The `wald_at_boundary` label and warning are also given to a `sigma`
+#' coefficient of a fixed-effect `nbinom2()` fit (default engine) that is at the
+#' Poisson limit, for example the coefficient of a group with no overdispersion,
+#' or the intercept of `sigma ~ 1`; see [convergence_status()]. The
+#' response-scale `sigma` row of a `sigma ~ 1` fit does not get this label.
+#'
+#' A Wald row with a non-finite limit that carries no other flag is returned
+#' with `conf.status = "wald_nonfinite"` and a warning (class
+#' `drmTMB_wald_nonfinite_warning`). The limits themselves are not changed.
 #'
 #' `method = "profile"` sets `profile.boundary = TRUE` and warns (class
 #' `drmTMB_profile_boundary_warning`) when it returns a usable interval that
@@ -1532,8 +1562,9 @@ validate_interval_method <- function(method, choices, caller) {
     cli::cli_abort("{.arg method} must be a single character value.")
   }
 
+  method_lc <- tolower(method)
   if (
-    method %in% c("bootstrap", "parametric_bootstrap") && !method %in% choices
+    method_lc %in% c("bootstrap", "parametric_bootstrap") && !method_lc %in% choices
   ) {
     cli::cli_abort(c(
       "{.arg method} = {.val {method}} is not implemented for {.fn {caller}} intervals yet.",
@@ -1542,7 +1573,7 @@ validate_interval_method <- function(method, choices, caller) {
     ))
   }
 
-  matched <- pmatch(tolower(method), choices, duplicates.ok = FALSE)
+  matched <- pmatch(method_lc, choices, duplicates.ok = FALSE)
   if (is.na(matched)) {
     cli::cli_abort(
       "{.arg method} must be one of {.val {choices}}."
@@ -2068,6 +2099,7 @@ drm_profile_confint <- function(
   workers = NULL,
   profile_engine = c("tmbprofile", "auto", "endpoint"),
   profile_endpoint_max_eval = NULL,
+  refine_endpoints = identical(profile_engine, "auto"),
   ...
 ) {
   validate_profile_level(level)
@@ -2105,6 +2137,7 @@ drm_profile_confint <- function(
       profile_engine = profile_engine,
       endpoint_plan = endpoint_plan,
       profile_endpoint_max_eval = profile_endpoint_max_eval,
+      refine_endpoints = refine_endpoints,
       ...
     )
   }
@@ -2363,8 +2396,18 @@ warn_skew_normal_slant_wald <- function(object, targets) {
   if (length(slant) == 0L) {
     return(invisible(NULL))
   }
+  nu_hat <- tryCatch(
+    as.numeric(stats::predict(object, dpar = "nu")),
+    error = function(e) numeric()
+  )
+  # Shared rule with check_drm() and DRModels.jl (#1540).
+  reason <- drm_skew_normal_nu_wald_fit_reason(object, nu_hat)
+  if (is.na(reason)) {
+    return(invisible(NULL))
+  }
+  why <- drm_skew_normal_nu_wald_reason_text(reason)
   cli::cli_warn(c(
-    "!" = "{cli::qty(slant)}Wald confidence interval{?s} for the skew-normal slant ({.val {slant}}) {?is/are} miscalibrated near {.code nu = 0}, where the Azzalini information is near-singular.",
+    "!" = "{cli::qty(slant)}Wald confidence interval{?s} for the skew-normal slant ({.val {slant}}) {?is/are} miscalibrated near {.code nu = 0}, where the Azzalini information is near-singular ({why}).",
     "i" = "{cli::qty(slant)}Use {.code method = \"profile\"} (or {.code method = \"bootstrap\"}) for the slant interval{?s} instead."
   ))
   invisible(NULL)
@@ -2538,6 +2581,56 @@ drm_wald_confint <- function(
       ),
       class = "drmTMB_wald_boundary_warning"
     )
+  }
+
+  # A sigma coefficient of an nbinom2 fit at the Poisson limit is on a
+  # boundary too (#1496): the likelihood is flat in it, so its Wald interval
+  # is only as wide as a near-zero curvature makes it.
+  # For sigma ~ 1 the limit is named "sigma"; its coefficient row is the only
+  # fixed-effect sigma target. The response-scale "sigma" row is left alone.
+  dispersion_limit <- drm_nb2_poisson_limit_params(object)
+  at_dispersion_limit <- interval_ready & !bias_applied &
+    (targets$parm %in% paste0("fixef:", dispersion_limit) |
+      ("sigma" %in% dispersion_limit &
+        targets$target_class == "fixed-effect" & targets$dpar == "sigma"))
+  if (any(at_dispersion_limit)) {
+    out$conf.status[at_dispersion_limit] <- "wald_at_boundary"
+    n_boundary <- sum(at_dispersion_limit)
+    cli::cli_warn(
+      c(
+        "{cli::qty(n_boundary)}Wald interval{?s} for {.val {targets$parm[at_dispersion_limit]}} {?is/are} for {?a/} {.code sigma} coefficient{?s} at the Poisson limit of {.fn nbinom2}.",
+        "i" = "{cli::qty(n_boundary)}The data do not determine {?this coefficient/these coefficients}, so the Wald interval{?s} {?is/are} not reliable; read {.field conf.status} and {.code convergence_info(fit)$boundary_params}."
+      ),
+      class = "drmTMB_wald_boundary_warning"
+    )
+  }
+
+  nonfinite_wald <- interval_ready &
+    out$conf.status %in% c("wald", "wald_bias_corrected") &
+    (!is.finite(out$lower) | !is.finite(out$upper))
+  if (any(nonfinite_wald)) {
+    out$conf.status[nonfinite_wald] <- "wald_nonfinite"
+    fit_status <- convergence_status(object)
+    bad_parms <- out$parm[nonfinite_wald]
+    if (length(bad_parms) == 1L) {
+      cli::cli_warn(
+        c(
+          "Wald interval for {.val {bad_parms[[1L]]}} has a non-finite limit on a fit with {.fn convergence_status} {.val {fit_status}}.",
+          "!" = "This is not a reliable Wald interval; read {.field conf.status} on the returned table.",
+          "i" = "Inspect {.fn check_drm} and consider {.code method = \"profile\"} when the target is supported."
+        ),
+        class = "drmTMB_wald_nonfinite_warning"
+      )
+    } else {
+      cli::cli_warn(
+        c(
+          "Wald intervals for {.val {bad_parms}} have non-finite limits on a fit with {.fn convergence_status} {.val {fit_status}}.",
+          "!" = "These are not reliable Wald intervals; read {.field conf.status} on the returned table.",
+          "i" = "Inspect {.fn check_drm} and consider {.code method = \"profile\"} when the targets are supported."
+        ),
+        class = "drmTMB_wald_nonfinite_warning"
+      )
+    }
   }
 
   row.names(out) <- NULL
@@ -2927,6 +3020,53 @@ bootstrap_boundary_share <- 0.05
 # reported on every row, so a caller who used too few replicates can see it.
 bootstrap_boundary_min_draws <- 20L
 
+# Retained-refit floor for `conf.status = "bootstrap"`.
+# Status is `"bootstrap"` only when `used >= max(10, attempted %/% 2)`, the
+# rule of DRModels.jl `_mf_boot_status` (DRModels.jl #1051; #1650 proposes it
+# for `_bootstrap_status`). The Julia fixed-effect bridge snippet in
+# `R/julia-bridge.R` must keep the same threshold (`attempted ÷ 2`).
+bootstrap_retained_refit_floor <- function(attempted) {
+  max(10L, as.integer(attempted) %/% 2L)
+}
+
+# With fewer requested refits than the floor, no interval can be returned.
+bootstrap_inform_small_r <- function(R) {
+  floor_n <- bootstrap_retained_refit_floor(R)
+  if (R < floor_n) {
+    cli::cli_inform(
+      c(
+        "!" = "{.code R = {R}} cannot give a bootstrap interval: at least {floor_n} successful refits are needed, so the limits will be {.val {NA}}.",
+        "i" = "Increase {.arg R}; the default is 199."
+      ),
+      class = "drmTMB_bootstrap_small_R"
+    )
+  }
+  invisible(NULL)
+}
+
+bootstrap_refit_availability <- function(used, attempted) {
+  used <- as.integer(used)
+  attempted <- as.integer(attempted)
+  floor_n <- bootstrap_retained_refit_floor(attempted)
+  available <- used >= floor_n
+  message <- if (isTRUE(available)) {
+    paste0(used, "/", attempted, " successful refits")
+  } else {
+    paste0(
+      used, "/", attempted,
+      " successful bootstrap refits; need at least ",
+      floor_n,
+      " (max(10, attempted %/% 2))"
+    )
+  }
+  list(
+    status = if (isTRUE(available)) "bootstrap" else "bootstrap_unavailable",
+    message = message,
+    floor = floor_n,
+    available = available
+  )
+}
+
 drm_bootstrap_confint <- function(
   object,
   targets,
@@ -2967,6 +3107,7 @@ drm_bootstrap_confint <- function(
       i = "Refit with {.code drm_control(keep_data = TRUE)} before using {.code method = \"bootstrap\"}."
     ))
   }
+  bootstrap_inform_small_r(R)
 
   # Parametric bootstrap resamples the DATA-GENERATING process, so random
   # effects must be redrawn per replicate (`re.form = NA`, the simulate()
@@ -2977,10 +3118,11 @@ drm_bootstrap_confint <- function(
   # structures whose marginal draw is not yet implemented; it is NOT a neutral
   # choice. The default is not passed on, so simulate() does not print its
   # one-time re.form message for a caller who never set it.
+  sim_object <- bootstrap_simulation_object(object)
   simulations <- if (identical(re_form, NA)) {
-    stats::simulate(object, nsim = R, seed = seed)
+    stats::simulate(sim_object, nsim = R, seed = seed)
   } else {
-    stats::simulate(object, nsim = R, seed = seed, re.form = re_form)
+    stats::simulate(sim_object, nsim = R, seed = seed, re.form = re_form)
   }
   target_names <- targets$parm
   worker <- function(index) {
@@ -3033,12 +3175,14 @@ drm_bootstrap_confint <- function(
     draws$draw_value[target_index] <- draw_values
     draws$draw_used[target_index] <- finite
     n_ok <- sum(finite)
-    failed <- nrow(target_draws) - n_ok
-    if (n_ok < 2L) {
+    attempted <- nrow(target_draws)
+    failed <- attempted - n_ok
+    availability <- bootstrap_refit_availability(n_ok, attempted)
+    if (!isTRUE(availability$available)) {
       lower <- NA_real_
       upper <- NA_real_
-      status <- "bootstrap_unavailable"
-      message <- "fewer than two successful bootstrap refits"
+      status <- availability$status
+      message <- availability$message
     } else {
       qs <- if (identical(interval_type, "basic")) {
         bootstrap_basic_interval(
@@ -3055,7 +3199,6 @@ drm_bootstrap_confint <- function(
       }
       lower <- qs[[1L]]
       upper <- qs[[2L]]
-      status <- "bootstrap"
       # Test on the NATURAL scale, not `draw_values`: the latter is the link
       # scale whenever the percentile is taken there, and "an SD near zero" is
       # only meaningful untransformed. This matches `wald_boundary_targets()`,
@@ -3066,7 +3209,8 @@ drm_bootstrap_confint <- function(
         sd_boundary = sd_boundary,
         rho_boundary = rho_boundary
       )
-      message <- paste0(n_ok, "/", nrow(target_draws), " successful refits")
+      status <- availability$status
+      message <- availability$message
     }
     intervals[[i]] <- data.frame(
       parm = target$parm,
@@ -3413,7 +3557,18 @@ bootstrap_refit_one <- function(
       if (!is.null(refit_missing)) {
         arguments$missing <- refit_missing
       }
-      do.call(drmTMB, arguments)
+      # The original fit already warned about zero known sampling variances.
+      # A degenerate replicate is recorded in `refit_convergence_status`, so
+      # the fit-time degenerate warning is not repeated per replicate (#1996).
+      withCallingHandlers(
+        do.call(drmTMB, arguments),
+        drmTMB_meta_v_zero_sampling_variance_warning = function(w) {
+          invokeRestart("muffleWarning")
+        },
+        drmTMB_degenerate_status_warning = function(w) {
+          invokeRestart("muffleWarning")
+        }
+      )
     },
     error = function(err) err
   )
@@ -3534,6 +3689,17 @@ bootstrap_percentile_draws <- function(target_draws, target) {
 
 bootstrap_uses_link_percentiles <- function(target) {
   identical(target$transformation[[1L]], "exp")
+}
+
+# simulate() returns NA on zero-weight rows (#1988). A refit would then drop
+# those rows, and with them any group that has no other row. simulate() uses
+# the weights only for that mask, so unit weights keep every row in the refit,
+# where its weight is still 0.
+bootstrap_simulation_object <- function(object) {
+  if (length(object$model$weights) > 0L) {
+    object$model$weights[] <- 1
+  }
+  object
 }
 
 # Re-apply the seed fit's response NA mask to a simulated replicate draw
@@ -3796,6 +3962,7 @@ drm_profile_target_confint <- function(
   profile_engine = c("tmbprofile", "auto", "endpoint"),
   endpoint_plan = profile_serial_plan(),
   profile_endpoint_max_eval = NULL,
+  refine_endpoints = identical(profile_engine, "auto"),
   ...
 ) {
   profile_engine <- match.arg(profile_engine)
@@ -3911,6 +4078,7 @@ drm_profile_target_confint <- function(
       target = target,
       level = level,
       trace = trace,
+      refine_endpoints = refine_endpoints,
       ...
     ),
     error = function(err) err
@@ -3996,11 +4164,16 @@ drm_profile_ytol_for_level <- function(level) {
   max(2, stats::qchisq(level, df = 1) / 2 + 0.5)
 }
 
+# `refine_endpoints = FALSE` keeps the explicit `profile_engine = "tmbprofile"`
+# route identical to `confint()` on the `TMB::tmbprofile()` grid. `summary()`
+# asks for refinement when no `TMB::tmbprofile()` controls are supplied, so
+# its limits agree with the default `confint()` ones.
 drm_profile_target_tmbprofile_confint <- function(
   object,
   target,
   level,
   trace,
+  refine_endpoints = FALSE,
   ...
 ) {
   lincomb <- profile_lincomb(object, target)
@@ -4043,10 +4216,17 @@ drm_profile_target_tmbprofile_confint <- function(
     ))
   }
   ci <- drm_tmbprofile_confint(prof, target_name = target$parm, level = level)
-  interval <- profile_transform_interval(
-    c(unname(ci[1L, "lower"]), unname(ci[1L, "upper"])),
-    target
-  )
+  link_interval <- c(unname(ci[1L, "lower"]), unname(ci[1L, "upper"]))
+  if (isTRUE(refine_endpoints)) {
+    link_interval <- drm_tmbprofile_refine_interval(
+      object = object,
+      profile = prof,
+      lincomb = lincomb,
+      interval = link_interval,
+      level = level
+    )
+  }
+  interval <- profile_transform_interval(link_interval, target)
   # `TMB:::confint.tmbprofile` anchors at which.min(prof$value) -- the observed
   # grid minimum -- not at the fitted optimum. If the warm-started inner solve
   # inside `TMB::tmbprofile` found a lower objective than the fit, the anchor
@@ -5085,6 +5265,120 @@ drm_tmbprofile_confint <- function(profile, target_name, level) {
   )
 }
 
+# Linear interpolation between `TMB::tmbprofile()` grid points cuts a convex
+# profile short: the chord reaches the likelihood-ratio cutoff before the
+# profile does, so the interval is too narrow wherever the grid is coarse and
+# the profile bends (#1738). For a single-parameter target, solve the cutoff
+# equation between the two grid points that bracket each interpolated endpoint
+# with the constrained endpoint evaluator. The cutoff keeps the grid anchor
+# used by `drm_tmbprofile_confint()`. A side that cannot be bracketed or
+# solved keeps its interpolated value.
+drm_tmbprofile_refine_interval <- function(
+  object,
+  profile,
+  lincomb,
+  interval,
+  level,
+  root_tol = 1e-4
+) {
+  position <- which(lincomb != 0)
+  if (
+    !inherits(profile, "tmbprofile") ||
+      is.null(object$obj) ||
+      length(position) != 1L ||
+      !isTRUE(lincomb[[position]] == 1) ||
+      length(interval) != 2L ||
+      !any(is.finite(interval))
+  ) {
+    return(interval)
+  }
+  theta <- profile[[1L]]
+  value <- profile$value
+  minimum <- which.min(value)
+  if (!length(minimum)) {
+    return(interval)
+  }
+  nll_anchor <- value[[minimum]]
+  cutoff <- stats::qchisq(level, df = 1) / 2
+  rows <- seq_along(value)
+  sides <- list(rows[rows <= minimum], rows[rows > minimum])
+  evaluator <- profile_endpoint_evaluator(
+    object = object,
+    target_position = position,
+    control = profile_endpoint_inner_control(profile_fit_nlminb_control(object))
+  )
+  on.exit(
+    drm_pin_tmb_object_to_optimum(object$obj, object$opt, object$tmb_state),
+    add = TRUE
+  )
+  for (k in seq_along(sides)) {
+    interval[[k]] <- drm_tmbprofile_refine_endpoint(
+      evaluator = evaluator,
+      theta = theta[sides[[k]]],
+      excess = value[sides[[k]]] - nll_anchor - cutoff,
+      estimate = interval[[k]],
+      nll_anchor = nll_anchor,
+      cutoff = cutoff,
+      root_tol = root_tol
+    )
+  }
+  interval
+}
+
+drm_tmbprofile_refine_endpoint <- function(
+  evaluator,
+  theta,
+  excess,
+  estimate,
+  nll_anchor,
+  cutoff,
+  root_tol
+) {
+  keep <- is.finite(theta) & is.finite(excess)
+  theta <- theta[keep]
+  excess <- excess[keep]
+  if (!is.finite(estimate) || length(theta) < 2L) {
+    return(estimate)
+  }
+  ord <- order(theta)
+  theta <- theta[ord]
+  excess <- excess[ord]
+  j <- findInterval(estimate, theta)
+  if (j < 1L || j >= length(theta) || !(excess[[j]] * excess[[j + 1L]] < 0)) {
+    return(estimate)
+  }
+  last_free <- evaluator$start_free
+  excess_at <- function(t) {
+    out <- evaluator$evaluate(t, last_free)
+    last_free <<- out$par
+    out$nll - nll_anchor - cutoff
+  }
+  # Relative to the bracket: an absolute tolerance stops at the chord when the
+  # grid step is small, as it is for a coefficient on a predictor with large
+  # units. The bracket can also be far wider than the interval, when the first
+  # `TMB::tmbprofile()` step overshoots; the root then misses the cutoff and is
+  # solved again with a tighter tolerance.
+  for (tol in root_tol * c(1, 1e-4) * diff(theta[c(j, j + 1L)])) {
+    root <- tryCatch(
+      stats::uniroot(
+        excess_at,
+        interval = theta[c(j, j + 1L)],
+        f.lower = excess[[j]],
+        f.upper = excess[[j + 1L]],
+        tol = tol
+      ),
+      error = function(err) NULL
+    )
+    if (is.null(root) || !is.finite(root$root) || !is.finite(root$f.root)) {
+      return(estimate)
+    }
+    if (abs(root$f.root) <= 5e-3) {
+      return(root$root)
+    }
+  }
+  estimate
+}
+
 profile_interval_diagnostics <- function(
   interval,
   transformation,
@@ -5727,6 +6021,10 @@ profile_match_targets <- function(targets, parm) {
   index <- match(parm, targets$parm)
   missing_index <- is.na(index)
   if (any(missing_index)) {
+    profile_abort_missing_constant_scale_aliases(
+      targets,
+      parm[missing_index]
+    )
     available <- paste(utils::head(targets$parm, 10L), collapse = ", ")
     cli::cli_abort(c(
       "Unknown profile target{?s}: {.val {parm[missing_index]}}.",
@@ -5734,6 +6032,26 @@ profile_match_targets <- function(targets, parm) {
     ))
   }
   targets[index, , drop = FALSE]
+}
+
+# profile() draws one curve per target, so a bare dpar name that has a formula
+# is not expanded there as confint() and summary() do; name the coefficients.
+profile_abort_missing_constant_scale_aliases <- function(targets, missing_parm) {
+  requested <- intersect(missing_parm, c("sigma", "sigma1", "sigma2", "rho12"))
+  for (alias in requested) {
+    fixef_parm <- targets$parm[
+      targets$dpar == alias & targets$target_class == "fixed-effect"
+    ]
+    if (!length(fixef_parm)) {
+      next
+    }
+    cli::cli_abort(c(
+      "{.val {alias}} is not a single profile target in this fit, because {.code {alias}} has its own formula.",
+      i = "Profile one of its coefficients: {.val {fixef_parm}}.",
+      i = "For response-scale intervals use {.code confint(fit, parm = \"{alias}\", newdata = ..., method = \"profile\")}."
+    ), class = "drmTMB_confint_scale_alias_error")
+  }
+  invisible(NULL)
 }
 
 profile_match_confint_targets <- function(targets, parm, fixed_only) {

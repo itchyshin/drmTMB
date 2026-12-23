@@ -103,9 +103,13 @@ validate_phylo_tree <- function(
   }
 
   tip_depths <- depths[seq_len(n_tip)]
-  height <- tip_depths[[1L]]
-  scale <- max(1, abs(height), abs(tip_depths))
-  is_ultrametric <- max(abs(tip_depths - height)) <= tolerance * scale
+  # The largest tip depth, as DRModels.jl's `phylo_tree_height()`, so that the
+  # normalisation does not depend on the order of the tips (#2066). The
+  # ultrametric check below still measures from the first tip.
+  height <- max(tip_depths)
+  scale <- max(1, abs(tip_depths))
+  spread <- max(abs(tip_depths - tip_depths[[1L]]))
+  is_ultrametric <- spread <= tolerance * scale
   # Ultrametricity is only required when a single scalar height normalization is
   # applied (the correlation scale). The raw branch-length Brownian precision is
   # well defined for non-ultrametric trees, so validation for that path only
@@ -118,10 +122,9 @@ validate_phylo_tree <- function(
     # the check as an ABSOLUTE tolerance (it is not; measured 2026-09-04: a 1e-6
     # spread is rejected at height 1 and accepted at height 400). Report the
     # threshold actually used, what was actually observed, and a way forward.
-    observed <- max(abs(tip_depths - height))
     cli::cli_abort(c(
       "{.arg tree} must be ultrametric.",
-      "x" = "Root-to-tip distances differ by {.val {observed}}, above the tolerance of {.val {tolerance * scale}} for this tree.",
+      "x" = "Root-to-tip distances differ by {.val {spread}}, above the tolerance of {.val {tolerance * scale}} for this tree.",
       "i" = "That tolerance is {.val {tolerance}} scaled by the tree height ({.val {scale}}), so it is relative, not absolute.",
       "i" = "Published trees often miss it by rounding or by Newick round-tripping alone. If the difference above is negligible for your tree, equalise the tip depths (for example {.code phytools::force.ultrametric()}) and refit.",
       "i" = "Check what you have with {.code range(ape::node.depth.edgelength(tree)[seq_len(ape::Ntip(tree))])} before changing anything -- a large difference is a real problem with the tree, not a tolerance to relax."
@@ -169,6 +172,60 @@ validate_phylo_tree <- function(
     species_index = species_index,
     observation_species_index = observation_species_index
   )
+}
+
+# Warn about species that the default complete-case policy hides (#1992).
+#
+# A species that is not in the tree stops the fit when one of its rows is
+# used. When its response is missing, `complete.cases()` drops the row first
+# and the fit runs. The dropped row cannot change an estimate, so that case is
+# a warning that names the species. `terms` is one phylo() term or a list of
+# them (`NULL` entries are ignored), so a species is named once per fit.
+# `response` holds the response as written in the formula; the variables
+# inside a transformed response such as `log(y)` are looked up.
+drm_warn_phylo_species_not_in_tree <- function(
+  data,
+  terms,
+  env,
+  rows,
+  response,
+  drop_missing_response = TRUE
+) {
+  if (!isTRUE(drop_missing_response) || all(rows)) {
+    return(invisible(NULL))
+  }
+  if (!is.null(terms$group)) {
+    terms <- list(terms)
+  }
+  terms <- Filter(Negate(is.null), terms)
+  columns <- unlist(lapply(response, function(y) {
+    if (y %in% names(data)) y else all.vars(str2lang(y))
+  }))
+  columns <- intersect(columns, names(data))
+  if (length(terms) == 0L || length(columns) == 0L) {
+    return(invisible(NULL))
+  }
+  hidden <- !rows &
+    !stats::complete.cases(drm_subset_model_columns(data, columns))
+  unknown <- unlist(lapply(terms, function(term) {
+    species <- as.character(data[[term$group]])[hidden]
+    species <- unique(species[!is.na(species) & nzchar(species)])
+    if (length(species) == 0L) {
+      return(NULL)
+    }
+    setdiff(species, evaluate_phylo_tree(term$tree, env)$tip.label)
+  }))
+  unknown <- unique(unknown)
+  if (length(unknown) > 0L) {
+    cli::cli_warn(
+      c(
+        "{length(unknown)} species in {.arg data} {?is/are} not in the {.fn phylo} tree: {.val {unknown}}.",
+        "i" = "{cli::qty(length(unknown))}{?Its/Their} rows with a missing response were dropped, so the estimates do not change. Check the spelling if you expected {?it/them} in the tree."
+      ),
+      class = "drmTMB_phylo_species_not_in_tree_warning"
+    )
+  }
+  invisible(NULL)
 }
 
 validate_phylo_species <- function(species, tip_label) {

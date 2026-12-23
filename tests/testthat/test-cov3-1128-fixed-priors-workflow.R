@@ -9,7 +9,7 @@ test_that("drm_validate_fixed_prior_request guards priors object, links, and con
   expect_error(validate(p, bf(y ~ x), gaussian(), d, penalty = 1), "penalty|MSPL")
   expect_error(
     validate(p, bf(y ~ x), gaussian(link = "log"), d),
-    "Gaussian identity|binomial logit"
+    "Gaussian models currently require.*identity link"
   )
   expect_error(
     validate(p, bf(y ~ x), binomial(link = "probit"), d),

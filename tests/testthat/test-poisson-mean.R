@@ -661,3 +661,36 @@ test_that("Poisson models reject unsupported or invalid inputs", {
     "mvbind"
   )
 })
+
+test_that("the Poisson likelihood is exact when the fitted rate underflows", {
+  # #2068: log f(y) = y * eta - exp(eta) - lgamma(y + 1), also for tiny exp(eta).
+  exact <- function(beta, y, off) {
+    eta <- off + beta
+    -sum(y * eta - exp(eta) - lgamma(y + 1))
+  }
+  y <- c(1, 2)
+  for (tiny in c(-745, -800)) {
+    off <- c(tiny, 0)
+    fit <- suppressWarnings(drmTMB(
+      bf(y ~ 1 + offset(off)), family = stats::poisson(),
+      data = data.frame(y = y, off = off), control = drm_control(se = FALSE)
+    ))
+    expect_equal(as.numeric(fit$obj$fn(0)), exact(0, y, off), tolerance = 1e-12)
+    expect_equal(as.numeric(fit$obj$gr(0)), -(3 - 1), tolerance = 1e-10)
+  }
+})
+
+test_that("the Poisson likelihood is unchanged for ordinary rates", {
+  dat <- data.frame(y = c(0, 1, 3, 2, 7, 4), x = c(-1, -0.5, 0, 0.3, 0.9, 1.2))
+  fit <- drmTMB(bf(y ~ x), family = stats::poisson(), data = dat)
+  for (beta in list(c(0, 0), c(0.7, 0.9), c(-3, 2))) {
+    expect_equal(
+      as.numeric(fit$obj$fn(beta)),
+      -sum(stats::dpois(dat$y, exp(beta[[1L]] + beta[[2L]] * dat$x), log = TRUE)),
+      tolerance = 1e-12
+    )
+  }
+  reference <- stats::glm(y ~ x, family = stats::poisson(), data = dat)
+  expect_equal(as.numeric(logLik(fit)), as.numeric(logLik(reference)), tolerance = 1e-8)
+  expect_equal(unname(coef(fit, "mu")), unname(coef(reference)), tolerance = 1e-5)
+})
