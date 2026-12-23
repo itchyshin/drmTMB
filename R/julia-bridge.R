@@ -11690,6 +11690,10 @@ drm_julia_conditional_structured_fitted <- function(object, model_type) {
 # order), so fitted() and residuals() still differ from engine = "tmb" there
 # (measured 2026-11-02, batch 32 audit; coefficients and logLik are unaffected).
 # Returns NULL when the bridge slot is already the documented value.
+drm_julia_student_conditional_fitted <- function(object) {
+  stats::predict(object, dpar = "mu")
+}
+
 drm_julia_fitted_recomputed <- function(object) {
   model_type <- drm_julia_predict_model_object(object)$model$model_type
   structured <- drm_julia_conditional_structured_fitted(object, model_type)
@@ -11712,6 +11716,38 @@ drm_julia_fitted_recomputed <- function(object) {
       return(exp(mu + 0.5 * sigma^2))
     }
     return(truncated_nbinom2_mean(mu, sigma))
+  }
+  # Student-t bridge slots omit ordinary random effects. Never use them as
+  # conditional fitted values or residuals when modes are unavailable (#1757).
+  if (identical(model_type, "student")) {
+    for (entry in object$formula$entries) {
+      if (identical(entry$dpar, "mu") &&
+          any(vapply(flatten_plus_terms(entry$rhs), is_random_bar_call, logical(1L)))) {
+        conditional_re <- object[["conditional_re"]]
+        if (is.list(conditional_re) && length(conditional_re) > 0L) {
+          out <- tryCatch(
+            drm_julia_student_conditional_fitted(object),
+            error = function(cnd) NULL
+          )
+          expected_n <- length(object[["fitted"]])
+          if (expected_n == 0L) {
+            expected_n <- NROW(object[["data"]])
+          }
+          if (is.numeric(out) && is.null(dim(out)) && length(out) > 0L &&
+              (expected_n == 0L || length(out) == expected_n) &&
+              any(is.finite(out))) {
+            return(out)
+          }
+        }
+        cli::cli_abort(
+          c(
+            "Conditional random effects are unavailable for this Student-t fit from {.code engine = \"julia\"}.",
+            "i" = "Refit with {.code engine = \"tmb\"} to obtain conditional fitted values and residuals."
+          ),
+          class = "drmTMB_julia_missing_conditional_re"
+        )
+      }
+    }
   }
   spec <- drm_julia_conditional_gaussian_components_spec(
     object$formula,
