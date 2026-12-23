@@ -1,5 +1,11 @@
 # drmTMB 0.9.0
 
+* `simulate()` with `nsim` greater than 1 now works on a fit to one row of data.
+  It returns a data frame with one row and `nsim` columns, as the help page
+  says, for native fits and for the `engine = "julia"` routes. Before, it
+  stopped with "'names' attribute must be the same length as the vector".
+  Data with more than one row are unaffected (refs #2063).
+
 * `engine = "julia"` Gaussian fits, including those with a `relmat()`,
   `animal()` or `spatial()` term, now run the same finite-value check as the
   native engine before handing off to Julia: `Inf` or `-Inf` in the response or
