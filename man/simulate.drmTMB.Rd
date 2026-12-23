@@ -65,7 +65,9 @@ fixed-range covariance passed through the Julia related-matrix route.
 Binomial animal intercept may be combined with one independent ordinary
 random intercept when both have matching SD formulas; other combinations
 of structured and ordinary effects are refused.
-These routes require complete data and location-side SD targets.
+These routes require complete data and location-side SD targets. They
+stop with an error when given an extra argument such as \code{newdata}, as the
+native simulator does.
 
 \code{simulate()} draws new response values from the fitted \code{drmTMB} model. For
 univariate Gaussian models with known sampling covariance, simulation uses

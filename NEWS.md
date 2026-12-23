@@ -35,6 +35,31 @@
   message before the refits start. `engine = "julia"` uses the same rule for
   fixed-effect and random-effect correlation targets; for its other SD targets
   the status still comes from DRModels.jl (#1458).
+* `simulate()` on an `engine = "julia"` fit with random effects (the Binomial
+  SD routes, the Gamma animal SD routes and the NB2 animal slope SD route) now
+  stops with an error when given an extra argument such as `newdata`. Before,
+  the argument was ignored without a message and the draws were for the fitted
+  rows. Code that passes unused arguments to `simulate()` on these fits now
+  gets an error, as it does for native fits (refs #2062).
+
+* `check_drm()` no longer reports `ok` / `finite` in its `mle_existence` row
+  when the separation check on a binomial, Poisson or NB2 fit stops before it
+  can decide. The row now has status `note` and value `inconclusive`. No fit is
+  called separated because of this, and `convergence_status()` is unchanged
+  (refs #2061).
+
+* A row weight on a model with a Gaussian `mi()` predictor now multiplies the
+  imputation model as well as the response, so a weight of `k` on a row with an
+  observed predictor gives the same fit as repeating that row `k` times. Before,
+  the weight was applied to the response only and the fit warned with class
+  `drmTMB_mi_weights_prior_unweighted`; that warning is gone. Estimates change
+  for weighted Gaussian `mi()` fits, including NB2 responses with a Gaussian
+  `mi()` predictor and the second `mi()` term. A weight other than 1 on a row
+  whose Gaussian `mi()` predictor is missing now stops with an error of class
+  `drmTMB_mi_gaussian_weight_missing`, because such a row has one latent value
+  and a weight on it is not a repeated row; give those rows weight 1 or repeat
+  them in the data. Other `mi()` families already weighted the whole row and
+  are unchanged (refs #1459).
 
 * `engine = "julia"` Gaussian fits, including those with a `relmat()`,
   `animal()` or `spatial()` term, now run the same finite-value check as the

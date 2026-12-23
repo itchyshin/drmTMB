@@ -165,7 +165,9 @@ Type drm_one_minus_exp_neg(Type x) {
 // evaluates both branches, so 0 * (-Inf) and an infinite local partial
 // (d log dnorm / d mu at y = 1e200) become NaN / -Inf in reverse mode.
 // weights is DATA, so a data-level `if (asDouble(weights(i)) > 0)` at each
-// call site skips the term. #1459: the Gaussian mi() prior stays unweighted.
+// call site skips the term. #1459: the Gaussian mi() prior is multiplied by
+// weights(i) too. R refuses a non-unit weight on a row whose x is missing,
+// so the single latent x_miss of such a row always has weight 1.
 
 template<class Type>
 Type drm_logspace_sum(const vector<Type>& log_terms) {
@@ -1705,7 +1707,9 @@ Type objective_function<Type>::operator()()
         mi_x_full(row) = x_miss(j);
       }
       for (int i = 0; i < mi_x_full.size(); ++i) {
-        nll -= dnorm(mi_x_full(i), mi_eta(i), sigma_mi, true);
+        if (asDouble(weights(i)) > 0.0) {
+          nll -= weights(i) * dnorm(mi_x_full(i), mi_eta(i), sigma_mi, true);
+        }
       }
       for (int i = 0; i < y.size(); ++i) {
         mu(i) += beta_mu(mi_col) * (mi_x_full(i) - X_mu(i, mi_col));
@@ -1746,7 +1750,9 @@ Type objective_function<Type>::operator()()
         mi_x_full2(row) = x_miss2(j);
       }
       for (int i = 0; i < mi_x_full2.size(); ++i) {
-        nll -= dnorm(mi_x_full2(i), mi_eta2(i), sigma_mi2, true);
+        if (asDouble(weights(i)) > 0.0) {
+          nll -= weights(i) * dnorm(mi_x_full2(i), mi_eta2(i), sigma_mi2, true);
+        }
       }
       for (int i = 0; i < y.size(); ++i) {
         mu(i) += beta_mu(mi_col2) * (mi_x_full2(i) - X_mu(i, mi_col2));
@@ -5958,7 +5964,9 @@ Type objective_function<Type>::operator()()
         mi_x_full(row) = x_miss(j);
       }
       for (int i = 0; i < mi_x_full.size(); ++i) {
-        nll -= dnorm(mi_x_full(i), mi_eta(i), sigma_mi, true);
+        if (asDouble(weights(i)) > 0.0) {
+          nll -= weights(i) * dnorm(mi_x_full(i), mi_eta(i), sigma_mi, true);
+        }
       }
       for (int i = 0; i < y.size(); ++i) {
         eta_mu(i) += beta_mu(mi_col) * (mi_x_full(i) - X_mu(i, mi_col));

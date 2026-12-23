@@ -4347,14 +4347,15 @@ drm_tmb_missing_predictor_data <- function(spec) {
     drm_empty_missing_predictor_model()
   }
   if (isTRUE(model$enabled)) {
-    drm_warn_mi_prior_ignores_weights(
-      spec$weights,
-      drm_mi_prior_path_unweighted(model, spec$missing_predictor2)
-    )
     drm_abort_mi_zero_weight_missing(
       spec$weights,
       model$observed,
       model$variable
+    )
+    drm_abort_mi_gaussian_weight_missing(spec$weights, model)
+    drm_abort_mi_gaussian_weight_missing(
+      spec$weights,
+      spec$missing_predictor2
     )
   }
   dummy_sparse <- Matrix::sparseMatrix(

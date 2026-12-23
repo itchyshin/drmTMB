@@ -260,7 +260,12 @@ drm_glm_ray_screen <- function(fit) {
     failures[use]
   )
   if (!isTRUE(det$separated)) {
-    return(NULL)
+    if (isTRUE(det$conclusive)) {
+      return(NULL)
+    }
+    # The cone screen ran out of steps without an answer (#2061). This is
+    # not a separation verdict; only check_mle_existence() reports it.
+    return(list(reason = "inconclusive", flagged = character(), conclusive = FALSE))
   }
   labels <- colnames(X)
   if (is.null(labels)) {
@@ -384,10 +389,14 @@ drm_constant_response <- function(fit) {
   hit
 }
 
-# NULL when a finite MLE may exist; otherwise a list with `reason`.
-drm_mle_nonexistent <- function(object) {
+# NULL when a finite MLE may exist; otherwise a list with `reason`. An
+# undecided separation screen counts as NULL unless `inconclusive = TRUE`.
+drm_mle_nonexistent <- function(object, inconclusive = FALSE) {
   glm_hit <- drm_glm_ray_screen(object)
-  if (!is.null(glm_hit)) {
+  if (
+    !is.null(glm_hit) &&
+      (inconclusive || !identical(glm_hit$reason, "inconclusive"))
+  ) {
     return(glm_hit)
   }
   constant_hit <- drm_constant_response(object)
@@ -402,13 +411,21 @@ drm_mle_nonexistent_is_true <- function(object) {
 }
 
 check_mle_existence <- function(object) {
-  hit <- drm_mle_nonexistent(object)
+  hit <- drm_mle_nonexistent(object, inconclusive = TRUE)
   if (is.null(hit)) {
     return(check_row(
       "mle_existence",
       "ok",
       "finite",
       "The screened fixed-effect geometry is consistent with a finite maximum-likelihood estimate."
+    ))
+  }
+  if (identical(hit$reason, "inconclusive")) {
+    return(check_row(
+      "mle_existence",
+      "note",
+      "inconclusive",
+      "The separation check on the fixed-effect design stopped before it could decide, so this row does not say whether a finite maximum-likelihood estimate exists."
     ))
   }
   flagged <- if (length(hit$flagged)) {

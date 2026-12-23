@@ -82,7 +82,8 @@ Hessian (a weakly identified, near-flat direction such as a boundary
 correlation), whether a finite binomial, Poisson, or NB2 MLE exists
 (screened on the fixed-effect design, including for fits with ordinary
 random effects) and whether a continuous location-scale likelihood is unbounded
-(\code{mle_existence}), dropped rows,
+(\code{mle_existence}; a \code{"note"} with value \code{"inconclusive"}
+when the separation check stops before it can decide), dropped rows,
 positive scale parameters, random-effect standard deviations near the lower
 boundary, bivariate residual-correlation \code{rho12} values near the boundary,
 Student-t \code{nu} boundary behaviour, skew-normal \code{nu} finite-value and
