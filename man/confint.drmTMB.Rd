@@ -38,7 +38,10 @@ or target-set shortcuts;
 for a Gaussian temporal AR1 or OU fit, \code{NULL} selects every mean-model
 coefficient. Temporal profile intervals admit mean coefficients only.
 Supported shortcuts are \code{"fixed_effects"}, \code{"random_effects"},
-\code{"variance_components"}, and \code{"correlations"}.}
+\code{"variance_components"}, and \code{"correlations"}. A bare distributional
+parameter name such as \code{"mu"}, \code{"mu1"}, \code{"zi"}, or \code{"hu"} expands to every
+fixed-effect interval target for that parameter. Names that already match a
+profile target, such as \code{"rho12"} or constant \code{"sigma"}, are left unchanged.}
 
 \item{level}{Confidence level.}
 
@@ -326,6 +329,33 @@ That sweep does not calibrate profile intervals for other \code{sigma} routes or
 study designs.
 }
 
+\section{Coverage in small samples}{
+
+In simulations with simple, balanced designs, default 95\% intervals were too
+narrow in small samples. For fixed-effect Gaussian, Gamma, lognormal and beta
+location-scale models without grouping (one covariate for the mean and one
+for \code{sigma}), coverage was 88--94\% at n = 30 and 91--94\% at n = 50, but
+93--96\% at n = 100 and 200. Profile intervals were closer to 95\% but did not
+fully correct this. Other families were not measured.
+
+For the standard deviation of a Gaussian \code{(1 | g)} term (true SD 0.25 or 0.5,
+5 to 40 groups of 5 or 10 observations, \code{sigma ~ z}), profile intervals from
+a fit with \code{REML = TRUE} covered 93--98\%, and those from the default ML fit
+covered 87--95\% with 5 to 10 groups. A Gaussian fit with \code{REML = TRUE} gives
+no Wald or profile intervals for \code{mu} coefficients. Default intervals for the
+mean intercept were also too narrow with few groups: about 85\% with 5 groups,
+91\% with 10 and 93\% with 20. The next section reports Wald SD intervals
+covering too little at a smaller true SD, 0.1; at 0.25 and 0.5 they often
+covered more than 95\% with few groups, frequently with an infinite upper
+limit.
+
+Bootstrap intervals for this SD were measured with ML, true SD 0.5, 5
+observations per group, \code{sigma ~ 1} and 199 refits, one setting for each
+group count. Percentile intervals covered 81\% with 10 groups, 89\% with 25 and
+93\% with 50. With 10 groups, basic intervals often had extremely large upper
+limits.
+}
+
 \section{Wald intervals for ordinary \code{(1 | g)} SDs}{
 
 The default \code{confint(fit)} is Wald for every row, including random-effect SD
@@ -437,9 +467,12 @@ drmTMB 0.7.0) a \code{sigma} intercept at \code{n = 100} covered 0.85
 against 0.90 (Wald) and 0.91 (profile), while an unbiased \code{mu}
 coefficient showed no such gap. For scale intercepts at small \code{n}, prefer
 \code{method = "wald"} or \code{method = "profile"}, or set
-\code{bootstrap_interval = "basic"}. The default is unchanged, and the
-coverage of the basic interval has not yet been measured by a dedicated
-simulation study.
+\code{bootstrap_interval = "basic"}. The default is unchanged. In a later
+simulation of a Gaussian \code{sigma} intercept (\code{sigma ~ 1} models, with or
+without a \code{(1 | g)} term, n = 50 to 250, 199 refits), the basic interval
+covered 93.3--94.6\% and the percentile interval 91.6--93.7\%. This result is
+for the \code{sigma} intercept only. It does not carry over to a group standard
+deviation with few groups (see \emph{Coverage in small samples}).
 }
 
 \section{Profiling a structured \code{sigma} random-effect SD}{
