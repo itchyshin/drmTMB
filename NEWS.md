@@ -154,8 +154,8 @@
   largest fitted mean, so a large-count fit with a small but real
   overdispersion keeps its status. `is_converged()` stays `FALSE`. Estimates
   and standard errors do not change; the printed sigma standard error is still
-  the Wald value. Fits that stop short of -8, fits with `sigma` random
-  effects, and `engine = "julia"` fits are classified as before
+  the Wald value. Fits that stop short of -8, fits with any
+  random effect, and `engine = "julia"` fits are classified as before
   (refs #1535).
 * `check_drm()` adds a `beta_binomial_sigma_boundary` note when a
   `beta_binomial()` fit is near the binomial limit. It needs a sigma model
