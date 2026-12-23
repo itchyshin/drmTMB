@@ -224,3 +224,31 @@ test_that("a factor binary mi() predictor predicts newdata without a warning", {
     )
   }
 })
+
+test_that("student() and beta_binomial() fits can drop their model frames", {
+  set.seed(1998)
+  d <- data.frame(g = factor(rep(c("a", "b", "c"), 40)))
+  d$y <- as.integer(d$g) + stats::rt(120, df = 5)
+  d$s <- stats::rbinom(120, 10, 0.4)
+  d$f <- 10 - d$s
+  models <- list(
+    list(bf(y ~ factor(g), sigma ~ 1, nu ~ 1), student()),
+    list(bf(cbind(s, f) ~ factor(g), sigma ~ 1), beta_binomial())
+  )
+  for (model in models) {
+    full <- drmTMB(
+      model[[1L]], family = model[[2L]], data = d, control = drm_control(se = FALSE)
+    )
+    for (keep_data in c(TRUE, FALSE)) {
+      fit <- drmTMB(
+        model[[1L]], family = model[[2L]], data = d,
+        control = drm_control(
+          se = FALSE, keep_data = keep_data, keep_model_frame = FALSE
+        )
+      )
+      nd <- data.frame(g = "c")
+      expect_equal(predict(fit, newdata = nd), predict(full, newdata = nd), tolerance = 1e-8)
+      expect_error(predict(fit, newdata = data.frame(g = c("b", "c", "z"))), "level")
+    }
+  }
+})

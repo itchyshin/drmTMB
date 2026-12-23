@@ -514,6 +514,8 @@ drm_apply_storage_control <- function(fit, control) {
 # data. Keep just the levels, before either of those is dropped (#1995).
 drm_store_xlevels <- function(fit) {
   for (dpar in names(fit$model$terms)) {
+    # Lists hold sd() formulas, which the random_scale loop below stores.
+    if (!inherits(fit$model$terms[[dpar]], "terms")) next
     fit$model$xlevels[[dpar]] <- drm_fitted_xlevels(
       stats::delete.response(fit$model$terms[[dpar]]),
       drm_prediction_template_data(fit, dpar)
