@@ -10285,6 +10285,7 @@ drm_julia_wald_confint <- function(object, parm = NULL, level = 0.95) {
   if (nrow(targets) == 0L) {
     return(empty_confint_table(method = "wald"))
   }
+  warn_skew_normal_slant_wald(object, targets)
 
   V <- object$vcov
   z <- stats::qnorm((1 + level) / 2)

@@ -116,7 +116,7 @@ test_that("a clearly skewed fit gets no near-Gaussian warning (#1540)", {
   expect_false(any(grepl("slant", w, fixed = TRUE)))
 })
 
-test_that("check_drm on an engine = 'julia' skew-normal fit uses the same rule (#1540)", {
+test_that("check_drm and Wald confint on an engine = 'julia' skew-normal fit uses the same rule (#1540)", {
   julia_skew_fit <- function(nu, nu_var) {
     coef_names <- c("mu_(Intercept)", "mu_x", "sigma_(Intercept)", "nu_(Intercept)")
     result <- list(
@@ -157,4 +157,23 @@ test_that("check_drm on an engine = 'julia' skew-normal fit uses the same rule (
   clear <- nu_row(julia_skew_fit(nu = 3, nu_var = 0.04))
   expect_equal(clear$status, "ok")
 
+  # confint() on the same mock fits: same rule, and only for nu targets.
+  expect_warning(
+    confint(julia_skew_fit(nu = 0.2, nu_var = 0.01), method = "wald"),
+    "below 0.5"
+  )
+  expect_warning(
+    confint(julia_skew_fit(nu = 0.8, nu_var = 0.5), method = "wald"),
+    "Wald test"
+  )
+  expect_no_warning(
+    confint(julia_skew_fit(nu = 3, nu_var = 0.04), method = "wald")
+  )
+  expect_no_warning(
+    confint(
+      julia_skew_fit(nu = 0.2, nu_var = 0.01),
+      parm = "fixef:mu:x",
+      method = "wald"
+    )
+  )
 })

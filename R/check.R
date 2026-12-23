@@ -3222,8 +3222,8 @@ check_student_nu <- function(object) {
 # is needed because on symmetric data the estimate is often near +/-1 with a
 # large standard error. As in DRModels.jl, a missing or non-finite covariance
 # leaves the Wald test unevaluated, and a singular nu-block covariance counts
-# as unreliable. Used by check_drm() on both engines and by the Wald
-# confint() warning.
+# as unreliable. Used by check_drm() and by the Wald confint() warning, on
+# both engines.
 drm_skew_normal_slant_wald_abs_threshold <- function() {
   0.5
 }
