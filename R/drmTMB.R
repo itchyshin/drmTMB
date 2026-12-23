@@ -7022,6 +7022,8 @@ drm_build_lognormal_ls_spec <- function(
     }
   }
   X_sigma <- stats::model.matrix(stats::terms(mf_sigma), mf_sigma)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "Lognormal")
+  drm_abort_if_nonfinite_fit_design(X_sigma, dpar = "sigma", family = "Lognormal")
 
   if (nrow(X_sigma) != length(y)) {
     cli::cli_abort("Internal model-frame mismatch in lognormal model.")
@@ -7546,6 +7548,8 @@ drm_build_gamma_ls_spec <- function(
     }
   }
   X_sigma <- stats::model.matrix(stats::terms(mf_sigma), mf_sigma)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "Gamma")
+  drm_abort_if_nonfinite_fit_design(X_sigma, dpar = "sigma", family = "Gamma")
 
   if (nrow(X_sigma) != length(y)) {
     cli::cli_abort("Internal model-frame mismatch in Gamma model.")
@@ -7963,6 +7967,9 @@ drm_build_tweedie_ls_spec <- function(
   )
   X_sigma <- stats::model.matrix(stats::terms(mf_sigma), mf_sigma)
   X_nu <- stats::model.matrix(stats::terms(mf_nu), mf_nu)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "Tweedie")
+  drm_abort_if_nonfinite_fit_design(X_sigma, dpar = "sigma", family = "Tweedie")
+  drm_abort_if_nonfinite_fit_design(X_nu, dpar = "nu", family = "Tweedie")
 
   if (!all(c(nrow(X_sigma), nrow(X_nu)) == length(y))) {
     cli::cli_abort("Internal model-frame mismatch in Tweedie model.")
@@ -8527,6 +8534,8 @@ drm_build_beta_ls_spec <- function(
     }
   }
   X_sigma <- stats::model.matrix(stats::terms(mf_sigma), mf_sigma)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "Beta")
+  drm_abort_if_nonfinite_fit_design(X_sigma, dpar = "sigma", family = "Beta")
 
   if (nrow(X_sigma) != length(y)) {
     cli::cli_abort("Internal model-frame mismatch in beta model.")
@@ -9125,6 +9134,10 @@ drm_build_zero_one_beta_spec <- function(
   X_sigma <- stats::model.matrix(stats::terms(mf_sigma), mf_sigma)
   X_zoi <- stats::model.matrix(stats::terms(mf_zoi), mf_zoi)
   X_coi <- stats::model.matrix(stats::terms(mf_coi), mf_coi)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "Zero-one beta")
+  drm_abort_if_nonfinite_fit_design(X_sigma, dpar = "sigma", family = "Zero-one beta")
+  drm_abort_if_nonfinite_fit_design(X_zoi, dpar = "zoi", family = "Zero-one beta")
+  drm_abort_if_nonfinite_fit_design(X_coi, dpar = "coi", family = "Zero-one beta")
 
   if (any(c(nrow(X_sigma), nrow(X_zoi), nrow(X_coi)) != length(y))) {
     cli::cli_abort("Internal model-frame mismatch in zero-one beta model.")
@@ -9558,6 +9571,8 @@ drm_build_beta_binomial_spec <- function(
     }
   }
   X_sigma <- stats::model.matrix(stats::terms(mf_sigma), mf_sigma)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "beta-binomial")
+  drm_abort_if_nonfinite_fit_design(X_sigma, dpar = "sigma", family = "beta-binomial")
   if (nrow(X_sigma) != length(response$successes)) {
     cli::cli_abort("Internal model-frame mismatch in beta-binomial model.")
   }
@@ -10253,6 +10268,7 @@ drm_build_binomial_spec <- function(
     }
   }
 
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "binomial")
   if (nrow(X_mu) != length(response$successes)) {
     cli::cli_abort("Internal model-frame mismatch in binomial model.")
   }
@@ -10633,6 +10649,7 @@ drm_build_cumulative_logit_spec <- function(
 
   terms_mu <- stats::delete.response(stats::terms(mf_mu))
   X_mu <- ordinal_mu_model_matrix(terms_mu, mf_mu)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "cumulative-logit")
   phylo_mu <- build_structured_mu_structure(mu_phylo$term, data_model, env)
 
   if (nrow(X_mu) != length(ordinal$y)) {
@@ -11210,6 +11227,7 @@ drm_build_poisson_spec <- function(
   } else {
     NULL
   }
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "Poisson")
   if (!is.null(X_zi) && nrow(X_zi) != length(y)) {
     cli::cli_abort(
       "Internal model-frame mismatch in zero-inflated Poisson model."
@@ -11998,6 +12016,8 @@ drm_build_nbinom2_spec <- function(
     }
   }
   X_sigma <- stats::model.matrix(stats::terms(mf_sigma), mf_sigma)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "nbinom2")
+  drm_abort_if_nonfinite_fit_design(X_sigma, dpar = "sigma", family = "nbinom2")
   X_sd_sigma <- lapply(mf_sd_sigma, function(mf) {
     stats::model.matrix(stats::terms(mf), mf)
   })
@@ -12551,6 +12571,8 @@ drm_build_truncated_nbinom2_spec <- function(
     mf_mu
   )
   X_sigma <- stats::model.matrix(stats::terms(mf_sigma), mf_sigma)
+  drm_abort_if_nonfinite_fit_design(X_mu, dpar = "mu", family = "truncated_nbinom2")
+  drm_abort_if_nonfinite_fit_design(X_sigma, dpar = "sigma", family = "truncated_nbinom2")
   X_hu <- if (!is.null(mf_hu)) {
     stats::model.matrix(stats::terms(mf_hu), mf_hu)
   } else {
@@ -15899,6 +15921,9 @@ drm_abort_unused_dots <- function(
 # call whose argument set is a declared contract (`mi()`, `phylo()`,
 # `relmat()`, `spatial()`, `meta_V()`, `precision()`). Protection wins over use
 # so a variable serving both roles is never re-levelled.
+# A factor or text column that enters the design as itself needs two observed
+# levels, or `model.matrix()` stops with its contrasts error (#1731). A column
+# used only inside a call such as `interaction()` or `offset()` does not.
 drm_droplevels_fixed_predictors <- function(data, formula) {
   entries <- formula$entries
   if (is.null(entries)) {
@@ -15907,6 +15932,7 @@ drm_droplevels_fixed_predictors <- function(data, formula) {
   protected_calls <- c("mi", "phylo", "relmat", "spatial", "meta_V", "precision")
   protect <- character(0)
   use <- character(0)
+  direct <- character(0)
   for (entry in entries) {
     if (!is.null(entry$lhs)) {
       protect <- c(protect, all.vars(entry$lhs))
@@ -15920,11 +15946,32 @@ drm_droplevels_fixed_predictors <- function(data, formula) {
         protect <- c(protect, all.vars(term))
       } else {
         use <- c(use, all.vars(term))
+        direct <- c(direct, drm_direct_term_columns(term))
       }
     }
   }
   cols <- setdiff(intersect(unique(use), names(data)), unique(protect))
   for (col in cols) {
+    column <- data[[col]]
+    if (col %in% direct && (is.factor(column) || is.character(column))) {
+      present <- column[!is.na(column)]
+      used <- unique(as.character(present))
+      if (length(used) < 2L) {
+        detail <- if (length(used) == 0L) {
+          "{.field {col}} has no non-missing values in {.arg data}."
+        } else {
+          "{.field {col}} has only {length(used)} level{?s} present in {.arg data}: {.val {used}}."
+        }
+        cli::cli_abort(
+          c(
+            "Fixed-effect factor {.field {col}} must have at least two levels.",
+            "x" = detail,
+            "i" = "Remove {.field {col}} from the formula, or keep observations from at least two levels."
+          ),
+          class = "drmTMB_one_level_factor"
+        )
+      }
+    }
     if (is.factor(data[[col]])) {
       dropped <- setdiff(levels(data[[col]]), levels(droplevels(data[[col]])))
       if (length(dropped) > 0L) {
@@ -15940,6 +15987,20 @@ drm_droplevels_fixed_predictors <- function(data, formula) {
     }
   }
   data
+}
+
+# Columns that enter a fixed-effect term as themselves: names reached through
+# formula operators only, not through any other call.
+drm_direct_term_columns <- function(expr) {
+  if (is.name(expr)) {
+    return(as.character(expr))
+  }
+  operators <- c("(", "+", "-", ":", "*", "/", "^", "%in%")
+  if (is.call(expr) && is.name(expr[[1L]]) &&
+      as.character(expr[[1L]]) %in% operators) {
+    return(unlist(lapply(as.list(expr)[-1L], drm_direct_term_columns)))
+  }
+  character(0)
 }
 
 # Shared by the native TMB builders and the Julia bridge pre-check (#1776) so
@@ -21093,6 +21154,13 @@ build_sd_mu_structure <- function(entries, targets, re_mu, data) {
     target <- targets[[i]]
     f_sd <- drm_entry_formula(entry, response = FALSE)
     mf_sd <- stats::model.frame(f_sd, data = data, na.action = stats::na.omit)
+    if (nrow(mf_sd) != nrow(data)) {
+      drm_abort_sd_mu_model_frame_mismatch(
+        dpar = entry$dpar,
+        n_data = nrow(data),
+        n_sd_frame = nrow(mf_sd)
+      )
+    }
     group <- factor(
       data[[target$group]],
       levels = re_mu$groups[[target$target_coef]]
@@ -21274,6 +21342,13 @@ build_sd_phylo_structure <- function(entries, targets, phylo_mu, data) {
     dpar <- entry$dpar
     f_sd <- drm_entry_formula(entry, response = FALSE)
     mf_sd <- stats::model.frame(f_sd, data = data, na.action = stats::na.omit)
+    if (nrow(mf_sd) != nrow(data)) {
+      drm_abort_sd_mu_model_frame_mismatch(
+        dpar = entry$dpar,
+        n_data = nrow(data),
+        n_sd_frame = nrow(mf_sd)
+      )
+    }
     if (identical(structured_mu_type(phylo_mu), "phylo_interaction")) {
       pair_labels <- paste(
         as.character(data[[phylo_mu$group1]]),
@@ -21754,6 +21829,18 @@ drm_collect_model_frames <- function(frames) {
     }
   }
   out
+}
+
+drm_abort_sd_mu_model_frame_mismatch <- function(dpar, n_data, n_sd_frame) {
+  cli::cli_abort(
+    c(
+      "{.code sd()} formulas kept different rows than the location-scale model.",
+      "x" = "The modelled data has {n_data} rows but the {.code sd()} formula for {.code {dpar}} kept {n_sd_frame} rows.",
+      "i" = "A transformed predictor such as {.code log(x)} or {.code sqrt(x)} was non-finite on some rows of one formula only.",
+      "i" = "Drop those rows before fitting, or use a transformation that is finite for every modelled row."
+    ),
+    class = "drmTMB_model_frame_rows"
+  )
 }
 
 # `complete.cases()` only sees columns named in the formula. `log(x)` or
