@@ -1,8 +1,9 @@
 # drmTMB 0.9.0
 
-* Gaussian models with a `phylo()` term now warn, with class
+* Models with a `phylo()` term now warn, with class
   `drmTMB_phylo_species_not_in_tree_warning`, and name the species when a
-  species that is not in the tree has rows with a missing response (#1992).
+  species that is not in the tree has rows with a missing response. This holds
+  for every family with a `phylo()` term, with `engine = "tmb"` (#1992, #2020).
   Those rows are dropped, so the fit still runs and its estimates do not
   change; before, nothing was said. A species that is not in the tree still
   stops the fit when one of its rows is used.

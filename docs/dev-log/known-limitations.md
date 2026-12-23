@@ -733,7 +733,7 @@ revisit condition.
   `sd_phylo*()` surfaces, q=2 phylogenetic `corpair()` regression, and ordinary
   Poisson q=1 `mu` intercepts. The tree must be an ultrametric `phylo` object
   with positive branch lengths, and every observed species must match a tip
-  label. Observed species are the labels on rows that enter the fit. A Gaussian
+  label. Observed species are the labels on rows that enter the fit. A
   `phylo()` fit warns and names a species that is not in the tree when its rows
   are dropped for a missing response; a species only on a row dropped for
   another incomplete input is dropped without a warning.

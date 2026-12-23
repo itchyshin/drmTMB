@@ -226,11 +226,11 @@ all observed species are represented by tree tip labels
 species levels and tree tip labels can be matched unambiguously
 ```
 
-For a Gaussian `phylo()` term, a species is observed when its label sits on a
-row the fit uses. A species that is not in the tree stops the fit when it is
+For a `phylo()` term in any family, a species is observed when its label sits
+on a row the fit uses. A species that is not in the tree stops the fit when it is
 observed. When it only has rows that are dropped because the response is
 missing, the fit runs and a warning of class
-`drmTMB_phylo_species_not_in_tree_warning` names it (#1992): those rows cannot
+`drmTMB_phylo_species_not_in_tree_warning` names it (#1992, #2020): those rows cannot
 change an estimate. A label that appears only on a row dropped for a different
 incomplete input, such as a missing predictor, and an unused factor level left
 by `subset()` give no warning.
