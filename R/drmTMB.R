@@ -5832,7 +5832,9 @@ drm_build_gaussian_ls_spec <- function(
   if (sparse_mu) {
     validate_sparse_fixed_gaussian_design(X_sigma)
   }
-  gaussian_aggregation <- if (aggregate_gaussian) {
+  # The aggregated likelihood cannot take a scale design without columns
+  # (`sigma ~ 0`): TMB ends the R process. Such a model uses the full rows.
+  gaussian_aggregation <- if (aggregate_gaussian && ncol(X_sigma) > 0L) {
     drm_gaussian_aggregation(
       y = y,
       X_mu = X_mu,

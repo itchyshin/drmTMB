@@ -196,3 +196,20 @@ test_that("the free-parameter count follows the TMB map", {
     2
   )
 })
+
+test_that("sigma ~ 0 with aggregate_gaussian = TRUE does not reach TMB's aggregated path", {
+  # Both calls used to end the R session with a segfault.
+  dat <- data.frame(y = c(0.4, -0.2, 1.1, 0.3, 0.9, -0.5), g = rep(c("a", "b"), 3))
+  ctl <- drm_control(aggregate_gaussian = TRUE)
+  expect_error(
+    drmTMB(bf(y ~ 0, sigma ~ 0), data = dat, control = ctl),
+    class = "drmTMB_nothing_to_estimate_error"
+  )
+  fit <- suppressWarnings(drmTMB(bf(y ~ 1, sigma ~ 0), data = dat, control = ctl))
+  full <- suppressWarnings(drmTMB(bf(y ~ 1, sigma ~ 0), data = dat))
+  expect_equal(as.numeric(suppressWarnings(logLik(fit))), as.numeric(suppressWarnings(logLik(full))))
+  expect_equal(coef(fit)$mu, coef(full)$mu)
+  # Aggregation still runs when sigma has a coefficient.
+  agg <- drmTMB(bf(y ~ g, sigma ~ 1), data = dat, control = ctl)
+  expect_true(agg$model$aggregation$gaussian$enabled)
+})
