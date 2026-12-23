@@ -13,8 +13,12 @@ test_that("Md-I: REML summaries expose whether the estimator is exact", {
 
   expect_true(exact$estimator_exact)
   expect_false(adjusted$estimator_exact)
-  exact_summary <- capture.output(summary(exact), type = "message")
-  adjusted_summary <- capture.output(summary(adjusted), type = "message")
+  exact_summary <- allow_nonconvergence(
+    capture.output(summary(exact), type = "message")
+  )
+  adjusted_summary <- allow_nonconvergence(
+    capture.output(summary(adjusted), type = "message")
+  )
   expect_true(any(grepl("exact restricted likelihood", exact_summary)))
   expect_true(any(grepl("Laplace/Cox-Reid adjusted profile", adjusted_summary)))
 })
@@ -75,5 +79,5 @@ test_that("UX-2 and UX-3: summary exposes nobs and redirects empty derived summa
     attr(s$derived, "residual_variance.message"),
     "\\$sdpars"
   )
-  expect_message(print(s), "\\$sdpars")
+  allow_nonconvergence(expect_message(print(s), "\\$sdpars"))
 })

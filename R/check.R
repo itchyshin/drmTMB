@@ -16,7 +16,9 @@
 #' not numerically identical, read of the same object underlying `pdHess`).
 #' `hessian_conditioning` is computed from
 #' [TMB::sdreport()]'s already-materialized fixed-effect covariance
-#' (`sdr$cov.fixed`), never by evaluating the TMB C++ object directly, so it
+#' (`sdr$cov.fixed`; the condition number uses its correlation form, so it does
+#' not depend on parameter units, except for MSPL fits, which use the raw outer
+#' Hessian), never by evaluating the TMB C++ object directly, so it
 #' is available for random-effect and REML fits (where the underlying
 #' Hessian is Laplace-marginalized) and for a fit restored via `saveRDS()`/
 #' `readRDS()`, and reports a `note` with a stated reason, not a bare `NA`,
@@ -1792,11 +1794,35 @@ hessian_conditioning_cov_row <- function(cov, source) {
 
   mu_min_trusted_negative <- mu_min < -tol_cov
   min_eig <- if (mu_min_trusted_negative) 1 / mu_min else 1 / mu_max
+  # Unit-free conditioning (#1251): rescale to the correlation form
+  # D^{-1/2} cov D^{-1/2}, so a coefficient's units (e.g. an unscaled
+  # predictor next to a log-scale intercept) cannot inflate the number.
+  # `min_eig` stays on the raw Hessian scale; the sign test above is raw.
+  # The raw condition number is kept when the correlation form is not finite
+  # (a non-positive variance, or overflow for an indefinite covariance).
   condition <- if (min_abs_cov <= 0) Inf else max_abs_cov / min_abs_cov
+  cor_min_trusted_negative <- FALSE
+  diag_cov <- diag(cov)
+  if (all(diag_cov > 0)) {
+    cor_cov <- stats::cov2cor((cov + t(cov)) / 2)
+    if (all(is.finite(cor_cov))) {
+      eig_cor <- eigen(cor_cov, symmetric = TRUE, only.values = TRUE)$values
+      max_abs_cor <- max(abs(eig_cor))
+      min_abs_cor <- min(abs(eig_cor))
+      condition <- if (min_abs_cor <= 0) Inf else max_abs_cor / min_abs_cor
+      # A negative eigenvalue can sit inside the raw roundoff floor only
+      # because another parameter has a large variance. The correlation form
+      # shows it, and the absolute ratio alone would read as well conditioned.
+      cor_min_trusted_negative <- min(eig_cor) <
+        -hessian_conditioning_cov_eps_multiplier * max(max_abs_cor, 1)
+    }
+  }
 
   status <- if (mu_min_trusted_negative) {
     "warning"
-  } else if (condition > hessian_conditioning_ill_threshold) {
+  } else if (
+    cor_min_trusted_negative || condition > hessian_conditioning_ill_threshold
+  ) {
     "note"
   } else {
     "ok"
@@ -1817,12 +1843,22 @@ hessian_conditioning_cov_row <- function(cov, source) {
       ". These are a genuinely different read of the fit's conditioning than ",
       "TMB's internal pdHess flag -- comparable across fits, not claimed to be ",
       "numerically identical to any raw TMB gradient or Hessian quantity. ",
+      "The condition number is computed on the correlation form when that is ",
+      "finite, so it does not depend on parameter units. ",
       if (identical(status, "warning")) {
         paste(
           "The covariance's own smallest eigenvalue is negative well beyond",
           "the roundoff floor, so the implied minimum Hessian eigenvalue is",
           "trusted as genuinely negative -- matching a non-PD Hessian; treat",
           "standard errors and correlations among the affected parameters as",
+          "unreliable."
+        )
+      } else if (cor_min_trusted_negative) {
+        paste(
+          "On the correlation form the smallest eigenvalue is clearly",
+          "negative, although on the raw scale it is within the roundoff",
+          "floor, so the covariance is not positive definite; treat standard",
+          "errors and correlations among the affected parameters as",
           "unreliable."
         )
       } else if (identical(status, "note")) {

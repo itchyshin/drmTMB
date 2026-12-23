@@ -5203,10 +5203,13 @@ drm_julia_ordinary_binomial_recov_label <- function(formula, family_type) {
   structured_terms <- mu_entries[[1L]]$structured
   if (length(random_terms) == 0L && length(structured_terms) == 1L) {
     term <- structured_terms[[1L]]
-    # The Binomial animal q2 fitter also estimates the correlation between
-    # its intercept and slope. DRM.jl reports this as `recov_<group>` with
-    # the same label convention as an ordinary correlated (1 + x | g) block.
+    # The labelled Binomial animal q2 form `animal(1 + x | p | id)` estimates
+    # the correlation between its intercept and slope. DRM.jl reports this as
+    # `recov_<group>` with the same label convention as an ordinary correlated
+    # (1 + x | g) block. The unlabelled form has independent fields and no
+    # `recov` block, so it gets no label (DRModels.jl#1401).
     if (identical(term$type, "animal") &&
+        !is.null(term$covariance_label) &&
         length(term$coef_names) == 2L &&
         identical(term$coef_names[[1L]], "(Intercept)") &&
         length(term$variables) == 1L &&
@@ -6993,11 +6996,12 @@ drm_julia_formula_spec <- function(formula, phylo_payload = NULL) {
   out
 }
 
-drm_julia_formula_entry <- function(entry, coupled_phylo_tag = NULL) {
+drm_julia_formula_entry <- function(entry, coupled_phylo_tag = NULL,
+                                    keep_block_label = FALSE) {
   rhs <- drm_julia_strip_phylo_tree(entry$rhs)
   if (!is.null(coupled_phylo_tag)) {
     rhs <- drm_julia_rewrite_coupled_phylo(rhs, coupled_phylo_tag)
-  } else {
+  } else if (!keep_block_label) {
     rhs <- drm_julia_collapse_phylo_block(rhs)
   }
   rhs <- deparse1(
@@ -8773,6 +8777,7 @@ new_drmTMB_julia <- function(
   effective_REML = NULL
 ) {
   result <- as.list(result)
+  drm_julia_warn_fit_failed(result)
   public_coef_labels <- drm_julia_bridge_coef_labels(result)
   coef_names <- as.character(result[["coef_names"]])
   if (!is.null(public_coef_labels)) {
@@ -8940,6 +8945,7 @@ new_drmTMB_julia <- function(
     corpars = structured_parameters$corpars,
     vcov = V,
     logLik = as.numeric(result[["loglik"]]),
+    fit_failed = drm_julia_fit_failed(result),
     aic = as.numeric(result[["aic"]]),
     bic = as.numeric(result[["bic"]]),
     df = as.integer(result[["df"]]),
@@ -9825,13 +9831,43 @@ drm_julia_vcov <- function(x, coef_names) {
 # route does not record it" -- NOT zero. There is no Optim.jl message string on
 # the wire, so `message` is composed here from the two facts that did cross, and
 # says so; it is never presented as a verbatim optimiser message.
+# `fit_failed` / `fit_failed_message` are sent by newer DRModels.jl bridges
+# (DRModels.jl #1270) when the fit failed; loglik is then NaN. An older Julia
+# package sends neither key, and NULL means "not failed".
+drm_julia_fit_failed <- function(result) {
+  isTRUE(result[["fit_failed"]])
+}
+
+drm_julia_warn_fit_failed <- function(result) {
+  if (!drm_julia_fit_failed(result)) {
+    return(invisible(FALSE))
+  }
+  detail <- as.character(result[["fit_failed_message"]] %||% "")
+  detail <- detail[!is.na(detail)]
+  detail <- if (length(detail) >= 1L) detail[[1L]] else ""
+  cli::cli_warn(c(
+    "The Julia fit failed, so {.fn logLik} is {.code NaN} and the estimates should not be used.",
+    "i" = if (nzchar(detail)) {
+      "Julia reported: {detail}"
+    },
+    ">" = paste(
+      "Refit with {.code engine = \"tmb\"}, or check the data scaling",
+      "(for example centre and scale continuous predictors) and try again."
+    )
+  ))
+  invisible(TRUE)
+}
+
 drm_julia_opt_slot <- function(result) {
-  converged <- isTRUE(result[["converged"]])
+  fit_failed <- drm_julia_fit_failed(result)
+  converged <- isTRUE(result[["converged"]]) && !fit_failed
   iterations <- suppressWarnings(as.integer(result[["iterations"]] %||% NA_integer_))
   if (length(iterations) != 1L || is.na(iterations) || iterations < 0L) {
     iterations <- NA_integer_
   }
-  message <- if (converged) {
+  message <- if (fit_failed) {
+    "DRM.jl reported a failed fit; the log-likelihood is NaN and this fit should not be used."
+  } else if (converged) {
     "DRM.jl reported a converged, non-degenerate optimum."
   } else {
     paste(
@@ -9848,7 +9884,8 @@ drm_julia_opt_slot <- function(result) {
   list(
     convergence = if (converged) 0L else 1L,
     iterations = iterations,
-    message = message
+    message = message,
+    fit_failed = fit_failed
   )
 }
 
@@ -9975,6 +10012,9 @@ print.drmTMB_julia <- function(x, ...) {
     cli::cli_text("  estimator: {x$estimator}")
   }
   cli::cli_text("  logLik: {format(x$logLik, digits = 4)}")
+  if (isTRUE(x$fit_failed)) {
+    cli::cli_text("  FAILED FIT: the Julia fit failed; logLik is NaN. Refit with engine = \"tmb\".")
+  }
   cli::cli_text("  convergence_status: {convergence_status(x)}")
   cli::cli_text("  convergence: {x$opt$convergence}")
   invisible(x)
@@ -11137,6 +11177,7 @@ summary.drmTMB_julia <- function(
     random = drm_julia_summary_random(object),
     sigma = object$sigma,
     logLik = object$logLik,
+    fit_failed = isTRUE(object$fit_failed),
     aic = object$aic,
     bic = object$bic,
     df = object$df,
@@ -11258,6 +11299,9 @@ print.summary.drmTMB_julia <- function(x, ...) {
   }
   cli::cli_text("  observations: {x$nobs}")
   cli::cli_text("  logLik: {format(x$logLik, digits = 4)}")
+  if (isTRUE(x$fit_failed)) {
+    cli::cli_text("  FAILED FIT: the Julia fit failed; logLik is NaN. Refit with engine = \"tmb\".")
+  }
   if (!is.null(x$convergence_status)) {
     cli::cli_text("  convergence_status: {x$convergence_status}")
   }
@@ -11268,11 +11312,19 @@ print.summary.drmTMB_julia <- function(x, ...) {
     cli::cli_text("  uncertainty: {x$uncertainty$status}")
   }
   cli::cli_text("")
-  cli::cli_text("Fixed effects (link scale):")
+  if (isTRUE(x$fit_failed)) {
+    cli::cli_text("Fixed effects (link scale) -- NOT VALID, the fit failed:")
+  } else {
+    cli::cli_text("Fixed effects (link scale):")
+  }
   print(x$coefficients, row.names = FALSE)
   if (!is.null(x$random) && nrow(x$random) > 0L) {
     cli::cli_text("")
-    cli::cli_text("Random effects (SD, response scale):")
+    if (isTRUE(x$fit_failed)) {
+      cli::cli_text("Random effects (SD, response scale) -- NOT VALID, the fit failed:")
+    } else {
+      cli::cli_text("Random effects (SD, response scale):")
+    }
     print(x$random, row.names = FALSE)
   }
   invisible(x)
@@ -13173,6 +13225,17 @@ drm_julia_structured_payload <- function(formula, family_type, data, env) {
     }
   }
   formula_spec <- drm_julia_formula_spec(formula)
+  if (binomial_animal_q2_sd && !is.null(term$covariance_label)) {
+    # Here the block label requests a free intercept-slope correlation; without
+    # it DRM.jl fits independent fields (DRModels.jl#1401). Other routes still
+    # drop the label.
+    mu_entry <- Filter(
+      function(entry) identical(entry$dpar, "mu"), formula$entries
+    )[[1L]]
+    formula_spec[["mu"]] <- drm_julia_formula_entry(
+      mu_entry, keep_block_label = TRUE
+    )
+  }
   matrix <- resolved$matrix
   kwarg <- resolved$kwarg
   matrix_labels <- resolved$labels
@@ -14316,7 +14379,15 @@ drm_julia_xfam_helper_source <- function() {
     "                               y2 = Float64.(vec(y2)), X2 = Float64.(X2), fam2 = _fam(fam2),",
     "                               Xsigma1 = Float64.(Xsigma1), Xsigma2 = Float64.(Xsigma2),",
     "                               profile = true, B = 0)",
+    # A non-finite objective is replaced by the penalty 1e10 inside
+    # fit_mixed_family(), so a fit that ends there returns loglik = -1e10.
+    "    failed = !isfinite(r.loglik) || r.loglik == -1.0e10 ||",
+    "        (isdefined(drmTMB_backend, :_loglik_is_failed) &&",
+    "         drmTMB_backend._loglik_is_failed(r.loglik, r.converged))",
     "    return Dict{String,Any}(",
+    "        \"fit_failed\"        => failed,",
+    "        \"fit_failed_message\" => failed ?",
+    "            \"The cross-family objective was non-finite or hit its failure value.\" : \"\",",
     "        \"rho_latent\"        => r.rho_latent,",
     "        \"rho_ci_wald_lower\" => r.rho_ci_wald[1],",
     "        \"rho_ci_wald_upper\" => r.rho_ci_wald[2],",
@@ -14330,8 +14401,8 @@ drm_julia_xfam_helper_source <- function() {
     "        \"lambda2\"           => r.\u{03bb}2,",
     "        \"sigma1\"            => r.\u{03c3}1,",
     "        \"sigma2\"            => r.\u{03c3}2,",
-    "        \"loglik\"            => r.loglik,",
-    "        \"converged\"         => r.converged,",
+    "        \"loglik\"            => failed ? NaN : r.loglik,",
+    "        \"converged\"         => failed ? false : r.converged,",
     "        \"iterations\"        => r.iterations)",
     "end",
     sep = "\n"
@@ -14349,6 +14420,7 @@ new_drmTMB_julia_xfam <- function(
   requested_REML = FALSE
 ) {
   result <- as.list(result)
+  drm_julia_warn_fit_failed(result)
   scalar <- function(x) as.numeric(x)[[1L]]
   rho_latent <- scalar(result[["rho_latent"]])
   rho_ci_wald <- c(
@@ -14482,6 +14554,7 @@ new_drmTMB_julia_xfam <- function(
     rho_ci_wald = rho_ci_wald,
     rho_ci_profile = rho_ci_profile,
     logLik = logLik,
+    fit_failed = drm_julia_fit_failed(result),
     aic = aic,
     bic = bic,
     df = df,
@@ -14513,6 +14586,9 @@ print.drmTMB_julia_xfam <- function(x, ...) {
   )
   cli::cli_text("  observations: {x$nobs}")
   cli::cli_text("  logLik: {format(x$logLik, digits = 4)}")
+  if (isTRUE(x$fit_failed)) {
+    cli::cli_text("  FAILED FIT: the Julia fit failed; logLik is NaN. Refit with engine = \"tmb\".")
+  }
   cli::cli_text(
     "  latent rho: {format(x$rho_latent, digits = 4)}"
   )
@@ -14623,6 +14699,7 @@ summary.drmTMB_julia_xfam <- function(object, conf.int = FALSE, ...) {
     ),
     sigma = object$sigma,
     logLik = object$logLik,
+    fit_failed = isTRUE(object$fit_failed),
     aic = object$aic,
     bic = object$bic,
     df = object$df,

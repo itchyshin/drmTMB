@@ -46,6 +46,97 @@
   random slope beside `sd(g)`, and Student-t fits, still behave as before
   (refs #1757).
 
+* Two refusals now say what to use instead. `spatial(mesh = )` on a route that
+  does not fit a mesh points to `relmat(K = )` or `spatial(coords = )`, and
+  `hu` on `poisson()` points to `truncated_nbinom2()` with `hu ~ ...`.
+  `?cumulative_logit` now states that at least three ordered categories are
+  needed. Fitted models are unchanged (#968, #1267, #1714).
+* `drmTMB()` now stops with a `drmTMB_formula_marker_dots_error` when
+  `meta_V()` or `meta_known_V()` is passed as an argument of `drmTMB()`, outside
+  `bf()`. Before, the known sampling variances were silently dropped and the
+  model was fitted without them. Write the marker in the location formula, as
+  in `bf(yi ~ x + meta_V(V = vi), sigma ~ 1)` (refs #1900).
+* `meta_V()` now reports a `V` whose length or dimensions do not match the
+  data rows with an error that names `meta_V()`, the size of `V` and the
+  number of rows (#1919).
+* The refusal of `phylo()` or `relmat()` on `beta_binomial()` now says that
+  these two are deferred, that this is not a statistical limit, and that
+  `animal()` intercepts and single slopes are available. Nothing new is fitted
+  (#1282).
+* `engine = "julia"` now treats a supplied `weights = NULL` (the formal
+  default) as no weights instead of refusing it, also when a random-effect or
+  residual SD has a prior. Fits without an SD prior still refuse any other
+  `weights`, and fits with one still need unit weights (#1450).
+* A censored response now fails early with one classed error
+  (`drmTMB_censoring_unsupported`). A `Surv()` response or a `cens()` marker
+  used to give an internal model-frame mismatch, `Ops.Surv`, or `could not find
+  function "cens"`. The message states that censored responses are not
+  supported and points to `survival::survreg()` or `brms`. The capability
+  page and README list the same not-supported row. The check is by name, so
+  any function called `cens()` or `Surv()` anywhere in a model formula is
+  refused, including your own; rename such a function, or compute the column
+  first. Estimates of other models do not change (#1455).
+* `predict(newdata = )` now reuses the factor contrasts of the fit, so it works
+  for factors fitted with sum, Helmert or other non-default contrasts, which
+  used to stop with an error, and it no longer changes when
+  `options("contrasts")` changes after the fit. The `mu` and `disc` parts of
+  `cumulative_logit()` fits are not covered yet (refs #1995).
+* `predict(fit, type = "quantile", quantile = 0.5)` now stops with an error of
+  class `drmTMB_predict_quantile_prob` that points to `prob =`, instead of saying
+  that `...` is reserved (refs #1989).
+* `print(summary(fit))` now warns when `convergence_status` is `"boundary"`,
+  `"degenerate"` or `"not_converged"` even though the optimizer code is 0. The
+  warning names the status and has class `drmTMB_convergence_warning`
+  (refs #1951).
+* `summary(conf.int = TRUE, method = "wald")` with `ci_parm` naming a
+  distributional parameter, such as `"rho12"` or `"sigma"`, now also fills the
+  Wald bounds of that parameter's coefficient rows. They used to stay `NA`
+  while the parameter table was filled (refs #1932).
+* `simulate()` on bivariate fits (`biv_gaussian()`, `biv_lognormal()`,
+  `biv_student()`) now returns `NA` for a first or second response that was
+  missing under `miss_control(response = "include")`, as documented and as
+  univariate fits already did (refs #1906).
+* `simulate()` now works on `engine = "julia"` fixed-effect fits (before, it
+  aborted with "Could not align the mu design matrix") and draws the structural
+  zeros of zero-inflated Poisson and NB2 Julia fits (`zi ~`) and the hurdle
+  zeros of hurdle NB2 fits (`hu ~`). Julia fits with `meta_V()`, hurdle Poisson
+  Julia fits, and random-effect Julia fits outside the documented simulate
+  routes are refused with an error. Draws are `NA` where the response was
+  missing under `miss_control(response = "include")` (refs #1807).
+* `BIC()` now leaves zero-weight rows out of its sample size: it uses the number
+  of likelihood rows with weight > 0, not `nobs()` and not `sum(weights)`, so it
+  matches a fit that drops those rows. Weights remain prior weights, not
+  frequency weights. `nobs()` still counts every likelihood row after
+  complete-case filtering, including zero-weight rows, and `df.residual()` and
+  `aicc()` follow `nobs()`. `BIC()` is unchanged when every weight is positive
+  (refs #1699, #1863, #1895).
+* `print(summary(fit))` now says that `rho12` coefficient rows are on the
+  Fisher-z (`atanh`) link and points to `rho12()` for residual correlations.
+  The numbers are unchanged (refs #1913).
+* `confint(method = "bootstrap")` now drops a refit when its
+  `convergence_status()` is `"not_converged"`, not only when the optimizer
+  code is nonzero. A refit with optimizer code 0 but a non-finite likelihood or
+  gradient, or a Newton step above 1e-3 standard errors, no longer enters the
+  interval, so endpoints and `bootstrap.failed` can change. The Newton-step part
+  needs `refit_control = drm_control(se = TRUE)`. Boundary and
+  degenerate refits are kept, because dropping boundary refits can bias SD
+  intervals away from zero. `refit_message` in the bootstrap diagnostics now
+  gives the convergence status of every refit that is not `"converged"`
+  (refs #1458).
+* `engine = "julia"` no longer sends a correlation label for a binomial
+  `animal(1 + x | id)` term with one `sd()` formula per coefficient, which
+  current DRModels.jl versions refuse. This unlabelled form has independent
+  intercept and slope effects: no correlation is reported, and `simulate()`
+  draws the two effects independently. Write `animal(1 + x | p | id)` to
+  estimate the correlation; the label `p` is now passed on to DRModels.jl for
+  this model (refs itchyshin/DRModels.jl#1401).
+* The help page of `predict()` now says that, for a random-effect SD such as
+  `dpar = "sd(id)"`, each `newdata` row is its own group-level scenario, so rows
+  of one group may have different predictor values (refs #1922).
+* `predict()` without `dpar` on a native `biv_gaussian()`, `biv_student()` or
+  `biv_lognormal()` fit now says once per session that it returns `mu1` only.
+  Use `fitted()` for both responses or `dpar = "mu2"` for the other one. The
+  predicted values are unchanged (refs #1938).
 * `update(fit, bf(...))` now refits a `drmTMB` fit with the new formula; it
   used to stop with "need an object with call component". The stored call is
   still evaluated where `update()` is called, as before. `engine = "julia"` fits
@@ -68,6 +159,20 @@
   missing response.
   `residuals(type = "response")` now works for native fits of these two families.
   Pearson and quantile residuals remain unavailable.
+* `predict(newdata = )` now says once per session that fitted random effects
+  are left out, when the fit has random effects that `newdata = NULL` would
+  condition on. Predicted values are unchanged. Functions that call
+  `predict(newdata = )` internally, such as `predict_parameters()`, can show
+  the message too (refs #1870).
+* `drmTMB()` now refuses a stats `family` object whose name collides with a
+  drmTMB constructor, such as `glmmTMB::nbinom2()` or `glmmTMB::beta_family()`
+  after `library(glmmTMB)`, with a message that names the `drmTMB::`
+  constructor to use (also for `truncated_nbinom2()`, `tweedie()` and
+  `lognormal()`) instead of listing it as a supported family (#1706).
+* `simulate()` now stops with an error when `nsim` is not a whole number, such
+  as `nsim = 1.5`, instead of silently truncating it. A value that is whole up
+  to floating-point error, such as `0.29 * 100`, is rounded to that whole number
+  (29 simulations; it was previously truncated to 28) (#1696).
 * Asking for `residuals(type = "pearson")` or `residuals(type = "quantile")`
   on a `biv_lognormal()` or `biv_student()` fit with `engine = "julia"` now
   stops with a message that names the family and says only
@@ -123,6 +228,12 @@
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
 
+* Binomial fits now leave rows with `weights = 0` out of the likelihood and the
+  starting values, as `glm()` does. Before, such a row could push the fit far
+  from the `glm()` solution or make the likelihood non-finite. Starting values
+  for other non-unit weights are now weighted too, so those estimates can move
+  within optimiser tolerance. Unit-weight fits are unchanged (#1904).
+
 * `convergence_status()` now follows the adopted converged rule. It returns
   `"converged"`, `"not_converged"`, `"boundary"` or `"degenerate"`, checked in
   that order, and every non-converged status is a warning in `check_drm()`.
@@ -137,6 +248,13 @@
   `boundary_params` (name and kind), `pd_hessian`, `max_gradient` (the Newton step in SE units) and the
   optimiser code and message; `summary()` carries the same fields.
   `is_converged()` is unchanged: `TRUE` only for `"converged"` (#1452).
+
+* `vcov(fit, dpar = )` on a native (`engine = "tmb"`) fit now returns only that
+  parameter's fixed-effect covariance block. `dpar` was previously ignored and
+  the whole matrix returned. An unknown name, more than one name, or a
+  parameter with no covariance rows (such as `sigma` on a temporal fit) is now
+  an error. `vcov(fit)` is unchanged, and the `engine = "julia"` methods still
+  ignore `dpar` (#1914).
 
 * Tweedie `nu` models now apply a C1-soft clamp to the logit link linear
   predictor before calling `dtweedie()`, so interior fits are unchanged while
@@ -154,6 +272,14 @@
   the basic interval refits by REML, while the percentile interval still
   refits by ML. The coverage of the basic interval has not been measured.
   Thanks to Russell Dinnage for the report (#1315).
+* `check_drm()`'s `hessian_conditioning` condition number is now unit-free: it
+  is computed on the correlation form of the fixed-effect covariance, so an
+  unscaled predictor next to a log-scale intercept no longer raises a spurious
+  note on a clean fit (the `airquality` Gaussian location-scale example read
+  cond = 5e8, now ok). The negative-eigenvalue warning and `min_eig` are
+  unchanged. A clearly negative eigenvalue on the correlation form gives a
+  note, even when it is within the roundoff floor on the raw scale. MSPL fits
+  still use the raw Hessian scale (#1251).
 
 * `engine = "julia"` now refuses a random-effect grouping variable whose groups
   are all singletons, with the same message as `engine = "tmb"`. Before, the
@@ -228,6 +354,11 @@
   predictor no longer reaches TMB's `NA/NaN/Inf in 'y'` / `'x'` errors).
   Missing (`NA`) and not-a-number (`NaN`) responses are still dropped by the
   existing missingness rules (#1697).
+
+* A failed `engine = "julia"` fit, including a cross-family one, now warns, is
+  flagged `fit_failed`, and prints a FAILED FIT line. The warning shows `logLik()` is `NaN`, and `summary()`
+  marks the coefficient table of a failed fit as not valid. Successful fits
+  print as before.
 
 * Added internal `sha256_file_portable()` so parity-evidence scripts and tests can
   compute file SHA-256 digests on every R version in `Depends`, using

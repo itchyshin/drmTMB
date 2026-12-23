@@ -42,7 +42,7 @@
 #'   compatibility and currently ignore it.
 #' @return `coef()` and `fixef()` return named coefficient vectors or named
 #'   lists of coefficient blocks. `vcov()` returns the retained covariance
-#'   value. `logLik()` returns a `logLik` object with `df` and `nobs`
+#'   value; it ignores `dpar`. `logLik()` returns a `logLik` object with `df` and `nobs`
 #'   attributes. `nobs()`, `df.residual()`, and `deviance()` return scalars;
 #'   `df.residual` is `nobs - df` and `deviance` is `-2 * logLik`. `fitted()`
 #'   and `residuals()` return stored fitted values and response residuals.

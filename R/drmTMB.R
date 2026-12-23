@@ -352,6 +352,12 @@ drmTMB <- function(
       "{.arg formula} must be created with {.fn drm_formula} or {.fn bf}."
     )
   }
+  # `meta_V()` returns NULL. A trailing marker is often bound to `weights`
+  # rather than `...`, so inspect the full unevaluated call (#1900).
+  drm_abort_misplaced_formula_markers(
+    match.call(expand.dots = FALSE),
+    call_env = environment()
+  )
   # Inspect `...` without forcing it: `subset = cyl == 4` must not fail with
   # "object 'cyl' not found" before this guard can name the argument (#1486).
   if (...length() > 0L) {
@@ -362,6 +368,20 @@ drmTMB <- function(
     )
   }
   if (!is.data.frame(data)) {
+    if (is.data.frame(family)) {
+      cli::cli_abort(c(
+        "{.fn drmTMB} expects {.code (formula, family, data)}, not {.code (formula, data, family)} as in {.fn glm}.",
+        "x" = "{.arg family} received a data frame and {.arg data} received a family object.",
+        "i" = "Use {.code drmTMB(bf(...), family = gaussian(), data = mydata)} or pass arguments in {.pkg drmTMB} order."
+      ))
+    }
+    if (drm_is_likely_family_object(data)) {
+      cli::cli_abort(c(
+        "{.fn drmTMB} expects {.code (formula, family, data)}, not {.code (formula, data, family)} as in {.fn glm}.",
+        "x" = "{.arg data} must be a data frame, not a family object.",
+        "i" = "Pass the data frame as {.code data = ...} or as the third positional argument after {.arg family}."
+      ))
+    }
     cli::cli_abort("{.arg data} must be a data frame.")
   }
   # An unused factor level (e.g. left over from a `subset()` without
@@ -398,6 +418,7 @@ drmTMB <- function(
   # route (src/bivariate_student.jl) fit the same target -- measured at pin
   # 430ef64cc, see tests/testthat/test-julia-family-biv_student.R.
   drm_reject_smooth_terms(formula)
+  drm_reject_censored_responses(formula)
   formula <- drm_desugar_double_bars(formula, data)
   formula_env <- drm_formula_env(formula, parent.frame())
   if (identical(engine, "julia") && drm_formula_has_temporal(formula)) {
@@ -427,7 +448,10 @@ drmTMB <- function(
     has_prior_sd_target <- !is.null(priors) && any(vapply(priors, function(p) {
       inherits(p, c("drm_sd_prior", "drm_residual_sd_prior"))
     }, logical(1)))
-    if (has_prior_sd_target && !base::missing(weights)) {
+    weights_absent <- drm_julia_weights_absent(
+      base::missing(weights), substitute(weights), data, parent.frame()
+    )
+    if (has_prior_sd_target && !weights_absent) {
       bridge_weights <- drm_julia_sd_prior_weights(substitute(weights), data, parent.frame())
       return(drmTMB_julia_bridge(
         formula = formula, family = family, data = data, env = formula_env,
@@ -441,7 +465,7 @@ drmTMB <- function(
       family = family,
       data = data,
       env = formula_env,
-      weights_missing = base::missing(weights),
+      weights_missing = weights_absent,
       control = control,
       impute = impute,
       missing = missing,
@@ -4760,6 +4784,7 @@ drm_family_type <- function(family) {
       "i" = "Only {.code family = c(gaussian(), gaussian())} or {.code family = list(gaussian(), gaussian())} is currently routed to the bivariate Gaussian engine."
     ))
   }
+  drm_maybe_abort_foreign_stats_family(family)
   cli::cli_abort(
     "Currently supported families are {.code gaussian()}, {.fn student}, {.fn skew_normal}, {.fn lognormal}, {.fn biv_lognormal}, {.fn biv_student}, {.code Gamma(link = \"log\")}, {.fn tweedie}, {.fn beta_family}, {.fn zero_one_beta}, {.fn beta_binomial}, {.code binomial(link = \"logit\"/\"probit\"/\"cloglog\")}, {.fn cumulative_logit}, {.code poisson(link = \"log\")}, {.fn nbinom2}, {.fn truncated_nbinom2}, {.fn biv_gaussian}, {.code c(gaussian(), gaussian())}, and {.code list(gaussian(), gaussian())}. Zero-inflated Poisson and NB2 models use the same family route plus a {.code zi ~ ...} formula; hurdle NB2 models use {.fn truncated_nbinom2} plus a {.code hu ~ ...} formula."
   )
@@ -4804,6 +4829,10 @@ drm_composed_families <- function(family) {
 
 is_r_family_object <- function(x) {
   inherits(x, "family") && is.character(x$family) && length(x$family) == 1L
+}
+
+drm_is_likely_family_object <- function(x) {
+  inherits(x, "drm_family") || is_r_family_object(x)
 }
 
 drm_build_gaussian_ls_spec <- function(
@@ -4889,6 +4918,7 @@ drm_build_gaussian_ls_spec <- function(
 
   meta <- extract_meta_known_v(mu_entry$rhs)
   mu_entry$rhs <- meta$rhs
+  V_known_full <- evaluate_known_v(meta$V, data, env)
   mu_temporal <- extract_gaussian_mu_temporal_term(mu_entry)
   mu_entry$rhs <- mu_temporal$rhs
   validate_temporal_raw_data(mu_temporal$term, data)
@@ -5291,7 +5321,6 @@ drm_build_gaussian_ls_spec <- function(
     ))
   }
 
-  V_known_full <- evaluate_known_v(meta$V, data, env)
   V_known_model <- subset_known_v(V_known_full, model_keep, validate = FALSE)
   keep <- model_keep
   keep[model_keep] <- known_v_complete(V_known_model)
@@ -10302,6 +10331,7 @@ drm_build_binomial_spec <- function(
       sd_mu = sd_mu,
       observed_y = observed_y,
       link = link,
+      weights = weights_model,
       phylo_mu = phylo_mu,
       sd_phylo = sd_phylo,
       phylo_mu2 = phylo_mu2,
@@ -10674,10 +10704,15 @@ drm_build_poisson_spec <- function(
 
   unsupported <- setdiff(dpars[!is_sd_dpar], c("mu", "zi"))
   if (length(unsupported) > 0L) {
+    hint <- if ("hu" %in% unsupported) {
+      "Hurdle {.code hu} is not implemented for {.code poisson()} (twin parity: DRModels.jl may accept {.code hu}); use {.fn truncated_nbinom2} with {.code hu ~ ...} for hurdle count models."
+    } else {
+      drm_unsupported_dpar_hint()
+    }
     cli::cli_abort(c(
       "Poisson models only support {.code mu} and optional {.code zi}.",
       "x" = "Unsupported parameter{?s}: {.val {unsupported}}.",
-      "i" = drm_unsupported_dpar_hint()
+      "i" = hint
     ))
   }
   sd_mu_entries <- entries[is_sd_mu_dpar]
@@ -13764,7 +13799,8 @@ drm_reject_phase1_terms <- function(rhs, dpar, allow_offset = FALSE) {
       "Structured-effect syntax is planned, not implemented.",
       "x" = "The {.code {dpar}} formula contains structured marker{?s}: {.val {structured}}.",
       "i" = "Implemented structured paths cover the fitted Gaussian {.fn phylo}, {.fn spatial}, {.fn animal}, and {.fn relmat} slices, ordinary Poisson/NB2 q=1 {.code mu} intercept slices for {.fn phylo}, {.fn phylo_interaction}, {.fn spatial}, {.fn animal}, and {.fn relmat}, ordinary Poisson/NB2 q=1 {.code mu} unlabelled one-slope slices for {.fn phylo}, {.fn spatial}, {.fn animal}, and {.fn relmat}, ordinary NB2 q=1 {.code sigma} unlabelled one-slope slices for {.fn phylo}, {.fn spatial}, {.fn animal}, and {.fn relmat}, zero-one-beta q=1 unlabelled intercept slices on exactly one of {.code mu}, {.code sigma}, {.code zoi}, or {.code coi} for {.fn phylo}, {.fn animal}, {.fn relmat}, and {.fn phylo_interaction} (the {.fn spatial} provider is deferred for the {.code zoi}/{.code coi} atoms pending the mesh/SPDE lane), one strict-Beta q=1 unlabelled {.code mu} intercept slice for {.fn relmat}, and binomial q=1 unlabelled {.code mu} intercept slices for {.fn phylo} or {.fn relmat}.",
-      "i" = "Structured non-Gaussian paths beyond those gates, including ordinal, shape, hurdle, labelled count covariance, structured count slope-only routes outside the admitted Poisson animal direct-SD and fixed-covariance spatial gates, multiple structured count slopes, structured count scale routes outside the NB2 one-slope gate, and zero-one-beta structured slopes, labels, q>=2 fields, or simultaneous endpoints, remain deferred until family-specific recovery evidence is stable."
+      "i" = "Structured non-Gaussian paths beyond those gates, including ordinal, shape, hurdle, labelled count covariance, structured count slope-only routes outside the admitted Poisson animal direct-SD and fixed-covariance spatial gates, multiple structured count slopes, structured count scale routes outside the NB2 one-slope gate, and zero-one-beta structured slopes, labels, q>=2 fields, or simultaneous endpoints, remain deferred until family-specific recovery evidence is stable.",
+      "i" = "Beta-binomial structured {.code mu} effects admit only {.fn animal} intercept and one-slope terms; beta-binomial {.fn phylo} and {.fn relmat} are deferred (not a statistical limit; DRModels.jl fits BetaBinomial {.fn phylo}), tracked in drmTMB issue 1282."
     )
     cli::cli_abort(message)
   }
@@ -15700,6 +15736,61 @@ validate_beta_binomial_sigma_random_terms <- function(terms) {
   invisible(terms)
 }
 
+# Formula markers such as `meta_V()` return NULL. Users often pass them after
+# `data =` and `family =`, so R binds the call to `weights`, not `...` (#1900).
+drm_abort_misplaced_formula_markers <- function(
+  call,
+  call_env = parent.frame()
+) {
+  if (!is.call(call)) {
+    return(invisible(NULL))
+  }
+  marker_names <- character(0)
+  arg_names <- names(call)
+  if (length(call) < 2L) {
+    return(invisible(NULL))
+  }
+  if (is.null(arg_names)) {
+    arg_names <- rep("", length(call))
+  }
+  for (i in seq(2L, length(call))) {
+    nm <- arg_names[[i]]
+    expr <- call[[i]]
+    if (identical(nm, "formula")) {
+      next
+    }
+    if (identical(nm, "...")) {
+      for (dot_expr in as.list(expr)) {
+        if (is.call(dot_expr)) {
+          fn_name <- drm_call_name(dot_expr)
+          if (fn_name %in% c("meta_V", "meta_known_V")) {
+            marker_names <- c(marker_names, fn_name)
+          }
+        }
+      }
+      next
+    }
+    if (is.call(expr)) {
+      fn_name <- drm_call_name(expr)
+      if (fn_name %in% c("meta_V", "meta_known_V")) {
+        marker_names <- c(marker_names, fn_name)
+      }
+    }
+  }
+  if (length(marker_names) == 0L) {
+    return(invisible(NULL))
+  }
+  marker_names <- unique(marker_names)
+  cli::cli_abort(
+    c(
+      "Formula marker{?s} {.fn {marker_names}} must appear inside {.fn bf}, not in {.fn drmTMB} arguments such as {.arg weights} or {.arg ...}.",
+      "i" = "Use syntax such as {.code bf(yi ~ x + meta_V(V = vi), sigma ~ 1)}."
+    ),
+    class = "drmTMB_formula_marker_dots_error",
+    call = call_env
+  )
+}
+
 # Name the arguments that reached `drmTMB(...)` instead of evaluating them
 # (#1486). `subset` and `na.action` are common lm()/glm() habits, so they get a
 # concrete next step; misspelt formals (`weigths =`) are visible by name.
@@ -16256,7 +16347,9 @@ extract_gaussian_mu_spatial_term <- function(
     cli::cli_abort(c(
       "Precomputed spatial mesh fitting requires the univariate Gaussian {.code mu} slice.",
       "x" = "Requested {.code spatial(1 | {spatial_term$group}, mesh = {spatial_term$object})}.",
-      "i" = "Use {.code bf(y ~ spatial(1 | {spatial_term$group}, mesh = mesh), sigma ~ 1)} with {.code gaussian()}, or use {.code coords = coords} for another fitted spatial route."
+      "i" = "{.code mesh = } is not supported on this route.",
+      "i" = "For a user-supplied spatial kernel matrix, use {.code relmat(1 | {spatial_term$group}, K = K)}.",
+      "i" = "For coordinate-based spatial fields use {.code spatial(1 | {spatial_term$group}, coords = coords)}."
     ))
   }
 
@@ -17931,9 +18024,11 @@ build_spatial_mu_structure <- function(term, data, env) {
   }
   if (!identical(term$structure, "coords")) {
     cli::cli_abort(c(
-      "Precomputed spatial mesh fitting is planned but not implemented yet.",
+      "Precomputed spatial mesh fitting requires the univariate Gaussian {.code mu} slice.",
       "x" = "Requested {.code spatial(1 | {term$group}, mesh = {term$object})}.",
-      "i" = "Use {.code spatial(1 | {term$group}, coords = coords)} for the first fitted coordinate-based spatial path."
+      "i" = "{.code mesh = } is not supported on this route.",
+      "i" = "For a user-supplied spatial kernel matrix, use {.code relmat(1 | {term$group}, K = K)}.",
+      "i" = "For coordinate-based spatial fields use {.code spatial(1 | {term$group}, coords = coords)}."
     ))
   }
 
@@ -21502,9 +21597,10 @@ evaluate_known_v <- function(expr, data, env) {
   value <- eval(expr, envir = data, enclos = env)
   if (is.matrix(value)) {
     if (nrow(value) != nrow(data) || ncol(value) != nrow(data)) {
-      cli::cli_abort(
-        "{.arg V} matrix must have one row and one column per observation."
-      )
+      cli::cli_abort(c(
+        "{.fn meta_V} requires a known sampling covariance matrix with one row and one column per observation.",
+        "x" = "{.arg V} is {nrow(value)} by {ncol(value)}, but {.arg data} has {nrow(data)} row{?s}."
+      ))
     }
     if (!is.numeric(value)) {
       cli::cli_abort("{.arg V} matrix must be numeric.")
@@ -21514,10 +21610,17 @@ evaluate_known_v <- function(expr, data, env) {
     }
     return(new_known_v(value, type = "matrix"))
   }
-  if (!is.numeric(value) || length(value) != nrow(data)) {
-    cli::cli_abort(
-      "{.arg V} must evaluate to a numeric vector of known sampling variances."
-    )
+  if (!is.numeric(value)) {
+    cli::cli_abort(c(
+      "{.fn meta_V} requires {.arg V} to evaluate to a numeric vector of known sampling variances.",
+      "i" = "Pass one known sampling variance per row, for example {.code meta_V(V = vi)} with {.code length(vi) == nrow(data)}."
+    ))
+  }
+  if (length(value) != nrow(data)) {
+    cli::cli_abort(c(
+      "{.fn meta_V} requires one known sampling variance per row of {.arg data}.",
+      "x" = "{.arg V} has length {length(value)}, but {.arg data} has {nrow(data)} row{?s}."
+    ))
   }
   new_known_v(as.numeric(value), type = "diagonal")
 }
@@ -21740,6 +21843,19 @@ subset_known_v <- function(V_known, keep, validate = TRUE) {
     validate_known_v_diag(out)
   }
   new_known_v(out, type = V_known$type)
+}
+
+# `weights = NULL` is the formal default and means no weights, so the Julia
+# bridge must not treat a supplied NULL as a weights request (#1450).
+drm_julia_weights_absent <- function(is_missing, weights_expr, data, env) {
+  if (isTRUE(is_missing)) {
+    return(TRUE)
+  }
+  value <- tryCatch(
+    eval(weights_expr, envir = data, enclos = env),
+    error = function(e) 1
+  )
+  is.null(value)
 }
 
 drm_julia_sd_prior_weights <- function(weights_expr, data, env) {
@@ -23018,6 +23134,7 @@ binomial_start <- function(
   sd_mu = empty_sd_mu_structure(re_mu$n_re),
   observed_y = rep(TRUE, length(successes)),
   link = "logit",
+  weights = NULL,
   phylo_mu = empty_phylo_mu_structure(),
   sd_phylo = empty_sd_phylo_structure(),
   phylo_mu2 = empty_phylo_mu_structure(),
@@ -23040,17 +23157,30 @@ binomial_start <- function(
   link_fun <- stats::make.link(link)$linkfun
   n <- length(successes)
   off_full <- if (length(offset_mu) == n) offset_mu else rep(0, n)
-  s_obs <- successes[observed_y]
-  f_obs <- failures[observed_y]
-  X_mu_obs <- X_mu[observed_y, , drop = FALSE]
-  off_obs <- off_full[observed_y]
+  weights_full <- if (is.null(weights)) {
+    rep(1, n)
+  } else {
+    as.numeric(weights)
+  }
+  if (length(weights_full) != n) {
+    cli::cli_abort(
+      "Internal binomial start error: {.arg weights} length does not match the response."
+    )
+  }
+  use_for_fit <- observed_y & is.finite(weights_full) & weights_full > 0
+  s_obs <- successes[use_for_fit]
+  f_obs <- failures[use_for_fit]
+  X_mu_obs <- X_mu[use_for_fit, , drop = FALSE]
+  off_obs <- off_full[use_for_fit]
+  w_obs <- weights_full[use_for_fit]
   beta_mu <- tryCatch(
     suppressWarnings(
       stats::glm.fit(
         X_mu_obs,
         cbind(s_obs, f_obs),
         family = stats::binomial(link = link),
-        offset = off_obs
+        offset = off_obs,
+        weights = w_obs
       )$coefficients
     ),
     error = function(e) rep(0, ncol(X_mu))
@@ -23069,8 +23199,8 @@ binomial_start <- function(
   prop_all <- (successes + 0.5) / (trials_all + 1)
   link_y <- link_fun(pmin(pmax(prop_all, 1e-4), 1 - 1e-4))
   resid <- link_y - eta_mu
-  resid[!observed_y] <- 0
-  y_scale <- stats::sd(link_y[observed_y])
+  resid[!observed_y | !use_for_fit] <- 0
+  y_scale <- stats::sd(link_y[use_for_fit])
   if (!is.finite(y_scale) || y_scale <= 0) {
     y_scale <- 1
   }

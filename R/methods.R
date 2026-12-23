@@ -2358,7 +2358,7 @@ coef.drmTMB <- function(object, dpar = NULL, ...) {
 
 #' @rdname model-fit-extractors
 #' @export
-vcov.drmTMB <- function(object, ..., type = "model", robust = FALSE) {
+vcov.drmTMB <- function(object, ..., dpar = NULL, type = "model", robust = FALSE) {
   if (identical(type, "robust") || isTRUE(robust)) {
     cli::cli_abort(
       c(
@@ -2370,7 +2370,11 @@ vcov.drmTMB <- function(object, ..., type = "model", robust = FALSE) {
     )
   }
   if (drm_is_mspl(object)) {
-    return(drm_mspl_vcov(object))
+    out <- drm_mspl_vcov(object)
+    if (!is.null(dpar)) {
+      out <- drm_vcov_subset_dpar(object, out, dpar)
+    }
+    return(out)
   }
   if (drm_has_temporal_mu(object) && identical(
     object$model$structured$temporal_mu$structure, "ou"
@@ -2446,9 +2450,31 @@ vcov.drmTMB <- function(object, ..., type = "model", robust = FALSE) {
   }
   if (drm_has_temporal_mu(object)) {
     mean_labels <- labels[startsWith(labels, "mu:")]
-    return(out[mean_labels, mean_labels, drop = FALSE])
+    out <- out[mean_labels, mean_labels, drop = FALSE]
+    if (!is.null(dpar)) {
+      out <- drm_vcov_subset_dpar(object, out, dpar)
+    }
+    return(out)
+  }
+  if (!is.null(dpar)) {
+    out <- drm_vcov_subset_dpar(object, out, dpar)
   }
   out
+}
+
+drm_vcov_subset_dpar <- function(object, vcov, dpar) {
+  if (!is.character(dpar) || length(dpar) != 1L || is.na(dpar)) {
+    cli::cli_abort("{.arg dpar} must be a single distributional-parameter name.")
+  }
+  dpar <- match.arg(dpar, names(object$coefficients))
+  keep <- paste0(dpar, ":", names(object$coefficients[[dpar]]))
+  if (!all(keep %in% rownames(vcov))) {
+    cli::cli_abort(c(
+      "No covariance rows are available for {.code dpar = {.val {dpar}}}.",
+      "i" = "Temporal fits report covariance for the {.code mu} coefficients only."
+    ))
+  }
+  vcov[keep, keep, drop = FALSE]
 }
 
 # Next-step bullet for an unavailable sdreport covariance. Only suggest
@@ -2617,14 +2643,19 @@ drm_standard_error_status <- function(object) {
 #' comparison helpers.
 #'
 #' `logLik()` returns a `"logLik"` object with `df` and `nobs` attributes so
-#' [stats::AIC()] and [stats::BIC()] use the fitted likelihood, optimized
-#' top-level parameter count, and fitted-row count consistently.
+#' [stats::AIC()] and [stats::BIC()] can read the fitted likelihood and the
+#' optimized top-level parameter count.
 #' For penalized / MAP fits, [stats::AIC()] and [stats::BIC()] return a
 #' warning-labeled diagnostic based on the unpenalized data log-likelihood at
 #' the penalized estimate and the nominal parameter count. Effective degrees
 #' of freedom are not estimated; refit without priors or penalties for ordinary
 #' model selection.
-#' `nobs()` returns the number of fitted rows after complete-case filtering.
+#' `nobs()` counts every likelihood row after complete-case filtering,
+#' including rows whose prior weight is zero. Those rows stay in [fitted()],
+#' [residuals()], and [weights()], and they do not change the log-likelihood
+#' or `AIC()`. `BIC()` uses the number of those rows with weight > 0, not
+#' `sum(weights)` and not `nobs()`. Weights are prior weights, not frequency
+#' weights.
 #' `df.residual()` returns `nobs - df`, where `df` is the number of optimized
 #' top-level parameters recorded in `logLik()`. `deviance()` returns
 #' `-2 * logLik`; for these likelihood-based distributional models this is an
@@ -2639,6 +2670,11 @@ drm_standard_error_status <- function(object) {
 #' quantities.
 #'
 #' @param object A `drmTMB` fit.
+#' @param dpar For `vcov()`, an optional distributional-parameter name, such
+#'   as `"mu"`, `"sigma"`, or `"sd(id)"`. When supplied, only the
+#'   fixed-effect covariance block for that parameter is returned. The names
+#'   must match those used by [coef.drmTMB()]. Native `engine = "tmb"` fits
+#'   only: `engine = "julia"` fits ignore `dpar` and return their whole matrix.
 #' @param ... Reserved for future extractor options.
 #' @param k Numeric penalty per parameter for `AIC()`; the default is `2`.
 #' @param type For `vcov()`, `"model"` (the default) for the model-based
@@ -2668,6 +2704,7 @@ drm_standard_error_status <- function(object) {
 #' AIC(fit)
 #' BIC(fit)
 #' vcov(fit)
+#' vcov(fit, dpar = "mu")
 #'
 #' @section Experimental MSPL fits:
 #' For a fit made with `estimator = "mspl"`, `vcov()` behaves differently from
@@ -2804,6 +2841,52 @@ drm_ic_nobs <- function(o) {
   if (inherits(o, "drmTMB")) as.numeric(o$nobs) else as.numeric(stats::nobs(o))
 }
 
+# Schwarz sample size for BIC(): the number of likelihood rows with
+# weight > 0. This is a count, not sum(weights). Weights stay prior
+# weights, not frequency weights. `nobs()` stays the model-frame row
+# count, including zero-weight rows (#1699 / #1863 / #1895).
+drm_likelihood_weight_rows <- function(object, n_weights) {
+  md <- object$missing_data
+  if (is.null(md)) {
+    md <- object$model$missing_data
+  }
+  if (is.null(md)) {
+    return(NULL)
+  }
+  y1 <- md$observed_y1
+  y2 <- md$observed_y2
+  if (
+    !is.null(y1) && !is.null(y2) &&
+      length(y1) == n_weights && length(y2) == n_weights
+  ) {
+    return(as.logical(y1) | as.logical(y2))
+  }
+  obs <- md$observed_y
+  if (is.null(obs) || is.matrix(obs) || length(obs) != n_weights) {
+    return(NULL)
+  }
+  as.logical(obs)
+}
+
+drm_bic_nobs <- function(object) {
+  n_stored <- as.numeric(object$nobs)
+  w <- object$model$weights
+  if (is.null(w) || !is.numeric(w)) {
+    return(n_stored)
+  }
+  w <- as.numeric(w)
+  used <- drm_likelihood_weight_rows(object, length(w))
+  if (!is.null(used) && isTRUE(sum(used) == n_stored)) {
+    return(sum(w[used] > 0))
+  }
+  if (!is.null(used) && length(used) == length(w)) {
+    w <- w[used]
+  } else if (length(w) != n_stored) {
+    return(n_stored)
+  }
+  sum(w > 0)
+}
+
 drm_information_criterion <- function(fits, penalty, what) {
   mspl <- which(vapply(fits, drm_is_mspl, logical(1L)))
   if (length(mspl)) {
@@ -2834,7 +2917,17 @@ AIC.drmTMB <- function(object, ..., k = 2) {
 #' @export
 BIC.drmTMB <- function(object, ...) {
   fits <- c(list(object), list(...))
-  drm_information_criterion(fits, function(o) log(drm_ic_nobs(o)), "BIC")
+  drm_information_criterion(
+    fits,
+    function(o) {
+      if (inherits(o, "drmTMB")) {
+        log(drm_bic_nobs(o))
+      } else {
+        log(drm_ic_nobs(o))
+      }
+    },
+    "BIC"
+  )
 }
 
 #' Likelihood-ratio comparison of drmTMB fits
@@ -2964,11 +3057,19 @@ deviance.drmTMB <- function(object, ...) {
 #'   requested `dpar`; required predictor values must be complete, required
 #'   numeric predictors must be finite, and factor predictors must use fitted
 #'   levels. Transformed predictor terms, such as `log(size)`, must also
-#'   evaluate to finite design-matrix values.
+#'   evaluate to finite design-matrix values. `newdata` rows always omit fitted
+#'   random effects; the first such request in a session emits a one-time
+#'   message when the fit includes random effects that `newdata = NULL` would
+#'   condition on. The check is per fit, not per `dpar`, so the message can also
+#'   appear for a `dpar` that has no random effects.
 #' @param dpar Distributional parameter to predict. If `NULL`, the first
-#'   fitted distributional parameter is used. For `type = "quantile"` on a
-#'   bivariate `biv_gaussian` fit, `dpar` instead selects which response's
-#'   marginal quantile to compute (see Details).
+#'   fitted distributional parameter is used (for bivariate
+#'   `biv_gaussian()`, `biv_student()`, and `biv_lognormal()` fits that is
+#'   `mu1`, so default `predict()` returns a length-`n` vector, not the n x 2
+#'   matrix from [fitted.drmTMB()] on the fitted rows, and says so once per
+#'   session). For `type = "quantile"` on a bivariate `biv_gaussian` fit,
+#'   `dpar` instead selects which response's marginal quantile to compute (see
+#'   Details).
 #' @param type Prediction scale: `"response"`, `"link"`, `"quantile"`, or
 #'   `"mean"`. `"mean"` returns the response mean `E[Y]` and takes no `dpar`
 #'   (see Details).
@@ -3040,7 +3141,10 @@ deviance.drmTMB <- function(object, ...) {
 #' group, named by group level. With `newdata`, each row is one group-level row
 #' (not an observation row): the result has one value per row, named by
 #' `rownames(newdata)`, and a structured SD for such a row is a population
-#' multiplier with no kernel node and no `sqrt(C_gg)` factor.
+#' multiplier with no kernel node and no `sqrt(C_gg)` factor. For native
+#' (`engine = "tmb"`) fits, each `newdata` row is its own group-level scenario,
+#' so rows of one group may have different predictor values and each row gets
+#' the SD for its own values.
 #' @seealso [fitted.drmTMB()], [rho12()], [stats::sigma()], [fitted_distribution()],
 #'   [exceedance()]
 #'
@@ -3072,15 +3176,33 @@ predict.drmTMB <- function(
       "i" = "Training rows are predicted conditionally on the fitted random effects; {.arg newdata} rows are predicted at the population level."
     ))
   }
+  if (
+    !is.null(newdata) &&
+      drm_predict_omits_conditional_random_effects(object)
+  ) {
+    drm_predict_newdata_random_effects_message()
+  }
   dots <- list(...)
   drm_abort_mi_weights_predict(object, dots)
   if (drm_weights_are_unit(dots[["weights"]])) {
     dots[["weights"]] <- NULL
   }
   if (length(dots) > 0L) {
+    if ("quantile" %in% names(dots)) {
+      cli::cli_abort(c(
+        "{.code type = \"quantile\"} uses {.arg prob}, not {.arg quantile}.",
+        "i" = "Try {.code predict(fit, type = \"quantile\", prob = 0.5, dpar = \"mu\")}."
+      ), class = "drmTMB_predict_quantile_prob")
+    }
     cli::cli_abort("{.arg ...} is reserved for future options.")
   }
-  type <- match.arg(type)
+  type_choices <- c("response", "link", "quantile", "mean")
+  type <- tryCatch(
+    match.arg(type, type_choices),
+    error = function(e) {
+      cli::cli_abort("{.arg type} must be one of {.val {type_choices}}.")
+    }
+  )
   if (identical(type, "mean")) {
     if (!is.null(dpar)) {
       cli::cli_abort(c(
@@ -3097,8 +3219,18 @@ predict.drmTMB <- function(
     }
     return(drm_predict_mean(object, newdata = newdata))
   }
+  dpar_was_null <- is.null(dpar)
   if (is.null(dpar)) {
     dpar <- object$model$dpars[[1L]]
+  }
+  if (
+    dpar_was_null &&
+      type %in% c("response", "link") &&
+      object$model$model_type %in% c(
+        "biv_gaussian", "biv_student", "biv_lognormal"
+      )
+  ) {
+    drm_predict_bivariate_default_dpar_message(dpar)
   }
   # Exact match only: SD keys such as `sd(id, coef = "x")` share prefixes, so
   # partial matching could silently resolve to a different SD formula.
@@ -3341,6 +3473,21 @@ simulate.drmTMB <- function(
   if (length(dots) > 0L) {
     cli::cli_abort("{.arg ...} is reserved for future options.")
   }
+  if (
+    length(nsim) == 1L &&
+      is.numeric(nsim) &&
+      !is.na(nsim) &&
+      is.finite(nsim)
+  ) {
+    # Tolerate floating-point noise: `0.29 * 100` is 29, not 28.999999999999996.
+    if (abs(nsim - round(nsim)) > sqrt(.Machine$double.eps)) {
+      cli::cli_abort("{.arg nsim} must be a whole number.")
+    }
+    nsim <- round(nsim)
+  }
+  if (length(nsim) != 1L || is.na(nsim) || nsim < 1L || nsim == Inf) {
+    cli::cli_abort("{.arg nsim} must be one positive whole number.")
+  }
   if (!base::missing(re.form)) {
     drm_simulate_re_form_semantics_message()
   }
@@ -3418,7 +3565,7 @@ simulate.drmTMB <- function(
       out[[paste0("sim_", j, "_y2")]] <-
         mu2 + sigma2 * z2 * shared_scale
     }
-    return(as.data.frame(out))
+    return(drm_mask_biv_simulate_data_frame(object, as.data.frame(out)))
   }
 
   if (identical(object$model$model_type, "skew_normal")) {
@@ -3920,7 +4067,7 @@ simulate.drmTMB <- function(
       out[[paste0("sim_", j, "_y1")]] <- sim_j[, "y1"]
       out[[paste0("sim_", j, "_y2")]] <- sim_j[, "y2"]
     }
-    return(as.data.frame(out))
+    return(drm_mask_biv_simulate_data_frame(object, as.data.frame(out)))
   }
   out <- vector("list", nsim * 2L)
   names(out) <- as.vector(rbind(
@@ -3954,7 +4101,7 @@ simulate.drmTMB <- function(
       out[[paste0("sim_", j, "_y2")]] <- log_y2
     }
   }
-  as.data.frame(out)
+  drm_mask_biv_simulate_data_frame(object, as.data.frame(out))
 }
 
 rskew_normal_public <- function(n, mu, sigma, nu) {
@@ -4135,7 +4282,13 @@ residuals.drmTMB <- function(
   type = c("response", "pearson", "quantile"),
   ...
 ) {
-  type <- match.arg(type)
+  type_choices <- c("response", "pearson", "quantile")
+  type <- tryCatch(
+    match.arg(type, type_choices),
+    error = function(e) {
+      cli::cli_abort("{.arg type} must be one of {.val {type_choices}}.")
+    }
+  )
   if (
     object$model$model_type %in% c("biv_lognormal", "biv_student")
   ) {
@@ -4717,8 +4870,13 @@ summary.drmTMB <- function(
         ci_unavailable_status <- "wald_unavailable"
         ci <- empty_summary_confint()
       }
-      coefficient_ci <- ci
       parameter_ci <- ci
+      coefficient_ci <- summary_wald_coefficient_confint(
+        object,
+        ci,
+        ci_parm = ci_parm,
+        level = level
+      )
     } else {
       parameter_ci <- drm_summary_profile_confint(
         object,
@@ -4875,6 +5033,14 @@ print.summary.drmTMB <- function(x, ...) {
       )
     }
   }
+  if (
+    is.data.frame(x$coefficients) &&
+      any(startsWith(rownames(x$coefficients), "rho12:"))
+  ) {
+    cli::cli_text(
+      "rho12 coefficient rows are on the Fisher-z ({.code atanh}) link; use {.fn rho12} for Pearson residual correlations on [-1, 1]."
+    )
+  }
   print(x$coefficients)
   if (nrow(x$parameters) > 0L) {
     cli::cli_text(
@@ -4951,7 +5117,21 @@ print.summary.drmTMB <- function(x, ...) {
     x$convergence,
     x$convergence_message
   )
-  if (is.null(convergence_label)) {
+  if (
+    is.null(convergence_label) &&
+      !is.null(x$convergence_status) &&
+      !identical(x$convergence_status, "converged")
+  ) {
+    # The optimizer finished, but the fit is boundary, degenerate, or stopped
+    # short of a stationary point (#1951).
+    cli::cli_text(
+      "convergence: {x$convergence} (convergence_status is {x$convergence_status}; see {.fn check_drm})"
+    )
+    cli::cli_warn(
+      "{.code convergence_status} is {x$convergence_status}. Treat estimates and standard errors with caution.",
+      class = "drmTMB_convergence_warning"
+    )
+  } else if (is.null(convergence_label)) {
     cli::cli_text("convergence: {x$convergence}")
   } else {
     cli::cli_text(
@@ -5790,6 +5970,54 @@ empty_summary_confint <- function() {
   )
 }
 
+summary_ci_parm_fixef_targets <- function(object, ci_parm) {
+  if (is.null(ci_parm) || !is.character(ci_parm)) {
+    return(character(0))
+  }
+  coeff_dpars <- names(object$coefficients)
+  if (!length(coeff_dpars)) {
+    return(character(0))
+  }
+  targets <- drm_profile_targets(object)
+  targets <- targets[targets$target_class == "fixed-effect", , drop = FALSE]
+  if (!nrow(targets)) {
+    return(character(0))
+  }
+  out <- unlist(
+    lapply(unique(ci_parm), function(one) {
+      if (!one %in% coeff_dpars) {
+        return(character(0))
+      }
+      targets$parm[targets$dpar == one]
+    }),
+    use.names = FALSE
+  )
+  unique(out)
+}
+
+summary_wald_coefficient_confint <- function(object, ci, ci_parm, level) {
+  if (is.null(ci) || nrow(ci) == 0L) {
+    return(ci)
+  }
+  fixef_parms <- summary_ci_parm_fixef_targets(object, ci_parm)
+  missing_fixef <- setdiff(fixef_parms, ci$parm)
+  if (!length(missing_fixef)) {
+    return(ci)
+  }
+  if (!drm_has_sdreport_covariance(object)) {
+    return(ci)
+  }
+  fixef_ci <- drm_wald_confint(object, parm = missing_fixef, level = level)
+  if (is.null(fixef_ci) || nrow(fixef_ci) == 0L) {
+    return(ci)
+  }
+  fixef_ci <- fixef_ci[!fixef_ci$parm %in% ci$parm, , drop = FALSE]
+  if (nrow(fixef_ci) == 0L) {
+    return(ci)
+  }
+  rbind(ci, fixef_ci)
+}
+
 drm_summary_add_coefficient_ci <- function(
   coefficients,
   ci,
@@ -6281,10 +6509,25 @@ drm_prediction_matrix <- function(object, newdata, dpar) {
   ) {
     return(ordinal_mu_model_matrix(object$model$terms[[dpar]], newdata))
   }
+  # Reuse the coding the fit used (sum-to-zero, Helmert, or an options()
+  # default at fit time) so newdata columns match the coefficient names (#1995).
+  # Contrast names are model-frame columns, such as "factor(g)", so evaluate the
+  # model frame before matching them.
+  terms <- object$model$terms[[dpar]]
+  fit_contrasts <- attr(object$model$X[[dpar]], "contrasts")
+  if (!is.list(fit_contrasts) || length(fit_contrasts) == 0L) {
+    fit_contrasts <- NULL
+  } else {
+    if (is.null(attr(newdata, "terms"))) {
+      newdata <- stats::model.frame(terms, data = newdata)
+    }
+    fit_contrasts <- fit_contrasts[names(fit_contrasts) %in% names(newdata)]
+  }
   drm_fixed_effect_matrix(
-    object$model$terms[[dpar]],
+    terms,
     newdata,
-    sparse = drm_fixed_effect_is_sparse(object, dpar)
+    sparse = drm_fixed_effect_is_sparse(object, dpar),
+    contrasts.arg = fit_contrasts
   )
 }
 
@@ -7390,6 +7633,22 @@ drm_is_zero_re_formula <- function(x) {
   is.numeric(rhs) && length(rhs) == 1L && identical(as.numeric(rhs), 0)
 }
 
+# `predict()` without `dpar` on a bivariate fit returns one response's location,
+# while `fitted()` returns both; say so once per session (#1938).
+drm_predict_bivariate_default_dpar_message <- function(dpar) {
+  other_mu <- if (identical(dpar, "mu1")) "mu2" else "mu1"
+  cli::cli_inform(
+    c(
+      "{.fn predict} with {.code dpar = NULL} returns only {.field {dpar}} (the first fitted location parameter).",
+      "i" = "For both response means on the fitted rows, use {.fn fitted}.",
+      "i" = "For the other response, use {.code predict(fit, dpar = \"{other_mu}\")}."
+    ),
+    class = "drmTMB_predict_bivariate_default_dpar",
+    .frequency = "once",
+    .frequency_id = "drmTMB_predict_bivariate_default_dpar"
+  )
+}
+
 # The explicit values swapped meaning in #1487; say so once per session to
 # anyone who passes `re.form` explicitly.
 drm_simulate_re_form_semantics_message <- function() {
@@ -7403,6 +7662,31 @@ drm_simulate_re_form_semantics_message <- function() {
     class = "drmTMB_re_form_semantics_message",
     .frequency = "once",
     .frequency_id = "drmTMB_simulate_re_form_semantics"
+  )
+}
+
+drm_predict_omits_conditional_random_effects <- function(object) {
+  has_ordinary_mu_random_effects(object) ||
+    drm_has_temporal_mu(object) ||
+    has_covariance_block_random_effects(object) ||
+    has_structured_mu_effect(object) ||
+    has_sigma_random_effects(object) ||
+    (identical(object$model$model_type, "zero_one_beta") &&
+      ((is.list(object$random_effects$zoi) &&
+          length(object$random_effects$zoi$values) > 0L) ||
+        (is.list(object$random_effects$coi) &&
+          length(object$random_effects$coi$values) > 0L)))
+}
+
+drm_predict_newdata_random_effects_message <- function() {
+  cli::cli_inform(
+    c(
+      "{.arg newdata} predictions omit fitted random effects and return population-level values.",
+      "i" = "Use {.code newdata = NULL} for conditional predictions on the fitted rows."
+    ),
+    class = "drmTMB_predict_newdata_random_effects_message",
+    .frequency = "once",
+    .frequency_id = "drmTMB_predict_newdata_random_effects"
   )
 }
 
@@ -8154,12 +8438,23 @@ drm_marginal_predict <- function(
   type = c("response", "link")
 ) {
   type <- match.arg(type)
-  eta <- drm_fixed_effect_basis(object, newdata = NULL, dpar = dpar)$eta
+  # Julia-bridge fixed-effect fits keep no TMB design matrices or tmb_data
+  # (object$model has only model_type, dpars and data); rebuild the linear
+  # predictor from the retained formula via predict(), as the conditional
+  # simulate path already does.
+  julia_stub <- inherits(object, "drmTMB_julia") && is.null(object$model$X)
+  eta <- if (julia_stub) {
+    predict(object, dpar = dpar, type = "link")
+  } else {
+    drm_fixed_effect_basis(object, newdata = NULL, dpar = dpar)$eta
+  }
   contrib <- re_draws[[dpar]]
   if (!is.null(contrib)) {
     eta <- eta + contrib
   }
-  eta <- drm_clamped_sigma_eta(object, dpar, eta)
+  if (!julia_stub) {
+    eta <- drm_clamped_sigma_eta(object, dpar, eta)
+  }
   if (identical(type, "link")) {
     return(eta)
   }

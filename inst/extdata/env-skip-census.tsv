@@ -40,6 +40,7 @@ test-b2-q6-serial-proof-receipt-audit.R	build-premise	build	skips	2
 test-b2-q6-serial-proof-receipt-audit.R	history-premise	build	skips	1
 test-beta-animal-pedigree-q2-sd-regression.R	cran-lane	environment	runs	1
 test-beta-animal-q2-sd-regression.R	cran-lane	environment	runs	1
+test-beta-binomial-structured-refusal.R	suggests-package	environment	runs	1
 test-beta-location-scale.R	suggests-package	environment	runs	2
 test-beta-phylo-direct-sd.R	suggests-package	environment	runs	5
 test-beta-phylo-q1-recovery-runner.R	build-premise	build	skips	1
@@ -155,7 +156,7 @@ test-biv-student.R	suggests-package	environment	runs	4
 test-bootstrap-shards.R	cran-lane	environment	runs	5
 test-bootstrap-shards.R	os	environment	runs	5
 test-boundary-surfacing.R	cran-lane	environment	runs	6
-test-check-conditioning.R	platform-numeric	runtime	depends	3
+test-check-conditioning.R	platform-numeric	runtime	depends	4
 test-check-drm.R	cran-lane	environment	runs	1
 test-check-log-d-adoption.R	build-premise	build	skips	2
 test-check-phylo-sd-shared-shift.R	suggests-package	environment	runs	5
@@ -239,6 +240,7 @@ test-fix-1661-lrt-row-identity.R	suggests-package	environment	runs	1
 test-fix-1702-sha256-portable.R	external-tool	environment	runs	3
 test-fix-1702-sha256-portable.R	runtime-conditional	runtime	depends	3
 test-fix-1702-sha256-portable.R	suggests-package	environment	runs	2
+test-fix-1706-foreign-family.R	suggests-package	environment	runs	1
 test-fix-1750-julia-xfam-gaussian-link.R	suggests-package	environment	runs	1
 test-fixed-priors-gaussian-ranef.R	engine-drm-jl	environment	skips	1
 test-formula-double-bar.R	cran-lane	environment	runs	2
@@ -496,6 +498,8 @@ test-julia-cumulative-logit-sd-slope-parity.R	env-var-optin	environment	skips	1
 test-julia-diagnostics.R	build-premise	build	skips	1
 test-julia-diagnostics.R	engine-drm-jl	environment	skips	4
 test-julia-diagnostics.R	suggests-package	environment	runs	3
+test-julia-failed-fit-message.R	cran-lane	environment	runs	1
+test-julia-failed-fit-message.R	runtime-conditional	runtime	depends	1
 test-julia-family-beta_binomial.R	engine-drm-jl	environment	skips	1
 test-julia-family-beta_binomial.R	suggests-package	environment	runs	1
 test-julia-family-biv_lognormal.R	engine-drm-jl	environment	skips	1
@@ -607,6 +611,7 @@ test-julia-predict-newdata.R	engine-drm-jl	environment	skips	2
 test-julia-predict-newdata.R	suggests-package	environment	runs	1
 test-julia-predict-quantile.R	engine-drm-jl	environment	skips	1
 test-julia-predict-quantile.R	suggests-package	environment	runs	3
+test-julia-prediction-scales.R	engine-drm-jl	environment	skips	1
 test-julia-prior-v2-contract.R	env-var-optin	environment	skips	6
 test-julia-prior-v2-contract.R	runtime-conditional	runtime	depends	2
 test-julia-prior-v2-duplicate.R	env-var-optin	environment	skips	1
@@ -642,6 +647,7 @@ test-julia-tweedie-relmat-sd.R	engine-drm-jl	environment	skips	2
 test-julia-tweedie-relmat-sd.R	suggests-package	environment	runs	1
 test-julia-tweedie-sd-regression.R	engine-drm-jl	environment	skips	4
 test-julia-tweedie-sd-regression.R	suggests-package	environment	runs	2
+test-julia-weights-null-1450.R	engine-drm-jl	environment	skips	1
 test-julia-workflow-g.R	build-premise	build	skips	1
 test-julia-workflow-g.R	engine-drm-jl	environment	skips	3
 test-julia-workflow-g.R	suggests-package	environment	runs	3
@@ -795,6 +801,8 @@ test-poisson-spatial-sd-sensitivity-b26.R	cran-lane	environment	runs	2
 test-poisson-structured-q2-sd-regression.R	cran-lane	environment	runs	4
 test-positive-continuous-structured-mu.R	build-premise	build	skips	1
 test-positive-continuous-structured-mu.R	suggests-package	environment	runs	4
+test-predict-newdata-random-effects-warning.R	cran-lane	environment	runs	2
+test-predict-newdata-random-effects-warning.R	suggests-package	environment	runs	1
 test-prior-table-bivariate-mixed.R	suggests-package	environment	runs	1
 test-prior-table-bridge.R	env-var-optin	environment	skips	1
 test-prior-table-bridge.R	suggests-package	environment	runs	1
@@ -848,6 +856,7 @@ test-reml-route-table.R	build-premise	build	skips	3
 test-reml-scale-structured.R	cran-lane	environment	runs	3
 test-reml-structured-location.R	cran-lane	environment	runs	3
 test-reml-structured-location.R	env-var-optin	environment	skips	2
+test-residuals-type-invalid.R	suggests-package	environment	runs	1
 test-scale-phylo-identifiability.R	cran-lane	environment	runs	5
 test-scale-phylo-identifiability.R	runtime-conditional	runtime	depends	3
 test-scale-phylo-identifiability.R	suggests-package	environment	runs	2
@@ -872,7 +881,8 @@ test-structured-sd-nonunit-k-and-missing.R	cran-lane	environment	runs	6
 test-structured-sd-nonunit-k-and-missing.R	suggests-package	environment	runs	1
 test-structured-sd-q-ainv-quickwins.R	cran-lane	environment	runs	7
 test-student-large-nu.R	cran-lane	environment	runs	2
-test-summary-nonconverged.R	cran-lane	environment	runs	2
+test-summary-nonconverged.R	cran-lane	environment	runs	3
+test-summary-rho12-link-label-1913.R	cran-lane	environment	runs	1
 test-temporal-homtoep-identifiability.R	build-premise	build	skips	1
 test-temporal-homtoep-map.R	build-premise	build	skips	1
 test-temporal-homtoep-parser.R	build-premise	build	skips	1

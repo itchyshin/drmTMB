@@ -1,0 +1,1 @@
+* `engine = "julia"` now treats a supplied `weights = NULL` (the formal default) as no weights instead of refusing it with "does not support weights". Fits without an SD prior still refuse any other `weights`, and fits with one still need unit weights (#1450).
