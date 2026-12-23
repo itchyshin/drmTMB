@@ -381,10 +381,10 @@
 * `predict(fit, type = "quantile", quantile = 0.5)` now stops with an error of
   class `drmTMB_predict_quantile_prob` that points to `prob =`, instead of saying
   that `...` is reserved. `probs =` gets the same message (refs #1989).
-* `print(summary(fit))` now warns when `convergence_status` is `"boundary"`,
-  `"degenerate"` or `"not_converged"` even though the optimizer code is 0. The
-  warning names the status and has class `drmTMB_convergence_warning`
-  (refs #1951).
+* `print(summary(fit))` now says so when `convergence_status` is `"boundary"`,
+  `"degenerate"` or `"not_converged"` even though the optimizer code is 0. It
+  also warns, with class `drmTMB_convergence_warning`, for `"degenerate"` and
+  `"not_converged"`; a `"boundary"` fit does not warn (refs #1951).
 * `summary(conf.int = TRUE, method = "wald")` with `ci_parm` naming a
   distributional parameter, such as `"rho12"` or `"sigma"`, now also fills the
   Wald bounds of that parameter's coefficient rows. They used to stay `NA`

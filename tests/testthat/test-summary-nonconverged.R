@@ -80,3 +80,14 @@ test_that("print(summary) stays quiet for a sound fit without standard errors (#
   )
   expect_no_warning(cli::cli_fmt(print(summary(fit))))
 })
+
+test_that("print(summary) names a boundary status without warning (#1951)", {
+  skip_on_cran()
+  set.seed(1)
+  d <- data.frame(y = rnorm(60), x = rnorm(60))
+  fit <- drmTMB(bf(y ~ x, sigma ~ 1), data = d)
+  s <- summary(fit)
+  s$convergence_status <- "boundary"
+  expect_no_warning(out <- cli::cli_fmt(print(s)))
+  expect_true(any(grepl("convergence_status is boundary", out)))
+})

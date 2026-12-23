@@ -5440,10 +5440,13 @@ print.summary.drmTMB <- function(x, ...) {
     cli::cli_text(
       "convergence: {x$convergence} (convergence_status is {x$convergence_status}; see {.fn check_drm})"
     )
-    cli::cli_warn(
-      "{.code convergence_status} is {x$convergence_status}. Treat estimates and standard errors with caution.",
-      class = "drmTMB_convergence_warning"
-    )
+    # A "boundary" fit does not warn, as in logLik(), AIC() and BIC() (#1879).
+    if (!identical(x$convergence_status, "boundary")) {
+      cli::cli_warn(
+        "{.code convergence_status} is {x$convergence_status}. Treat estimates and standard errors with caution.",
+        class = "drmTMB_convergence_warning"
+      )
+    }
   } else if (is.null(convergence_label)) {
     cli::cli_text("convergence: {x$convergence}")
   } else {
