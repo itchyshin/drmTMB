@@ -48,8 +48,12 @@ with the response SD, so the cut-off does not depend on the units of
 \code{sigma}, or a \code{sigma} coefficient such as the one of a group, is at
 the Poisson limit: in the rows it describes \code{log(sigma)} is at or
 below -8 and the excess variance over Poisson, \code{sigma^2 * mu}, is
-below 1e-3, and the other rows do not determine it. This step is not
-applied to \code{engine = "julia"} fits.}
+below 1e-3, and the other rows do not determine it. A \code{student()} or
+\code{biv_student()} fit is a boundary fit when every fitted \code{nu} is above
+1000, the Gaussian limit, unless the fixed-effect design is aliased or
+the likelihood has no finite maximiser; with \code{nu ~ x}, a fit with only
+some rows above 1000 keeps its status. These two steps are not applied
+to \code{engine = "julia"} fits.}
 \item{\code{"degenerate"}}{The Hessian is singular, a standard error is
 non-finite or inflated, the fixed-effect design is aliased, or the
 likelihood has no finite maximiser (separation, Poisson / NB2 rays,

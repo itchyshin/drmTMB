@@ -1,5 +1,15 @@
 # drmTMB 0.9.0
 
+* `convergence_status()` now reads a `student()` or `biv_student()` fit whose
+  degrees of freedom ran to the Gaussian limit as `"boundary"` instead of
+  `"degenerate"`. The rule applies when every fitted `nu` is above 1000;
+  `convergence_info()$boundary_params` then has a row named `nu` of the new
+  kind `"gaussian_limit"`. With `nu ~ x`, a fit where only some rows are above
+  1000 keeps its status, and a fit with an aliased fixed-effect design or no
+  finite maximiser stays `"degenerate"`. `is_converged()` stays `FALSE`, and
+  estimates are unchanged. `engine = "julia"` fits are not changed, so the two
+  engines can differ for such a fit (#2000).
+
 * `engine = "julia"` Gaussian fits, including those with a `relmat()`,
   `animal()` or `spatial()` term, now run the same finite-value check as the
   native engine before handing off to Julia: `Inf` or `-Inf` in the response or

@@ -132,10 +132,21 @@ be at the limit, and otherwise one per undetermined coefficient, for example
 non-existent MLE (all-zero counts, or a group of all zeros) are excluded
 and stay `"degenerate"`. The two cut-offs are shared with the intercept-only
 case; they are a working choice, not a ruling. Limits: a fit that stops
-short of -8, `sigma` random effects, Student `nu -> infinity` and every
+short of -8, `sigma` random effects and every
 `engine = "julia"` fit are still classified by the covariance steps (6 to
 8). The Poisson-equal location standard errors and the missing sigma
 standard error asked for in #1535 are not implemented.
+
+A second case on the R engine is the Gaussian limit of a `student` or
+`biv_student` fit. The fit is `"boundary"` when every fitted `nu` is above
+1000; `boundary_params` then has one row named `nu` of kind
+`gaussian_limit`. "Every" matters for `nu ~ x`: rows below the cut still
+identify the `nu` coefficients, so such a fit keeps its status. A
+rank-deficient design and a non-existent MLE are excluded and stay
+`"degenerate"`. The cut of 1000 is a working choice, not a ruling. A wide
+spread of fitted `log(sigma)` is a warning only and does not change the
+status (#1999). `engine = "julia"` fits are not changed, so the two engines
+can differ on a Student fit at the Gaussian limit.
 
 ## Print, summary, and `check_drm()`
 
