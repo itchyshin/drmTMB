@@ -41,8 +41,8 @@ stored gradient, \verb{max_i |(H^-1 g)_i| / SE_i}, exceeds 1e-3.}
 \item{\code{"boundary"}}{The optimizer finished but a random-effect SD is
 near zero, a residual correlation is near +/-1, a temporal parameter
 is at its limit, or the residual SD has collapsed (the Heywood case).
-This is tested before the Hessian, so a boundary fit never reads
-\code{"degenerate"}. Random-effect SDs on the response scale are compared
+This is tested before the Hessian, so a flat Hessian at a boundary does
+not read \code{"degenerate"}. Random-effect SDs on the response scale are compared
 with the response SD, so the cut-off does not depend on the units of
 \code{y}. A fixed-effect \code{nbinom2()} fit is also a boundary fit when
 \code{sigma}, or a \code{sigma} coefficient such as the one of a group, is at
@@ -54,7 +54,12 @@ applied to \code{engine = "julia"} fits.}
 non-finite or inflated, the fixed-effect design is aliased, or the
 likelihood has no finite maximiser (separation, Poisson / NB2 rays,
 unbounded location-scale). For a prior fit this also includes missing
-gradient or covariance information needed for the Newton-step check.}
+gradient or covariance information needed for the Newton-step check.
+One case is tested before \code{"boundary"}: a \code{gaussian()}, \code{student()} or
+\code{tweedie()} fit whose observed responses are all the same value (all
+zero, for example) and are reproduced exactly by the location model.
+Its likelihood has no finite maximum. This case is not applied to
+\code{engine = "julia"} fits, prior fits or fits with \code{meta_V()}.}
 }
 
 \code{\link[=is_converged]{is_converged()}} and \code{\link[=converged]{converged()}} are \code{TRUE} only for \code{"converged"}.

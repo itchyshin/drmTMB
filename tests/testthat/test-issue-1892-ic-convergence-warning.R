@@ -17,29 +17,37 @@ boundary_re_fit <- function() {
   fit
 }
 
-test_that("logLik/AIC/BIC warn on boundary fit but return finite values (#1892)", {
+# A separated binomial fit: the optimizer finishes but no finite MLE exists.
+separated_fit <- function() {
+  set.seed(20261016)
+  x <- stats::rnorm(50)
+  d <- data.frame(y = as.integer(x > 0), x = x)
+  suppressWarnings(drmTMB(bf(y ~ x), family = binomial(), data = d))
+}
+
+test_that("logLik/AIC/BIC/aicc do not warn on a boundary fit (#1879)", {
   fit <- boundary_re_fit()
   expect_identical(convergence_status(fit), "boundary")
-  ll_before <- as.numeric(fit$logLik)
-  expect_warning(ll <- stats::logLik(fit), class = "drmTMB_ic_convergence_warning")
-  expect_equal(as.numeric(ll), ll_before)
-  expect_warning(a <- AIC(fit), class = "drmTMB_ic_convergence_warning")
+  expect_no_warning(ll <- stats::logLik(fit))
+  expect_equal(as.numeric(ll), as.numeric(fit$logLik))
+  expect_no_warning(a <- AIC(fit))
   expect_equal(a, as.numeric(-2 * ll + 2 * attr(ll, "df")))
-  expect_warning(b <- BIC(fit), class = "drmTMB_ic_convergence_warning")
+  expect_no_warning(b <- BIC(fit))
   expect_equal(b, as.numeric(-2 * ll + log(fit$nobs) * attr(ll, "df")))
+  expect_no_warning(aicc(fit))
 })
 
 # The issue's NB2 fixture (seed 11) sits at the Poisson limit and now reads
 # "boundary" (#1535), so a separated binomial fit is the degenerate case here.
-test_that("logLik/AIC/BIC warn on a degenerate fit (#1892)", {
-  set.seed(20261016)
-  x <- stats::rnorm(50)
-  d <- data.frame(y = as.integer(x > 0), x = x)
-  fit <- suppressWarnings(drmTMB(bf(y ~ x), family = binomial(), data = d))
+test_that("logLik/AIC/BIC warn on a degenerate fit but return finite values (#1892)", {
+  fit <- separated_fit()
   expect_identical(convergence_status(fit), "degenerate")
-  expect_warning(as.numeric(stats::logLik(fit)), "degenerate")
-  expect_warning(AIC(fit), "degenerate")
-  expect_warning(BIC(fit), "degenerate")
+  expect_warning(ll <- stats::logLik(fit), "degenerate")
+  expect_equal(as.numeric(ll), as.numeric(fit$logLik))
+  expect_warning(a <- AIC(fit), "degenerate")
+  expect_equal(a, as.numeric(-2 * ll + 2 * attr(ll, "df")))
+  expect_warning(b <- BIC(fit), "degenerate")
+  expect_equal(b, as.numeric(-2 * ll + log(fit$nobs) * attr(ll, "df")))
 })
 
 count_ic_convergence_warnings <- function(expr) {
@@ -55,17 +63,26 @@ count_ic_convergence_warnings <- function(expr) {
   n
 }
 
-test_that("logLik/AIC/BIC/aicc warn exactly once on a native boundary fit (#1892)", {
-  fit <- boundary_re_fit()
+test_that("logLik/AIC/BIC/aicc warn exactly once on a native degenerate fit (#1892)", {
+  fit <- separated_fit()
   expect_identical(count_ic_convergence_warnings(stats::logLik(fit)), 1L)
   expect_identical(count_ic_convergence_warnings(AIC(fit)), 1L)
   expect_identical(count_ic_convergence_warnings(BIC(fit)), 1L)
   expect_identical(count_ic_convergence_warnings(aicc(fit)), 1L)
   expect_identical(count_ic_convergence_warnings(AIC(fit, fit)), 1L)
+  # In a table, a boundary fit is not named beside the degenerate one.
+  expect_warning(
+    AIC(boundary_re_fit(), fit),
+    "in \"degenerate\"",
+    class = "drmTMB_ic_convergence_warning"
+  )
 })
 
 test_that("internal readers of the log-likelihood do not raise the IC warning (#1892)", {
   fit <- boundary_re_fit()
+  # A status that logLik() itself warns about; the internal readers must not.
+  fit$opt$convergence <- 1L
+  expect_identical(count_ic_convergence_warnings(stats::logLik(fit)), 1L)
   expect_identical(count_ic_convergence_warnings(sm <- summary(fit)), 0L)
   expect_identical(
     count_ic_convergence_warnings(utils::capture.output(print(sm))),

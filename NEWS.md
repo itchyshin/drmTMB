@@ -122,10 +122,20 @@
   `check_drm()` on an `engine = "julia"` skew-normal fit now has the
   `skew_normal_nu` row. Estimates and intervals do not change (refs #1540).
 * `logLik()`, `AIC()`, `BIC()` and `aicc()` now warn (class
-  `drmTMB_ic_convergence_warning`) when `convergence_status()` of a fit is not
-  `"converged"`, on both engines. Each call warns once and the values do not
-  change. `summary()`, `deviance()`, `anova()` and `lrt_boundary()` read the
-  stored log-likelihood and do not raise this warning (refs #1892).
+  `drmTMB_ic_convergence_warning`) when `convergence_status()` of a fit is
+  `"not_converged"` or `"degenerate"`, on both engines. A `"boundary"` fit, such
+  as one with a group variance estimated as zero, does not warn. Each call warns
+  once and the values do not change. `summary()`, `deviance()`, `anova()` and
+  `lrt_boundary()` read the stored log-likelihood and do not raise this warning
+  (refs #1892, #1857).
+* `convergence_status()` is now `"degenerate"` for a `gaussian()`, `student()` or
+  `tweedie()` fit whose observed responses are all the same value, such as all
+  zeros, when the location model reproduces that value. The likelihood then has
+  no finite maximum. With `drm_control(se = FALSE)` such Gaussian and Student-t
+  fits used to read `"converged"`, and an all-zero Tweedie fit read
+  `"boundary"`. `check_drm()` reports the case in its `mle_existence` row, and
+  the fit warns. Estimates do not change. Fits with `meta_V()`, prior fits and
+  `engine = "julia"` fits are not affected (refs #1857, #1875).
 * `confint(method = "wald")` labels a row with a non-finite limit
   `conf.status = "wald_nonfinite"` and warns (class
   `drmTMB_wald_nonfinite_warning`), unless the row already has a boundary

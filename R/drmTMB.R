@@ -4510,6 +4510,10 @@ drm_degenerate_status_geometry_hint <- function(fit) {
         "A scale predictor drives an exactly fitted observation to the lower",
         "log(sigma) clamp; the location-scale likelihood has no finite maximum."
       ),
+      constant_response = paste(
+        "Every observed response is the same value and the location model",
+        "reproduces it exactly; the likelihood has no finite maximum."
+      ),
       paste0("The maximum-likelihood estimate does not exist (", hit$reason, ").")
     ))
   }

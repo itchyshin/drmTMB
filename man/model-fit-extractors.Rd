@@ -67,6 +67,8 @@ comparison helpers.
 \code{logLik()} returns a \code{"logLik"} object with \code{df} and \code{nobs} attributes so
 \code{\link[stats:AIC]{stats::AIC()}} and \code{\link[stats:BIC]{stats::BIC()}} can read the fitted likelihood and the
 optimized top-level parameter count.
+\code{logLik()}, \code{AIC()}, \code{BIC()} and \code{\link[=aicc]{aicc()}} warn when \code{\link[=convergence_status]{convergence_status()}} is
+\code{"not_converged"} or \code{"degenerate"}; a \code{"boundary"} fit does not warn.
 For penalized / MAP fits, \code{\link[stats:AIC]{stats::AIC()}} and \code{\link[stats:BIC]{stats::BIC()}} return a
 warning-labeled diagnostic based on the unpenalized data log-likelihood at
 the penalized estimate and the nominal parameter count. Effective degrees

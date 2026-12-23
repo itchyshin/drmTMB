@@ -318,8 +318,8 @@ is_converged.drmTMB <- function(object, include_hessian = FALSE, ...) {
 #'   \item{`"boundary"`}{The optimizer finished but a random-effect SD is
 #'     near zero, a residual correlation is near +/-1, a temporal parameter
 #'     is at its limit, or the residual SD has collapsed (the Heywood case).
-#'     This is tested before the Hessian, so a boundary fit never reads
-#'     `"degenerate"`. Random-effect SDs on the response scale are compared
+#'     This is tested before the Hessian, so a flat Hessian at a boundary does
+#'     not read `"degenerate"`. Random-effect SDs on the response scale are compared
 #'     with the response SD, so the cut-off does not depend on the units of
 #'     `y`. A fixed-effect `nbinom2()` fit is also a boundary fit when
 #'     `sigma`, or a `sigma` coefficient such as the one of a group, is at
@@ -331,7 +331,12 @@ is_converged.drmTMB <- function(object, include_hessian = FALSE, ...) {
 #'     non-finite or inflated, the fixed-effect design is aliased, or the
 #'     likelihood has no finite maximiser (separation, Poisson / NB2 rays,
 #'     unbounded location-scale). For a prior fit this also includes missing
-#'     gradient or covariance information needed for the Newton-step check.}
+#'     gradient or covariance information needed for the Newton-step check.
+#'     One case is tested before `"boundary"`: a `gaussian()`, `student()` or
+#'     `tweedie()` fit whose observed responses are all the same value (all
+#'     zero, for example) and are reproduced exactly by the location model.
+#'     Its likelihood has no finite maximum. This case is not applied to
+#'     `engine = "julia"` fits, prior fits or fits with `meta_V()`.}
 #' }
 #'
 #' [is_converged()] and [converged()] are `TRUE` only for `"converged"`.
@@ -1013,6 +1018,8 @@ drm_newton_step_se_tol <- 1e-3
 # status is a warning, never an error:
 #   not_converged: optimiser did not finish, non-finite likelihood, or a Newton step
 #                  above 1e-3 SE;
+#   degenerate:    constant response reproduced exactly (Gaussian, Student-t,
+#                  Tweedie; not prior or MSPL fits), so no finite MLE;
 #   boundary:      SD ~ 0, |rho12| ~ 1, Heywood (collapsed residual SD),
 #                  temporal limits; tested before the Hessian;
 #   degenerate:    non-PD Hessian, non-finite or inflated SEs, aliased design,
@@ -1031,6 +1038,12 @@ drm_convergence_info <- function(object) {
       identical(newton_step, Inf)
   ) {
     "not_converged"
+  } else if (
+    !drm_is_mspl(object) &&
+      !isTRUE(object$penalised) &&
+      !is.null(drm_constant_response(object))
+  ) {
+    "degenerate"
   } else if (nrow(boundary) > 0L) {
     "boundary"
   } else if (drm_is_mspl(object)) {

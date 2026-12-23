@@ -2745,6 +2745,8 @@ drm_standard_error_status <- function(object) {
 #' `logLik()` returns a `"logLik"` object with `df` and `nobs` attributes so
 #' [stats::AIC()] and [stats::BIC()] can read the fitted likelihood and the
 #' optimized top-level parameter count.
+#' `logLik()`, `AIC()`, `BIC()` and [aicc()] warn when [convergence_status()] is
+#' `"not_converged"` or `"degenerate"`; a `"boundary"` fit does not warn.
 #' For penalized / MAP fits, [stats::AIC()] and [stats::BIC()] return a
 #' warning-labeled diagnostic based on the unpenalized data log-likelihood at
 #' the penalized estimate and the nominal parameter count. Effective degrees
@@ -2928,6 +2930,8 @@ drm_ic_guarded_fit <- function(o) {
 
 # Post-fit logLik()/AIC()/BIC()/aicc() can return finite values when the fit
 # is not usable for model comparison; warn once per extractor call (#1892).
+# A "boundary" fit does not warn: its estimate and likelihood are valid, and a
+# group variance estimated as zero is common in small data (#1879).
 drm_ic_convergence_warn_eligible <- function(object) {
   is.list(object$opt) && !is.null(object$opt$convergence)
 }
@@ -2939,7 +2943,7 @@ drm_warn_ic_convergence_status <- function(fits, what) {
     return(invisible(NULL))
   }
   statuses <- vapply(fits, convergence_status, character(1L))
-  bad <- !vapply(statuses, identical, logical(1L), "converged")
+  bad <- statuses %in% c("not_converged", "degenerate")
   if (!any(bad)) {
     return(invisible(NULL))
   }
