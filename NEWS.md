@@ -295,11 +295,14 @@
   the tree, as DRModels.jl does, and no longer by the distance of whichever tip
   comes first. Reordering the tips of a tree that is ultrametric only up to
   rounding therefore no longer changes the covariance. Trees with equal tip
-  depths give the same values as before. For trees of height 1 or more, the
-  covariance changes by at most about 1.5e-8 in relative terms at the default
-  tolerance; for trees much shorter than 1 the change can be larger, because
-  the ultrametric check is absolute there. Which trees are accepted has not
-  changed (refs #2066).
+  depths give the same values as before. The covariance changes by at most
+  about 1.5e-8 in relative terms at the default tolerance (refs #2066).
+* The ultrametric check for `phylo()` trees is now purely relative: the spread
+  of root-to-tip distances is compared with `tolerance` times the tree height.
+  Before, trees shorter than 1 were compared with `tolerance` itself, so a very
+  short tree with clearly unequal tips was accepted. Such trees are now refused;
+  trees of height 1 or more are judged as before, up to the choice of reference
+  tip (refs #2066).
 
 * `drm_provenance()` no longer reports the word `HEAD` as the commit when
   drmTMB was installed from a folder inside a git repository that has no

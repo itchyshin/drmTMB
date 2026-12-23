@@ -105,10 +105,11 @@ validate_phylo_tree <- function(
   tip_depths <- depths[seq_len(n_tip)]
   # The largest tip depth, as DRModels.jl's `phylo_tree_height()`, so that the
   # normalisation does not depend on the order of the tips (#2066). The
-  # ultrametric check below still measures from the first tip.
+  # ultrametric check is relative to the same height, with no absolute floor,
+  # so it does not depend on the branch-length units or the tip order.
   height <- max(tip_depths)
-  scale <- max(1, abs(tip_depths))
-  spread <- max(abs(tip_depths - tip_depths[[1L]]))
+  scale <- max(abs(tip_depths))
+  spread <- scale - min(tip_depths)
   is_ultrametric <- spread <= tolerance * scale
   # Ultrametricity is only required when a single scalar height normalization is
   # applied (the correlation scale). The raw branch-length Brownian precision is
