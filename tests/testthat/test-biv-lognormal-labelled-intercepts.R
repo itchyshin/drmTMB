@@ -101,7 +101,7 @@ test_that("bivariate lognormal random intercepts refuse partial pairs and REML, 
   expect_true(all(unlist(sim) > 0))
   # The default draws new group effects; re.form = NULL keeps the fitted ones.
   spread <- function(sim) {
-    means <- sapply(sim[grep("1", names(sim))], function(y) tapply(log(y), dat$grp, mean))
+    means <- sapply(sim[grep("_y1$", names(sim))], function(y) tapply(log(y), dat$grp, mean))
     mean(apply(means, 1L, stats::sd))
   }
   cond <- simulate(fit, nsim = 20, seed = 1, re.form = NULL)
