@@ -11,8 +11,8 @@
 #' the correlation scale.
 #' Bootstrap intervals simulate and refit direct targets. A row is
 #' `conf.status = "bootstrap"` only when at least `max(10, R %/% 2)` refits
-#' return a finite estimate for that target, the same retained-refit floor
-#' DRModels.jl uses. Fewer retained refits are
+#' return a finite estimate for that target. With `R` below 10 no interval
+#' can be returned. Fewer retained refits are
 #' `conf.status = "bootstrap_unavailable"`: the endpoints are missing, and
 #' `profile.message` states how many refits were used, how many were
 #' attempted, and the floor. Inspect `attr(ci, "bootstrap.diagnostics")`
@@ -3014,12 +3014,27 @@ bootstrap_boundary_share <- 0.05
 bootstrap_boundary_min_draws <- 20L
 
 # Retained-refit floor for `conf.status = "bootstrap"`.
-# Twin of DRModels.jl `_mf_boot_status` / `_bootstrap_status`
-# (DRModels.jl #1051 and #1650): status is `"bootstrap"` only when
-# `used >= max(10, attempted %/% 2)`. The Julia fixed-effect bridge snippet
-# in `R/julia-bridge.R` must keep the same threshold (`attempted ÷ 2`).
+# Status is `"bootstrap"` only when `used >= max(10, attempted %/% 2)`, the
+# rule of DRModels.jl `_mf_boot_status` (DRModels.jl #1051; #1650 proposes it
+# for `_bootstrap_status`). The Julia fixed-effect bridge snippet in
+# `R/julia-bridge.R` must keep the same threshold (`attempted ÷ 2`).
 bootstrap_retained_refit_floor <- function(attempted) {
   max(10L, as.integer(attempted) %/% 2L)
+}
+
+# With fewer requested refits than the floor, no interval can be returned.
+bootstrap_inform_small_r <- function(R) {
+  floor_n <- bootstrap_retained_refit_floor(R)
+  if (R < floor_n) {
+    cli::cli_inform(
+      c(
+        "!" = "{.code R = {R}} cannot give a bootstrap interval: at least {floor_n} successful refits are needed, so the limits will be {.val {NA}}.",
+        "i" = "Increase {.arg R}; the default is 199."
+      ),
+      class = "drmTMB_bootstrap_small_R"
+    )
+  }
+  invisible(NULL)
 }
 
 bootstrap_refit_availability <- function(used, attempted) {
@@ -3085,6 +3100,7 @@ drm_bootstrap_confint <- function(
       i = "Refit with {.code drm_control(keep_data = TRUE)} before using {.code method = \"bootstrap\"}."
     ))
   }
+  bootstrap_inform_small_r(R)
 
   # Parametric bootstrap resamples the DATA-GENERATING process, so random
   # effects must be redrawn per replicate (`re.form = NA`, the simulate()

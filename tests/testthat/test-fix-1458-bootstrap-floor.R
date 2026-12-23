@@ -1,6 +1,6 @@
-# Owner decision 2 Dec 2026: conf.status is "bootstrap" only when the number
-# of retained refits is at least max(10, attempted %/% 2), the same floor as
-# DRModels.jl _mf_boot_status (#1051) and _bootstrap_status (#1650).
+# #1458: conf.status is "bootstrap" only when the number of retained refits is
+# at least max(10, attempted %/% 2), the rule of DRModels.jl _mf_boot_status
+# (DRModels.jl #1051).
 
 # File-level OpenMP and RNG changes must not leak into later test files.
 # withr::local_seed() and withr::defer() attach to the sourcing frame
@@ -232,4 +232,16 @@ test_that("the Julia fixed-effect bridge uses the same retained-refit floor", {
   )
   expect_true(blank > 0L)
   expect_true(flatten > blank)
+})
+
+test_that("a request for fewer than 10 refits says at the start that no interval can result", {
+  expect_message(
+    too_few <- confint_with_retained(n_ok = 9L, R = 9L),
+    class = "drmTMB_bootstrap_small_R"
+  )
+  expect_identical(too_few$conf.status, "bootstrap_unavailable")
+  expect_no_message(
+    confint_with_retained(n_ok = 10L, R = 10L),
+    class = "drmTMB_bootstrap_small_R"
+  )
 })
