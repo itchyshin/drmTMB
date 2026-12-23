@@ -5275,28 +5275,30 @@ drm_tmbprofile_refine_endpoint <- function(
     last_free <<- out$par
     out$nll - nll_anchor - cutoff
   }
-  root <- tryCatch(
-    stats::uniroot(
-      excess_at,
-      interval = theta[c(j, j + 1L)],
-      f.lower = excess[[j]],
-      f.upper = excess[[j + 1L]],
-      # Relative to the bracket: an absolute tolerance stops at the chord
-      # when the grid step is small, as it is for a coefficient on a
-      # predictor with large units.
-      tol = root_tol * diff(theta[c(j, j + 1L)])
-    ),
-    error = function(err) NULL
-  )
-  if (
-    is.null(root) ||
-      !is.finite(root$root) ||
-      !is.finite(root$f.root) ||
-      abs(root$f.root) > 5e-3
-  ) {
-    return(estimate)
+  # Relative to the bracket: an absolute tolerance stops at the chord when the
+  # grid step is small, as it is for a coefficient on a predictor with large
+  # units. The bracket can also be far wider than the interval, when the first
+  # `TMB::tmbprofile()` step overshoots; the root then misses the cutoff and is
+  # solved again with a tighter tolerance.
+  for (tol in root_tol * c(1, 1e-4) * diff(theta[c(j, j + 1L)])) {
+    root <- tryCatch(
+      stats::uniroot(
+        excess_at,
+        interval = theta[c(j, j + 1L)],
+        f.lower = excess[[j]],
+        f.upper = excess[[j + 1L]],
+        tol = tol
+      ),
+      error = function(err) NULL
+    )
+    if (is.null(root) || !is.finite(root$root) || !is.finite(root$f.root)) {
+      return(estimate)
+    }
+    if (abs(root$f.root) <= 5e-3) {
+      return(root$root)
+    }
   }
-  root$root
+  estimate
 }
 
 profile_interval_diagnostics <- function(

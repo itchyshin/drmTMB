@@ -532,7 +532,10 @@
   being read off by linear interpolation. For the skew-normal slant intercept
   in #1738 the lower 95% limit moves from -0.6137 (profile deviance 3.805) to
   -0.6262, the exact limit. The solve is as accurate for a coefficient on a
-  predictor with large units, where the grid step is small.
+  predictor with large units, where the grid step is small or, for a
+  coefficient near 1e-6, far wider than the interval (checked up to a
+  predictor times 1e7; at 1e8 the fit itself reads `"degenerate"` and its
+  limits can still be the interpolated ones).
   `summary(conf.int = TRUE, method = "profile")` uses the same solved limits
   when no `TMB::tmbprofile()` controls are supplied, so it agrees with
   `confint()` for the same target; this applies to every target it profiles,

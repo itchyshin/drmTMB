@@ -245,3 +245,45 @@ test_that("#1738: summary() and confint() give the same profile limits", {
   expect_equal(row_grid$conf.low, ci_grid$lower, tolerance = 1e-6)
   expect_equal(row_grid$conf.high, ci_grid$upper, tolerance = 1e-6)
 })
+
+test_that("#1738: a bracket much wider than the distance to the root is solved", {
+  # `TMB::tmbprofile()` overshoots for a coefficient far below its first step
+  # and leaves a bracket hundreds of standard errors wide, so a root located
+  # to a fraction of the bracket can still miss the cutoff.
+  cutoff <- stats::qchisq(0.95, df = 1) / 2
+  evaluator <- list(
+    start_free = 0,
+    evaluate = function(theta, start) list(nll = 0.5 * theta^2, par = start)
+  )
+  for (width in c(500, 2000, 20000)) {
+    grid <- c(0, width)
+    excess <- 0.5 * grid^2 - cutoff
+    refined <- drmTMB:::drm_tmbprofile_refine_endpoint(
+      evaluator = evaluator,
+      theta = grid,
+      excess = excess,
+      estimate = stats::approx(excess, grid, xout = 0)$y,
+      nll_anchor = 0,
+      cutoff = cutoff,
+      root_tol = 1e-4
+    )
+    expect_equal(refined, sqrt(2 * cutoff), tolerance = 3e-3)
+  }
+})
+
+test_that("#1738: limits follow a predictor multiplied by 1e6", {
+  set.seed(1738)
+  d <- data.frame(g = factor(rep(1:20, each = 10)), x = stats::rnorm(200))
+  d$y <- 0.3 + 0.6 * d$x + stats::rnorm(20, sd = 0.5)[d$g] +
+    stats::rnorm(200, sd = 0.8)
+  d$xs <- d$x * 1e6
+  limits <- function(formula, parm) {
+    fit <- drmTMB(formula, family = gaussian(), data = d)
+    ci <- suppressWarnings(confint(fit, parm = parm, method = "profile"))
+    expect_identical(ci$conf.status, "profile")
+    c(ci$lower, ci$upper)
+  }
+  unit <- limits(bf(y ~ x + (1 | g), sigma ~ 1), "fixef:mu:x")
+  large <- limits(bf(y ~ xs + (1 | g), sigma ~ 1), "fixef:mu:xs")
+  expect_equal(large * 1e6, unit, tolerance = 2e-3)
+})
