@@ -25947,6 +25947,7 @@ make_tmb_data_core <- function(spec) {
       mu_re_block,
       phylo_block,
       model_type = 10L,
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
       X_sd_phylo = sd_phylo$X,
       has_sd_phylo_model = as.integer(sd_phylo$n_models > 0L),
       phylo_mu_sd_row = if (sd_phylo$n_models > 0L) {
@@ -25966,6 +25967,7 @@ make_tmb_data_core <- function(spec) {
       sigma_re_block,
       phylo_block,
       model_type = 15L,
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
       X_nu = spec$X$coi,
       X_zi = spec$X$zoi,
       X_sd_mu = dummy_matrix,
@@ -26016,6 +26018,7 @@ make_tmb_data_core <- function(spec) {
       mu_re_block,
       phylo_block,
       model_type = 18L,
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
       link_code = drm_binomial_link_code(if (is.null(spec$link)) "logit" else spec$link),
       X_sigma = dummy_matrix,
       X_sd_mu = dummy_matrix,
@@ -26028,6 +26031,7 @@ make_tmb_data_core <- function(spec) {
       mu_re_block,
       phylo_block,
       model_type = 13L,
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
       # The disc design rides X_sigma (#966); the 1x1 dummy means disc = 1.
       X_sigma = if (is.null(spec$X$disc)) dummy_matrix else spec$X$disc,
       X_sd_mu = dummy_matrix,
@@ -26040,6 +26044,7 @@ make_tmb_data_core <- function(spec) {
       mu_re_block,
       phylo_block,
       model_type = 6L,
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
       X_sigma = dummy_matrix,
       n_mu_re_cors = spec$random$mu$n_cors
     ))
@@ -26065,6 +26070,7 @@ make_tmb_data_core <- function(spec) {
       sigma_re_block,
       phylo_block,
       model_type = 7L,
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
       n_mu_re_cors = re_mu$n_cors,
       n_sigma_re_cors = re_sigma$n_cors
     ))
@@ -26073,7 +26079,8 @@ make_tmb_data_core <- function(spec) {
     return(tmb_data_assemble(
       defaults,
       mu_re_block,
-      model_type = 11L
+      model_type = 11L,
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L)
     ))
   }
   if (identical(spec$model_type, "hurdle_nbinom2")) {
