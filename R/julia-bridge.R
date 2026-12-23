@@ -8572,19 +8572,11 @@ drm_julia_libunwind_path <- function(bindir = drm_julia_bindir()) {
 # the child `install_dependency.jl` process SIGSEGVs (exit 139). Master
 # JuliaCall preloads Julia's bundled libunwind and LD_PRELOADs it for
 # children; do the same here before julia_setup() so 0.17.6 hosts do not
-# crash. Also drop JULIA_PROJECT: install_dependency.jl runs Pkg.add("RCall")
-# in the active project, and the t5 harness pointed that at the DRModels.jl
-# checkout. Do not override JULIA_NUM_THREADS when the user already set it
+# crash. JULIA_PROJECT needs no change here: drm_julia_setup() starts JuliaCall
+# in a disposable project and then restores the user's value. Do not override
+# JULIA_NUM_THREADS when the user already set it
 # (needed before the first Julia call for later threaded refits).
 drm_julia_prepare_host <- function() {
-  project <- Sys.getenv("JULIA_PROJECT", unset = "")
-  if (nzchar(project)) {
-    Sys.unsetenv("JULIA_PROJECT")
-    cli::cli_inform(c(
-      i = "Unsetting {.envvar JULIA_PROJECT} ({.path {project}}) before JuliaCall setup.",
-      i = "JuliaCall's {.file install_dependency.jl} would otherwise add RCall to that project. Point {.envvar DRMODELS_JL_PATH} at the checkout instead; drmTMB activates it after Julia starts."
-    ))
-  }
   if (!nzchar(Sys.getenv("JULIA_NUM_THREADS", unset = ""))) {
     Sys.setenv(JULIA_NUM_THREADS = "1")
   }
@@ -8608,7 +8600,6 @@ drm_julia_prepare_host <- function() {
   invisible(list(
     bindir = bindir,
     libunwind = libunwind,
-    project_cleared = nzchar(project),
     preloaded = preloaded
   ))
 }
@@ -8629,10 +8620,9 @@ drm_julia_setup_failed <- function(e) {
   cli::cli_abort(
     c(
       "JuliaCall failed to start Julia in this R session (often a host library crash, exit 139).",
-      x = msg,
+      x = "{msg}",
       i = "On Ubuntu, the apt R wrapper puts system libunwind on {.envvar LD_LIBRARY_PATH}; official Julia then segfaults in {.file install_dependency.jl} (JuliaCall#238).",
-      i = "drmTMB preloads Julia's bundled libunwind and clears {.envvar JULIA_PROJECT} before setup. If this still fails, start R with {.code LD_PRELOAD} pointing at Julia's {.file lib/julia/libunwind.so.8}, or use a conda-forge Julia that shares libraries with R.",
-      i = "Do not set {.envvar JULIA_PROJECT} to the DRModels.jl checkout; set {.envvar DRMODELS_JL_PATH} instead."
+      i = "drmTMB preloads Julia's bundled libunwind before setup. If this still fails, start R with {.code LD_PRELOAD} pointing at Julia's {.file lib/julia/libunwind.so.8}, or use a conda-forge Julia that shares libraries with R."
     ),
     class = "drmTMB_julia_host_setup_error",
     parent = e

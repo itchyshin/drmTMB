@@ -1,12 +1,8 @@
-# FX1: JuliaCall 0.17.6 + official Julia on Ubuntu can SIGSEGV (exit 139)
-# during install_dependency.jl. Two host conditions from sweep-oct16/t5:
-# JULIA_PROJECT pointed at the DRModels.jl checkout (so Pkg.add("RCall")
-# ran in that project), and the apt R wrapper's LD_LIBRARY_PATH preferred
-# system libunwind over Julia's (JuliaCall#238). The red-proof below fails
-# on ca3ddef (julia_setup sees JULIA_PROJECT still set) and passes after
-# drm_julia_prepare_host() runs first.
+# JuliaCall 0.17.6 with official Julia on Ubuntu can crash R (exit 139) in
+# install_dependency.jl, because the apt R wrapper prefers the system libunwind
+# over Julia's (JuliaCall#238).
 
-test_that("drm_julia_setup clears JULIA_PROJECT before JuliaCall::julia_setup (FX1)", {
+test_that("drm_julia_setup starts JuliaCall in its own project and restores JULIA_PROJECT", {
   skip_if_not_installed("JuliaCall")
   root <- withr::local_tempdir()
   writeLines('name = "DRModels"', file.path(root, "Project.toml"))
@@ -51,6 +47,7 @@ test_that("drm_julia_setup clears JULIA_PROJECT before JuliaCall::julia_setup (F
   expect_false(identical(seen$project, "/tmp/DRModels.jl-pin"))
   expect_true(nzchar(seen$project))
   expect_identical(seen$threads, "1")
+  expect_identical(Sys.getenv("JULIA_PROJECT"), "/tmp/DRModels.jl-pin")
 })
 
 test_that("prepare_host prepends Julia libunwind to LD_PRELOAD for child julia", {
@@ -91,11 +88,11 @@ test_that("prepare_host does not invent a Julia bindir when none is configured",
 
 test_that("status-139 JuliaCall errors become a classed host-setup abort", {
   crash <- simpleError(
-    "running command '.../JuliaCall/julia/install_dependency.jl' '/usr/lib/R' had status 139"
+    "running command '.../JuliaCall/julia/install_dependency.jl' '/usr/lib/R' had status 139 {code}"
   )
   caught <- tryCatch(drm_julia_setup_failed(crash), error = identity)
   expect_s3_class(caught, "drmTMB_julia_host_setup_error")
-  expect_match(conditionMessage(caught), "libunwind|JULIA_PROJECT|139")
+  expect_match(conditionMessage(caught), "libunwind")
 
   other <- simpleError("Package DRM not found")
   rethrown <- tryCatch(drm_julia_setup_failed(other), error = identity)

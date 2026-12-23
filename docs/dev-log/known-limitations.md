@@ -1016,8 +1016,8 @@ revisit condition.
 - `engine = "julia"` on Ubuntu with official Julia 1.12.x and CRAN
   JuliaCall 0.17.6 can SIGSEGV during `install_dependency.jl` (exit 139)
   when the apt R wrapper prefers system libunwind over Julia's
-  (JuliaCall#238; sweep-oct16/t5, t7). drmTMB now unsets `JULIA_PROJECT`
-  and preloads Julia's bundled `libunwind` before `julia_setup()`. A
+  (JuliaCall#238; sweep-oct16/t5, t7). drmTMB now preloads Julia's bundled
+  `libunwind` before `julia_setup()`. A
   remaining crash is a classed `drmTMB_julia_host_setup_error`, not a
   silent host death, when the subprocess failure is catchable. In-process
   SIGSEGV still cannot be caught; start R with `LD_PRELOAD` on Julia's

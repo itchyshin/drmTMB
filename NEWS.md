@@ -1,5 +1,11 @@
 # drmTMB 0.9.0
 
+* On Linux, `engine = "julia"` now loads the `libunwind` that ships with Julia
+  before it starts JuliaCall. With R from Ubuntu's packages and an official
+  Julia 1.12 build, R could crash during the first setup (exit 139). This sets
+  `LD_PRELOAD`, and `JULIA_NUM_THREADS = 1` if you have not set it, for the rest
+  of the R session. If setup still fails that way, the error has class
+  `drmTMB_julia_host_setup_error` and says what to try (#1565).
 * `convergence_status()` now reads a `student()` or `biv_student()` fit whose
   degrees of freedom ran to the Gaussian limit as `"boundary"` instead of
   `"degenerate"`. The rule applies when every fitted `nu` is above 1000;
@@ -1940,16 +1946,6 @@ parity or calibrated intervals.
   a separate computation correction (#1231).
 
 ## Bug fixes
-
-* `engine = "julia"` no longer hands JuliaCall a `JULIA_PROJECT` pointed at
-  the DRModels.jl checkout, and on Linux it preloads Julia's bundled
-  `libunwind` (and sets `LD_PRELOAD`) before `JuliaCall::julia_setup()`.
-  Official Julia 1.12.x on Ubuntu otherwise SIGSEGVs in
-  `install_dependency.jl` (exit 139) because the apt R wrapper prefers
-  system libunwind 1.6.2 (JuliaCall#238; sweep-oct16/t5 and t7). A remaining
-  139 becomes a classed `drmTMB_julia_host_setup_error` with the next step
-  instead of the raw JuliaCall wrapper. Set `DRMODELS_JL_PATH`, not
-  `JULIA_PROJECT`, at the checkout. Does not change TMB fitting.
 
 * Fit warnings and `check_drm()` now report active direct latent-SD clamps
   separately from residual-scale clamps. Start checks include direct SD
