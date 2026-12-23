@@ -717,11 +717,13 @@ drm_empty_boundary_params <- function() {
 # Unit-free boundary rule. A random-effect SD on the response scale is
 # compared with `re_sd_scale` (the response SD for identity-link location
 # terms, 1 for link-scale terms), so the cut-off does not change when y is
-# multiplied by a constant (drmTMB #1751).
+# multiplied by a constant (drmTMB #1751). Random-effect and residual
+# correlations share the absolute correlation boundary (drmTMB #2083).
 drm_boundary_params_from_values <- function(
   re_sd_values,
   rho12_values,
-  re_sd_scale = 1
+  re_sd_scale = 1,
+  re_cor_values = numeric()
 ) {
   out <- drm_empty_boundary_params()
   if (length(re_sd_values) > 0L) {
@@ -736,6 +738,24 @@ drm_boundary_params_from_values <- function(
       out <- rbind(out, data.frame(
         name = names(re_sd_values)[hit],
         kind = "re_sd",
+        stringsAsFactors = FALSE
+      ))
+    }
+  }
+  if (length(re_cor_values) > 0L) {
+    cor_names <- names(re_cor_values)
+    if (is.null(cor_names)) {
+      cor_names <- rep("", length(re_cor_values))
+    }
+    missing_names <- is.na(cor_names) | !nzchar(cor_names)
+    cor_names[missing_names] <- paste0("cor", seq_along(re_cor_values))[missing_names]
+    names(re_cor_values) <- cor_names
+    hit <- is.finite(re_cor_values) &
+      abs(re_cor_values) > drm_twin_rho12_boundary
+    if (any(hit)) {
+      out <- rbind(out, data.frame(
+        name = names(re_cor_values)[hit],
+        kind = "re_cor",
         stringsAsFactors = FALSE
       ))
     }
@@ -762,7 +782,7 @@ drm_boundary_params_from_values <- function(
 #'
 #' `convergence_info()` returns every field behind [convergence_status()]:
 #' `converged`, `convergence_status`, `boundary_params` (a data frame with
-#' `name` and `kind`; kinds are `"re_sd"`, `"rho12"`, `"heywood"`,
+#' `name` and `kind`; kinds are `"re_sd"`, `"re_cor"`, `"rho12"`, `"heywood"`,
 #' `"temporal"`, `"dispersion"`, `"gaussian_limit"`), `pd_hessian`, `max_gradient`,
 #' `optimizer_code` and `optimizer_message`. `max_gradient` is the Newton step
 #' in SE units, `max_i |(H^-1 g)_i| / SE_i`, which is the quantity the
@@ -830,6 +850,30 @@ drm_native_boundary_params <- function(object) {
     sd_values <- c(sd_values, values)
     sd_scale <- c(sd_scale, rep(drm_re_sd_reference_scale(object, dpar), length(values)))
   }
+  # Temporal correlations have their own boundary findings below (#2083).
+  cor_values <- numeric()
+  corpars <- object$corpars
+  for (i in seq_along(corpars)) {
+    dpar <- names(corpars)[i]
+    if (is.null(dpar) || is.na(dpar) || !nzchar(dpar)) {
+      dpar <- paste0("re", i)
+    }
+    if (dpar == "temporal") {
+      next
+    }
+    values <- corpars[[i]]
+    if (length(values) == 0L) {
+      next
+    }
+    value_names <- names(values)
+    if (is.null(value_names)) {
+      value_names <- rep("", length(values))
+    }
+    missing_names <- is.na(value_names) | !nzchar(value_names)
+    value_names[missing_names] <- paste0(dpar, ":cor", seq_along(values))[missing_names]
+    names(values) <- value_names
+    cor_values <- c(cor_values, values)
+  }
   rho_values <- tryCatch(
     if (
       object$model$model_type %in%
@@ -844,7 +888,8 @@ drm_native_boundary_params <- function(object) {
   out <- drm_boundary_params_from_values(
     re_sd_values = sd_values,
     rho12_values = rho_values,
-    re_sd_scale = sd_scale
+    re_sd_scale = sd_scale,
+    re_cor_values = cor_values
   )
   # Temporal boundaries are already relative to the response SD or to the
   # observed lags. A collapsed residual SD is the Heywood case.
@@ -2406,9 +2451,9 @@ check_convergence_status <- function(object) {
         "is_converged() and converged() are FALSE."
       ),
       boundary = paste(
-        "The optimizer finished but variance-component, residual-correlation,",
-        "Heywood (collapsed residual SD), temporal or dispersion parameters",
-        "are at a boundary; the Hessian was not consulted. See",
+        "The optimizer finished but variance-component, random-effect correlation,",
+        "residual-correlation, Heywood (collapsed residual SD), temporal or",
+        "dispersion parameters are at a boundary; the Hessian was not consulted. See",
         "convergence_info()$boundary_params. The estimate is valid but is",
         "not an interior optimum, so is_converged() is FALSE."
       ),
