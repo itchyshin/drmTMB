@@ -246,6 +246,7 @@ test-fix-1716-foreign-zigamma.R	suggests-package	environment	runs	2
 test-fix-1717-impute-foreign-family.R	suggests-package	environment	runs	1
 test-fix-1741-reml-missing-include.R	cran-lane	environment	runs	6
 test-fix-1750-julia-xfam-gaussian-link.R	suggests-package	environment	runs	1
+test-fix-1992-phylo-unknown-species.R	suggests-package	environment	runs	5
 test-fix-modelframe-weight-rows.R	suggests-package	environment	runs	1
 test-fixed-priors-gaussian-ranef.R	engine-drm-jl	environment	skips	1
 test-formula-double-bar.R	cran-lane	environment	runs	2
@@ -511,6 +512,8 @@ test-julia-family-biv_lognormal.R	engine-drm-jl	environment	skips	1
 test-julia-family-biv_lognormal.R	suggests-package	environment	runs	3
 test-julia-family-biv_student.R	engine-drm-jl	environment	skips	1
 test-julia-family-biv_student.R	suggests-package	environment	runs	3
+test-julia-family-cumulative_logit-k2.R	engine-drm-jl	environment	skips	2
+test-julia-family-cumulative_logit-k2.R	suggests-package	environment	runs	1
 test-julia-family-cumulative_logit.R	engine-drm-jl	environment	skips	1
 test-julia-family-cumulative_logit.R	suggests-package	environment	runs	3
 test-julia-family-hurdle_nbinom2.R	engine-drm-jl	environment	skips	3
@@ -728,7 +731,7 @@ test-offset-families.R	cran-lane	environment	runs	4
 test-optimizer-false-convergence-restart.R	suggests-package	environment	runs	1
 test-optimizer-selection-downstream.R	suggests-package	environment	runs	1
 test-optimizer-tolerance.R	suggests-package	environment	runs	1
-test-parity-1210-phylo-used-rows-nongauss.R	suggests-package	environment	runs	5
+test-parity-1210-phylo-used-rows-nongauss.R	suggests-package	environment	runs	7
 test-parity-fenced-boundaries.R	build-premise	build	skips	2
 test-parity-honesty.R	build-premise	build	skips	13
 test-parity-jo-mf-accessors-1205.R	cran-lane	environment	runs	1
@@ -808,7 +811,7 @@ test-poisson-spatial-sd-sensitivity-b26.R	cran-lane	environment	runs	2
 test-poisson-structured-q2-sd-regression.R	cran-lane	environment	runs	4
 test-positive-continuous-structured-mu.R	build-premise	build	skips	1
 test-positive-continuous-structured-mu.R	suggests-package	environment	runs	4
-test-predict-newdata-random-effects-warning.R	cran-lane	environment	runs	2
+test-predict-newdata-random-effects-warning.R	cran-lane	environment	runs	3
 test-predict-newdata-random-effects-warning.R	suggests-package	environment	runs	1
 test-predict-weights-hint-1897.R	cran-lane	environment	runs	1
 test-prior-table-bivariate-mixed.R	suggests-package	environment	runs	1
@@ -890,7 +893,7 @@ test-structured-sd-clamp-report.R	suggests-package	environment	runs	3
 test-structured-sd-nonunit-k-and-missing.R	cran-lane	environment	runs	6
 test-structured-sd-nonunit-k-and-missing.R	suggests-package	environment	runs	1
 test-structured-sd-q-ainv-quickwins.R	cran-lane	environment	runs	7
-test-student-large-nu.R	cran-lane	environment	runs	2
+test-student-large-nu.R	cran-lane	environment	runs	5
 test-summary-nonconverged.R	cran-lane	environment	runs	3
 test-summary-rho12-link-label-1913.R	cran-lane	environment	runs	1
 test-temporal-homtoep-identifiability.R	build-premise	build	skips	1
@@ -903,4 +906,4 @@ test-two-ri-sd-priors.R	env-var-optin	environment	skips	1
 test-two-ri-sd-priors.R	suggests-package	environment	runs	7
 test-update-drmTMB-1882.R	cran-lane	environment	runs	2
 test-xfam-bridge.R	engine-drm-jl	environment	skips	8
-test-xfam-bridge.R	suggests-package	environment	runs	14
+test-xfam-bridge.R	suggests-package	environment	runs	15
