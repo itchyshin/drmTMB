@@ -105,4 +105,15 @@ test_that("a column that is only a grouping variable is still refused", {
   expect_error(
     predict(sigma_f, newdata = nd, dpar = "sigma"), "unknown factor level"
   )
+  # The rule follows the type of the column in the fit, not in `newdata`, and
+  # a number that `sigma` reads only through factor() is a level too.
+  expect_error(
+    predict(sigma_f, newdata = data.frame(x = 0, f = 2012), dpar = "mu"),
+    class = "drmTMB_newdata_group_level"
+  )
+  sigma_factor <- group_predictor_fit(bf(y1 ~ x + (1 | yr), sigma ~ factor(yr)))
+  expect_error(
+    predict(sigma_factor, newdata = nd, dpar = "mu"),
+    class = "drmTMB_newdata_group_level"
+  )
 })

@@ -616,10 +616,12 @@
   give an error of class `drmTMB_factor_response` (#1481).
 
 * `engine = "julia"` now refuses a factor or ordered response with the same
-  message as the native engine, before Julia starts. Mixed-family models, such
+  message as the native engine, before Julia starts (the wording differs
+  slightly for `beta_binomial()`). Mixed-family models, such
   as `family = c(gaussian(), poisson())`, used to fit its integer level codes;
-  other models stopped with a Julia `MethodError`. A binomial response must be
-  0/1 values, as for `engine = "tmb"`. `cumulative_logit()` still takes an
+  other models stopped with a Julia `MethodError`. A two-level factor is
+  refused for `binomial()` too, as for `engine = "tmb"`; use 0/1 values or
+  `cbind(successes, failures)`. `cumulative_logit()` still takes an
   ordered response (refs #1481, #1688).
 
 * `model.frame(fit)` now stops with an error that points to
@@ -748,8 +750,8 @@
   column that the fixed-effect terms of that `dpar` also use, such as a numeric
   `year` in `y ~ year + (1 | year)`, is not refused: a new year, or the mean
   year that `prediction_grid()` supplies, gives the population-level value as
-  before. The same holds for a numeric or date column that is a predictor of
-  another `dpar`, because one grid serves all parameters.
+  before. The same holds for a numeric or date column that another `dpar` uses
+  as a number, because one grid serves all parameters.
   `predict_parameters()` follows the same rule. `engine = "julia"` fits are
   unchanged (#1898).
 

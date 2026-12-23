@@ -3308,7 +3308,7 @@ model.frame.drmTMB_julia <- function(formula, ...) {
 #'   population-level prediction. A column that the fixed-effect terms of that
 #'   `dpar` also use, as in `y ~ year + (1 | year)`, follows the predictor rules
 #'   instead, so a new numeric value is allowed; so is a new value of a numeric
-#'   or date column that is a predictor of another `dpar`. The rule also covers `spatial(coords = )`,
+#'   or date column that another `dpar` uses as a number. The rule also covers `spatial(coords = )`,
 #'   `phylo()`, `phylo_interaction()`, `animal()` and `relmat()` terms. A tree
 #'   tip without data is not in the fit, whereas an `animal()` or `relmat()`
 #'   level without data is in the fit when the matrix or pedigree lists it. The
@@ -7030,13 +7030,24 @@ drm_check_newdata_group_levels <- function(object, newdata, dpar) {
 # `newdata` columns whose values the fixed-effect terms read, so a value that is
 # not a fitted group is a valid covariate value: with `y ~ yr + (1 | yr)` a new
 # year, or the mean year that prediction_grid() supplies. The terms of `dpar`
-# check the column themselves (missing values, factor levels). prediction_grid(),
-# predict_parameters() and quantiles use one `newdata` for several parameters, so
-# a complete numeric or date column that another parameter's terms use counts too.
+# then handle the column (its factor levels, and its missing values when the fit
+# keeps its data). prediction_grid(), predict_parameters() and quantiles use one
+# `newdata` for several parameters, so a complete numeric or date column counts
+# too when another parameter's terms use it as a number. A column those terms use
+# as a factor does not: they cannot predict at a new level either.
 drm_newdata_covariate_columns <- function(object, newdata, dpar) {
-  used <- lapply(object$model$terms, function(one_terms) {
-    all.vars(stats::delete.response(one_terms))
+  used <- lapply(names(object$model$terms), function(name) {
+    one_terms <- stats::delete.response(object$model$terms[[name]])
+    if (identical(name, dpar)) {
+      return(all.vars(one_terms))
+    }
+    classes <- attr(one_terms, "dataClasses")
+    as_level <- names(classes)[classes %in% c("factor", "ordered", "character")]
+    variables <- as.list(attr(one_terms, "variables"))[-1L]
+    variables <- variables[!vapply(variables, deparse1, "") %in% as_level]
+    unlist(lapply(variables, all.vars), use.names = FALSE)
   })
+  names(used) <- names(object$model$terms)
   numeric_columns <- names(newdata)[vapply(newdata, function(x) {
     (is.numeric(x) || inherits(x, c("Date", "POSIXt"))) && !anyNA(x)
   }, logical(1L))]
