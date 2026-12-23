@@ -602,7 +602,19 @@ drm_variance_ratio_delta <- function(
     plus[[j]] <- plus[[j]] + h
     minus <- theta_all
     minus[[j]] <- minus[[j]] - h
-    (ratio_fun(plus) - ratio_fun(minus)) / (2 * h)
+    # Difference the ratios algebraically: with T = F + O (focal plus the
+    # other groups), F+/T+ - F-/T- = ((F+ - F-) O- - F- (O+ - O-)) / (T+ T-).
+    # Subtracting two rounded ratios near one would lose a tiny O share.
+    v_plus <- group_values(plus)
+    v_minus <- group_values(minus)
+    dv <- (v_plus - v_minus) / sum(v_plus)
+    shares_minus <- v_minus / sum(v_minus)
+    d <- (dv[[focal_index]] * sum(shares_minus[-focal_index]) -
+      shares_minus[[focal_index]] * sum(dv[-focal_index])) / (2 * h)
+    if (!is.finite(d)) {
+      d <- (ratio_fun(plus) - ratio_fun(minus)) / (2 * h)
+    }
+    d
   }, numeric(1))
 
   cov_sub <- cov_fixed[all_positions, all_positions, drop = FALSE]
