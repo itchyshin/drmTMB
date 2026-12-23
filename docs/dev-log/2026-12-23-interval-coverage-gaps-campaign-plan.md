@@ -1,0 +1,64 @@
+# Interval coverage gaps: campaign plan (ADEMP)
+
+Date: 2026-12-23. Base: origin/main `508e262b0` (drmTMB 0.9.0). Written before any pilot result.
+Framework: ADEMP (Morris, White & Crowther 2019, Stat. Med. 38:2074). Reporting: Williams et al. 2024 (MEE 15:1926).
+
+## Gap ranking (by how often ordinary users hit the route)
+
+| rank | route | best evidence on main | status |
+|---|---|---|---|
+| 1 | default Wald interval for `sigma` coefficients at small n (gaussian, gamma, lognormal, beta) | gaussian n=50: 90.4% (500 reps, not gated), `sweep-oct16/t2`; other families at small n: no campaign found | partial |
+| 2 | ordinary `(1 \| g)` SD, default Wald, few groups | G=20, n=1000: 92.4%; G=20, n=50: 99.0%; profile on complete data unmeasured | partial |
+| 3 | parametric bootstrap, `bootstrap_interval = "basic"` | none (roxygen says so); percentile RE SD 0.871 (`design/246`) | unmeasured |
+| 4 | predictor-dependent `rho12`, row-wise `confint(newdata=)` for `sigma`/`rho12` | none | unmeasured |
+| 5 | `meta_V` heterogeneity profile interval | none for profile; Wald often `[0, Inf]` | partial |
+
+Gaps 4 and 5 are not in this campaign.
+
+## A. Aims
+1. (Primary) Measure coverage of nominal 95% Wald and profile intervals for `mu` and `sigma` coefficients at n = 30 to 200.
+2. (Primary) Measure coverage of the `(1 | g)` SD interval (Wald, profile; ML and REML) with 5 to 40 groups.
+3. (Secondary) Compare percentile and basic bootstrap coverage.
+
+## D. Data-generating mechanisms
+x, z ~ N(0,1) independent. eta_i = mu0 + mu1 x_i + u_g[i]; log sigma_i = s0 + s1 z_i.
+Gaussian: y ~ N(eta, sigma^2). Lognormal: log y ~ N(eta, sigma^2). Gamma: mean exp(eta), CV sigma.
+Beta: mean plogis(eta), precision 1/sigma^2, y clipped to [1e-10, 1 - 1e-10].
+(mu0, mu1, s0, s1) = (1, 0.5, -0.5, 0.4); beta (0.2, 0.5, -1, 0.3).
+
+| block | cells | factors | full reps |
+|---|---|---|---|
+| A | 16 | family x n in {30, 50, 100, 200}; `bf(y ~ x, sigma ~ z)` | 2000 |
+| B | 16 | G in {5,10,20,40} x n per group {5,10} x sd(g) {0.25,0.5}; gaussian, `bf(y ~ x + (1 \| g), sigma ~ z)` | 2000 |
+| C | 4 | `bf(y ~ x, sigma ~ 1)` n=100; `bf(y ~ x + (1 \| g), sigma ~ 1)` G in {10,25,50}, 5 per group, sd 0.5; log sigma -0.4 | 1000 |
+
+Seeds: 20261223 + cell_id x 100000 + replicate. All arms in a replicate share the data set.
+
+## E. Estimands
+The true values above for `fixef:mu:*`, `fixef:sigma:*` and `sd:mu:(1 | g)`.
+
+## M. Methods
+Blocks A and B: `confint()` default (Wald) and `method = "profile"`; gaussian also under `REML = TRUE`.
+Block C: ML bootstrap, R = 199, percentile and basic built from the same refits.
+
+## P. Performance measures and pass bands (fixed now)
+- Coverage = share of **all attempted** replicates whose interval contains truth. A failed fit or a missing bound counts as not covering. Coverage among usable intervals is reported beside it.
+- Lower-tail and upper-tail miss rates; share of intervals with an infinite bound; median finite width; non-convergence count.
+- MCSE = sqrt(p(1-p)/n): 0.49 points at n = 2000, 0.69 at n = 1000.
+- **PASS**: coverage in [93%, 97%]. **FAIL**: below 92.5% or above 97.5%. **BORDERLINE**: between.
+- A row with more than 5% infinite bounds is reported as "uninformative" whatever its coverage.
+- No capability claim changes from this run without the D-43 gate.
+
+## Compute
+DRAC rorqual, `def-snakagaw_cpu`, one core per array task, `OPENBLAS_NUM_THREADS=1`.
+Raw per-task `.rds`: `rorqual:/scratch/snakagaw/covgap/` (purged after about 60 days; summaries are copied out).
+`/project` is at its file-count limit and is not written to.
+
+## Pilot
+Same code and cells: 50 replicates per cell in A and B, 10 in C (seeds are the first replicates of the full run).
+It measures time per replicate, failure rates and whether every arm returns bounds. It is too small to judge coverage.
+
+## Williams self-audit
+Aims, DGP, estimands, methods, measures: above. Software: drmTMB `508e262b0`, R 4.5.0, `sessionInfo()` saved with results.
+Code: `simulation-artifacts/2026-12-23-interval-coverage-gaps/`. Seeds: above. Failures: counted, not dropped.
+MCSE: reported for every coverage. Worked example on real data: not part of this run.
