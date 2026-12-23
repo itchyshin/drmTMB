@@ -105,3 +105,24 @@ test_that("drm_o3_mode fallback keeps its answer for a mode inside 8 SDs", {
   expect_equal(do.call(drm_o3_mode, c(args, list(u0 = 0)))$uhat, mode_ref,
                tolerance = 1e-6)
 })
+
+test_that("a zero-loading row does not change the quadrature mode or curvature", {
+  # #2068: the second row does not depend on u, so the curvature is
+  # 1 + 2 * 0.25 = 1.5 however many trials that row has.
+  mode_with <- function(trials2) {
+    drm_o3_mode(beta = 0, theta = NULL, sd = 1, family = "binomial",
+                Xm = matrix(1, 2L, 1L), zm = c(1, 0), ym = c(1, 0),
+                trials = c(2, trials2), u0 = 0)
+  }
+  for (trials2 in c(1, 1e4, 1e8, 2^40)) {
+    m <- mode_with(trials2)
+    expect_equal(m$uhat, 0, tolerance = 1e-8)
+    expect_equal(m$tau, 1 / sqrt(1.5), tolerance = 1e-6)
+  }
+  # A cluster in which no row loads on u keeps the prior.
+  none <- drm_o3_mode(beta = 0, theta = NULL, sd = 0.7, family = "binomial",
+                      Xm = matrix(1, 2L, 1L), zm = c(0, 0), ym = c(1, 0),
+                      trials = c(1, 1), u0 = 0)
+  expect_equal(none$uhat, 0)
+  expect_equal(none$tau, 0.7, tolerance = 1e-12)
+})

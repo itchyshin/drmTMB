@@ -53,6 +53,11 @@ drm_o3_cluster_ll <- function(u, beta, theta, family, Xm, zm, ym, trials) {
 # cannot change the answer. Robust golden-section fallback if a Newton step misbehaves.
 drm_o3_mode <- function(beta, theta, sd, family, Xm, zm, ym, trials, u0 = 0) {
   inv_s2 <- 1 / sd^2; h <- 1e-4
+  # A row with zero loading does not depend on u. Leave it out: its (possibly huge)
+  # constant would swamp the finite differences below.
+  uses_u <- zm != 0
+  Xm <- Xm[uses_u, , drop = FALSE]
+  zm <- zm[uses_u]; ym <- ym[uses_u]; trials <- trials[uses_u]
   cll <- function(uu) drm_o3_cluster_ll(uu, beta, theta, family, Xm, zm, ym, trials)
   u <- u0; ok <- TRUE
   for (it in seq_len(50L)) {
