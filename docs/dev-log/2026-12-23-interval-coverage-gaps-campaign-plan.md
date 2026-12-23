@@ -62,3 +62,19 @@ It measures time per replicate, failure rates and whether every arm returns boun
 Aims, DGP, estimands, methods, measures: above. Software: drmTMB `508e262b0`, R 4.5.0, `sessionInfo()` saved with results.
 Code: `simulation-artifacts/2026-12-23-interval-coverage-gaps/`. Seeds: above. Failures: counted, not dropped.
 MCSE: reported for every coverage. Worked example on real data: not part of this run.
+
+## Pilot (2026-12-23, rorqual job 30089482; after the bands above were committed)
+
+36/36 array tasks completed; slowest 25 min 44 s; about 3.7 core-hours. 24,450 rows, 0 non-converged fits.
+Summary: `pilot-summary.csv`. 50 replicates per cell (10 in C), so per-cell MCSE is about 3 points: **no coverage verdicts**.
+
+- Under `REML = TRUE` with `sigma ~ z`, `mu` coefficients get no interval (Wald `wald_unavailable`; profile
+  "not ready for direct profiling"). 4,000 of 4,000 such rows, blocks A and B. Flagged to the user, not silent.
+- The `(1 | g)` SD Wald interval is often infinite with few groups (54% of rows at G = 5, sd 0.25, ML).
+- No ML arm lost a bound in block A (no errors, no infinite intervals).
+- Bootstrap: some rows used 198 or 199 of 199 refits.
+
+## Amendment before the full run (bands unchanged)
+1. REML arms target only `sigma` coefficients and `sd:mu`; `mu` rows are recorded as not offered, not as misses.
+2. Each cell is split into chunks of 200 replicates (slowest cell is about 17 core-hours; slowest chunk about 1.7 h).
+3. Full run: 340 one-core tasks, `--time=03:00:00`, about 160 core-hours.
