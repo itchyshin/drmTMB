@@ -9943,7 +9943,12 @@ drm_julia_predict_sd <- function(
     na.action = stats::na.pass,
     xlev = xlev
   )
-  X <- stats::model.matrix(train_terms, new_frame, xlev = xlev)
+  X <- stats::model.matrix(
+    train_terms,
+    new_frame,
+    xlev = xlev,
+    contrasts.arg = drm_julia_treatment_contrasts(new_frame)
+  )
   if (anyNA(X) || any(!is.finite(X))) {
     cli::cli_abort(
       "{.fn predict} requires finite, non-missing SD predictors."
@@ -12102,6 +12107,21 @@ drm_julia_predict_entry <- function(object, dpar) {
   )
 }
 
+# `engine = "julia"` fits code every factor with treatment contrasts (the fit
+# refuses any other coding), so prediction must not follow the current
+# `options("contrasts")` (#1995).
+drm_julia_treatment_contrasts <- function(frame) {
+  coded <- names(frame)[vapply(
+    frame,
+    function(col) is.factor(col) || is.character(col) || is.logical(col),
+    logical(1L)
+  )]
+  if (length(coded) == 0L) {
+    return(NULL)
+  }
+  stats::setNames(rep(list("contr.treatment"), length(coded)), coded)
+}
+
 # Build a fixed-effect dpar design matrix, reconstructing model terms from the
 # fit's TRAINING data so factor contrasts and column ordering match the fitted
 # coefficients. Structured and ordinary random-effect terms contribute nothing
@@ -12139,7 +12159,12 @@ drm_julia_predict_design <- function(object, entry, newdata) {
     na.action = stats::na.pass,
     xlev = xlev
   )
-  X <- stats::model.matrix(train_terms, newdata_frame, xlev = xlev)
+  X <- stats::model.matrix(
+    train_terms,
+    newdata_frame,
+    xlev = xlev,
+    contrasts.arg = drm_julia_treatment_contrasts(newdata_frame)
+  )
   if (
     identical(object$model$model_type, "cumulative_logit") &&
       identical(entry$dpar, "mu")

@@ -20996,6 +20996,8 @@ build_biv_mu_corpair_model <- function(
 
   first_rows <- vapply(group_rows, `[[`, integer(1L), 1L)
   X_group <- X_full[first_rows, , drop = FALSE]
+  # Row subsetting drops the coding that predict(newdata=) needs (#1995).
+  attr(X_group, "contrasts") <- attr(X_full, "contrasts")
   row.names(X_group) <- names(group_rows)
 
   stats::setNames(
@@ -21121,6 +21123,8 @@ build_biv_phylo_corpair_model <- function(entry, formula, phylo_mu, data) {
     )
   }
   X_group <- X_full[first_rows, , drop = FALSE]
+  # Row subsetting drops the coding that predict(newdata=) needs (#1995).
+  attr(X_group, "contrasts") <- attr(X_full, "contrasts")
   row.names(X_group) <- phylo_mu$species_levels
 
   tip_nodes <- match(rownames(X_group), phylo_mu$node_labels)
@@ -22761,11 +22765,14 @@ ordinal_disc_design <- function(f_disc, data) {
   list(has = TRUE, X = X, terms = terms, model_frame = mf)
 }
 
-ordinal_mu_model_matrix <- function(terms, data) {
-  X <- stats::model.matrix(terms, data)
+ordinal_mu_model_matrix <- function(terms, data, contrasts.arg = NULL) {
+  X <- stats::model.matrix(terms, data, contrasts.arg = contrasts.arg)
+  contrasts <- attr(X, "contrasts")
   if ("(Intercept)" %in% colnames(X)) {
     X <- X[, colnames(X) != "(Intercept)", drop = FALSE]
   }
+  # Column subsetting drops the coding that predict(newdata=) needs (#1995).
+  attr(X, "contrasts") <- contrasts
   X
 }
 

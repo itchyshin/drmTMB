@@ -376,8 +376,11 @@
 * `predict(newdata = )` now reuses the factor contrasts of the fit, so it works
   for factors fitted with sum, Helmert or other non-default contrasts, which
   used to stop with an error, and it no longer changes when
-  `options("contrasts")` changes after the fit. The `mu` and `disc` parts of
-  `cumulative_logit()` fits are not covered yet (refs #1995).
+  `options("contrasts")` changes after the fit. This covers every formula,
+  including `sd()` formulas and `cumulative_logit()` fits, and
+  `engine = "julia"`. A term such as `factor(g)` now also works when `newdata`
+  holds only some of the fitted levels, and a level that was not in the fit is
+  an error (refs #1995).
 * `predict(fit, type = "quantile", quantile = 0.5)` now stops with an error of
   class `drmTMB_predict_quantile_prob` that points to `prob =`, instead of saying
   that `...` is reserved. `probs =` gets the same message (refs #1989).

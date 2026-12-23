@@ -6841,32 +6841,70 @@ drm_prediction_matrix <- function(object, newdata, dpar) {
   if (!is.data.frame(newdata)) {
     cli::cli_abort("{.arg newdata} must be a data frame.")
   }
-  if (
-    identical(object$model$model_type, "cumulative_logit") &&
+  drm_newdata_design_matrix(
+    terms = object$model$terms[[dpar]],
+    newdata = newdata,
+    fit_matrix = object$model$X[[dpar]],
+    template = drm_prediction_template_data(object, dpar),
+    sparse = drm_fixed_effect_is_sparse(object, dpar),
+    ordinal = identical(object$model$model_type, "cumulative_logit") &&
       dpar %in% c("mu", "disc")
-  ) {
-    return(ordinal_mu_model_matrix(object$model$terms[[dpar]], newdata))
-  }
-  # Reuse the coding the fit used (sum-to-zero, Helmert, or an options()
-  # default at fit time) so newdata columns match the coefficient names (#1995).
-  # Contrast names are model-frame columns, such as "factor(g)", so evaluate the
-  # model frame before matching them.
-  terms <- object$model$terms[[dpar]]
-  fit_contrasts <- attr(object$model$X[[dpar]], "contrasts")
-  if (!is.list(fit_contrasts) || length(fit_contrasts) == 0L) {
-    fit_contrasts <- NULL
-  } else {
+  )
+}
+
+# Build a `newdata` design matrix with the coding the fit used (#1995): the
+# factor contrasts recorded on the fitted matrix (sum-to-zero, Helmert, or the
+# `options("contrasts")` default at fit time), and the fitted factor levels, so
+# that `factor(g)` on rows holding only some levels keeps every column and an
+# unfitted level is an error. `template` is the fitted model frame, or the data
+# when the fit kept no model frame.
+drm_newdata_design_matrix <- function(terms, newdata, fit_matrix, template,
+                                      sparse = FALSE, ordinal = FALSE) {
+  terms <- stats::delete.response(terms)
+  fit_contrasts <- attr(fit_matrix, "contrasts")
+  xlev <- drm_fitted_xlevels(terms, template)
+  if (length(fit_contrasts) > 0L || length(xlev) > 0L) {
     if (is.null(attr(newdata, "terms"))) {
-      newdata <- stats::model.frame(terms, data = newdata)
+      newdata <- stats::model.frame(
+        terms,
+        data = newdata,
+        na.action = stats::na.pass,
+        xlev = xlev
+      )
     }
+    # Contrast names are model-frame columns, such as "factor(g)".
     fit_contrasts <- fit_contrasts[names(fit_contrasts) %in% names(newdata)]
+  }
+  if (length(fit_contrasts) == 0L) {
+    fit_contrasts <- NULL
+  }
+  if (ordinal) {
+    return(ordinal_mu_model_matrix(terms, newdata, contrasts.arg = fit_contrasts))
   }
   drm_fixed_effect_matrix(
     terms,
     newdata,
-    sparse = drm_fixed_effect_is_sparse(object, dpar),
+    sparse = sparse,
     contrasts.arg = fit_contrasts
   )
+}
+
+drm_fitted_xlevels <- function(terms, template) {
+  if (!is.data.frame(template)) {
+    return(NULL)
+  }
+  variables <- vapply(
+    as.list(attr(terms, "variables"))[-1L],
+    deparse1,
+    character(1L)
+  )
+  if (!all(variables %in% names(template))) {
+    if (!all(all.vars(terms) %in% names(template))) {
+      return(NULL)
+    }
+    template <- stats::model.frame(terms, data = template, na.action = stats::na.pass)
+  }
+  stats::.getXlevels(terms, template)
 }
 
 drm_fixed_effect_basis <- function(
@@ -7874,7 +7912,18 @@ predict_random_scale_dpar <- function(
       cli::cli_abort("{.arg newdata} must be a data frame.")
     }
     newdata <- drm_prepare_random_scale_newdata(sd_target, newdata, dpar)
-    X <- stats::model.matrix(sd_target$terms_list[[dpar]], data = newdata)
+    X <- drm_newdata_design_matrix(
+      terms = sd_target$terms_list[[dpar]],
+      newdata = newdata,
+      fit_matrix = sd_target$X_list[[dpar]],
+      template = sd_target$model_frame_list[[dpar]]
+    )
+    if (!identical(colnames(X), names(object$coefficients[[dpar]]))) {
+      cli::cli_abort(c(
+        "Could not align the {.val {dpar}} design matrix with fitted coefficients.",
+        i = "Check that factor levels and predictor columns match the fitted model."
+      ))
+    }
     drm_validate_prediction_matrix_finite(X, dpar)
     names_out <- rownames(newdata)
   }
