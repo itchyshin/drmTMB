@@ -4,6 +4,8 @@
 # snapshot in tmb-data-core-pin.rds was captured from the hand-written
 # implementation on main before the shared-defaults refactor. Every field of
 # every case must stay identical (name, type, dimension, value).
+# The `_sd` cases were captured later from the same hand-written builder: they
+# cover predictors on a random-effect SD, which the first snapshot missed.
 #
 # To regenerate after an intentional change to the data contract, run
 #   DRMTMB_REGEN_TMB_DATA_PIN=true Rscript -e 'pkgload::load_all(); testthat::test_file("tests/testthat/test-tmb-data-pin.R")'

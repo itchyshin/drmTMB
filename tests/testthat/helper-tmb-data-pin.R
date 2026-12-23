@@ -44,6 +44,7 @@ tmb_data_pin_cases_seeded <- function() {
   dat$y2_pos <- stats::rgamma(n, 2, 2)
   tree <- ape::rcoal(6L, tip.label = paste0("sp", seq_len(6L)))
   dat$species <- factor(rep(tree$tip.label, each = 4L), levels = tree$tip.label)
+  dat$w_sp <- dat$w_id
 
   case <- function(formula, family, model_type, control = NULL) {
     list(
@@ -201,6 +202,108 @@ tmb_data_pin_cases_seeded <- function() {
         biv_formula("y1", "y2", nu = TRUE),
         biv_student(),
         "biv_student"
+      ),
+      # Predictors on a random-effect SD. A builder that drops one of these
+      # fields still fits, but ignores the formula without a message.
+      student_sd = case(
+        bf(y_gauss ~ x + (1 | id), sigma ~ z, nu ~ 1, sd(id) ~ w_id),
+        student(),
+        "student"
+      ),
+      skew_normal_sd = case(
+        bf(y_gauss ~ x + (1 | id), sigma ~ z, sd(id) ~ w_id),
+        skew_normal(),
+        "skew_normal"
+      ),
+      lognormal_sd = case(
+        bf(y_pos ~ x + (1 | id), sigma ~ z, sd(id) ~ w_id),
+        lognormal(),
+        "lognormal"
+      ),
+      gamma_sd = case(
+        bf(y_pos ~ x + (1 | id), sigma ~ z, sd(id) ~ w_id),
+        Gamma(link = "log"),
+        "gamma"
+      ),
+      tweedie_sd = case(
+        bf(y_tw ~ x + (1 | id), sigma ~ z, nu ~ 1, sd(id) ~ w_id),
+        tweedie(),
+        "tweedie"
+      ),
+      beta_sd = case(
+        bf(y_unit ~ x + (1 | id), sigma ~ z, sd(id) ~ w_id),
+        beta_family(),
+        "beta"
+      ),
+      zero_one_beta_sd = case(
+        bf(y_zoi ~ x + (1 | id), sigma ~ z, sd(id) ~ w_id),
+        zero_one_beta(),
+        "zero_one_beta"
+      ),
+      beta_binomial_sd = case(
+        bf(cbind(succ, fail) ~ x + (1 | id), sigma ~ z, sd(id) ~ w_id),
+        beta_binomial(),
+        "beta_binomial"
+      ),
+      binomial_sd = case(
+        bf(cbind(succ, fail) ~ x + (1 | id), sd(id) ~ w_id),
+        binomial(),
+        "binomial"
+      ),
+      cumulative_logit_sd = case(
+        bf(ord ~ x + (1 | id), sd(id) ~ w_id),
+        cumulative_logit(),
+        "cumulative_logit"
+      ),
+      poisson_sd = case(
+        bf(count ~ x + (1 | id), sd(id) ~ w_id),
+        poisson(),
+        "poisson"
+      ),
+      zi_poisson_sd = case(
+        bf(count ~ x + (1 | id), zi ~ z, sd(id) ~ w_id),
+        poisson(),
+        "zi_poisson"
+      ),
+      nbinom2_sd = case(
+        bf(count ~ x + (1 | id), sigma ~ z, sd(id) ~ w_id),
+        nbinom2(),
+        "nbinom2"
+      ),
+      zi_nbinom2_sd = case(
+        bf(count ~ x + (1 | id), sigma ~ z, zi ~ w, sd(id) ~ w_id),
+        nbinom2(),
+        "zi_nbinom2"
+      ),
+      truncated_nbinom2_sd = case(
+        bf(count_pos ~ x + (1 | id), sigma ~ z, sd(id) ~ w_id),
+        truncated_nbinom2(),
+        "truncated_nbinom2"
+      ),
+      hurdle_nbinom2_sd = case(
+        bf(count ~ x + (1 | id), sigma ~ z, hu ~ w, sd(id) ~ w_id),
+        truncated_nbinom2(),
+        "hurdle_nbinom2"
+      ),
+      gaussian_phylo_sd = case(
+        bf(y_gauss ~ x + phylo(1 | species, tree = tree), sigma ~ z, sd(species, level = "phylogenetic") ~ w_sp),
+        gaussian(),
+        "gaussian"
+      ),
+      binomial_phylo_sd = case(
+        bf(cbind(succ, fail) ~ x + phylo(1 | species, tree = tree), sd(species, level = "phylogenetic") ~ w_sp),
+        binomial(),
+        "binomial"
+      ),
+      poisson_phylo_sd = case(
+        bf(count ~ x + phylo(1 | species, tree = tree), sd(species, level = "phylogenetic") ~ w_sp),
+        poisson(),
+        "poisson"
+      ),
+      nbinom2_phylo_sd = case(
+        bf(count ~ x + phylo(1 | species, tree = tree), sigma ~ z, sd(species, level = "phylogenetic") ~ w_sp),
+        nbinom2(),
+        "nbinom2"
       )
     )
   )
