@@ -207,7 +207,7 @@ drm_atom_left_limit <- function(fd, y, upper) {
   }
   at_any_atom <- rep(FALSE, length(y))
   for (a in atoms) {
-    at_any_atom <- at_any_atom | (y == a)
+    at_any_atom <- at_any_atom | (!is.na(y) & y == a)
   }
   lower <- upper
   if (any(at_any_atom)) {

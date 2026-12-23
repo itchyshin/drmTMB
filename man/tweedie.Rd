@@ -24,6 +24,11 @@ such as \code{(1 | id)} and \code{(0 + x | id)} may enter \code{mu}. Correlated 
 \code{mu} slopes, \code{sigma} or \code{nu} random effects, predictor-dependent \code{nu},
 bivariate Tweedie models, structured effects, zero-inflation aliases, and
 hurdle aliases remain unsupported.
+
+A power \code{nu} near 2 makes the likelihood slow, and the fit often returns
+\code{convergence_status()} \code{"degenerate"}. In a stress grid, powers near 2 took
+about 20 to 90 seconds per fit. Keep the power \code{nu} nearer 1.5. When the
+response has no exact zeros, fit \code{Gamma(link = "log")} instead.
 }
 \examples{
 tweedie()
