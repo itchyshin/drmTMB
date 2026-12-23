@@ -125,8 +125,8 @@ lrt_boundary <- function(full, reduced, q = 1L) {
   drm_lrt_boundary_map_guard(full, reduced)
   drm_lrt_boundary_reml_guard(full, reduced)
 
-  ll_full <- as.numeric(stats::logLik(full))
-  ll_reduced <- as.numeric(stats::logLik(reduced))
+  ll_full <- as.numeric(drm_stored_loglik(full))
+  ll_reduced <- as.numeric(drm_stored_loglik(reduced))
   df_full <- as.numeric(full$df)
   df_reduced <- as.numeric(reduced$df)
   if (isTRUE(df_full <= df_reduced)) {

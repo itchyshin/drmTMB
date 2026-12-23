@@ -102,6 +102,69 @@
   moved the remaining points sideways and, with `nsim > 1`, mixed different
   quantiles at one rank of the envelope. Plots without infinite residuals, and
   all fits, are unchanged (refs #1460).
+* A fixed-effect `nbinom2()` fit in which one `sigma` group has no
+  overdispersion, such as `count ~ spray, sigma ~ spray` on `InsectSprays`,
+  now reports `convergence_status()` `"boundary"` instead of `"degenerate"`.
+  `convergence_info()$boundary_params` names the `sigma` coefficients that
+  the other rows do not determine (`sigma:sprayE` there; every `sigma`
+  coefficient under sum contrasts), with kind `"dispersion"`, and
+  `confint(method = "wald")` labels those rows `wald_at_boundary` and warns,
+  also for the intercept row `fixef:sigma:(Intercept)` of a `sigma ~ 1` fit.
+  A row counts as at the Poisson limit when `log(sigma) <= -8` and
+  `sigma^2 * mu < 1e-3`. Estimates, standard errors and interval limits do
+  not change. A group of all zeros stays `"degenerate"` (refs #1496).
+* `skew_normal()` fits now use one near-Gaussian rule on both engines. When
+  every fitted `|nu|` is below 0.5, or a 95% Wald test that the `nu`
+  coefficients are all zero does not reject, `check_drm()` gives the
+  `skew_normal_nu` row status `"warning"` and a Wald `confint()` for `nu`
+  warns. The Wald `confint()` warning used to fire for every `nu` target; it
+  now follows this rule, so a clearly skewed fit no longer gets it.
+  `check_drm()` on an `engine = "julia"` skew-normal fit now has the
+  `skew_normal_nu` row. Estimates and intervals do not change (refs #1540).
+* `logLik()`, `AIC()`, `BIC()` and `aicc()` now warn (class
+  `drmTMB_ic_convergence_warning`) when `convergence_status()` of a fit is not
+  `"converged"`, on both engines. Each call warns once and the values do not
+  change. `summary()`, `deviance()`, `anova()` and `lrt_boundary()` read the
+  stored log-likelihood and do not raise this warning (refs #1892).
+* `confint(method = "wald")` labels a row with a non-finite limit
+  `conf.status = "wald_nonfinite"` and warns (class
+  `drmTMB_wald_nonfinite_warning`), unless the row already has a boundary
+  label. The limits do not change (refs #1891).
+* `drmTMB()` now warns at fit time when the optimizer reports code 0 but
+  `convergence_status()` is `"degenerate"`. That covers a singular Hessian
+  and non-finite or inflated standard errors as well as separation, a count
+  model with no finite estimate and a rank-deficient design; the warning
+  names the last three when the existing screens detect them. Estimates do
+  not change. Bootstrap replicates do not repeat the warning (refs #1996).
+
+* Cross-family Julia fits (`drmTMB_julia_xfam`) now report
+  `convergence_status()` `"converged"` and `is_converged()` `TRUE` when the
+  optimizer succeeds and the log-likelihood is finite. They were always
+  reported `"degenerate"` because the route is point-estimate only and has no
+  covariance matrix. A failed optimizer or a non-finite log-likelihood reads
+  `"not_converged"`, a latent correlation beyond +/-0.98 reads `"boundary"`,
+  and `"degenerate"` is kept for a likelihood geometry flagged by DRModels.jl.
+  The status does not imply that standard errors exist, and
+  `is_converged(include_hessian = TRUE)` stays `FALSE`.
+* A fixed-effect `nbinom2()` fit with `sigma ~ 1` that is at the Poisson
+  limit now reports `convergence_status()` `"boundary"` instead of
+  `"degenerate"`, and `convergence_info()$boundary_params` has a row named
+  `sigma` of the new kind `"dispersion"`. The limit needs `log(sigma) <= -8`
+  and an excess variance over Poisson, `sigma^2 * mu`, below 1e-3 at the
+  largest fitted mean, so a large-count fit with a small but real
+  overdispersion keeps its status. `is_converged()` stays `FALSE`. Estimates
+  and standard errors do not change; the printed sigma standard error is still
+  the Wald value. Fits that stop short of -8, fits with `sigma` random
+  effects, and `engine = "julia"` fits are classified as before
+  (refs #1535).
+* `check_drm()` adds a `beta_binomial_sigma_boundary` note when a
+  `beta_binomial()` fit is near the binomial limit. It needs a sigma model
+  that is one intercept (no offset, no sigma random effect), `log(sigma) <= -8`
+  and a negligible extra-binomial variance,
+  `(max(trials) - 1) * sigma^2 < 1e-3`, so a small sigma that is real
+  overdispersion with many trials gets no note. The note suggests a comparison
+  with a `binomial()` fit. No estimate, likelihood or `convergence_status()`
+  changes (refs #1273).
 * With `multi_start > 1`, a start that converged is no longer replaced by one
   that did not converge but reports a lower objective. Among converged starts
   the lowest objective still wins, and if none converged the lowest finite

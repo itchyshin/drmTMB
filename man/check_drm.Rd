@@ -85,7 +85,8 @@ random effects) and whether a continuous location-scale likelihood is unbounded
 (\code{mle_existence}), dropped rows,
 positive scale parameters, random-effect standard deviations near the lower
 boundary, bivariate residual-correlation \code{rho12} values near the boundary,
-Student-t \code{nu} boundary behaviour, skew-normal \code{nu} finite-value checks,
+Student-t \code{nu} boundary behaviour, skew-normal \code{nu} finite-value and
+near-Gaussian checks (see \code{\link[=skew_normal]{skew_normal()}}),
 a flag-only note when at least two quantile residuals and more than 1\% lie
 beyond |3|
 (\code{residual_outliers}, a sign of a damaged response such as a sentinel code;

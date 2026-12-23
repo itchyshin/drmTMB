@@ -174,7 +174,10 @@ student <- function() {
 #' slopes are unreliable near the Gaussian null because the information matrix
 #' is singular at `nu = 0`. [check_drm()] records a note on such fits; compare
 #' a Gaussian model. Profile and likelihood-ratio inference do not reliably fix
-#' this.
+#' this. On either engine, [check_drm()] warns, and a Wald [confint()] for `nu`
+#' warns, when the fit is compatible with `nu = 0`: every fitted `|nu|` is
+#' below 0.5, or a 95% Wald test that the `nu` coefficients are all zero does
+#' not reject.
 #'
 #' Ordinary unlabelled random intercepts and independent numeric slopes such as
 #' `(1 | id)` and `(0 + x | id)` may enter `mu`. Correlated or labelled `mu`
@@ -792,8 +795,12 @@ cumulative_logit <- function() {
 #' NB2 models overdispersion only: `sigma` is positive, so the variance
 #' cannot fall below the Poisson limit `Var(y) = mu`. Counts that are
 #' underdispersed (variance smaller than the mean) push `sigma` to that
-#' boundary (limit), and the fit returns a degenerate result rather than a
-#' sub-Poisson variance. drmTMB has no underdispersed count family. For such
+#' boundary (limit) rather than to a sub-Poisson variance. A fixed-effect fit
+#' that reaches it (`log(sigma)` at or below -8 and negligible excess
+#' variance, for all rows or for the rows of one `sigma` group) reports
+#' [convergence_status()] `"boundary"`; a fit that stops short of -8, or has
+#' random effects on `sigma`, can still read `"degenerate"`. drmTMB has no
+#' underdispersed count family. For such
 #' data use `glmmTMB::compois()` (Conway-Maxwell-Poisson) or
 #' `glmmTMB::genpois()` (generalised Poisson).
 #'

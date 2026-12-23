@@ -2850,6 +2850,14 @@ NULL
 #' @export
 logLik.drmTMB <- function(object, ...) {
   drm_abort_mspl_inference(object, "logLik")
+  drm_warn_ic_convergence_status(list(object), "logLik")
+  drm_loglik_object(object)
+}
+
+# The "logLik" object built from the stored value. The estimator attributes
+# let code reading the logLik alone tell a restricted likelihood from a full
+# one (#1498). Shared by native and `engine = "julia"` fits.
+drm_loglik_object <- function(object) {
   out <- object$logLik
   attr(out, "df") <- object$df
   attr(out, "nobs") <- object$nobs
@@ -2861,6 +2869,25 @@ logLik.drmTMB <- function(object, ...) {
   }
   class(out) <- "logLik"
   out
+}
+
+# Stored log-likelihood for internal callers (summary(), deviance(), anova(),
+# lrt_boundary(), information-criterion tables). It does not raise
+# drmTMB_ic_convergence_warning: that warning belongs to a user's own
+# logLik(), AIC(), BIC() or aicc() call (#1892). Other fit classes go through
+# their own logLik() method.
+drm_stored_loglik <- function(object) {
+  if (inherits(object, "drmTMB")) {
+    drm_abort_mspl_inference(object, "logLik")
+    return(drm_loglik_object(object))
+  }
+  if (
+    inherits(object, "drmTMB_julia") &&
+      !inherits(object, "drmTMB_julia_xfam")
+  ) {
+    return(drm_loglik_object(object))
+  }
+  stats::logLik(object)
 }
 
 # Warn when an information criterion is requested for a fit where it is not a
@@ -2890,6 +2917,44 @@ drm_ic_fixed_effect_signature <- function(object) {
 # `REML` the same way but do not inherit "drmTMB".
 drm_ic_guarded_fit <- function(o) {
   inherits(o, c("drmTMB", "drmTMB_julia"))
+}
+
+# Post-fit logLik()/AIC()/BIC()/aicc() can return finite values when the fit
+# is not usable for model comparison; warn once per extractor call (#1892).
+drm_ic_convergence_warn_eligible <- function(object) {
+  is.list(object$opt) && !is.null(object$opt$convergence)
+}
+
+drm_warn_ic_convergence_status <- function(fits, what) {
+  fits <- fits[vapply(fits, drm_ic_guarded_fit, logical(1L))]
+  fits <- fits[vapply(fits, drm_ic_convergence_warn_eligible, logical(1L))]
+  if (!length(fits)) {
+    return(invisible(NULL))
+  }
+  statuses <- vapply(fits, convergence_status, character(1L))
+  bad <- !vapply(statuses, identical, logical(1L), "converged")
+  if (!any(bad)) {
+    return(invisible(NULL))
+  }
+  if (length(fits) == 1L) {
+    cli::cli_warn(
+      c(
+        "{what} is reported for a fit with {.fn convergence_status} {.val {statuses[[1L]]}}.",
+        "i" = "Treat this value as unreliable for model comparison; inspect {.fn check_drm}."
+      ),
+      class = "drmTMB_ic_convergence_warning"
+    )
+  } else {
+    bad_status <- sort(unique(statuses[bad]))
+    cli::cli_warn(
+      c(
+        "{what} is reported for at least one fit with {.fn convergence_status} in {.val {bad_status}}.",
+        "i" = "Treat these values as unreliable for model comparison; inspect {.fn check_drm}."
+      ),
+      class = "drmTMB_ic_convergence_warning"
+    )
+  }
+  invisible(NULL)
 }
 
 drm_warn_information_criterion <- function(fits, what) {
@@ -2939,7 +3004,7 @@ drm_ic_loglik_df <- function(o) {
   if (inherits(o, "drmTMB")) {
     return(list(value = as.numeric(o$logLik), df = as.numeric(o$df)))
   }
-  ll <- stats::logLik(o)
+  ll <- drm_stored_loglik(o)
   list(value = as.numeric(ll), df = as.numeric(attr(ll, "df")))
 }
 
@@ -2998,6 +3063,7 @@ drm_information_criterion <- function(fits, penalty, what) {
   if (length(mspl)) {
     drm_abort_mspl_inference(fits[[mspl[[1L]]]], what)
   }
+  drm_warn_ic_convergence_status(fits, what)
   drm_warn_information_criterion(fits, what)
   computed <- lapply(fits, function(o) {
     ll_df <- drm_ic_loglik_df(o)
@@ -3117,7 +3183,7 @@ df.residual.drmTMB <- function(object, ...) {
 #' @rdname model-fit-extractors
 #' @export
 deviance.drmTMB <- function(object, ...) {
-  -2 * as.numeric(stats::logLik(object))
+  -2 * as.numeric(drm_stored_loglik(object))
 }
 
 #' @rdname model-fit-extractors
@@ -5109,7 +5175,7 @@ summary.drmTMB <- function(
     decaypars = object$decaypars,
     ordinal = object$ordinal,
     uncertainty = object$uncertainty,
-    logLik = if (drm_is_mspl(object)) NA_real_ else stats::logLik(object),
+    logLik = if (drm_is_mspl(object)) NA_real_ else drm_stored_loglik(object),
     mspl = if (drm_is_mspl(object)) object$mspl else NULL,
     estimator = object$estimator,
     estimator_exact = object$estimator_exact,

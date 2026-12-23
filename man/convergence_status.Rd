@@ -5,6 +5,7 @@
 \alias{convergence_status.default}
 \alias{convergence_status.drmTMB}
 \alias{convergence_status.drmTMB_julia}
+\alias{convergence_status.drmTMB_julia_xfam}
 \title{Convergence status for a drmTMB fit}
 \usage{
 convergence_status(object, ...)
@@ -14,6 +15,8 @@ convergence_status(object, ...)
 \method{convergence_status}{drmTMB}(object, ...)
 
 \method{convergence_status}{drmTMB_julia}(object, ...)
+
+\method{convergence_status}{drmTMB_julia_xfam}(object, ...)
 }
 \arguments{
 \item{object}{A \code{drmTMB} fit.}
@@ -41,7 +44,12 @@ is at its limit, or the residual SD has collapsed (the Heywood case).
 This is tested before the Hessian, so a boundary fit never reads
 \code{"degenerate"}. Random-effect SDs on the response scale are compared
 with the response SD, so the cut-off does not depend on the units of
-\code{y}.}
+\code{y}. A fixed-effect \code{nbinom2()} fit is also a boundary fit when
+\code{sigma}, or a \code{sigma} coefficient such as the one of a group, is at
+the Poisson limit: in the rows it describes \code{log(sigma)} is at or
+below -8 and the excess variance over Poisson, \code{sigma^2 * mu}, is
+below 1e-3, and the other rows do not determine it. This step is not
+applied to \code{engine = "julia"} fits.}
 \item{\code{"degenerate"}}{The Hessian is singular, a standard error is
 non-finite or inflated, the fixed-effect design is aliased, or the
 likelihood has no finite maximiser (separation, Poisson / NB2 rays,
@@ -57,6 +65,15 @@ recover variances should filter on the status rather than drop them.
 DRModels.jl (\code{docs/design/278-twin-convergence-status.md}).
 For prior fits, the gradient and covariance describe the penalized
 objective. Unpenalized curvature is reported separately.
+
+Cross-family Julia fits (\code{drmTMB_julia_xfam}) are point-estimate only and
+carry no covariance matrix, so the standard-error rules do not apply to
+them. Their status is \code{"not_converged"} when the optimizer failed or the
+log-likelihood is not finite, \code{"boundary"} when the latent correlation is
+beyond +/-0.98 or DRModels.jl reports a boundary, \code{"degenerate"} when
+DRModels.jl flags the likelihood geometry, and \code{"converged"} otherwise.
+\code{"converged"} never means that standard errors or intervals exist;
+\code{is_converged(include_hessian = TRUE)} stays \code{FALSE} for these fits.
 }
 \examples{
 set.seed(20260916)

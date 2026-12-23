@@ -269,6 +269,16 @@
 #' establish coverage. Treat any such
 #' `wald_at_boundary` SD row as unreliable.
 #'
+#' The `wald_at_boundary` label and warning are also given to a `sigma`
+#' coefficient of a fixed-effect `nbinom2()` fit (default engine) that is at the
+#' Poisson limit, for example the coefficient of a group with no overdispersion,
+#' or the intercept of `sigma ~ 1`; see [convergence_status()]. The
+#' response-scale `sigma` row of a `sigma ~ 1` fit does not get this label.
+#'
+#' A Wald row with a non-finite limit that carries no other flag is returned
+#' with `conf.status = "wald_nonfinite"` and a warning (class
+#' `drmTMB_wald_nonfinite_warning`). The limits themselves are not changed.
+#'
 #' `method = "profile"` sets `profile.boundary = TRUE` and warns (class
 #' `drmTMB_profile_boundary_warning`) when it returns a usable interval that
 #' reaches a boundary. **A profile interval is not a repair for a boundary.**
@@ -2364,8 +2374,18 @@ warn_skew_normal_slant_wald <- function(object, targets) {
   if (length(slant) == 0L) {
     return(invisible(NULL))
   }
+  nu_hat <- tryCatch(
+    as.numeric(stats::predict(object, dpar = "nu")),
+    error = function(e) numeric()
+  )
+  # Shared rule with check_drm() and DRModels.jl (#1540).
+  reason <- drm_skew_normal_nu_wald_fit_reason(object, nu_hat)
+  if (is.na(reason)) {
+    return(invisible(NULL))
+  }
+  why <- drm_skew_normal_nu_wald_reason_text(reason)
   cli::cli_warn(c(
-    "!" = "{cli::qty(slant)}Wald confidence interval{?s} for the skew-normal slant ({.val {slant}}) {?is/are} miscalibrated near {.code nu = 0}, where the Azzalini information is near-singular.",
+    "!" = "{cli::qty(slant)}Wald confidence interval{?s} for the skew-normal slant ({.val {slant}}) {?is/are} miscalibrated near {.code nu = 0}, where the Azzalini information is near-singular ({why}).",
     "i" = "{cli::qty(slant)}Use {.code method = \"profile\"} (or {.code method = \"bootstrap\"}) for the slant interval{?s} instead."
   ))
   invisible(NULL)
@@ -2539,6 +2559,56 @@ drm_wald_confint <- function(
       ),
       class = "drmTMB_wald_boundary_warning"
     )
+  }
+
+  # A sigma coefficient of an nbinom2 fit at the Poisson limit is on a
+  # boundary too (#1496): the likelihood is flat in it, so its Wald interval
+  # is only as wide as a near-zero curvature makes it.
+  # For sigma ~ 1 the limit is named "sigma"; its coefficient row is the only
+  # fixed-effect sigma target. The response-scale "sigma" row is left alone.
+  dispersion_limit <- drm_nb2_poisson_limit_params(object)
+  at_dispersion_limit <- interval_ready & !bias_applied &
+    (targets$parm %in% paste0("fixef:", dispersion_limit) |
+      ("sigma" %in% dispersion_limit &
+        targets$target_class == "fixed-effect" & targets$dpar == "sigma"))
+  if (any(at_dispersion_limit)) {
+    out$conf.status[at_dispersion_limit] <- "wald_at_boundary"
+    n_boundary <- sum(at_dispersion_limit)
+    cli::cli_warn(
+      c(
+        "{cli::qty(n_boundary)}Wald interval{?s} for {.val {targets$parm[at_dispersion_limit]}} {?is/are} for {?a/} {.code sigma} coefficient{?s} at the Poisson limit of {.fn nbinom2}.",
+        "i" = "{cli::qty(n_boundary)}The data do not determine {?this coefficient/these coefficients}, so the Wald interval{?s} {?is/are} not reliable; read {.field conf.status} and {.code convergence_info(fit)$boundary_params}."
+      ),
+      class = "drmTMB_wald_boundary_warning"
+    )
+  }
+
+  nonfinite_wald <- interval_ready &
+    out$conf.status %in% c("wald", "wald_bias_corrected") &
+    (!is.finite(out$lower) | !is.finite(out$upper))
+  if (any(nonfinite_wald)) {
+    out$conf.status[nonfinite_wald] <- "wald_nonfinite"
+    fit_status <- convergence_status(object)
+    bad_parms <- out$parm[nonfinite_wald]
+    if (length(bad_parms) == 1L) {
+      cli::cli_warn(
+        c(
+          "Wald interval for {.val {bad_parms[[1L]]}} has a non-finite limit on a fit with {.fn convergence_status} {.val {fit_status}}.",
+          "!" = "This is not a reliable Wald interval; read {.field conf.status} on the returned table.",
+          "i" = "Inspect {.fn check_drm} and consider {.code method = \"profile\"} when the target is supported."
+        ),
+        class = "drmTMB_wald_nonfinite_warning"
+      )
+    } else {
+      cli::cli_warn(
+        c(
+          "Wald intervals for {.val {bad_parms}} have non-finite limits on a fit with {.fn convergence_status} {.val {fit_status}}.",
+          "!" = "These are not reliable Wald intervals; read {.field conf.status} on the returned table.",
+          "i" = "Inspect {.fn check_drm} and consider {.code method = \"profile\"} when the targets are supported."
+        ),
+        class = "drmTMB_wald_nonfinite_warning"
+      )
+    }
   }
 
   row.names(out) <- NULL
@@ -3415,9 +3485,14 @@ bootstrap_refit_one <- function(
         arguments$missing <- refit_missing
       }
       # The original fit already warned about zero known sampling variances.
+      # A degenerate replicate is recorded in `refit_convergence_status`, so
+      # the fit-time degenerate warning is not repeated per replicate (#1996).
       withCallingHandlers(
         do.call(drmTMB, arguments),
         drmTMB_meta_v_zero_sampling_variance_warning = function(w) {
+          invokeRestart("muffleWarning")
+        },
+        drmTMB_degenerate_status_warning = function(w) {
           invokeRestart("muffleWarning")
         }
       )

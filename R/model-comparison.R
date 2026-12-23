@@ -96,6 +96,7 @@ aicc.default <- function(object, ...) {
 #' @export
 aicc.drmTMB <- function(object, ...) {
   drm_abort_mspl_inference(object, "aicc")
+  drm_warn_ic_convergence_status(list(object), "AICc")
   drm_warn_information_criterion(list(object), "AICc")
   drm_aicc_from_loglik(object$logLik, object$df, object$nobs, what = "drmTMB")
 }
@@ -103,8 +104,19 @@ aicc.drmTMB <- function(object, ...) {
 #' @rdname model-comparison
 #' @export
 aicc.drmTMB_julia <- function(object, ...) {
+  drm_warn_ic_convergence_status(list(object), "AICc")
   drm_warn_information_criterion(list(object), "AICc")
-  NextMethod()
+  drm_muffle_ic_convergence_warning(NextMethod())
+}
+
+# AIC(), BIC() and aicc() on an `engine = "julia"` fit warn once themselves
+# and then defer to the stats default, which calls logLik() on every fit. The
+# nested logLik() warning is dropped so each call warns once (#1892).
+drm_muffle_ic_convergence_warning <- function(expr) {
+  withCallingHandlers(
+    expr,
+    drmTMB_ic_convergence_warning = function(w) invokeRestart("muffleWarning")
+  )
 }
 
 # AICc from its three ingredients. DRM.jl comparison.jl:209-215:
@@ -244,8 +256,8 @@ drm_lrtest <- function(reduced, full) {
   drm_abort_mspl_inference(reduced, "lrtest")
   drm_abort_mspl_inference(full, "lrtest")
   drm_lrtest_map_guard(reduced, full)
-  ll_reduced <- stats::logLik(reduced)
-  ll_full <- stats::logLik(full)
+  ll_reduced <- drm_stored_loglik(reduced)
+  ll_full <- drm_stored_loglik(full)
   n_reduced <- attr(ll_reduced, "nobs")
   n_full <- attr(ll_full, "nobs")
   if (!identical(as.numeric(n_reduced), as.numeric(n_full))) {
@@ -519,7 +531,7 @@ drm_anova_lrt <- function(fits, labels, test = NULL) {
   }
 
   k <- length(fits)
-  loglik <- vapply(fits, function(f) as.numeric(stats::logLik(f)), numeric(1L))
+  loglik <- vapply(fits, function(f) as.numeric(drm_stored_loglik(f)), numeric(1L))
   chisq <- df <- p <- rep(NA_real_, k)
   p_method <- rep(NA_character_, k)
   for (i in seq.int(2L, k)) {
@@ -633,15 +645,19 @@ anova.drmTMB_julia <- function(object, ..., test = NULL) {
 #' @param k Penalty per parameter, as in [stats::AIC()].
 #' @export
 AIC.drmTMB_julia <- function(object, ..., k = 2) {
-  drm_warn_information_criterion(c(list(object), list(...)), "AIC")
-  NextMethod()
+  fits <- c(list(object), list(...))
+  drm_warn_ic_convergence_status(fits, "AIC")
+  drm_warn_information_criterion(fits, "AIC")
+  drm_muffle_ic_convergence_warning(NextMethod())
 }
 
 #' @rdname model-comparison
 #' @export
 BIC.drmTMB_julia <- function(object, ...) {
-  drm_warn_information_criterion(c(list(object), list(...)), "BIC")
-  NextMethod()
+  fits <- c(list(object), list(...))
+  drm_warn_ic_convergence_status(fits, "BIC")
+  drm_warn_information_criterion(fits, "BIC")
+  drm_muffle_ic_convergence_warning(NextMethod())
 }
 
 #' Prior weights of an `engine = "julia"` fit

@@ -116,10 +116,26 @@ example a log phylogenetic SD) that the R object's fixed-effect `vcov`
 drops. Step 9 is not applied. A bridge `"not_converged"` is read as `"not_converged"`, and a bridge `"boundary"` outranks an R-side `"degenerate"`. A DRModels.jl without the key leaves step 5
 empty, as before drmTMB #1564. For a bridge fit the response is not stored, so the random-effect SD cut keeps reference scale 1 until DRModels.jl ships the same unit-free rule.
 
-Dispersion or shape parameters that run to a limit (NB2 Poisson limit,
-Student `nu -> infinity`) are still classified by the covariance steps (6 to
-8), not by a boundary kind. The adopted rule lists "dispersion at its limit"
-under boundary; that part is not implemented yet and is tracked in #1535.
+The adopted rule lists "dispersion at its limit" under boundary. On the R
+engine one case is implemented: a fixed-effect `nbinom2` fit. A row is at
+the Poisson limit when its fitted log-sigma is at or below -8 and its excess
+variance over Poisson, `sigma^2 * mu`, is below 1e-3. The second condition
+keeps a large-count fit with a small but well-estimated sigma `"converged"`.
+The fit is `"boundary"` when some `sigma` coefficient is not determined by
+the rows away from the limit (a non-zero entry in the null space of the
+`sigma` design restricted to those rows). `boundary_params` then has rows of
+kind `dispersion`: one named `sigma` for `sigma ~ 1`, where every row must
+be at the limit, and otherwise one per undetermined coefficient, for example
+`sigma:sprayE` for a group at the limit under treatment coding (#1496).
+`confint(method = "wald")` labels those coefficient rows
+`wald_at_boundary`. A `sigma` offset, a rank-deficient design and a
+non-existent MLE (all-zero counts, or a group of all zeros) are excluded
+and stay `"degenerate"`. The two cut-offs are shared with the intercept-only
+case; they are a working choice, not a ruling. Limits: a fit that stops
+short of -8, `sigma` random effects, Student `nu -> infinity` and every
+`engine = "julia"` fit are still classified by the covariance steps (6 to
+8). The Poisson-equal location standard errors and the missing sigma
+standard error asked for in #1535 are not implemented.
 
 ## Print, summary, and `check_drm()`
 

@@ -305,17 +305,27 @@ test_that("skew-normal fixed-effect shape intervals are visible", {
 
   targets <- profile_targets(fit)
   nu_targets <- targets[targets$dpar == "nu", , drop = FALSE]
-  # Wald slant intervals now warn that they are miscalibrated near nu = 0; the
-  # values are still returned for visibility, so capture the expected warning.
-  expect_warning(
-    ci <- stats::confint(fit, parm = "nu:x", level = 0.90),
-    "slant",
-    ignore.case = TRUE
+  # Wald slant intervals warn that they are miscalibrated near nu = 0 when
+  # the shared near-Gaussian rule fires (#1540): every fitted |nu| below 0.5,
+  # or a 95% Wald test of the nu coefficients not rejecting zero. The values
+  # are returned either way. On this fit the test statistic is close to its
+  # cut-off, so the warning is tied to the rule and not to one outcome.
+  near_gaussian <- !is.na(
+    drm_skew_normal_nu_wald_fit_reason(fit, predict(fit, dpar = "nu"))
   )
-  expect_warning(
-    summary_ci <- summary(fit, conf.int = TRUE, level = 0.90),
-    "slant",
-    ignore.case = TRUE
+  ci_warnings <- capture_warnings(
+    ci <- stats::confint(fit, parm = "nu:x", level = 0.90)
+  )
+  expect_identical(
+    any(grepl("slant", ci_warnings, ignore.case = TRUE)),
+    near_gaussian
+  )
+  summary_warnings <- capture_warnings(
+    summary_ci <- summary(fit, conf.int = TRUE, level = 0.90)
+  )
+  expect_identical(
+    any(grepl("slant", summary_warnings, ignore.case = TRUE)),
+    near_gaussian
   )
   pred <- predict_parameters(
     fit,

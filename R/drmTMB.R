@@ -1326,6 +1326,7 @@ drm_fit_spec <- function(
     fit$prior_held_params <- prior_hessian$prior_held_params
     fit$se_type <- "penalised"
   }
+  drm_warn_if_degenerate_status(fit)
   drm_apply_storage_control(fit, control)
 }
 
@@ -3045,7 +3046,7 @@ drm_qgt2_staged_fit_metrics <- function(
     }
     objective <- as.numeric(fit$opt$objective)
     logLik <- tryCatch(
-      as.numeric(stats::logLik(fit)),
+      as.numeric(drm_stored_loglik(fit)),
       error = function(e) NA_real_
     )
     df <- as.numeric(fit$df)
@@ -4487,6 +4488,55 @@ drm_warn_if_not_converged <- function(opt) {
       "i" = "Treat the estimates and standard errors with caution. Inspect {.code fit$optimizer_attempts} and run {.fn check_drm} to diagnose; consider rescaling the data, within-group replication, or a penalized/MAP fit."
     ),
     class = "drmTMB_convergence_warning"
+  )
+  invisible(TRUE)
+}
+
+drm_degenerate_status_geometry_hint <- function(fit) {
+  hit <- drm_mle_nonexistent(fit)
+  if (!is.null(hit)) {
+    return(switch(
+      hit$reason,
+      binomial_separation = paste(
+        "Binomial / Bernoulli fixed-effect design has (quasi-)complete separation;",
+        "the maximum-likelihood estimate does not exist."
+      ),
+      count_mle_nonexistent = paste(
+        "The Poisson / NB2 maximum-likelihood estimate does not exist for this",
+        "fixed-effect design (all-zero counts, or positives only on a face of",
+        "the covariate cone)."
+      ),
+      unbounded_location_scale = paste(
+        "A scale predictor drives an exactly fitted observation to the lower",
+        "log(sigma) clamp; the location-scale likelihood has no finite maximum."
+      ),
+      paste0("The maximum-likelihood estimate does not exist (", hit$reason, ").")
+    ))
+  }
+  if (drm_fixed_effect_rank_deficient(fit)) {
+    return("The fixed-effect design is rank-deficient (collinearity or aliasing).")
+  }
+  NULL
+}
+
+drm_warn_if_degenerate_status <- function(fit) {
+  if (!inherits(fit, "drmTMB")) {
+    return(invisible(FALSE))
+  }
+  if (!identical(as.integer(fit$opt$convergence), 0L)) {
+    return(invisible(FALSE))
+  }
+  if (!identical(convergence_status(fit), "degenerate")) {
+    return(invisible(FALSE))
+  }
+  geometry <- drm_degenerate_status_geometry_hint(fit)
+  cli::cli_warn(
+    c(
+      "{.fn drmTMB}: the fit is {.val degenerate} although the optimizer reported convergence (code 0).",
+      if (!is.null(geometry)) c("i" = geometry),
+      "i" = "Treat the estimates and standard errors with caution. Inspect {.code fit$optimizer_attempts} and run {.fn check_drm} to diagnose; consider rescaling the data, within-group replication, or a penalized/MAP fit."
+    ),
+    class = "drmTMB_degenerate_status_warning"
   )
   invisible(TRUE)
 }
