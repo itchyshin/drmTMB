@@ -441,8 +441,11 @@
   column is a factor or ordered factor, instead of fitting integer level
   codes silently (#1481).
 
-* Lognormal, Gamma, Tweedie, beta, Poisson, NB2 and bivariate Gaussian or
-  Student-t models now use the same factor-response refusal (#1481).
+* Lognormal, Gamma, Tweedie, beta, Poisson, NB2 and zero-truncated NB2 models,
+  and `biv_gaussian()`, `biv_student()` and `biv_lognormal()` models, now use the
+  same factor-response refusal. The two-response models used to fit a factor or
+  ordered response by its integer level codes, so calls that returned a fit now
+  give an error of class `drmTMB_factor_response` (#1481).
 
 * Binomial fits now leave rows with `weights = 0` out of the likelihood and the
   starting values, as `glm()` does. Before, such a row could push the fit far

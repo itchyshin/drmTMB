@@ -12641,6 +12641,7 @@ drm_build_truncated_nbinom2_spec <- function(
   weights_model <- aligned$weights_model
   keep <- aligned$keep
   y <- stats::model.response(mf_mu)
+  drm_reject_factor_response(y, mu_entry$response, "Zero-truncated NB2")
 
   if (length(y) == 0L) {
     cli::cli_abort(
@@ -13631,7 +13632,8 @@ drm_build_biv_lognormal_spec <- function(
   }
   spec <- drm_build_biv_gaussian_spec(
     formula = formula, data = data, env = env, weights = weights, missing = missing,
-    require_complete_pair = include_partial
+    require_complete_pair = include_partial,
+    response_family_label = "bivariate lognormal"
   )
   constant_dpars <- c("sigma1", "sigma2", "rho12")
   has_offset <- vapply(spec$terms[c("mu1", "mu2", constant_dpars)], function(x) {

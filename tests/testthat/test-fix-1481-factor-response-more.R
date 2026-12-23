@@ -73,3 +73,38 @@ test_that("more builders #1481: ordered factor is rejected the same way", {
     class = "rlang_error"
   )
 })
+
+test_that("bivariate builders #1481: reject factor response on y2 with their own label", {
+  set.seed(1)
+  n <- 40
+  d <- data.frame(x = stats::rnorm(n), y1 = exp(stats::rnorm(n)))
+  labels <- sample(c("3", "7", "12"), n, TRUE)
+  form <- bf(
+    mu1 = y1 ~ x, mu2 = y2 ~ x,
+    sigma1 = ~1, sigma2 = ~1, rho12 = ~1
+  )
+  for (fam in list(
+    list(call = quote(biv_gaussian()), re = "bivariate Gaussian"),
+    list(call = quote(biv_student()), re = "bivariate Student-t"),
+    list(call = quote(biv_lognormal()), re = "bivariate lognormal")
+  )) {
+    for (y2 in list(factor(labels), ordered(labels))) {
+      d$y2 <- y2
+      err <- expect_error(
+        drmTMB(form, family = eval(fam$call), data = d),
+        class = "drmTMB_factor_response"
+      )
+      expect_match(conditionMessage(err), fam$re, fixed = TRUE)
+      expect_match(conditionMessage(err), "y2", fixed = TRUE)
+    }
+  }
+})
+
+test_that("truncated_nbinom2 #1481: rejects a factor response", {
+  d <- factor_y_data()
+  expect_error(
+    drmTMB(bf(y ~ x, sigma ~ 1), family = truncated_nbinom2(), data = d),
+    "Zero-truncated NB2",
+    class = "drmTMB_factor_response"
+  )
+})
