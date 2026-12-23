@@ -345,8 +345,8 @@ drm_validate_lrt_nsim <- function(nsim) {
   as.integer(nsim)
 }
 
-# Refit one model on a bootstrap data set. Mirrors bootstrap_refit_one() but
-# returns the fit (or an error) so the likelihood-ratio can be recomputed.
+# Refit one model on a bootstrap data set. Follows bootstrap_refit_one(), but
+# returns the fit (or an error) so the likelihood ratio can be recomputed.
 drm_lrt_bootstrap_refit <- function(object, data, refit_control) {
   tryCatch(
     {
@@ -357,25 +357,47 @@ drm_lrt_bootstrap_refit <- function(object, data, refit_control) {
         control = refit_control,
         REML = isTRUE(object$REML)
       )
-      if (!identical(object$model$model_type, "biv_lognormal") &&
-          !identical(object$model$model_type, "biv_student")) {
-        arguments$weights <- object$model$weights
+      # As in bootstrap_refit_one(): implicit all-one weights are left out, so
+      # routes that refuse explicit weights can still be refitted.
+      weights <- object$model$weights
+      if (
+        !object$model$model_type %in% c("biv_lognormal", "biv_student") &&
+          !is.null(weights) &&
+          !isTRUE(all(weights == 1))
+      ) {
+        arguments$weights <- weights
       }
       refit_missing <- bootstrap_refit_missing_control(object)
       if (!is.null(refit_missing)) {
         arguments$missing <- refit_missing
       }
-      do.call(drmTMB, arguments)
+      # Under the null about half of the larger refits end on the boundary.
+      # Their status is counted below, so the fit-time warning is not repeated
+      # for every draw.
+      withCallingHandlers(
+        do.call(drmTMB, arguments),
+        drmTMB_meta_v_zero_sampling_variance_warning = function(w) {
+          invokeRestart("muffleWarning")
+        },
+        drmTMB_degenerate_status_warning = function(w) {
+          invokeRestart("muffleWarning")
+        }
+      )
     },
     error = function(err) err
   )
 }
 
+# Only a refit that failed or did not converge is dropped, as in
+# bootstrap_refit_one(). A boundary refit must stay: under a boundary null it
+# is the draw whose statistic is zero, and dropping it leaves only the positive
+# statistics, which makes the bootstrap p-value about twice too large.
 drm_lrt_bootstrap_fit_ok <- function(fit) {
-  !inherits(fit, "error") &&
-    isTRUE(tryCatch(is_converged(fit), error = function(e) {
-      isTRUE(fit$opt$convergence == 0L)
-    }))
+  if (inherits(fit, "error")) {
+    return(FALSE)
+  }
+  status <- tryCatch(convergence_status(fit), error = function(e) "not_converged")
+  !identical(status, "not_converged")
 }
 
 # Parametric bootstrap under the reduced (null) fit: simulate new responses,
@@ -416,12 +438,14 @@ drm_lrt_bootstrap <- function(
         !drm_lrt_bootstrap_fit_ok(fit_full)) {
       next
     }
-    ll_r <- tryCatch(as.numeric(stats::logLik(fit_reduced)), error = function(e) NA_real_)
-    ll_f <- tryCatch(as.numeric(stats::logLik(fit_full)), error = function(e) NA_real_)
+    ll_r <- tryCatch(as.numeric(drm_stored_loglik(fit_reduced)), error = function(e) NA_real_)
+    ll_f <- tryCatch(as.numeric(drm_stored_loglik(fit_full)), error = function(e) NA_real_)
     if (!is.finite(ll_r) || !is.finite(ll_f)) {
       next
     }
-    stats_star[[i]] <- 2 * (ll_f - ll_r)
+    # A likelihood ratio is never below zero; a boundary refit can miss zero
+    # by rounding, so both sides of the comparison are held at zero.
+    stats_star[[i]] <- max(2 * (ll_f - ll_r), 0)
     ok[[i]] <- TRUE
   }
   n_ok <- sum(ok)
@@ -433,7 +457,7 @@ drm_lrt_bootstrap <- function(
     ))
   }
   list(
-    p.value = (1 + sum(stats_star[ok] >= statistic)) / (1 + n_ok),
+    p.value = (1 + sum(stats_star[ok] >= max(statistic, 0))) / (1 + n_ok),
     nsim = nsim,
     seed = seed,
     failed = as.integer(failed),

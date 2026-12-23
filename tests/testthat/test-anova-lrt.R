@@ -307,6 +307,44 @@ test_that("anova() bootstrap null works on the Poisson vs NB2 boundary (#1559)",
   expect_true(is.integer(t$failed))
 })
 
+test_that("the bootstrap null keeps refits that end on the boundary (refs #1563)", {
+  skip_on_cran()
+  # Under the Poisson null about half of the NB2 refits end with sigma at 0.
+  # Dropping them left only the positive statistics, so the p-value was about
+  # twice too large (18 of 39 draws were dropped here, p = 0.5).
+  set.seed(1)
+  d <- data.frame(x = stats::rnorm(120))
+  d$y <- stats::rpois(120, exp(0.4 + 0.3 * d$x))
+  ctrl <- drm_control(se = FALSE)
+  pois <- drmTMB(bf(y ~ x), family = stats::poisson(), data = d, control = ctrl)
+  nb <- drmTMB(bf(y ~ x, sigma ~ 1), family = nbinom2(), data = d, control = ctrl)
+  t <- suppressWarnings(
+    drmTMB:::drm_lrtest(pois, nb, test = "bootstrap", nsim = 39L, seed = 7)
+  )
+  expect_identical(t$failed, 0L)
+  expect_lt(t$p.value, 0.4)
+  expect_gt(t$p.value, 0.05)
+
+  # The rule itself: only an error or a fit that did not converge is dropped.
+  set.seed(2)
+  d2 <- data.frame(x = stats::rnorm(120))
+  d2$y <- stats::rpois(120, exp(0.4 + 0.3 * d2$x))
+  nb_boundary <- suppressWarnings(
+    drmTMB(bf(y ~ x, sigma ~ 1), family = nbinom2(), data = d2, control = ctrl)
+  )
+  expect_identical(convergence_status(nb_boundary), "boundary")
+  expect_true(drmTMB:::drm_lrt_bootstrap_fit_ok(nb_boundary))
+  expect_false(drmTMB:::drm_lrt_bootstrap_fit_ok(simpleError("refit failed")))
+
+  # A statistic of zero gives p = 1, also when rounding puts it below zero.
+  pois2 <- drmTMB(bf(y ~ x), family = stats::poisson(), data = d2, control = ctrl)
+  t0 <- suppressWarnings(
+    drmTMB:::drm_lrtest(pois2, nb_boundary, test = "bootstrap", nsim = 19L, seed = 3)
+  )
+  expect_lt(abs(t0$statistic), 1e-6)
+  expect_identical(t0$p.value, 1)
+})
+
 test_that("family-boundary detector is Poisson to NB2 only; siblings stay off (#1557)", {
   stub <- function(type, df) {
     structure(
