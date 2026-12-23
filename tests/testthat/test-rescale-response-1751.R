@@ -94,9 +94,9 @@ test_that("the #1751 clamp bias is gone at y scaled by 1e-6 and 1e6", {
 test_that("other paths and in-window scales are left exactly as before", {
   data <- rescale_test_data()
   data$y <- data$y0 * 1e3
-  # Fit with a random slope: not the simple path, so no rescale record.
+  # A random effect on sigma is not the simple path, so no rescale record.
   fit <- suppressWarnings(drmTMB(
-    bf(y ~ x + (1 + x | g), sigma ~ 1), data = data
+    bf(y ~ x, sigma ~ 1 + (1 | g)), data = data
   ))
   expect_null(fit$model$rescale_y)
   # No clamp, or REML: ordinary path.
@@ -254,4 +254,53 @@ test_that("the rebuild seeds the inner solve and rescales every attempt", {
   expect_equal(out$optimizer$attempts$objective, c(29, NA, 25))
   expect_identical(out$optimizer$attempts$convergence, c(1L, 1L, 0L))
   expect_identical(out$optimizer$attempts$message, c("a", "b", "ok"))
+})
+
+test_that("random slopes are unit-free at y scaled by 1e-6 and 1e6 (#1751)", {
+  set.seed(3)
+  n <- 240
+  g <- factor(rep(seq_len(24), each = 10))
+  x <- stats::rnorm(n)
+  data <- data.frame(
+    y0 = 1 + 0.5 * x + stats::rnorm(24, sd = 0.7)[g] +
+      stats::rnorm(24, sd = 0.4)[g] * x + exp(0.2 + 0.3 * x) * stats::rnorm(n),
+    x = x,
+    g = g
+  )
+  forms <- list(
+    bf(y ~ x + (1 + x | g), sigma ~ x),
+    bf(y ~ x + (1 | g) + (0 + x | g), sigma ~ x),
+    bf(y ~ x + (0 + x | g), sigma ~ x)
+  )
+  for (form in forms) {
+    fit_k <- function(k) {
+      data$y <- data$y0 * k
+      suppressWarnings(drmTMB(form, data = data))
+    }
+    ref <- fit_k(1)
+    expect_null(ref$model$rescale_y)
+    for (k in c(1e-6, 1e6)) {
+      fit <- fit_k(k)
+      expect_false(is.null(fit$model$rescale_y))
+      expect_identical(convergence_status(fit), convergence_status(ref))
+      expect_equal(
+        as.numeric(logLik(fit)) + n * log(k), as.numeric(logLik(ref)),
+        tolerance = 1e-6
+      )
+      expect_equal(
+        unname(fit$coefficients$mu / k), unname(ref$coefficients$mu),
+        tolerance = 1e-5
+      )
+      expect_equal(
+        unname(fit$coefficients$sigma - c(log(k), 0)),
+        unname(ref$coefficients$sigma), tolerance = 1e-5
+      )
+      expect_equal(
+        unname(unlist(fit$sdpars$mu) / k), unname(unlist(ref$sdpars$mu)),
+        tolerance = 1e-5
+      )
+      expect_equal(fit$corpars, ref$corpars, tolerance = 1e-5)
+      expect_equal(predict(fit) / k, predict(ref), tolerance = 1e-5)
+    }
+  }
 })
