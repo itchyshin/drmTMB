@@ -6678,6 +6678,16 @@ Type objective_function<Type>::operator()()
             sd_logscale_overflow_guard_hit);
         }
       }
+      bool use_whitened_q2_const = (model_type == 2 && q_phylo == 2 &&
+        !has_phylo_cor_model && has_sd_phylo_model == 0);
+      Type rho_phylo_const = Type(0.0);
+      Type c_phylo_const = Type(1.0);
+      Type d_phylo_const = Type(0.0);
+      if (use_whitened_q2_const) {
+        rho_phylo_const = Type(0.999999) * tanh(eta_cor_phylo);
+        c_phylo_const = sqrt((Type(1.0) + rho_phylo_const) / Type(2.0));
+        d_phylo_const = sqrt((Type(1.0) - rho_phylo_const) / Type(2.0));
+      }
       for (int i = 0; i < y1.size(); ++i) {
         int node = phylo_mu_node_index(i);
         Type phylo_effect1 = u_phylo(node);
@@ -6694,6 +6704,11 @@ Type objective_function<Type>::operator()()
           Type z2 = u_phylo(n_phylo + node);
           phylo_effect1 = sd_phylo(0) * (c_node * z1 + d_node * z2);
           phylo_effect2 = sd_phylo(1) * (c_node * z1 - d_node * z2);
+        } else if (use_whitened_q2_const) {
+          Type z1 = u_phylo(node);
+          Type z2 = u_phylo(n_phylo + node);
+          phylo_effect1 = sd_phylo(0) * (c_phylo_const * z1 + d_phylo_const * z2);
+          phylo_effect2 = sd_phylo(1) * (c_phylo_const * z1 - d_phylo_const * z2);
         } else if (has_sd_phylo_model == 1 && q_phylo == 2) {
           int row1 = phylo_mu_sd_row(node);
           int row2 = phylo_mu_sd_row(n_phylo + node);
@@ -6780,6 +6795,23 @@ Type objective_function<Type>::operator()()
           REPORT(rho_phylo_group);
           REPORT(quadratic_phylo);
           ADREPORT(rho_phylo_group);
+        } else if (use_whitened_q2_const) {
+          // Whitened q = 2 prior: u_phylo holds independent unit-scale
+          // (z1, z2) ~ N(0, Q_phylo^-1) mapped via the eigenvector factor
+          // [[c, d], [c, -d]] above, avoiding 1 / (1 - rho^2) ill-conditioning
+          // as |rho| -> 1.
+          rho_phylo = rho_phylo_const;
+          Type quadratic_phylo = q11 + q22;
+          nll += Type(0.5) * (
+            Type(2 * n_phylo) * log(Type(2.0) * M_PI) -
+            Type(2.0) * log_det_Q_phylo +
+            quadratic_phylo
+          );
+          REPORT(eta_cor_phylo);
+          REPORT(rho_phylo);
+          REPORT(quadratic_phylo);
+          ADREPORT(eta_cor_phylo);
+          ADREPORT(rho_phylo);
         } else {
           Type one_minus_rho2 = Type(1.0) - rho_phylo * rho_phylo;
           Type inv11;

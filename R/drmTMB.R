@@ -27445,6 +27445,24 @@ split_tmb_random_effects <- function(par, spec) {
           spec$random_scale$phylo$n_models > 0L
       ) {
         values <- latent * biv_phylo_node_sd_values(par, spec)
+      } else if (
+        isTRUE(as.integer(spec$tmb_data$model_type) == 2L) &&
+          length(par$log_sd_phylo) == 2L &&
+          !isTRUE(as.integer(spec$tmb_data$has_cor_mu_model) == 2L) &&
+          isTRUE(as.integer(spec$tmb_data$has_sd_phylo_model) == 0L) &&
+          !is.null(par$eta_cor_phylo)
+      ) {
+        rho_q2 <- 0.999999 * tanh(as.numeric(par$eta_cor_phylo[1L]))
+        c_q2 <- sqrt((1 + rho_q2) / 2)
+        d_q2 <- sqrt((1 - rho_q2) / 2)
+        sd_q2 <- exp(as.numeric(par$log_sd_phylo[seq_len(2L)]))
+        z1 <- latent[seq_len(n_phylo)]
+        z2 <- latent[n_phylo + seq_len(n_phylo)]
+        values <- c(
+          sd_q2[1L] * (c_q2 * z1 + d_q2 * z2),
+          sd_q2[2L] * (c_q2 * z1 - d_q2 * z2)
+        )
+        names(values) <- names(latent)
       }
       terms <- lapply(seq_along(dpars), function(i) {
         idx <- (i - 1L) * n_phylo + seq_len(n_phylo)
