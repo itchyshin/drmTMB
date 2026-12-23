@@ -11770,16 +11770,26 @@ drm_julia_fitted_recomputed <- function(object) {
 # mean uses (mu, zi or hu; also sigma for lognormal and truncated or hurdle
 # NB2) that differs from engine = "tmb" by whole units (3 to
 # 11 on the #1775 grid), with no warning. Refuse loudly instead, with the same
-# reason predict() already gives for these fits. Gaussian keeps its documented
-# slot fallback (#1566, #1757), and structured phylo/relmat/animal/spatial
+# reason predict() already gives for these fits. A Gaussian fit is refused only
+# when it has an ordinary `mu` bar in a shape that predict() cannot reconstruct
+# either, such as `(1 | g) + (0 + x | g)`; the other Gaussian fits keep their
+# documented slot fallback (#1566, #1757), and structured phylo/relmat/animal/spatial
 # routes keep theirs (see the comment above drm_julia_fitted_recomputed()).
 drm_julia_refuse_population_fitted <- function(object, fn) {
   model_type <- tryCatch(
     drm_julia_predict_model_object(object)$model$model_type,
     error = function(e) NULL
   )
+  entries <- object$formula$entries
   if (!is.character(model_type) || length(model_type) != 1L ||
-      identical(model_type, "gaussian") || !is.list(object$formula$entries)) {
+      !is.list(entries)) {
+    return(invisible(NULL))
+  }
+  if (identical(model_type, "gaussian") && (
+    is.list(object$conditional_re) ||
+      any(vapply(entries, function(e) length(e$structured) > 0L, logical(1L))) ||
+      !is.null(drm_julia_conditional_gaussian_components_spec(object$formula, model_type))
+  )) {
     return(invisible(NULL))
   }
   mean_dpars <- c("mu", "zi", "hu")
