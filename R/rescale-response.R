@@ -7,14 +7,16 @@
 # clamp is inactive at any sane optimum, and the optimum is mapped back to the
 # original units. The final TMB object, standard errors, logLik, predictions,
 # simulations and residuals are then computed on the ORIGINAL data, so no
-# accessor needs a back-transform. See docs/design/03-likelihoods.md.
+# accessor needs a back-transform. The clamp band of the final object is
+# shifted by log(s), so its objective is the fitted one (plus the density
+# Jacobian) away from the optimum too. See docs/design/03-likelihoods.md.
 #
 # Back-transform (y = s * y*, offsets o = s * o*):
 #   beta_mu      = s * beta_mu*
 #   beta_sigma_0 = beta_sigma_0* + log(s)   (intercept column only)
 #   beta_sigma_j = beta_sigma_j*            (other columns)
 #   log_sd_mu    = log_sd_mu* + log(s)      (ordinary (1 | g) intercepts)
-#   u_mu         = s * u_mu*                (re-solved by the inner problem)
+#   u_mu         = u_mu*                    (unit-normal latent; mu adds sd * u)
 #   beta_nu      = beta_nu*                 (Student df is unit-free)
 #   logLik       = logLik* - sum(w) * log(s) (original-scale density; equals the
 #                  value an un-rescaled fit with an inactive clamp reports)
@@ -67,7 +69,6 @@ drm_rescale_map_par <- function(par, plan, to = c("original", "internal")) {
   pick <- function(name) which(nm == name)
   if (is.list(par)) {
     if (!is.null(out$beta_mu)) out$beta_mu <- if (f > 0) out$beta_mu * s else out$beta_mu / s
-    if (!is.null(out$u_mu)) out$u_mu <- if (f > 0) out$u_mu * s else out$u_mu / s
     if (!is.null(out$beta_sigma)) out$beta_sigma[plan$sigma_intercept] <-
       out$beta_sigma[plan$sigma_intercept] + f * log(s)
     if (!is.null(out$log_sd_mu)) out$log_sd_mu <- out$log_sd_mu + f * log(s)
@@ -113,6 +114,9 @@ drm_rescale_prefit <- function(spec, control, plan) {
       optimizer$selected$message <- opt$message
     }
     drm_pin_tmb_object_to_optimum(obj, opt)
+    # Inner state at the selected optimum, taken before the gradient and the
+    # Hessian stencil move it; it seeds the original-unit inner solve.
+    state <- obj$env$last.par.best
     fields <- drm_active_logsigma_clamp_fields(spec_s)
     if (length(fields) > 0L) {
       info <- drm_logsigma_clamp_active(obj$report(), spec_s$tmb_data, fields = fields)
@@ -120,34 +124,89 @@ drm_rescale_prefit <- function(spec, control, plan) {
     }
     fit_gradient <- drm_fit_gradient(obj, opt)
     # The finite-difference Hessian is not unit-free (absolute step sizes), so
-    # take it on the standardised scale and map it to the original parameters.
+    # take it on the standardised scale. sdreport() gets the original-unit
+    # Hessian D H* D for its delta method, but inverts it through
+    # solve.drm_rescaled_hessian(), in standardised units: the mapped matrix
+    # has curvatures that differ by s^2 and is numerically singular for large s.
     hessian <- NULL
+    covariance <- NULL
+    pd_hessian <- NULL
     if (!identical(control$se, FALSE)) {
       h_int <- tryCatch(stats::optimHess(opt$par, obj$fn, obj$gr), error = function(e) NULL)
       if (!is.null(h_int)) {
         d <- ifelse(names(opt$par) == "beta_mu", 1 / s, 1)
-        hessian <- h_int * outer(d, d)
+        hessian <- structure(
+          h_int * outer(d, d),
+          class = c("drm_rescaled_hessian", "matrix", "array"),
+          standardized = h_int,
+          to_original = 1 / d
+        )
+        # Standardised covariance and definiteness, paired with the
+        # standardised gradient in the convergence rule so that the Newton
+        # step in SE units does not depend on the units of y.
+        covariance <- tryCatch(solve(h_int), error = function(e) NULL)
+        pd_hessian <- !inherits(try(chol(h_int), silent = TRUE), "try-error")
       }
     }
     list(optimizer = optimizer, opt = opt, gradient = fit_gradient, plan = plan,
-         hessian = hessian)
+         hessian = hessian, convergence_covariance = covariance,
+         pd_hessian = pd_hessian, state = state, par_internal = opt$par,
+         objective_internal = opt$objective)
   }, error = function(e) NULL)
   res
 }
 
+# sdreport() calls solve() on the Hessian it is given. Solve in standardised
+# units and map the answer, V = J V* J with J = diag(s on beta_mu, 1 elsewhere).
+#' @export
+solve.drm_rescaled_hessian <- function(a, b, ...) {
+  d <- attr(a, "to_original")
+  h <- attr(a, "standardized")
+  if (missing(b)) {
+    return(solve(h, ...) * outer(d, d))
+  }
+  d * solve(h, d * b, ...)
+}
+
 # Rebuild the optimum on the original units, with the objective evaluated on the
-# ORIGINAL data by the final (clamp-off) object so logLik is the original-scale
-# value. The clamp is off in the final object: it was inactive at the optimum on
-# the standardised scale, where it is meaningful.
+# ORIGINAL data by the final object so logLik is the original-scale value. The
+# final object's clamp band is shifted by log(s), so it is the same objective as
+# the standardised one up to the density Jacobian.
 drm_rescale_finish <- function(pre, obj) {
   opt <- pre$opt
   optimizer <- pre$optimizer
   par <- drm_rescale_map_par(opt$par, pre$plan, to = "original")
   opt$par <- par
+  # Start the inner random-effect solve from the standardised fit's mode, so a
+  # model with more than one conditional mode stays on the fitted branch.
+  if (
+    length(pre$state) == length(obj$env$last.par.best) &&
+      identical(names(pre$state), names(obj$env$last.par.best))
+  ) {
+    state <- drm_rescale_map_par(pre$state, pre$plan, to = "original")
+    obj$env$last.par <- state
+    obj$env$last.par.best <- state
+  }
   opt$objective <- as.numeric(obj$fn(par))
   optimizer$opt <- opt
   optimizer$selected$objective <- opt$objective
-  optimizer$attempts$objective[which(optimizer$attempts$selected)] <- opt$objective
+  # Every attempt's objective goes to the original scale (the shift is the
+  # density Jacobian, sum(w) * log(s)); the selected row then takes the final
+  # objective, code and message.
+  shift <- opt$objective - pre$objective_internal
+  if (is.data.frame(optimizer$attempts) && length(shift) == 1L && is.finite(shift)) {
+    finite <- is.finite(optimizer$attempts$objective)
+    optimizer$attempts$objective[finite] <-
+      optimizer$attempts$objective[finite] + shift
+  }
+  selected_attempt <- which(optimizer$attempts$selected)
+  optimizer$attempts$objective[selected_attempt] <- opt$objective
+  optimizer$attempts$convergence[selected_attempt] <- opt$convergence
+  optimizer$attempts$message[selected_attempt] <- if (is.null(opt$message)) {
+    NA_character_
+  } else {
+    opt$message
+  }
   pre$opt <- opt
   pre$optimizer <- optimizer
   pre

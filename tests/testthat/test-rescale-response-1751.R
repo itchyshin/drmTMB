@@ -127,3 +127,131 @@ test_that("a location offset is divided by the scale internally", {
   expect_equal(unname(fit$coefficients$mu / 1e6), unname(ref$coefficients$mu),
                tolerance = 1e-5)
 })
+
+test_that("the retained likelihood uses the fitted clamp outside its band", {
+  y <- 1000 * (2 + rep(c(-1, 1), 4))
+  s <- stats::sd(y)
+  control <- drm_control(logsigma_clamp = c(-0.1, 0.1), logsigma_clamp_margin = 0.1)
+  ref <- drmTMB(bf(z ~ 1, sigma ~ 1), data = data.frame(z = y / s), control = control)
+  fit <- drmTMB(bf(z ~ 1, sigma ~ 1), data = data.frame(z = y), control = control)
+  expect_null(ref$model$rescale_y)
+  expect_equal(fit$model$rescale_y$scale, s)
+
+  expect_equal(fit$opt$objective - length(y) * log(s), ref$opt$objective, tolerance = 1e-8)
+
+  # The sample mean maximizes the likelihood at every fixed log-SD.
+  profile_nll <- function(fit, mu, eta) {
+    p <- fit$opt$par
+    p[names(p) == "beta_mu"] <- mu
+    p[names(p) == "beta_sigma"] <- eta
+    fit$obj$fn(p)
+  }
+  rise_ref <- profile_nll(ref, mean(y) / s, 1) -
+    profile_nll(ref, mean(y) / s, log(1000 / s))
+  rise_fit <- profile_nll(fit, mean(y), 1 + log(s)) -
+    profile_nll(fit, mean(y), log(1000))
+
+  n <- length(y)
+  delta <- 1 - log(1000 / s)
+  unclamped_rise <- n * (delta + (exp(-2 * delta) - 1) / 2)
+  cutoff <- stats::qchisq(0.95, df = 1) / 2
+  expect_gt(unclamped_rise, cutoff)
+  expect_lt(rise_ref, cutoff)
+  expect_equal(rise_fit, rise_ref, tolerance = 1e-8)
+})
+
+test_that("fixed covariance stays finite when the response is scaled by 1e9", {
+  y <- 2 + rep(c(-1, 1), 50)
+  k <- 1e9
+  ref <- drmTMB(bf(z ~ 1, sigma ~ 1), data = data.frame(z = y))
+  fit <- drmTMB(bf(z ~ 1, sigma ~ 1), data = data.frame(z = k * y))
+  expect_null(ref$model$rescale_y)
+  expect_equal(fit$model$rescale_y$scale, stats::sd(k * y))
+  expect_equal(as.integer(c(ref$opt$convergence, fit$opt$convergence)), c(0L, 0L))
+
+  mle_sd <- sqrt(mean((y - mean(y))^2))
+  for (scale in c(1, k)) {
+    p <- if (scale == 1) ref$opt$par else fit$opt$par
+    expect_equal(unname(p[names(p) == "beta_mu"]) / scale, mean(y), tolerance = 1e-7)
+    expect_equal(unname(p[names(p) == "beta_sigma"]) - log(scale), log(mle_sd), tolerance = 1e-7)
+  }
+
+  v <- vcov(fit)
+  expect_true(all(is.finite(v)))
+  expect_true(all(is.finite(fit$sdr$cov.fixed)))
+  expect_equal(v[1L, 1L] / k^2, vcov(ref)[1L, 1L], tolerance = 1e-6)
+  expect_equal(v[1L, 1L] / k^2, mle_sd^2 / length(y), tolerance = 1e-6)
+})
+
+test_that("convergence status does not depend on the response scale", {
+  ref <- rescale_test_fit(gaussian(), 1)
+  se_ref <- sqrt(diag(vcov(ref)))[1:2]
+  expect_identical(convergence_status(ref), "converged")
+  for (k in c(1e-6, 1e7, 1e9)) {
+    fit <- rescale_test_fit(gaussian(), k)
+    info <- convergence_info(fit)
+    expect_identical(info$convergence_status, "converged")
+    expect_true(info$pd_hessian)
+    expect_true(isTRUE(fit$pd_hessian))
+    # Newton step in SE units, from the standardised gradient and covariance.
+    expect_lt(info$max_gradient, 1e-3)
+    expect_equal(
+      unname(sqrt(diag(vcov(fit)))[1:2] / k), unname(se_ref),
+      tolerance = 1e-4
+    )
+    expect_lt(fit$relative_gradient, 1e-4)
+  }
+})
+
+test_that("optimizer attempts of a rescaled fit are on the original scale", {
+  fit <- rescale_test_fit(gaussian(), 1e6)
+  attempts <- fit$optimizer_attempts
+  selected <- which(attempts$selected)
+  expect_length(selected, 1L)
+  expect_equal(attempts$objective[selected], fit$opt$objective)
+  expect_identical(attempts$convergence[selected], fit$opt$convergence)
+  expect_equal(fit$optimizer_used$objective, fit$opt$objective)
+  expect_equal(-fit$opt$objective, as.numeric(logLik(fit)), tolerance = 1e-8)
+})
+
+test_that("the rebuild seeds the inner solve and rescales every attempt", {
+  s <- 1e4
+  plan <- list(scale = s, sigma_intercept = 1L)
+  state <- c(beta_mu = 0.5, beta_sigma = -0.2, beta_sigma = 0.1,
+             log_sd_mu = -1, u_mu = 0.7, u_mu = -1.3)
+  seen <- NULL
+  env <- new.env()
+  env$last.par <- env$last.par.best <- replace(state, seq_along(state), 0)
+  obj <- list(
+    env = env,
+    fn = function(par) {
+      seen <<- env$last.par.best
+      25
+    }
+  )
+  pre <- list(
+    opt = list(par = state[1:4], objective = 5, convergence = 0L, message = "ok"),
+    plan = plan,
+    state = state,
+    objective_internal = 5,
+    optimizer = list(
+      selected = list(objective = 5),
+      attempts = data.frame(
+        objective = c(9, NA, 5.5),
+        convergence = c(1L, 1L, 1L),
+        message = c("a", "b", "c"),
+        selected = c(FALSE, FALSE, TRUE)
+      )
+    )
+  )
+  out <- drmTMB:::drm_rescale_finish(pre, obj)
+  # Unit-normal latent values are copied; the scale goes to beta_mu and the SD.
+  expect_equal(
+    unname(seen),
+    c(0.5 * s, -0.2 + log(s), 0.1, -1 + log(s), 0.7, -1.3)
+  )
+  expect_equal(out$opt$objective, 25)
+  expect_equal(out$optimizer$attempts$objective, c(29, NA, 25))
+  expect_identical(out$optimizer$attempts$convergence, c(1L, 1L, 0L))
+  expect_identical(out$optimizer$attempts$message, c("a", "b", "ok"))
+})

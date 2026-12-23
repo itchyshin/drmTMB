@@ -449,9 +449,20 @@
   clamp gives). Every other model shape (structured, slopes, known sampling
   variance, priors, REML, aggregation, `drm_control(start = )`, bivariate,
   lognormal) is fitted on the original scale exactly as before. In rescaled fits
-  `logsigma_clamp` applies on the standardised scale. `check_drm()` still has two
-  absolute rules (standard-error floor, random-effect SD boundary) that can
-  read a rescaled response as non-converged; they are not changed here.
+  `logsigma_clamp` applies on the standardised scale: the band of the fitted
+  object is shifted by `log(sd(y))`, so profiles see the same likelihood as the
+  optimizer. `convergence_status()` is unit-free for these fits too: the
+  Newton step and the Hessian check use the standardised fit, and standard
+  errors stay finite for a response scaled by `1e9`. A fit that used to stop
+  early because of its units can therefore change from `"not_converged"` to
+  `"converged"`; `cars` with `dist * 1e4` is one. `fit$optimizer_attempts`
+  objectives are all on the original scale. Limits: the rule looks at `sd(y)`,
+  not at the residual scale, so a near-perfect fit whose `sd(y)` is inside the
+  window can still meet the clamp; and only maximum-likelihood fits with fixed
+  effects and `(1 | g)` mean intercepts are covered (#1751 stays open for the
+  rest). `check_drm()` still has two absolute rules (standard-error floor,
+  random-effect SD boundary) that can read a rescaled response as
+  non-converged; they are not changed here.
 
 * Gaussian, Student-t and skew-normal models now abort when the response
   column is a factor or ordered factor, instead of fitting integer level

@@ -234,9 +234,19 @@ rebuilds the TMB object on the original data at the mapped optimum. With
 | `beta_nu` (Student df) | unchanged |
 | `logLik` | `logLik* - sum(w) log(s)` (original-scale density) |
 | Hessian | `D H* D`, `D = diag(1/s` on `beta_mu`, 1 elsewhere`)` |
+| Covariance | `J V* J`, `J = diag(s` on `beta_mu`, 1 elsewhere`)` |
+| `logsigma_clamp` band | lower and upper limits `+ log(s)`; margin unchanged |
+| `u_mu` (unit-normal latent) | unchanged; seeds the original-unit inner solve |
 
 The final object, `vcov()`, `predict()`, `fitted()`, `simulate()` and residuals
-therefore need no back-transform. The stored gradient is the standardised one.
+therefore need no back-transform. The Hessian is inverted in standardised units
+(`solve.drm_rescaled_hessian()`), because `D H* D` is numerically singular for
+large `s`. The stored gradient is the standardised one, and the convergence
+rule pairs it with the standardised covariance (`fit$convergence_covariance`)
+and reads positive-definiteness from `H*`, so `convergence_status()` does not
+depend on `s`. `fit$optimizer_attempts` objectives are shifted to the original
+scale. The window uses the marginal `sd(y)`, not the residual scale, so a
+near-perfect fit inside the window can still meet the clamp.
 Other shapes (structured, slopes, known V, priors, REML, aggregation,
 `drm_control(start = )`, bivariate, lognormal) are untouched. Lognormal is not
 included: scaling `y` only shifts `log y`, leaving `sigma` and the clamp

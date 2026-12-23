@@ -994,13 +994,15 @@ drm_fit_spec <- function(
 
   # First-slice response rescaling (#1751): fit simple Gaussian / Student-t
   # location-scale models on y / sd(y), then evaluate on the original data with
-  # the clamp off (it was inactive on the standardised scale). NULL = ordinary path.
+  # the clamp band shifted by log(scale), so the retained objective is the
+  # fitted likelihood in original units. NULL = ordinary path.
   rescale_pre <- NULL
   rescale_plan <- drm_rescale_plan(spec, control, REML, estimator, priors, penalty)
   if (!is.null(rescale_plan)) {
     rescale_pre <- drm_rescale_prefit(spec, control, rescale_plan)
     if (!is.null(rescale_pre)) {
-      spec$tmb_data$use_logsigma_clamp <- 0L
+      spec$tmb_data$logsigma_clamp[1:2] <-
+        spec$tmb_data$logsigma_clamp[1:2] + log(rescale_plan$scale)
       spec$rescale_y <- list(scale = rescale_plan$scale)
     }
   }
@@ -1164,7 +1166,15 @@ drm_fit_spec <- function(
   prior_active <- drm_fixed_priors_active(priors)
   prior_hessian <- drm_fit_hessian_diagnostics(obj, opt, sdr, spec, prior_active)
   drm_pin_tmb_object_to_optimum(obj, opt, tmb_state)
-  relative_gradient <- drm_convergence_relative_gradient(
+  relative_gradient <- if (!is.null(rescale_pre)) {
+    # The stored gradient is the standardised one; pair it with the
+    # standardised parameters and objective.
+    drm_convergence_relative_gradient(
+      fit_gradient$gradient,
+      rescale_pre$par_internal,
+      rescale_pre$objective_internal
+    )
+  } else drm_convergence_relative_gradient(
     fit_gradient$gradient,
     opt$par,
     opt$objective
@@ -1335,6 +1345,20 @@ drm_fit_spec <- function(
   class(fit) <- "drmTMB"
   fit$relative_gradient <- relative_gradient
   fit$pd_hessian <- prior_hessian$pd_penalized
+  if (!is.null(rescale_pre)) {
+    # Unit-free convergence inputs for a rescaled fit (#1751): the standardised
+    # covariance goes with the standardised gradient stored above, and
+    # definiteness is read from the standardised Hessian, because the
+    # original-unit covariance cannot be inverted back for a large scale.
+    if (is.matrix(rescale_pre$convergence_covariance)) {
+      fit$convergence_covariance <- rescale_pre$convergence_covariance
+    }
+    if (
+      !is.null(rescale_pre$pd_hessian) && !is.null(sdr) && isTRUE(sdr$pdHess)
+    ) {
+      fit$pd_hessian <- rescale_pre$pd_hessian
+    }
+  }
   if (is.null(sdr) || is.null(sdr$cov.fixed)) {
     fit$convergence_covariance <- prior_hessian$covariance_penalized
   }
