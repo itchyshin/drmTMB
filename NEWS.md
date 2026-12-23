@@ -6,7 +6,8 @@
   `convergence_info()$boundary_params` names the `sigma` coefficients that
   the other rows do not determine (`sigma:sprayE` there; every `sigma`
   coefficient under sum contrasts), with kind `"dispersion"`, and
-  `confint(method = "wald")` labels those rows `wald_at_boundary` and warns.
+  `confint(method = "wald")` labels those rows `wald_at_boundary` and warns,
+  also for the intercept row `fixef:sigma:(Intercept)` of a `sigma ~ 1` fit.
   A row counts as at the Poisson limit when `log(sigma) <= -8` and
   `sigma^2 * mu < 1e-3`. Estimates, standard errors and interval limits do
   not change. A group of all zeros stays `"degenerate"` (refs #1496).

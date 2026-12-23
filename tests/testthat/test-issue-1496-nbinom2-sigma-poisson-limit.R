@@ -80,3 +80,26 @@ test_that("a group of all zeros stays degenerate (#1496)", {
   expect_identical(convergence_status(fit), "degenerate")
   expect_equal(nrow(convergence_info(fit)$boundary_params), 0L)
 })
+
+test_that("the sigma ~ 1 coefficient row is flagged at the Poisson limit (#1496)", {
+  # Underdispersed counts: the variance is below the mean.
+  set.seed(1496)
+  dat <- data.frame(y = stats::rbinom(200, size = 10, prob = 0.6))
+  fit <- suppressWarnings(
+    drmTMB(bf(y ~ 1, sigma ~ 1), family = nbinom2(), data = dat)
+  )
+  expect_identical(convergence_info(fit)$boundary_params$name, "sigma")
+  ci <- NULL
+  w <- testthat::capture_warnings(ci <- stats::confint(fit, method = "wald"))
+  expect_true(any(grepl("fixef:sigma:(Intercept)", w, fixed = TRUE)))
+  status <- stats::setNames(ci$conf.status, ci$parm)
+  expect_identical(status[["fixef:sigma:(Intercept)"]], "wald_at_boundary")
+  expect_identical(status[["fixef:mu:(Intercept)"]], "wald")
+  expect_false(identical(status[["sigma"]], "wald_at_boundary"))
+
+  # An overdispersed sigma ~ 1 fit keeps its ordinary label.
+  dat$y <- stats::rnbinom(200, mu = 6, size = 2)
+  fit <- drmTMB(bf(y ~ 1, sigma ~ 1), family = nbinom2(), data = dat)
+  expect_no_warning(ci <- stats::confint(fit, method = "wald"))
+  expect_true(all(ci$conf.status == "wald"))
+})

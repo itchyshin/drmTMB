@@ -270,9 +270,10 @@
 #' `wald_at_boundary` SD row as unreliable.
 #'
 #' The `wald_at_boundary` label and warning are also given to a `sigma`
-#' coefficient of a fixed-effect `nbinom2()` fit that is at the Poisson limit,
-#' for example the coefficient of a group with no overdispersion; see
-#' [convergence_status()].
+#' coefficient of a fixed-effect `nbinom2()` fit (default engine) that is at the
+#' Poisson limit, for example the coefficient of a group with no overdispersion,
+#' or the intercept of `sigma ~ 1`; see [convergence_status()]. The
+#' response-scale `sigma` row of a `sigma ~ 1` fit does not get this label.
 #'
 #' A Wald row with a non-finite limit that carries no other flag is returned
 #' with `conf.status = "wald_nonfinite"` and a warning (class
@@ -2562,8 +2563,13 @@ drm_wald_confint <- function(
   # A sigma coefficient of an nbinom2 fit at the Poisson limit is on a
   # boundary too (#1496): the likelihood is flat in it, so its Wald interval
   # is only as wide as a near-zero curvature makes it.
+  # For sigma ~ 1 the limit is named "sigma"; its coefficient row is the only
+  # fixed-effect sigma target. The response-scale "sigma" row is left alone.
+  dispersion_limit <- drm_nb2_poisson_limit_params(object)
   at_dispersion_limit <- interval_ready & !bias_applied &
-    targets$parm %in% paste0("fixef:", drm_nb2_poisson_limit_params(object))
+    (targets$parm %in% paste0("fixef:", dispersion_limit) |
+      ("sigma" %in% dispersion_limit &
+        targets$target_class == "fixed-effect" & targets$dpar == "sigma"))
   if (any(at_dispersion_limit)) {
     out$conf.status[at_dispersion_limit] <- "wald_at_boundary"
     n_boundary <- sum(at_dispersion_limit)
