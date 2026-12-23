@@ -36,6 +36,18 @@ test_that("Julia-engine status reads the bridge convergence_status key", {
   expect_identical(convergence_status(drm_julia_status_stub()), "converged")
 })
 
+test_that("a Julia boundary status is not reported as converged", {
+  # #2067: DRModels.jl reports "boundary" at its log-SD floor. That SD,
+  # exp(-8), is above R's 1e-4 cut, and every other R-visible signal is clean.
+  floor_fit <- drm_julia_status_stub("boundary")
+  floor_fit$sdpars <- list(mu = c("sd(id)" = exp(-8)))
+  expect_identical(convergence_status(floor_fit), "boundary")
+  expect_false(is_converged(floor_fit))
+  # A failed optimiser still wins over the Julia boundary.
+  floor_fit$opt$convergence <- 1L
+  expect_identical(convergence_status(floor_fit), "not_converged")
+})
+
 # ---- Live: drmTMB(engine = "julia") against DRModels.jl itself ---------------
 
 # All-zero counts: the DRModels.jl test_poisson_mle_existence.jl r03 draw.

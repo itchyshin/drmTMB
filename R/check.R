@@ -530,8 +530,13 @@ convergence_status.drmTMB_julia <- function(object, ...) {
     )
   )
   # A Julia-side "boundary" (DRModels.jl adopting the same rule) outranks
-  # degenerate: boundary is tested before the Hessian steps.
-  if (identical(bridge_status, "boundary") && identical(status, "degenerate")) {
+  # degenerate: boundary is tested before the Hessian steps. It also outranks
+  # converged: Julia flags a residual SD at its log-SD floor, which none of the
+  # parts above can see (#2067).
+  if (
+    identical(bridge_status, "boundary") &&
+      status %in% c("converged", "degenerate")
+  ) {
     return("boundary")
   }
   status

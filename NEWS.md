@@ -1,5 +1,10 @@
 # drmTMB 0.9.0
 
+* `convergence_status()` on an `engine = "julia"` fit now returns `"boundary"`
+  whenever Julia reports that status, and `is_converged()` is then `FALSE`.
+  Before, a fit that Julia stopped at its lower limit for an SD could read
+  `"converged"` in R. Estimates and standard errors do not change (refs #2067).
+
 * A mixed-family model with `engine = "julia"` now refuses
   `MASS::negative.binomial(theta)`. That family fixes the size at `theta`, but
   the Julia route ignored `theta` and estimated the size. Use
