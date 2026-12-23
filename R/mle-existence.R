@@ -18,6 +18,10 @@
 #    exactly fitted observation to the lower log(sigma) clamp (#1469;
 #    #1509 verdict, computed here so convergence_status() does not need
 #    a fit-time store).
+# 4. A constant response that the location model reproduces exactly in a
+#    Gaussian, Student-t or Tweedie fit: the likelihood grows without bound as
+#    the scale goes to zero (#1875), and an all-zero Tweedie response has no
+#    finite log mean (#1857).
 #
 # Ordinary random-effect fits are screened on the fixed-effect design alone
 # (#1754): a ray in X that separates the data stays a ray for the marginal
@@ -332,11 +336,63 @@ drm_unbounded_location_scale <- function(fit) {
   )
 }
 
+# Every observed response is the same value and the fixed location design (with
+# its offset) can equal that value on every row. Read from the data and the
+# design, so it needs no TMB object and no standard errors. A known sampling
+# variance bounds the Gaussian likelihood, so meta_V() fits are not screened.
+drm_constant_response <- function(fit) {
+  spec <- fit$model
+  type <- spec$model_type
+  if (
+    !isTRUE(type %in% c("gaussian", "student", "tweedie")) ||
+      isTRUE(spec$has_known_v)
+  ) {
+    return(NULL)
+  }
+  y <- as.numeric(spec$y)
+  use <- drm_observed_design_rows(spec, length(y)) & is.finite(y)
+  if (!any(use) || length(unique(y[use])) != 1L) {
+    return(NULL)
+  }
+  hit <- list(
+    reason = "constant_response",
+    flagged = character(),
+    conclusive = TRUE
+  )
+  if (identical(type, "tweedie")) {
+    if (all(y[use] == 0)) {
+      return(hit)
+    }
+    y <- log(y)
+  }
+  X <- spec$X$mu
+  if (is.null(X) || nrow(X) != length(y)) {
+    return(NULL)
+  }
+  offset_mu <- spec$offset$mu
+  if (length(offset_mu) == length(y)) {
+    y <- y - offset_mu
+  }
+  X <- as.matrix(X[use, , drop = FALSE])
+  if (!all(is.finite(X))) {
+    return(NULL)
+  }
+  residual <- qr.resid(qr(X), y[use])
+  if (max(abs(residual)) > 1e-8 * max(abs(y[use]))) {
+    return(NULL)
+  }
+  hit
+}
+
 # NULL when a finite MLE may exist; otherwise a list with `reason`.
 drm_mle_nonexistent <- function(object) {
   glm_hit <- drm_glm_ray_screen(object)
   if (!is.null(glm_hit)) {
     return(glm_hit)
+  }
+  constant_hit <- drm_constant_response(object)
+  if (!is.null(constant_hit)) {
+    return(constant_hit)
   }
   drm_unbounded_location_scale(object)
 }
@@ -383,6 +439,12 @@ check_mle_existence <- function(object) {
       "log(sigma) clamp; the continuous location-scale likelihood has no",
       "finite maximum. Simplify the scale formula (for example sigma ~ 1)",
       "or collect more observations per scale parameter."
+    ),
+    constant_response = paste(
+      "Every observed response is the same value and the location model",
+      "reproduces it exactly, so the likelihood has no finite maximum. The",
+      "reported scale and log-likelihood are an arbitrary optimiser stop.",
+      "Check the response column."
     ),
     paste("The maximum-likelihood estimate does not exist (", hit$reason, ").")
   )

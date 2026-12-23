@@ -2745,6 +2745,8 @@ drm_standard_error_status <- function(object) {
 #' `logLik()` returns a `"logLik"` object with `df` and `nobs` attributes so
 #' [stats::AIC()] and [stats::BIC()] can read the fitted likelihood and the
 #' optimized top-level parameter count.
+#' `logLik()`, `AIC()`, `BIC()` and [aicc()] warn when [convergence_status()] is
+#' `"not_converged"` or `"degenerate"`; a `"boundary"` fit does not warn.
 #' For penalized / MAP fits, [stats::AIC()] and [stats::BIC()] return a
 #' warning-labeled diagnostic based on the unpenalized data log-likelihood at
 #' the penalized estimate and the nominal parameter count. Effective degrees
@@ -2775,7 +2777,14 @@ drm_standard_error_status <- function(object) {
 #' distributional parameter. Use `fit$model$terms$mu` for the location formula
 #' (`fit$model$terms$mu1` for a bivariate fit).
 #'
-#' @param object,x A `drmTMB` fit.
+#' `model.frame()` stops with an error for the same reason. Use
+#' `fit$model$model_frame$mu` for the rows and variables of the location formula
+#' (`fit$model$model_frame$mu1` for a bivariate fit). The other formulas, such as
+#' `sigma`, have their own frames in `fit$model$model_frame`, and the location
+#' frame does not hold random-effect grouping variables. An `engine = "julia"`
+#' fit does not store model frames.
+#'
+#' @param object,x,formula A `drmTMB` fit.
 #' @param dpar For `vcov()`, an optional distributional-parameter name, such
 #'   as `"mu"`, `"sigma"`, or `"sd(id)"`. When supplied, only the
 #'   fixed-effect covariance block for that parameter is returned. The name
@@ -2921,6 +2930,8 @@ drm_ic_guarded_fit <- function(o) {
 
 # Post-fit logLik()/AIC()/BIC()/aicc() can return finite values when the fit
 # is not usable for model comparison; warn once per extractor call (#1892).
+# A "boundary" fit does not warn: its estimate and likelihood are valid, and a
+# group variance estimated as zero is common in small data (#1879).
 drm_ic_convergence_warn_eligible <- function(object) {
   is.list(object$opt) && !is.null(object$opt$convergence)
 }
@@ -2932,7 +2943,7 @@ drm_warn_ic_convergence_status <- function(fits, what) {
     return(invisible(NULL))
   }
   statuses <- vapply(fits, convergence_status, character(1L))
-  bad <- !vapply(statuses, identical, logical(1L), "converged")
+  bad <- statuses %in% c("not_converged", "degenerate")
   if (!any(bad)) {
     return(invisible(NULL))
   }
@@ -3200,6 +3211,41 @@ terms.drmTMB <- function(x, ...) {
     "{.fn terms} is not available for {.cls drmTMB} fits, which have one formula per distributional parameter.",
     "i" = "Use {.code {accessor}} for the location formula."
   ))
+}
+
+#' @rdname model-fit-extractors
+#' @export
+model.frame.drmTMB <- function(formula, ...) {
+  # stats::model.frame.default() would return `fit$model`, the internal TMB
+  # specification. One frame cannot stand for several formulas, so point to the
+  # stored ones instead, as terms() does (issue #1700).
+  accessor <- if (is.null(formula$model$terms$mu1)) {
+    "fit$model$model_frame$mu"
+  } else {
+    "fit$model$model_frame$mu1"
+  }
+  cli::cli_abort(
+    c(
+      "{.fn model.frame} is not available for {.cls drmTMB} fits, which have one formula per distributional parameter.",
+      "i" = "Use {.code {accessor}} for the rows and variables of the location formula.",
+      if (is.null(formula$model$model_frame)) {
+        c("i" = "This fit did not keep its model frames; refit with {.code control = drm_control(keep_model_frame = TRUE)}.")
+      }
+    ),
+    class = "drmTMB_model_frame"
+  )
+}
+
+#' @rdname model-fit-extractors
+#' @export
+model.frame.drmTMB_julia <- function(formula, ...) {
+  cli::cli_abort(
+    c(
+      "{.fn model.frame} is not available for {.code engine = \"julia\"} fits, which do not store model frames.",
+      "i" = "Fit with {.code engine = \"tmb\"} and use {.code fit$model$model_frame$mu}."
+    ),
+    class = "drmTMB_model_frame"
+  )
 }
 
 #' Predict distributional parameters

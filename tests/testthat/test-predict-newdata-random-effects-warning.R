@@ -62,3 +62,32 @@ test_that("predict(newdata) without the grouping column gets the same message", 
     0L
   )
 })
+
+# Leaving the grouping column out is the documented population-level
+# prediction, and the package's own grids do it, so it must stay free of
+# warnings; the once-per-session message above is the only notice (#1916).
+test_that("population-level predictions without the grouping column do not warn (#2005)", {
+  skip_on_cran()
+  set.seed(331127)
+  n <- 80
+  dat <- data.frame(
+    x = rnorm(n),
+    g = factor(sample(1:4, n, TRUE)),
+    y = rnorm(n)
+  )
+  fit <- drmTMB(
+    drm_formula(y ~ x + (1 | g), sigma ~ 1),
+    family = gaussian(),
+    data = dat,
+    control = drm_control(se = FALSE, parallel = "none")
+  )
+  grid <- prediction_grid(fit, focal = "x", at = list(x = c(-1, 0, 1)))
+  grid$g <- NULL
+  suppressMessages({
+    expect_no_warning(predict(fit, newdata = data.frame(x = 0)))
+    expect_no_warning(predict(fit, newdata = data.frame(x = 0)))
+    expect_no_warning(predict(fit, newdata = grid))
+    expect_no_warning(predict_parameters(fit, newdata = grid))
+    expect_no_warning(centile_chart(fit, covariate = "x"))
+  })
+})

@@ -4510,6 +4510,10 @@ drm_degenerate_status_geometry_hint <- function(fit) {
         "A scale predictor drives an exactly fitted observation to the lower",
         "log(sigma) clamp; the location-scale likelihood has no finite maximum."
       ),
+      constant_response = paste(
+        "Every observed response is the same value and the location model",
+        "reproduces it exactly; the likelihood has no finite maximum."
+      ),
       paste0("The maximum-likelihood estimate does not exist (", hit$reason, ").")
     ))
   }
@@ -7078,6 +7082,7 @@ drm_build_lognormal_ls_spec <- function(
   weights_model <- aligned$weights_model
   keep <- aligned$keep
   y_raw <- stats::model.response(mf_mu)
+  drm_reject_factor_response(y_raw, mu_entry$response, "Lognormal")
   offset_mu <- drm_model_offset(mf_mu, dpar = "mu")
 
   if (length(y_raw) == 0L) {
@@ -7604,6 +7609,7 @@ drm_build_gamma_ls_spec <- function(
   weights_model <- aligned$weights_model
   keep <- aligned$keep
   y_raw <- stats::model.response(mf_mu)
+  drm_reject_factor_response(y_raw, mu_entry$response, "Gamma")
   offset_mu <- drm_model_offset(mf_mu, dpar = "mu")
 
   if (length(y_raw) == 0L) {
@@ -8042,6 +8048,7 @@ drm_build_tweedie_ls_spec <- function(
   weights_model <- aligned$weights_model
   keep <- aligned$keep
   y_raw <- stats::model.response(mf_mu)
+  drm_reject_factor_response(y_raw, mu_entry$response, "Tweedie")
   offset_mu <- drm_model_offset(mf_mu, dpar = "mu")
 
   if (length(y_raw) == 0L) {
@@ -8583,6 +8590,7 @@ drm_build_beta_ls_spec <- function(
   weights_model <- aligned$weights_model
   keep <- aligned$keep
   y <- stats::model.response(mf_mu)
+  drm_reject_factor_response(y, mu_entry$response, "Beta")
   offset_mu <- drm_model_offset(mf_mu, dpar = "mu")
 
   if (!is.null(dim(y))) {
@@ -11272,6 +11280,7 @@ drm_build_poisson_spec <- function(
   weights_model <- aligned$weights_model
   keep <- aligned$keep
   y <- stats::model.response(mf_mu)
+  drm_reject_factor_response(y, mu_entry$response, "Poisson")
   offset_mu <- drm_model_offset(mf_mu, dpar = "mu")
 
   if (length(y) == 0L) {
@@ -12067,6 +12076,7 @@ drm_build_nbinom2_spec <- function(
   weights_model <- aligned$weights_model
   keep <- aligned$keep
   y <- stats::model.response(mf_mu)
+  drm_reject_factor_response(y, mu_entry$response, "NB2")
   offset_mu <- drm_model_offset(mf_mu, dpar = "mu")
   if (length(y) == 0L) {
     cli::cli_abort(
@@ -12635,6 +12645,7 @@ drm_build_truncated_nbinom2_spec <- function(
   weights_model <- aligned$weights_model
   keep <- aligned$keep
   y <- stats::model.response(mf_mu)
+  drm_reject_factor_response(y, mu_entry$response, "Zero-truncated NB2")
 
   if (length(y) == 0L) {
     cli::cli_abort(
@@ -12863,7 +12874,8 @@ drm_build_biv_gaussian_spec <- function(
   env = parent.frame(),
   weights = NULL,
   missing = miss_control(),
-  require_complete_pair = FALSE
+  require_complete_pair = FALSE,
+  response_family_label = "bivariate Gaussian"
 ) {
   missing <- drm_parse_missing_control(missing)
   include_missing_response <- identical(missing$response, "include")
@@ -13308,6 +13320,8 @@ drm_build_biv_gaussian_spec <- function(
 
   y1_raw <- stats::model.response(mf_mu1)
   y2_raw <- stats::model.response(mf_mu2)
+  drm_reject_factor_response(y1_raw, mu1_entry$response, response_family_label)
+  drm_reject_factor_response(y2_raw, mu2_entry$response, response_family_label)
   observed_y1 <- !is.na(y1_raw)
   observed_y2 <- !is.na(y2_raw)
   if (!include_missing_response && any(!observed_y1 | !observed_y2)) {
@@ -13622,7 +13636,8 @@ drm_build_biv_lognormal_spec <- function(
   }
   spec <- drm_build_biv_gaussian_spec(
     formula = formula, data = data, env = env, weights = weights, missing = missing,
-    require_complete_pair = include_partial
+    require_complete_pair = include_partial,
+    response_family_label = "bivariate lognormal"
   )
   constant_dpars <- c("sigma1", "sigma2", "rho12")
   has_offset <- vapply(spec$terms[c("mu1", "mu2", constant_dpars)], function(x) {
@@ -13758,7 +13773,8 @@ drm_build_biv_student_spec <- function(
     env = env,
     weights = weights,
     missing = missing,
-    require_complete_pair = include_partial
+    require_complete_pair = include_partial,
+    response_family_label = "bivariate Student-t"
   )
 
   drm_reject_phase1_terms(nu_entry$rhs, "nu")

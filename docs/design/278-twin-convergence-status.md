@@ -41,11 +41,13 @@ carries the same fields.
 ## Numeric predicates
 
 Evaluated in this order. The first matching row wins. Boundary is tested
-before any Hessian step, so a boundary fit never reads `"degenerate"`.
+before any Hessian step, so a flat Hessian at a boundary does not read
+`"degenerate"`. Step 1b is R only so far; DRModels.jl does not have it yet.
 
 | Step | Predicate | Cut | Status |
 | --- | --- | --- | --- |
 | 1 | Optimiser gate | integer code `0` (R) / `fit.converged` (Julia); a finite log-likelihood strictly above the sentinel `-1e15`; Newton step in SE units `max_i \|(H^-1 g)_i\| / SE_i <= 1e-3`, `SE_i = sqrt((H^-1)_ii)` (decided 19 Nov 2026, CONV-GRADIENT-CUT; R, when the gradient and a positive-definite Hessian are stored, otherwise the test is skipped and steps 5-9 screen the fit) | else `"not_converged"` |
+| 1b | Constant response | R, `gaussian`, `student` and `tweedie`: every observed response (weight above 0) is the same value and the fixed location design plus offset reproduces it, or is all zero for `tweedie` (`drm_constant_response()`; #1857, #1875). Not applied with `meta_V()`, a prior or MSPL | `"degenerate"` |
 | 2 | Residual correlation | any fitted `rho12` with `\|rho12\| > 0.98` | `"boundary"` (kind `rho12`) |
 | 3 | Random-effect SD | any fitted random-effect SD, divided by its reference scale, `< 1e-4`. The reference scale is the response SD for identity-link location terms (`mu`, `mu1`, `mu2`) and 1 for link-scale terms, so the cut does not depend on the units of `y` (drmTMB #1751) | `"boundary"` (kind `re_sd`) |
 | 4 | Heywood and temporal | residual SD below 1e-3 of the response SD in a temporal model (kind `heywood`); OU decay or AR1 persistence at its limit (kind `temporal`) | `"boundary"` |
