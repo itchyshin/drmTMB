@@ -1529,18 +1529,20 @@ drm_optimize_multistart <- function(
       selected = FALSE,
       stringsAsFactors = FALSE
     )
-    # A converged start is never displaced by a non-converged one, however
-    # low its objective: a failed inner solve can fake a better logLik
-    # (issue #1800). Among equally (non-)converged starts, lowest objective.
-    # A start with a non-finite objective does not count as converged.
+    # A failed inner solve can fake both convergence and a better logLik
+    # (issue #1800). Prefer verified starts, then reported convergence,
+    # then non-convergence. Within each tier, prefer the lowest objective.
     res_ok <- is.finite(obj_value) &&
       isTRUE(as.integer(res$convergence) == 0L)
+    verified <- n_start > 1L && res_ok &&
+      drm_multistart_candidate_verified(obj, res)
+    tier <- as.integer(res_ok) + as.integer(verified)
     if (
       is.null(best) ||
-        (res_ok && !best$ok) ||
-        (res_ok == best$ok && obj_value < best$value)
+        tier > best$tier ||
+        (tier == best$tier && obj_value < best$value)
     ) {
-      best <- list(opt = res, value = obj_value, index = start_index, ok = res_ok)
+      best <- list(opt = res, value = obj_value, index = start_index, tier = tier)
     }
   }
   if (is.null(best)) {
@@ -1558,6 +1560,51 @@ drm_optimize_multistart <- function(
     attr(best$opt, "drm_start_attempts") <- do.call(rbind, start_rows)
   }
   best$opt
+}
+
+# Check a reported optimum without changing the TMB state seen by other starts.
+drm_multistart_candidate_verified <- function(obj, res) {
+  par <- res[["par"]]
+  if (!is.numeric(par) || !length(par) || !all(is.finite(par))) {
+    return(FALSE)
+  }
+  if (is.environment(obj$env)) {
+    last_par <- obj$env$last.par
+    last_par_best <- obj$env$last.par.best
+    value_best <- obj$env$value.best
+    on.exit({
+      obj$env$last.par <- last_par
+      obj$env$last.par.best <- last_par_best
+      obj$env$value.best <- value_best
+    }, add = TRUE)
+    drm_restore_start_state(obj, res)
+  }
+
+  gr <- tryCatch(obj$gr(par), error = function(e) NULL)
+  if (!is.numeric(gr) || length(gr) != length(par) ||
+      !all(is.finite(gr)) || max(abs(gr)) > 1e-2) {
+    return(FALSE)
+  }
+
+  tryCatch({
+    # TMB may provide a callable he that is unsupported for random effects.
+    # Differentiate the marginal objective's gradient in that case.
+    has_random <- is.environment(obj$env) && length(obj$env$random) > 0L
+    H <- if (has_random || is.null(obj$he)) {
+      stats::optimHess(par, obj$fn, obj$gr)
+    } else if (is.function(obj$he)) {
+      obj$he(par)
+    } else {
+      return(FALSE)
+    }
+    if (!is.matrix(H) || !is.numeric(H) ||
+        nrow(H) != length(par) || ncol(H) != length(par) ||
+        !all(is.finite(H)) || !isSymmetric(H, check.attributes = FALSE)) {
+      return(FALSE)
+    }
+    chol(0.5 * (H + t(H)))
+    TRUE
+  }, error = function(e) FALSE)
 }
 
 # Put the full parameter vector of the chosen start back into the TMB object.
