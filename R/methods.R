@@ -2803,8 +2803,8 @@ drm_standard_error_status <- function(object) {
 #' @param dpar For `vcov()`, an optional distributional-parameter name, such
 #'   as `"mu"`, `"sigma"`, or `"sd(id)"`. When supplied, only the
 #'   fixed-effect covariance block for that parameter is returned. The name
-#'   must exactly match one used by [coef.drmTMB()]. Native `engine = "tmb"` fits
-#'   only: `engine = "julia"` fits ignore `dpar` and return their whole matrix.
+#'   must exactly match one used by [coef.drmTMB()]. `engine = "julia"` fits
+#'   follow the same rule.
 #' @param ... Reserved for future extractor options.
 #' @param k Numeric penalty per parameter for `AIC()`; the default is `2`.
 #' @param type For `vcov()`, `"model"` (the default) for the model-based

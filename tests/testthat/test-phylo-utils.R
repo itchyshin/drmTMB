@@ -1541,25 +1541,34 @@ nearly_ultrametric_tree <- function() {
 }
 
 test_that("a two-tip star has the same named covariance in either tip order", {
-  star <- structure(
-    list(
-      edge = cbind(c(3L, 3L), c(1L, 2L)),
-      edge.length = c(1e-12, 1e-8),
-      tip.label = c("a", "b"),
-      Nnode = 1L
-    ),
-    class = "phylo"
-  )
+  star <- function(edge_length) {
+    structure(
+      list(
+        edge = cbind(c(3L, 3L), c(1L, 2L)),
+        edge.length = edge_length,
+        tip.label = c("a", "b"),
+        Nnode = 1L
+      ),
+      class = "phylo"
+    )
+  }
   for (order in all_tip_orders(1:2)) {
-    tree <- phylo_with_tip_order(star, order)
+    # Very short, with depths equal to about 1 part in 1e9.
+    tree <- phylo_with_tip_order(star(c(1e-8 - 1e-17, 1e-8)), order)
     covariance <- drmTMB:::drm_phylo_tip_covariance(tree)
     precision <- drmTMB:::drm_phylo_augmented_precision(tree)
-    expect_equal(diag(covariance)[c("a", "b")], c(a = 1e-4, b = 1))
+    expect_equal(diag(covariance)[c("a", "b")], c(a = 1, b = 1))
     expect_equal(
       diag(as.matrix(precision$precision))[c("a", "b")],
-      c(a = 1e4, b = 1)
+      c(a = 1, b = 1)
     )
-    expect_equal(precision$log_det_precision, log(1e4))
+    # The same height with clearly unequal tips is refused (#2066).
+    expect_error(
+      drmTMB:::drm_phylo_tip_covariance(
+        phylo_with_tip_order(star(c(1e-12, 1e-8)), order)
+      ),
+      "must be ultrametric"
+    )
   }
 })
 

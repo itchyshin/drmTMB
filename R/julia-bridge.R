@@ -861,6 +861,7 @@ drmTMB_julia_bridge <- function(
   drm_julia_refuse_all_singleton_groups(formula, data)
   drm_julia_refuse_ordinary_mean_re_unlabelled(formula, family_type)
   drm_julia_refuse_poisson_multi_sd_targets(formula, family_type)
+  drm_julia_refuse_multi_mean_re_sd(formula, family_type)
   drm_julia_refuse_gaussian_ordinary_re_factor_fe(formula, family_type, data)
   drm_julia_refuse_biv_student_beyond_native(formula, family_type)
   drm_julia_refuse_unadmitted_predictor_dpars(formula, family_type)
@@ -4215,11 +4216,45 @@ drm_julia_refuse_poisson_multi_sd_targets <- function(formula, family_type) {
   if (length(labels) < 2L) {
     return(invisible(NULL))
   }
-  cli::cli_abort(c(
+  cli::cli_abort(class = "drmTMB_julia_multi_re_sd_unsupported", c(
     "{.code engine = \"julia\"} does not yet fit {.val poisson} with more than one ordinary {.fn sd} target.",
     x = "Found {length(labels)} ordinary {.fn sd} targets: {.code {labels}}.",
     i = "Use native {.code engine = \"tmb\"} for this model. A single {.code sd(<group>) ~ ...} target keeps the existing Julia route."
   ))
+}
+
+# #1758: with an ordinary sd() formula and two or more ordinary mean terms
+# (crossed groups, or an intercept and an independent slope), the Gaussian and
+# Poisson fits in DRM.jl return one SD block while R sends one label block per
+# sd() formula, so the label echo stops with a raw Julia error.
+drm_julia_refuse_multi_mean_re_sd <- function(formula, family_type) {
+  if (!(family_type %in% c("gaussian", "poisson"))) {
+    return(invisible(NULL))
+  }
+  has_sd <- any(vapply(formula$entries, function(entry) {
+    !is.null(entry$lhs) && is_random_scale_lhs(entry$lhs) &&
+      identical(parse_sd_lhs(entry$lhs)$fun, "sd") &&
+      is.na(parse_sd_lhs(entry$lhs)$level)
+  }, logical(1L)))
+  if (!has_sd) {
+    return(invisible(NULL))
+  }
+  n_bars <- sum(vapply(formula$entries, function(entry) {
+    if (!identical(entry$dpar, "mu") || is.null(entry$rhs)) {
+      return(0L)
+    }
+    sum(vapply(flatten_plus_terms(entry$rhs), is_random_bar_call, logical(1L)))
+  }, integer(1L)))
+  if (n_bars < 2L) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(
+    c(
+      "{.code engine = \"julia\"} cannot fit an {.fn sd} formula together with two or more ordinary random-effect terms in {.code mu} for {.val {family_type}}.",
+      i = "Use {.code engine = \"tmb\"} for this model."
+    ),
+    class = "drmTMB_julia_multi_re_sd_unsupported"
+  )
 }
 
 # #1567: Gaussian ordinary (1 | g) uses the conditional-components entry,
@@ -10313,8 +10348,21 @@ fixef.drmTMB_julia <- function(object, ...) {
 }
 
 #' @export
-vcov.drmTMB_julia <- function(object, ...) {
-  object$vcov
+vcov.drmTMB_julia <- function(object, ..., dpar = NULL) {
+  if (is.null(dpar)) {
+    return(object$vcov)
+  }
+  aliases <- drm_julia_lss_dpar_aliases(object)
+  if (length(dpar) == 1L && dpar %in% names(aliases)) {
+    dpar <- unname(aliases[[dpar]])
+  }
+  dpar <- drm_resolve_fitted_dpar_name(dpar, names(object$coefficients))
+  # Julia covariance rows are named "<block>_<coefficient>".
+  keep <- drm_julia_split_coef_name(rownames(object$vcov))$dpar == dpar
+  if (!any(keep)) {
+    cli::cli_abort("No covariance rows are available for {.code dpar = {.val {dpar}}}.")
+  }
+  object$vcov[keep, keep, drop = FALSE]
 }
 
 #' Confidence intervals for an `engine = "julia"` fit

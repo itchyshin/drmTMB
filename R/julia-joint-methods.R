@@ -466,8 +466,11 @@ coef.drmTMB_julia_joint <- function(object, dpar = NULL, ...) {
 }
 
 #' @export
-vcov.drmTMB_julia_joint <- function(object, ...) {
-  object$vcov
+vcov.drmTMB_julia_joint <- function(object, ..., dpar = NULL) {
+  if (is.null(dpar)) {
+    return(object$vcov)
+  }
+  drm_vcov_subset_dpar(object, object$vcov, dpar)
 }
 
 #' @export

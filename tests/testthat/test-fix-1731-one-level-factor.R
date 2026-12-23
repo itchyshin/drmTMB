@@ -112,3 +112,48 @@ test_that("a one-level factor in an interaction or without intercept aborts (#17
     )
   }
 })
+
+test_that("a predictor left with one level after NA-response rows drop aborts (#1731)", {
+  set.seed(1731)
+  d <- data.frame(y = stats::rnorm(12), f = factor(rep(c("a", "b"), each = 6)))
+  d$y[d$f == "b"] <- NA
+  d$ch <- as.character(d$f)
+  d$count <- ifelse(is.na(d$y), NA, 2L)
+  cases <- list(
+    list(bf(y ~ f), gaussian()),
+    list(bf(y ~ ch), gaussian()),
+    list(bf(y ~ 1, sigma ~ f), gaussian()),
+    list(bf(count ~ ch), poisson())
+  )
+  for (case in cases) {
+    err <- expect_error(
+      drmTMB(case[[1L]], data = d, family = case[[2L]], control = drm_control(se = FALSE)),
+      class = "drmTMB_one_level_factor"
+    )
+    expect_match(conditionMessage(err), "the fit uses", fixed = TRUE)
+  }
+})
+
+test_that("one level left after NA-predictor rows drop aborts (#1731)", {
+  set.seed(1731)
+  d <- data.frame(y = stats::rnorm(12), x = stats::rnorm(12), ch = rep(c("a", "b"), each = 6))
+  d$x[d$ch == "b"] <- NA
+  expect_error(
+    drmTMB(bf(y ~ x + ch), data = d, family = gaussian(), control = drm_control(se = FALSE)),
+    class = "drmTMB_one_level_factor"
+  )
+})
+
+test_that("kept missing responses still count towards the levels (#1731)", {
+  set.seed(1731)
+  d <- data.frame(y = stats::rnorm(20), f = factor(rep(c("a", "b"), each = 10)))
+  d$y[c(1, 11)] <- NA
+  fit <- drmTMB(
+    bf(y ~ f, sigma ~ 1),
+    data = d,
+    family = gaussian(),
+    missing = miss_control(response = "include"),
+    control = drm_control(se = FALSE)
+  )
+  expect_s3_class(fit, "drmTMB")
+})

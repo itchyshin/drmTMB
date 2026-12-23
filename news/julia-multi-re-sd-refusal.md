@@ -1,0 +1,1 @@
+* `engine = "julia"` now refuses a Gaussian or Poisson model that has an `sd()` formula and two or more ordinary random-effect terms in `mu` (crossed groups, or an intercept and an independent slope), with class `drmTMB_julia_multi_re_sd_unsupported`, and points to `engine = "tmb"`. Before, it stopped inside Julia with a `coef_labels` error (refs #1758).

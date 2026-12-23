@@ -1,0 +1,1 @@
+* The ultrametric check for `phylo()` trees is now relative to the tree height for short trees too. A tree shorter than 1 with clearly unequal root-to-tip distances is now refused instead of being fitted (refs #2066).

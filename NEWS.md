@@ -118,8 +118,9 @@
   the column, instead of `model.matrix()`'s contrasts error. This covers main
   effects, interactions and formulas without an intercept. A one-level column
   used only inside a call, such as `interaction(f, g)` or `offset()`, still
-  fits. A text predictor that is left with one value only after rows with
-  missing values are dropped still gives the old error (#1731).
+  fits. Levels are counted over the rows the fit uses, so the same error is
+  given when rows with a missing response or predictor are dropped and one
+  level is left (refs #1731).
 
 * Lognormal, Gamma, Tweedie, beta, zero-one beta, beta-binomial, binomial,
   cumulative logit, Poisson, NB2 and truncated NB2 models now stop before the
@@ -296,11 +297,15 @@
   rounding therefore no longer changes the covariance. Trees with equal tip
   depths give the same values as before. For trees of height 1 or more, the
   covariance changes by at most about 1.5e-8 in relative terms at the default
-  tolerance; for trees much shorter than 1 the change can be larger, because
-  the ultrametric check is absolute there. Which trees are accepted has not
-  changed. For a fit whose phylogenetic correlation is at its limit (0.999999),
+  tolerance. For a fit whose phylogenetic correlation is at its limit (0.999999),
   the last-digit change in tree height can change the convergence status and
   whether standard errors are available, in either direction (refs #2066).
+* The ultrametric check for `phylo()` trees is now purely relative: the spread
+  of root-to-tip distances is compared with `tolerance` times the tree height.
+  Before, trees shorter than 1 were compared with `tolerance` itself, so a very
+  short tree with clearly unequal tips was accepted. Such trees are now refused;
+  trees of height 1 or more are judged as before, up to the choice of reference
+  tip (refs #2066).
 
 * `drm_provenance()` no longer reports the word `HEAD` as the commit when
   drmTMB was installed from a folder inside a git repository that has no
@@ -664,8 +669,8 @@
   parameter's fixed-effect covariance block. `dpar` was previously ignored and
   the whole matrix returned. An unknown name, more than one name, or a
   parameter with no covariance rows (such as `sigma` on a temporal fit) is now
-  an error. `vcov(fit)` is unchanged, and the `engine = "julia"` methods still
-  ignore `dpar` (#1914).
+  an error. `vcov(fit)` is unchanged. `engine = "julia"` fits now follow the
+  same rule (#1914, #1724).
 
 * `confint(method = "profile")` with the default `profile_engine = "auto"`
   no longer cuts a fixed-effect interval short when the profile bends between
@@ -762,7 +767,8 @@
 
 * On `engine = "julia"` fits, `coef()`, `fixef()` and `predict()` now also need
   the exact `dpar` name and give the same error for a shortened one. `vcov()`
-  on these fits still ignores `dpar` (#1724).
+  on these fits now takes `dpar` too and returns only that parameter's block;
+  before, it ignored `dpar` and returned the whole matrix (refs #1724).
 
 * `fitted(fit, dpar = "sigma")` now stops with class
   `drmTMB_fitted_dpar_unsupported`, on `engine = "julia"` fits as well, instead
