@@ -298,7 +298,9 @@
   covariance changes by at most about 1.5e-8 in relative terms at the default
   tolerance; for trees much shorter than 1 the change can be larger, because
   the ultrametric check is absolute there. Which trees are accepted has not
-  changed (refs #2066).
+  changed. For a fit whose phylogenetic correlation is at its limit (0.999999),
+  the last-digit change in tree height can change the convergence status and
+  whether standard errors are available, in either direction (refs #2066).
 
 * `drm_provenance()` no longer reports the word `HEAD` as the commit when
   drmTMB was installed from a folder inside a git repository that has no
@@ -379,7 +381,9 @@
   `options("contrasts")` changes after the fit. This covers every formula,
   including `sd()` formulas and `cumulative_logit()` fits, and
   `engine = "julia"`. A term such as `factor(g)` now also works when `newdata`
-  holds only some of the fitted levels, and a level that was not in the fit is
+  holds only some of the fitted levels. This covers factor terms and
+  `factor()`, not a factor inside a numeric conversion such as `as.numeric(h)`,
+  which uses the level codes of `newdata`. A level that was not in the fit is
   an error, also for fits made with `keep_data = FALSE` and
   `keep_model_frame = FALSE`, which now store the fitted levels (refs #1995).
 * `predict(fit, type = "quantile", quantile = 0.5)` now stops with an error of
@@ -551,7 +555,9 @@
   `animal()` or `relmat()` term on the requested `dpar`, as it does for
   ordinary random effects. A tree tip without data counts as unknown. Omit the
   column to keep the population-level prediction, with the structured
-  contribution set to zero; a fitted level returns that same value.
+  contribution set to zero; a fitted level returns that same value. The
+  exception for grouping columns that are also predictors, described for
+  ordinary random effects under #1898, applies here too.
   `engine = "julia"` is unchanged (#1991).
 
 * Gaussian and Student-t location-scale fits no longer depend on the units of
@@ -563,7 +569,10 @@
   same way. Estimates, standard errors, predictions and simulations are on the
   original scale, offsets are divided by the scale internally, and `logLik()` is
   the original-scale value (the same number an un-rescaled fit with an inactive
-  clamp gives). Every other model shape (structured, slopes, known sampling
+  clamp gives). The `sigma` formula must be able to represent a constant:
+  `sigma ~ x`, `sigma ~ f` and `sigma ~ 0 + f` are covered, whereas a model such
+  as `sigma ~ 0 + x` itself depends on the units and is fitted as before. Every
+  other model shape (structured, slopes, known sampling
   variance, priors, REML, aggregation, `drm_control(start = )`, bivariate,
   lognormal) is fitted on the original scale exactly as before. In rescaled fits
   `logsigma_clamp` applies on the standardised scale: the band of the fitted
@@ -582,7 +591,9 @@
   `tmbprofile_bracket_overflow`, or differ slightly from the unscaled fit. Wald
   intervals do not have this problem. `check_drm()` still has two absolute rules (standard-error floor,
   random-effect SD boundary) that can read a rescaled response as
-  non-converged; they are not changed here.
+  non-converged; they are not changed here. The SD boundary label of
+  `confint()` (`conf.status = "wald_at_boundary"`, set by `sd_boundary`) still
+  depends on the units too.
 
 * `cumulative_logit()` now accepts a response with exactly two ordered
   categories (K = 2), matching DRModels.jl; it is the binary logit with one
@@ -603,6 +614,13 @@
   same factor-response refusal. The two-response models used to fit a factor or
   ordered response by its integer level codes, so calls that returned a fit now
   give an error of class `drmTMB_factor_response` (#1481).
+
+* `engine = "julia"` now refuses a factor or ordered response with the same
+  message as the native engine, before Julia starts. Mixed-family models, such
+  as `family = c(gaussian(), poisson())`, used to fit its integer level codes;
+  other models stopped with a Julia `MethodError`. A binomial response must be
+  0/1 values, as for `engine = "tmb"`. `cumulative_logit()` still takes an
+  ordered response (refs #1481, #1688).
 
 * `model.frame(fit)` now stops with an error that points to
   `fit$model$model_frame$mu` (`fit$model$model_frame$mu1` for a bivariate fit).
@@ -726,7 +744,12 @@
 * `predict(newdata = ...)` now stops when the grouping column of a random
   effect on the requested `dpar` holds a missing value or a level that was not
   in the fit. It used to return the population-level value silently. Leave the
-  column out of `newdata` to get that value, which has not changed.
+  column out of `newdata` to get that value, which has not changed. A grouping
+  column that the fixed-effect terms of that `dpar` also use, such as a numeric
+  `year` in `y ~ year + (1 | year)`, is not refused: a new year, or the mean
+  year that `prediction_grid()` supplies, gives the population-level value as
+  before. The same holds for a numeric or date column that is a predictor of
+  another `dpar`, because one grid serves all parameters.
   `predict_parameters()` follows the same rule. `engine = "julia"` fits are
   unchanged (#1898).
 
