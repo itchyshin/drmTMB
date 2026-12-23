@@ -657,6 +657,39 @@ drm_julia_abort_if_nonfinite_gaussian <- function(formula, data, env) {
   invisible(NULL)
 }
 
+# The Julia routes return before the native builders check the response, so give
+# the native refusal of a factor or ordered response here (#1481). Without it a
+# mixed-family model fitted the level codes, and the other routes stopped inside
+# Julia with a MethodError. An ordinal response is the one that may be ordered.
+drm_julia_reject_factor_response <- function(y, response, family_type) {
+  if (!is.factor(y) || identical(family_type, "cumulative_logit")) {
+    return(invisible(NULL))
+  }
+  switch(
+    family_type,
+    binomial = prepare_binomial_response(y, response),
+    beta_binomial = prepare_betabinomial_response(y, response),
+    zero_one_beta = prepare_zero_one_beta_response(y, response),
+    drm_reject_factor_response(y, response, switch(
+      family_type,
+      gaussian = "Gaussian",
+      student = "Student-t",
+      skew_normal = "skew-normal",
+      lognormal = "Lognormal",
+      gamma = "Gamma",
+      tweedie = "Tweedie",
+      beta = "Beta",
+      poisson = "Poisson",
+      nbinom2 = "NB2",
+      truncated_nbinom2 = "Zero-truncated NB2",
+      biv_gaussian = "bivariate Gaussian",
+      biv_lognormal = "bivariate lognormal",
+      biv_student = "bivariate Student-t",
+      family_type
+    ))
+  )
+}
+
 drmTMB_julia_bridge <- function(
   formula,
   family,
@@ -698,6 +731,17 @@ drmTMB_julia_bridge <- function(
   drm_julia_refuse_marker_slope_unsupported(
     formula, family_type = bridge_family_type
   )
+  if (!is.null(bridge_family_type)) {
+    for (entry in formula$entries) {
+      if (entry$dpar %in% c("mu", "mu1", "mu2") && !is.null(entry$lhs)) {
+        drm_julia_reject_factor_response(
+          tryCatch(eval(entry$lhs, data, env), error = function(e) NULL),
+          entry$response,
+          bridge_family_type
+        )
+      }
+    }
+  }
   if (drm_julia_joint_requested(formula, impute, missing)) {
     return(drmTMB_julia_joint_bridge(
       formula = formula, family = family, data = data, env = env,
@@ -14050,8 +14094,12 @@ drm_julia_xfam_axes <- function(formula, data, env, tags) {
     }
   }
 
-  mu1 <- drm_julia_xfam_axis(entries[[which(dpars == "mu1")]], data, env, "mu1")
-  mu2 <- drm_julia_xfam_axis(entries[[which(dpars == "mu2")]], data, env, "mu2")
+  mu1 <- drm_julia_xfam_axis(
+    entries[[which(dpars == "mu1")]], data, env, "mu1", tags[[1L]]
+  )
+  mu2 <- drm_julia_xfam_axis(
+    entries[[which(dpars == "mu2")]], data, env, "mu2", tags[[2L]]
+  )
   # Each axis records the original rows its own model.frame kept. A length
   # check is not alignment (#1454): y1 missing on row 3 and y2 missing on row
   # 7 both leave n - 1 rows of different observations. The intersection below
@@ -14128,7 +14176,7 @@ drm_julia_xfam_sigma <- function(entry, mu, tag, data, env, dpar) {
   list(mf = mf, rows = rows)
 }
 
-drm_julia_xfam_axis <- function(entry, data, env, dpar) {
+drm_julia_xfam_axis <- function(entry, data, env, dpar, tag) {
   if (is.na(entry$response)) {
     cli::cli_abort(
       "The {.code {dpar}} formula must include a response on the left-hand side."
@@ -14150,6 +14198,7 @@ drm_julia_xfam_axis <- function(entry, data, env, dpar) {
   drm_julia_xfam_refuse_offset_terms(mf, dpar)
   y <- stats::model.response(mf)
   drm_julia_xfam_refuse_matrix_response(y, dpar)
+  drm_julia_reject_factor_response(y, entry$response, tag)
   y <- as.numeric(y)
   if (length(y) == 0L) {
     cli::cli_abort(
