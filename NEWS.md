@@ -644,8 +644,8 @@
   parameter's fixed-effect covariance block. `dpar` was previously ignored and
   the whole matrix returned. An unknown name, more than one name, or a
   parameter with no covariance rows (such as `sigma` on a temporal fit) is now
-  an error. `vcov(fit)` is unchanged, and the `engine = "julia"` methods still
-  ignore `dpar` (#1914).
+  an error. `vcov(fit)` is unchanged. `engine = "julia"` fits now follow the
+  same rule (#1914, #1724).
 
 * `confint(method = "profile")` with the default `profile_engine = "auto"`
   no longer cuts a fixed-effect interval short when the profile bends between
@@ -737,7 +737,8 @@
 
 * On `engine = "julia"` fits, `coef()`, `fixef()` and `predict()` now also need
   the exact `dpar` name and give the same error for a shortened one. `vcov()`
-  on these fits still ignores `dpar` (#1724).
+  on these fits now takes `dpar` too and returns only that parameter's block;
+  before, it ignored `dpar` and returned the whole matrix (refs #1724).
 
 * `fitted(fit, dpar = "sigma")` now stops with class
   `drmTMB_fitted_dpar_unsupported`, on `engine = "julia"` fits as well, instead

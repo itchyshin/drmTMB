@@ -1,0 +1,1 @@
+* `vcov(fit, dpar = )` on an `engine = "julia"` fit now returns only that parameter's covariance block. Before, `dpar` was ignored and the whole matrix was returned. A shortened or unknown name is an error of class `drmTMB_unknown_dpar` (refs #1724).

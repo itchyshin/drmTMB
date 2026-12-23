@@ -16,7 +16,7 @@ implementation work.
 }
 \usage{
 \method{coef}{drmTMB_julia_joint}(object, dpar = NULL, ...)
-\method{vcov}{drmTMB_julia_joint}(object, ...)
+\method{vcov}{drmTMB_julia_joint}(object, ..., dpar = NULL)
 \method{nobs}{drmTMB_julia_joint}(object, ...)
 \method{predict}{drmTMB_julia_joint}(object, newdata = NULL,
   dpar = c("mu", "sigma"), type = c("response", "link"), ...)

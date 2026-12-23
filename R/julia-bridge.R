@@ -10230,8 +10230,21 @@ fixef.drmTMB_julia <- function(object, ...) {
 }
 
 #' @export
-vcov.drmTMB_julia <- function(object, ...) {
-  object$vcov
+vcov.drmTMB_julia <- function(object, ..., dpar = NULL) {
+  if (is.null(dpar)) {
+    return(object$vcov)
+  }
+  aliases <- drm_julia_lss_dpar_aliases(object)
+  if (length(dpar) == 1L && dpar %in% names(aliases)) {
+    dpar <- unname(aliases[[dpar]])
+  }
+  dpar <- drm_resolve_fitted_dpar_name(dpar, names(object$coefficients))
+  # Julia covariance rows are named "<block>_<coefficient>".
+  keep <- drm_julia_split_coef_name(rownames(object$vcov))$dpar == dpar
+  if (!any(keep)) {
+    cli::cli_abort("No covariance rows are available for {.code dpar = {.val {dpar}}}.")
+  }
+  object$vcov[keep, keep, drop = FALSE]
 }
 
 #' Confidence intervals for an `engine = "julia"` fit
