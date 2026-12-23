@@ -3111,10 +3111,11 @@ drm_bootstrap_confint <- function(
   # structures whose marginal draw is not yet implemented; it is NOT a neutral
   # choice. The default is not passed on, so simulate() does not print its
   # one-time re.form message for a caller who never set it.
+  sim_object <- bootstrap_simulation_object(object)
   simulations <- if (identical(re_form, NA)) {
-    stats::simulate(object, nsim = R, seed = seed)
+    stats::simulate(sim_object, nsim = R, seed = seed)
   } else {
-    stats::simulate(object, nsim = R, seed = seed, re.form = re_form)
+    stats::simulate(sim_object, nsim = R, seed = seed, re.form = re_form)
   }
   target_names <- targets$parm
   worker <- function(index) {
@@ -3681,6 +3682,17 @@ bootstrap_percentile_draws <- function(target_draws, target) {
 
 bootstrap_uses_link_percentiles <- function(target) {
   identical(target$transformation[[1L]], "exp")
+}
+
+# simulate() returns NA on zero-weight rows (#1988). A refit would then drop
+# those rows, and with them any group that has no other row. simulate() uses
+# the weights only for that mask, so unit weights keep every row in the refit,
+# where its weight is still 0.
+bootstrap_simulation_object <- function(object) {
+  if (length(object$model$weights) > 0L) {
+    object$model$weights[] <- 1
+  }
+  object
 }
 
 # Re-apply the seed fit's response NA mask to a simulated replicate draw

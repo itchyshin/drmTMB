@@ -226,3 +226,78 @@ test_that("a masked missing response and a zero weight are both NA (#1988)", {
   expect_true(all(is.na(sims[[1]][zero | !observed])))
   expect_true(all(is.finite(sims[[1]][observed & !zero])))
 })
+
+test_that("quantile residuals are NA on zero-weight rows (#1988)", {
+  set.seed(112926)
+  d <- data.frame(
+    y1 = rnorm(20),
+    y2 = rnorm(20),
+    n = rpois(20, 3),
+    x = rnorm(20),
+    w = c(0, 0, rep(1, 18))
+  )
+  zero <- d$w == 0
+  ctrl <- drm_control(se = FALSE)
+
+  gauss <- drmTMB(bf(y1 ~ x, sigma ~ 1), data = d, weights = d$w, control = ctrl)
+  q <- residuals(gauss, type = "quantile")
+  expect_identical(is.na(q), zero)
+  expect_equal(q, residuals(gauss, type = "pearson"), tolerance = 1e-8)
+
+  pois <- drmTMB(
+    bf(n ~ x),
+    family = poisson(), data = d, weights = d$w, control = ctrl
+  )
+  draws <- residuals(pois, type = "quantile", nsim = 2, seed = 1)
+  expect_identical(is.na(draws[, 1]), zero)
+  expect_identical(is.na(draws[, 2]), zero)
+
+  biv <- drmTMB(
+    bf(mu1 = y1 ~ x, mu2 = y2 ~ x, sigma1 = ~ 1, sigma2 = ~ 1, rho12 = ~ 1),
+    family = biv_gaussian(), data = d, weights = d$w, control = ctrl
+  )
+  expect_identical(is.na(residuals(biv, type = "quantile", response = 2)), zero)
+
+  # The Q-Q data leave these rows out without reporting them as misfit.
+  expect_no_warning(qq <- drmTMB:::drm_quantile_residual_qq_data(gauss))
+  expect_equal(nrow(qq), sum(!zero))
+})
+
+test_that("bootstrap refits keep the zero-weight rows (#1988)", {
+  set.seed(112927)
+  d <- data.frame(id = factor(rep(1:10, each = 4)), x = rnorm(40))
+  d$y <- 0.5 * d$x + rnorm(10)[d$id] + rnorm(40, sd = 0.5)
+  # One zero weight inside a group, and one group with only zero weights.
+  d$w <- 1
+  d$w[1] <- 0
+  d$w[d$id == "10"] <- 0
+  fit <- drmTMB(
+    bf(y ~ x + (1 | id), sigma ~ 1),
+    data = d,
+    weights = d$w,
+    control = drm_control(se = FALSE)
+  )
+  expect_identical(is.na(simulate(fit, seed = 1)[[1]]), d$w == 0)
+
+  refit_rows <- NULL
+  refit_one <- drmTMB:::bootstrap_refit_one
+  testthat::local_mocked_bindings(
+    bootstrap_refit_one = function(object, simulations, index, ...) {
+      refit_rows <<- c(refit_rows, sum(!is.na(simulations[[index]])))
+      refit_one(object, simulations, index, ...)
+    },
+    .package = "drmTMB"
+  )
+  ci <- suppressWarnings(confint(
+    fit,
+    parm = c("fixef:mu:x", "sd:mu:(1 | id)"),
+    method = "bootstrap",
+    R = 20,
+    seed = 2
+  ))
+  expect_identical(refit_rows, rep(nrow(d), 20L))
+  expect_true(all(is.finite(c(ci$lower, ci$upper))))
+
+  shard <- drmTMB:::drm_bootstrap_replicate_simulation(fit, 1L, 3L, NA)
+  expect_false(anyNA(shard))
+})

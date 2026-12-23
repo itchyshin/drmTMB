@@ -27,12 +27,12 @@ For \code{type = "quantile"} with \code{nsim > 1}, an
 }
 \details{
 A row with likelihood weight 0 stays in the model frame and contributes
-nothing to the likelihood. Pearson residuals are \code{NA} on that row.
+nothing to the likelihood. Pearson and quantile residuals are \code{NA} on that
+row, as they are for a missing response.
 Response residuals remain the family's ordinary response residual on every
 modelled row, including weight 0, so the unused observation can still be
 compared with its fitted mean. Positive weights multiply the
 log-likelihood and are not folded into the Pearson denominator.
-\code{type = "quantile"} is still evaluated on a weight-0 row.
 
 For univariate Gaussian models, response residuals are \code{y - mu}. Pearson
 residuals divide by the fitted observation standard deviation. Univariate Student-t

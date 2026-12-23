@@ -3733,12 +3733,6 @@ simulate.drmTMB <- function(
     set.seed(seed)
   }
 
-  # Zero-weight rows stay in the frame. Univariate draws already pass each
-  # column through drm_mask_missing_response_values(); this binding adds the
-  # weight-0 NA mask (#1988). Branches that return without that helper call
-  # drm_mask_zero_weight_values() themselves.
-  drm_mask_missing_response_values <- drm_mask_missing_and_zero_weight_values
-
   if (identical(object$model$model_type, "student")) {
     nu <- predict(object, dpar = "nu")
     if (marginal) {
@@ -3755,7 +3749,7 @@ simulate.drmTMB <- function(
     }
     sims <- as.data.frame(sims)
     names(sims) <- paste0("sim_", seq_len(nsim))
-    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
   }
 
@@ -3805,7 +3799,7 @@ simulate.drmTMB <- function(
     }
     sims <- as.data.frame(sims)
     names(sims) <- paste0("sim_", seq_len(nsim))
-    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
   }
 
@@ -3827,7 +3821,7 @@ simulate.drmTMB <- function(
     }
     sims <- as.data.frame(sims)
     names(sims) <- paste0("sim_", seq_len(nsim))
-    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
   }
 
@@ -3851,7 +3845,7 @@ simulate.drmTMB <- function(
     }
     sims <- as.data.frame(sims)
     names(sims) <- paste0("sim_", seq_len(nsim))
-    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
   }
 
@@ -3873,7 +3867,7 @@ simulate.drmTMB <- function(
     }
     sims <- as.data.frame(sims)
     names(sims) <- paste0("sim_", seq_len(nsim))
-    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
   }
 
@@ -3904,7 +3898,7 @@ simulate.drmTMB <- function(
     }
     sims <- as.data.frame(sims)
     names(sims) <- paste0("sim_", seq_len(nsim))
-    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
   }
 
@@ -3944,7 +3938,7 @@ simulate.drmTMB <- function(
     }
     sims <- as.data.frame(sims)
     names(sims) <- paste0("sim_", seq_len(nsim))
-    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
   }
 
@@ -3980,7 +3974,7 @@ simulate.drmTMB <- function(
     }
     sims <- as.data.frame(sims)
     names(sims) <- paste0("sim_", seq_len(nsim))
-    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
   }
 
@@ -3998,7 +3992,7 @@ simulate.drmTMB <- function(
     }
     sims <- as.data.frame(sims)
     names(sims) <- paste0("sim_", seq_len(nsim))
-    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
   }
 
@@ -4026,7 +4020,7 @@ simulate.drmTMB <- function(
     }
     sims <- as.data.frame(sims)
     names(sims) <- paste0("sim_", seq_len(nsim))
-    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
   }
 
@@ -4043,7 +4037,7 @@ simulate.drmTMB <- function(
     }
     sims <- as.data.frame(sims)
     names(sims) <- paste0("sim_", seq_len(nsim))
-    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
   }
 
@@ -4065,7 +4059,7 @@ simulate.drmTMB <- function(
     }
     sims <- as.data.frame(sims)
     names(sims) <- paste0("sim_", seq_len(nsim))
-    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
   }
 
@@ -4087,7 +4081,7 @@ simulate.drmTMB <- function(
     }
     sims <- as.data.frame(sims)
     names(sims) <- paste0("sim_", seq_len(nsim))
-    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
   }
 
@@ -4116,7 +4110,7 @@ simulate.drmTMB <- function(
     }
     sims <- as.data.frame(sims)
     names(sims) <- paste0("sim_", seq_len(nsim))
-    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
   }
 
@@ -4154,7 +4148,7 @@ simulate.drmTMB <- function(
     }
     sims <- as.data.frame(sims)
     names(sims) <- paste0("sim_", seq_len(nsim))
-    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
   }
 
@@ -4188,7 +4182,7 @@ simulate.drmTMB <- function(
     }
     sims <- as.data.frame(sims)
     names(sims) <- paste0("sim_", seq_len(nsim))
-    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
   }
 
@@ -4243,7 +4237,7 @@ simulate.drmTMB <- function(
     }
     sims <- as.data.frame(sims)
     names(sims) <- paste0("sim_", seq_len(nsim))
-    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
     return(sims)
   }
 
@@ -4369,12 +4363,12 @@ rtweedie_compound <- function(n, mu, phi, power) {
 #' `drmTMB` fit.
 #'
 #' A row with likelihood weight 0 stays in the model frame and contributes
-#' nothing to the likelihood. Pearson residuals are `NA` on that row.
+#' nothing to the likelihood. Pearson and quantile residuals are `NA` on that
+#' row, as they are for a missing response.
 #' Response residuals remain the family's ordinary response residual on every
 #' modelled row, including weight 0, so the unused observation can still be
 #' compared with its fitted mean. Positive weights multiply the
 #' log-likelihood and are not folded into the Pearson denominator.
-#' `type = "quantile"` is still evaluated on a weight-0 row.
 #'
 #' For univariate Gaussian models, response residuals are `y - mu`. Pearson
 #' residuals divide by the fitted observation standard deviation. Univariate Student-t
@@ -4544,13 +4538,6 @@ residuals.drmTMB <- function(
   if (identical(type, "quantile")) {
     return(drm_quantile_residuals(object, ...))
   }
-  if (identical(type, "pearson")) {
-    # Response residuals keep y - fitted on a zero-weight row. Pearson
-    # returns below already call drm_mask_missing_response_values(); this
-    # binding adds the weight-0 NA mask (#1988). Bivariate Pearson returns
-    # call drm_mask_zero_weight_values() themselves.
-    drm_mask_missing_response_values <- drm_mask_missing_and_zero_weight_values
-  }
   if (identical(object$model$model_type, "lognormal")) {
     if (type == "response") {
       return(drm_mask_missing_response_values(
@@ -4558,7 +4545,7 @@ residuals.drmTMB <- function(
         object$model$y - stats::fitted(object)
       ))
     }
-    return(drm_mask_missing_response_values(
+    return(drm_mask_missing_and_zero_weight_values(
       object,
       (log(object$model$y) - predict(object, dpar = "mu")) /
         predict(object, dpar = "sigma")
@@ -4569,7 +4556,7 @@ residuals.drmTMB <- function(
     if (type == "response") {
       return(drm_mask_missing_response_values(object, response))
     }
-    return(drm_mask_missing_response_values(
+    return(drm_mask_missing_and_zero_weight_values(
       object,
       response /
         (predict(object, dpar = "mu") * predict(object, dpar = "sigma"))
@@ -4583,7 +4570,7 @@ residuals.drmTMB <- function(
     if (type == "response") {
       return(drm_mask_missing_response_values(object, response))
     }
-    return(drm_mask_missing_response_values(
+    return(drm_mask_missing_and_zero_weight_values(
       object,
       response / sqrt(sigma^2 * mu^nu)
     ))
@@ -4595,7 +4582,7 @@ residuals.drmTMB <- function(
     if (type == "response") {
       return(drm_mask_missing_response_values(object, response))
     }
-    return(drm_mask_missing_response_values(
+    return(drm_mask_missing_and_zero_weight_values(
       object,
       response / sqrt(mu * (1 - mu) * sigma^2 / (1 + sigma^2))
     ))
@@ -4610,7 +4597,7 @@ residuals.drmTMB <- function(
     if (type == "response") {
       return(drm_mask_missing_response_values(object, response))
     }
-    return(drm_mask_missing_response_values(
+    return(drm_mask_missing_and_zero_weight_values(
       object,
       response / sqrt(zero_one_beta_variance(mu, sigma, zoi, coi))
     ))
@@ -4624,7 +4611,7 @@ residuals.drmTMB <- function(
     if (type == "response") {
       return(drm_mask_missing_response_values(object, response))
     }
-    return(drm_mask_missing_response_values(
+    return(drm_mask_missing_and_zero_weight_values(
       object,
       response / sqrt(beta_binomial_proportion_variance(mu, sigma, trials))
     ))
@@ -4637,7 +4624,7 @@ residuals.drmTMB <- function(
     if (type == "response") {
       return(drm_mask_missing_response_values(object, response))
     }
-    return(drm_mask_missing_response_values(
+    return(drm_mask_missing_and_zero_weight_values(
       object,
       response / sqrt(pmax(mu * (1 - mu) / trials, .Machine$double.eps))
     ))
@@ -4648,7 +4635,7 @@ residuals.drmTMB <- function(
     if (type == "response") {
       return(drm_mask_missing_response_values(object, response))
     }
-    return(drm_mask_missing_response_values(
+    return(drm_mask_missing_and_zero_weight_values(
       object,
       response / sqrt(pmax(ordinal_score_variance(object), .Machine$double.eps))
     ))
@@ -4659,7 +4646,7 @@ residuals.drmTMB <- function(
     if (type == "response") {
       return(drm_mask_missing_response_values(object, response))
     }
-    return(drm_mask_missing_response_values(object, response / sqrt(mu)))
+    return(drm_mask_missing_and_zero_weight_values(object, response / sqrt(mu)))
   }
   if (identical(object$model$model_type, "zi_poisson")) {
     mu <- predict(object, dpar = "mu")
@@ -4669,7 +4656,7 @@ residuals.drmTMB <- function(
     if (type == "response") {
       return(drm_mask_missing_response_values(object, response))
     }
-    return(drm_mask_missing_response_values(
+    return(drm_mask_missing_and_zero_weight_values(
       object,
       response / sqrt((1 - zi) * mu * (1 + zi * mu))
     ))
@@ -4681,7 +4668,7 @@ residuals.drmTMB <- function(
     if (type == "response") {
       return(drm_mask_missing_response_values(object, response))
     }
-    return(drm_mask_missing_response_values(
+    return(drm_mask_missing_and_zero_weight_values(
       object,
       response / sqrt(mu + sigma^2 * mu^2)
     ))
@@ -4694,7 +4681,7 @@ residuals.drmTMB <- function(
     if (type == "response") {
       return(drm_mask_missing_response_values(object, response))
     }
-    return(drm_mask_missing_response_values(
+    return(drm_mask_missing_and_zero_weight_values(
       object,
       response / sqrt(truncated_nbinom2_variance(mu, sigma))
     ))
@@ -4708,7 +4695,7 @@ residuals.drmTMB <- function(
     if (type == "response") {
       return(drm_mask_missing_response_values(object, response))
     }
-    return(drm_mask_missing_response_values(
+    return(drm_mask_missing_and_zero_weight_values(
       object,
       response / sqrt(hurdle_nbinom2_variance(mu, sigma, hu))
     ))
@@ -4724,7 +4711,7 @@ residuals.drmTMB <- function(
     }
     component_var <- mu + sigma^2 * mu^2
     unconditional_var <- (1 - zi) * component_var + zi * (1 - zi) * mu^2
-    return(drm_mask_missing_response_values(
+    return(drm_mask_missing_and_zero_weight_values(
       object,
       response / sqrt(unconditional_var)
     ))
@@ -4741,13 +4728,13 @@ residuals.drmTMB <- function(
     if (drm_has_temporal_mu(object) && identical(
       object$model$structured$temporal_mu$structure, "homtoep"
     )) {
-      return(drm_mask_missing_response_values(
+      return(drm_mask_missing_and_zero_weight_values(
         object,
         temporal_homtoep_marginal_whiten(object, response)
       ))
     }
     if (identical(object$model$V_known_type, "matrix")) {
-      return(drm_mask_missing_response_values(
+      return(drm_mask_missing_and_zero_weight_values(
         object,
         as.vector(forwardsolve(
           t(chol(observation_covariance(object))),
@@ -4755,7 +4742,7 @@ residuals.drmTMB <- function(
         ))
       ))
     }
-    return(drm_mask_missing_response_values(
+    return(drm_mask_missing_and_zero_weight_values(
       object,
       response / observation_sigma(object)
     ))

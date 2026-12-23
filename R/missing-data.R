@@ -726,8 +726,8 @@ drm_mask_missing_response_values <- function(object, value) {
 }
 
 # A weight of 0 keeps the row in the model frame and multiplies its
-# log-likelihood contribution by zero. Pearson residuals and simulate()
-# report NA there (#1988). Response residuals are left unchanged.
+# log-likelihood contribution by zero. Pearson and quantile residuals and
+# simulate() report NA there (#1988). Response residuals are left unchanged.
 drm_mask_zero_weight_values <- function(object, value) {
   weights <- object$model$weights
   if (is.null(weights) || length(weights) == 0L) {
@@ -742,7 +742,7 @@ drm_mask_zero_weight_values <- function(object, value) {
       cli::cli_abort(c(
         "Internal error: cannot mask zero-weight rows because of a length mismatch.",
         "x" = "Received {nrow(value)} row{?s} but the weight vector has {length(weights)} entr{?y/ies}.",
-        "i" = "Zero-weight rows stay in the model frame and are reported as {.val NA} by Pearson residuals and {.fn simulate}."
+        "i" = "Zero-weight rows stay in the model frame and are reported as {.val NA} by Pearson and quantile residuals and {.fn simulate}."
       ))
     }
     value[zero, ] <- NA
@@ -752,17 +752,15 @@ drm_mask_zero_weight_values <- function(object, value) {
     cli::cli_abort(c(
       "Internal error: cannot mask zero-weight rows because of a length mismatch.",
       "x" = "Received {length(value)} value{?s} but the weight vector has {length(weights)} entr{?y/ies}.",
-      "i" = "Zero-weight rows stay in the model frame and are reported as {.val NA} by Pearson residuals and {.fn simulate}."
+      "i" = "Zero-weight rows stay in the model frame and are reported as {.val NA} by Pearson and quantile residuals and {.fn simulate}."
     ))
   }
-  value[zero] <- NA_real_
+  # Plain NA keeps integer draws integer.
+  value[zero] <- NA
   value
 }
 
-# Namespace wrapper used by residuals(type = "pearson") and simulate().
-# Calling drm_mask_missing_response_values() from here resolves to this
-# file's function, so a local rebinding of that name in the caller does
-# not recurse.
+# Both masks, for the univariate Pearson and quantile residuals and simulate().
 drm_mask_missing_and_zero_weight_values <- function(object, value) {
   drm_mask_zero_weight_values(
     object,

@@ -130,15 +130,16 @@ sd(group) ~ x = modelled group-level random-effect scale
 - A row with weight 0 stays in the model frame and contributes zero
   likelihood. `nobs()` counts it. `fitted()` and
   `residuals(type = "response")` report a value on that row.
-  `residuals(type = "pearson")` and `simulate()` return `NA` there (#1988).
+  `residuals()` with `type = "pearson"` or `"quantile"` and `simulate()`
+  return `NA` there (#1988).
   Positive weights multiply the log-likelihood. They are not folded into
   the Pearson denominator, and they do not rescale simulated draws.
   `stats::residuals.glm(type = "pearson")` multiplies by `sqrt(weights)`,
   so a zero weight is 0. `stats::simulate.glm()` for a Gaussian model
   divides the variance by the weight, so a zero weight is non-finite.
-  drmTMB reports `NA` for both Pearson residuals and simulated responses,
-  the same reporting rule as a masked missing response.
-  `residuals(type = "quantile")` is still evaluated on a weight-0 row.
+  drmTMB reports `NA` for these residuals and for simulated responses,
+  the same reporting rule as a masked missing response. A bootstrap draws
+  the weight-0 rows too, so its refits keep every row of the original fit.
 - Bivariate Gaussian tests check that constant complete-row weights double the
   log-likelihood and keep parameter estimates stable.
 - Full dense `meta_V(V = V)` covariance cannot yet be combined with
@@ -160,7 +161,8 @@ sd(group) ~ x = modelled group-level random-effect scale
 
 - Should zero weights keep rows for prediction alignment or be dropped before
   fitting? Rows are kept after validation and contribute zero likelihood.
-  Pearson residuals and `simulate()` report `NA` on those rows (#1988).
+  Pearson and quantile residuals and `simulate()` report `NA` on those rows
+  (#1988).
   Dropping the rows before fitting is still an open alternative.
 - Should frequency weights be documented as a special case of likelihood
   weights? This is true for some independent models but needs caution once

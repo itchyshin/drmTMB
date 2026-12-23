@@ -78,7 +78,8 @@
 #'   (`nsim > 1`) of approximately N(0,1) residuals under a correctly
 #'   specified conditional model (for a random-effect fit, conditional on the
 #'   random-effect modes). Missing-response rows (see
-#'   `drm_mask_missing_response_values()`) are `NA`.
+#'   `drm_mask_missing_response_values()`) and rows with likelihood weight 0
+#'   are `NA`.
 #' @keywords internal
 drm_quantile_residuals <- function(object, seed = NULL, nsim = 1L, response = NULL) {
   if (!inherits(object, "drmTMB")) {
@@ -135,7 +136,9 @@ drm_quantile_residual_response_y <- function(object, response) {
 # against the SAME per-response `observed_y1`/`observed_y2` logical vectors
 # `drm_mask_biv_missing_response_values()` (R/missing-data.R) uses for the
 # two-column response-residual matrix, applied to a single selected column.
+# Zero-weight rows are masked for every fit (#1988).
 drm_quantile_residual_mask <- function(object, value, response) {
+  value <- drm_mask_zero_weight_values(object, value)
   if (!identical(object$model$model_type, "biv_gaussian")) {
     return(drm_mask_missing_response_values(object, value))
   }
@@ -280,8 +283,8 @@ drm_quantile_residual_qq_data <- function(object, seed = NULL, nsim = 1L, respon
   if (is.null(dim(z))) {
     z <- matrix(z, ncol = 1L)
   }
-  # Missing responses kept under response = "include" are NA by design, so
-  # they are not reported as dropped misfit points.
+  # Missing responses kept under response = "include" and zero-weight rows are
+  # NA by design, so they are not reported as dropped misfit points.
   response <- drm_validate_fitted_distribution_response(object, response)
   observed <- !is.na(drm_quantile_residual_mask(object, numeric(nrow(z)), response))
   cols <- lapply(seq_len(ncol(z)), function(j) {
