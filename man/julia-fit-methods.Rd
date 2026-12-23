@@ -61,6 +61,8 @@ value; it ignores \code{dpar}. \code{logLik()} returns a \code{logLik} object wi
 attributes. \code{nobs()}, \code{df.residual()}, and \code{deviance()} return scalars;
 \code{df.residual} is \code{nobs - df} and \code{deviance} is \code{-2 * logLik}. \code{fitted()}
 and \code{residuals()} return stored fitted values and response residuals.
+Both stop with an error when \code{mu} has an ordinary random effect and the
+fit did not keep its conditional modes; use \code{engine = "tmb"} for those.
 \code{sigma()} returns the stored fitted scale value(s), in the structure
 retained for that Julia-backed family. \code{rho12()} returns the stored
 residual-correlation vector and errors if the fit has no residual \code{rho12}

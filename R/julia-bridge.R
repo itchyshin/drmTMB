@@ -11679,11 +11679,38 @@ drm_julia_fitted_recomputed <- function(object) {
   NULL
 }
 
+# The bridge slot is the value with random effects at zero. When `mu` has an
+# ordinary random effect and the fit kept no conditional modes, returning the
+# slot would differ silently from engine = "tmb", so refuse as predict() does
+# (#1775). Structured fits keep their own rules, and so does a Gaussian shape
+# that predict() can reconstruct.
+drm_julia_refuse_population_slot <- function(object, fun) {
+  entries <- object$formula$entries
+  if (!is.list(entries) || is.list(object$conditional_re) ||
+      any(vapply(entries, function(e) length(e$structured) > 0L, logical(1L)))) {
+    return(invisible(NULL))
+  }
+  mu <- Filter(function(e) identical(e$dpar, "mu"), entries)
+  if (!any(vapply(mu, drm_julia_predict_has_random_effect, logical(1L)))) {
+    return(invisible(NULL))
+  }
+  model_type <- drm_julia_predict_model_object(object)$model$model_type
+  if (identical(model_type, "gaussian") &&
+      !is.null(drm_julia_conditional_gaussian_components_spec(object$formula, model_type))) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(c(
+    "{.fn {fun}} cannot reconstruct a conditional stored {.code mu} prediction: the Julia bridge did not retain its random-effect payload.",
+    "i" = "Refit with {.code engine = \"tmb\"} for values that include the random effects."
+  ))
+}
+
 #' @export
 fitted.drmTMB_julia <- function(object, ...) {
   drm_refuse_fitted_dpar(...names())
   out <- drm_julia_fitted_recomputed(object)
   if (is.null(out)) {
+    drm_julia_refuse_population_slot(object, "fitted")
     return(object$fitted)
   }
   out
@@ -11760,6 +11787,7 @@ residuals.drmTMB_julia <- function(object, type = c("response"), ...) {
   match.arg(type)
   out <- drm_julia_fitted_recomputed(object)
   if (is.null(out)) {
+    drm_julia_refuse_population_slot(object, "residuals")
     return(object$residuals)
   }
   response <- drm_julia_structured_retained_response(object)
