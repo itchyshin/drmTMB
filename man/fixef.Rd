@@ -24,7 +24,9 @@ error.}
 }
 \value{
 A named numeric vector when \code{dpar} is supplied, otherwise a named
-list of coefficient vectors.
+list of coefficient vectors. Coefficients are on the link scale of their
+parameter. For \code{rho12} this is the Fisher-z (\code{atanh}) scale; use
+\code{\link[=rho12]{rho12()}} for correlations between -1 and 1.
 }
 \description{
 \code{fixef()} returns the fixed-effect coefficients for one distributional

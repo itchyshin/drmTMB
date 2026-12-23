@@ -122,6 +122,12 @@ parameter Wald confidence intervals, and use \code{method = "profile"} with
 random-effect SD. Correlation Wald intervals use the fitted TMB
 correlation-link scale, equivalent to a guarded Fisher z/atanh transform,
 before returning lower and upper bounds on the correlation scale.
+
+In the coefficient table, \code{rho12} rows (estimates, standard errors and
+interval limits) are on the Fisher-z (\code{atanh}) link scale, not the
+correlation scale. The \code{rho12} row of the parameter table,
+\code{confint(fit, parm = "rho12")} and \code{\link[=rho12]{rho12()}} are
+correlations between -1 and 1.
 }
 \examples{
 dat <- data.frame(y = c(0.2, 0.5, 1.1, 1.4), x = c(-1, 0, 1, 2))

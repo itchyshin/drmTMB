@@ -120,7 +120,9 @@ print.drmTMB <- function(x, ...) {
 #' @param ... Reserved for future extractor options.
 #'
 #' @return A named numeric vector when `dpar` is supplied, otherwise a named
-#'   list of coefficient vectors.
+#'   list of coefficient vectors. Coefficients are on the link scale of their
+#'   parameter. For `rho12` this is the Fisher-z (`atanh`) scale; use [rho12()]
+#'   for correlations between -1 and 1.
 #'
 #' @examples
 #' set.seed(20260525)
@@ -5052,6 +5054,11 @@ round.drmTMB_biv_sigma <- function(x, digits = 0) {
 #' random-effect SD. Correlation Wald intervals use the fitted TMB
 #' correlation-link scale, equivalent to a guarded Fisher z/atanh transform,
 #' before returning lower and upper bounds on the correlation scale.
+#'
+#' In the coefficient table, `rho12` rows (estimates, standard errors and
+#' interval limits) are on the Fisher-z (`atanh`) link scale, not the
+#' correlation scale. The `rho12` row of the parameter table, `confint(fit,
+#' parm = "rho12")` and [rho12()] are correlations between -1 and 1.
 #'
 #' @param object A `drmTMB` fit.
 #' @param conf.int Logical; include confidence intervals when `TRUE`.
