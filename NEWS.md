@@ -1,5 +1,11 @@
 # drmTMB 0.9.0
 
+* The Poisson log-likelihood is now exact for extremely small fitted rates, below
+  about 1e-308, for example with an offset of -745 or -800. Before, the value was
+  slightly wrong or infinite there. Ordinary Poisson fits are unchanged to
+  rounding. Zero-inflated Poisson models and Poisson models with imputed
+  predictors still use the old form (refs #2068).
+
 * `simulate()` on a fit with an `ou()` temporal effect now uses the right step
   variance when the decay rate is so large that twice its value overflows.
   Draws from other fits do not change (refs #2068).
