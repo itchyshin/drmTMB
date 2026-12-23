@@ -8,11 +8,11 @@
 # after confint(seed = ...) has touched the stream.
 withr::local_seed(1458)
 if (requireNamespace("TMB", quietly = TRUE)) {
-  floor_openmp <- TMB::openmp(NULL)
+  floor_openmp <- TMB::openmp(NULL, DLL = "drmTMB")
   withr::defer(
-    TMB::openmp(as.integer(unname(floor_openmp)))
+    TMB::openmp(as.integer(unname(floor_openmp)), DLL = "drmTMB")
   )
-  TMB::openmp(1L)
+  TMB::openmp(1L, DLL = "drmTMB")
 }
 
 floor_fit <- local({

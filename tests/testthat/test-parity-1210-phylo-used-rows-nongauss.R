@@ -3,7 +3,7 @@
 # the fit runs. A named non-tip only on a row dropped for a missing predictor
 # gives no such warning.
 
-TMB::openmp(1)
+TMB::openmp(1, DLL = "drmTMB")
 
 phylo_used_rows_tree <- function() {
   ape::read.tree(text = "((s1:0.1,s2:0.1):0.1,(s3:0.1,s4:0.1):0.1);")
