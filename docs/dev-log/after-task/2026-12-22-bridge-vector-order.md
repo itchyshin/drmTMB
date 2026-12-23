@@ -41,3 +41,52 @@ Julia versions. NEWS has one entry.
 
 Not touched: `R/drmTMB.R`, `R/methods.R`, `src/drmTMB.cpp`.
 Not run: the full test suite; the pkgdown build.
+
+## Re-check after merging main 508e262b0 (23 December 2026)
+
+`origin/main` (508e262b0) was merged into this branch with no conflicts. Main
+had changed `NEWS.md`, `R/julia-bridge.R` and `vignettes/julia-engine.Rmd`. After
+the merge I read all three. Main's new bridge code (the `fit_failed` field, the
+unlabelled animal slope, `simulate()` on Julia fits) returns no two-response
+vector and reads none by position, so nothing needed changing, and the NEWS
+entry and vignette sentence still state the facts. A search of `R/` found no
+other place that reads `fitted`, `residuals` or `sigma` of a bridge fit by
+position.
+
+Setup: the merged package and main were each installed on Totoro and tested
+against DRModels.jl main 8472870e5 on Julia 1.10.14 and 1.13.5, each with its
+own Julia depot. "Normally" means `NOT_CRAN=true`, `DRMTMB_JULIA_TESTS=true`
+and `DRM_JL_PATH`. "Live switches" adds `DRM_PRIOR_V2_LIVE`,
+`DRM_FIXED_PRIOR_V2_LIVE`, `DRM_PRIOR_V2_ORACLE_PATH`, `DRM_TABLE_PRIOR_LIVE`,
+`DRMTMB_JULIA_BRIDGE_V4` and `_V5` with their source SHAs, and `julia` on `PATH`.
+All 218 test files whose names match `julia` or `bridge` were run (217 on main,
+which has no vector-order test).
+
+* Order against native drmTMB, by name and by value, for `fitted`, `residuals`,
+  `sigma`, `rho12`, `predict` (all five `dpar`) and `simulate`, three families,
+  complete data and data with some `y1` or `y2` missing: the merged package
+  passes 128 of 128 checks on both Julia versions. Main passes 110 of 128 on
+  1.10.14 (`fitted` and `residuals` come out `mu2, mu1`; `sigma` is out of
+  order) and 122 of 128 on 1.13.5 (`sigma` only). On main every check by value
+  passes, because they go by name.
+* Julia test files, merged package against main: the same files fail with the
+  same counts on both, on both Julia versions, normally and with the switches
+  (55 failed expectations on 1.10.14 and 54 on 1.13.5; 16 errors normally and
+  17 with the switches). They are on main too. The messages I read mostly show
+  DRModels.jl 8472870e5 refusing, or not converging, where the tests expect
+  otherwise; I did not investigate them further. The merged package adds no failure. With the switches, 4
+  tests are still skipped by their own code and no switch controls them
+  (`test-cov-1125x8-julia-joint-methods.R`, 2 in `test-julia-fe-only-fence.R`,
+  `test-julia-registry-vs-comparison.R`).
+* This branch's new tests run against main's code: `test-julia-bridge-vector-order.R`
+  fails 8 expectations; `test-julia-biv-partial-pairs.R` fails 6 on Julia
+  1.10.14 and 2 on 1.13.5. With one deliberately wrong expected value in a copy,
+  each fails on the merged package (1 expectation in the first file, 2 in the
+  second, on both Julia versions).
+* `devtools::document()` with roxygen2 8.0.0 (the version in `DESCRIPTION`)
+  rewrites 5 `.Rd` files, the same 5 on main, so they are not from this change
+  and are not committed here.
+* `tools/ci-receipt-staleness.sh` fails with the same 18 lines on main and on
+  this branch (`R/julia-bridge.R` was already stale against the receipt on
+  main). Renewing that receipt needs the live runner and is not part of this
+  change.
