@@ -168,9 +168,28 @@ drm_likelihood_response <- function(object) {
   } else {
     return(NULL)
   }
+  # Row numbers in the data given to drmTMB(). `model$keep` marks the rows that
+  # were not dropped; it survives `keep_data = FALSE` and
+  # `keep_model_frame = FALSE`.
+  rows <- which(as.logical(model$keep))
+  # One kept input row per likelihood row lets a masked response be left out.
+  # Otherwise (aggregated rows) all kept input rows stand for the fit.
+  rows <- if (length(rows) == nrow(out)) rows[keep] else rows
+  # Row names of the kept rows, from the stored data or else a model frame.
+  # A data frame keeps its row names when rows are removed; a tibble does not.
+  row_names <- NULL
+  for (frame in c(list(object$data), unname(model$model_frame))) {
+    if (is.data.frame(frame) && nrow(frame) == nrow(out)) {
+      row_names <- rownames(frame)[keep]
+      break
+    }
+  }
   list(
     response = out[keep, , drop = FALSE],
-    columns = lapply(drm_likelihood_columns(model, nrow(out)), `[`, keep)
+    columns = lapply(drm_likelihood_columns(model, nrow(out)), `[`, keep),
+    rows = if (is.null(model$keep)) NULL else rows,
+    row_names = row_names,
+    n_input = length(model$keep)
   )
 }
 
@@ -202,8 +221,23 @@ drm_likelihood_columns <- function(model, n) {
 # alone often match for binary or count data (#1661). Rows are sorted, so row
 # order, row names and input class (tibbles renumber rows 1..n) do not matter.
 # A column held as a number in one fit and as a factor in the other is skipped.
-# Equal values do not prove the same rows; such a pair is let through rather
-# than refusing a valid comparison.
+#
+# Equal values do not prove the same rows: tied responses with no shared
+# predictor, or fits that kept no model frames, pass the value check on
+# different rows. Two further pieces of evidence are used, both of which survive
+# `keep_model_frame = FALSE`:
+#
+# * the row numbers that each fit kept from its input data (`model$keep`). They
+#   can be matched only when both inputs have the same number of rows. Different
+#   row numbers are then refused.
+# * the row names of the kept rows. A data frame keeps its row names when rows
+#   are removed, so `data` and `na.omit(data)` give the same names. Names that
+#   are just 1..n (a tibble, or renumbered rows) say nothing.
+#
+# When neither settles it, row identity cannot be established and the test goes
+# ahead with a warning: inputs of different sizes whose row names do not match,
+# or inputs of one size whose kept rows carry different row names (for example
+# `data[-3, ]` and `data[-4, ]`).
 drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
   a <- drm_likelihood_response(a)
   b <- drm_likelihood_response(b)
@@ -228,20 +262,69 @@ drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
     }
     isTRUE(all.equal(sorted(x), sorted(y), check.attributes = FALSE))
   }
+  rows_known <- !is.null(a$rows) && !is.null(b$rows) &&
+    identical(a$n_input, b$n_input)
+  names_known <- !is.null(a$row_names) && !is.null(b$row_names)
+  names_match <- names_known && setequal(a$row_names, b$row_names)
+  names_say_something <- names_known &&
+    !identical(sort(a$row_names), sort(as.character(seq_along(a$row_names))))
+  unconfirmed <- NULL
   reason <- if (!same(a$response, b$response)) {
     "The response values that entered the two likelihoods differ."
   } else if (
     !same(c(a$response, a$columns[shared]), c(b$response, b$columns[shared]))
   ) {
     "The response values match, but the predictor values that go with them differ."
+  } else if (rows_known && !identical(sort(a$rows), sort(b$rows))) {
+    only_a <- setdiff(a$rows, b$rows)
+    only_b <- setdiff(b$rows, a$rows)
+    paste0(
+      "The compared values match, but the fits kept different row numbers of ",
+      "their input data (row ", paste(utils::head(only_a, 5L), collapse = ", "),
+      if (length(only_a) > 5L) ", ...",
+      " in one fit only, row ", paste(utils::head(only_b, 5L), collapse = ", "),
+      if (length(only_b) > 5L) ", ...",
+      " in the other only)."
+    )
+  } else if (rows_known) {
+    if (names_known && !names_match) {
+      unconfirmed <- "The fits kept the same row numbers, but those rows have different row names, so the two data frames may hold different rows."
+    }
+    NULL
   } else {
+    if (!(names_match && names_say_something)) {
+      unconfirmed <- if (is.null(a$rows) || is.null(b$rows)) {
+        "At least one fit holds no row numbers of its input data."
+      } else {
+        paste0(
+          "The fits were given data with different numbers of rows (",
+          a$n_input, " and ", b$n_input,
+          "), and row names do not settle which rows they share."
+        )
+      }
+    }
+    NULL
+  }
+  if (is.null(reason)) {
+    if (!is.null(unconfirmed)) {
+      cli::cli_warn(
+        c(
+          "{.fn {fn}}: could not confirm that the two fits use the same rows.",
+          "x" = "{unconfirmed}",
+          "i" = "The response values and shared predictor values match, which does not prove the same rows when values tie.",
+          "i" = "To be sure, drop the incomplete rows first and fit both models to that one data frame."
+        ),
+        class = "drmTMB_lrt_rows_unconfirmed"
+      )
+    }
     return(invisible(NULL))
   }
   cli::cli_abort(
     c(
       "{.fn {fn}}: the two fits do not use the same rows.",
       "x" = reason,
-      "i" = "A likelihood ratio needs one set of observations. Missing values must drop the same rows in both fits."
+      "i" = "A likelihood ratio needs one set of observations. Missing values must drop the same rows in both fits.",
+      "i" = "Drop the incomplete rows first and fit both models to that one data frame."
     ),
     class = "drmTMB_lrt_row_mismatch"
   )

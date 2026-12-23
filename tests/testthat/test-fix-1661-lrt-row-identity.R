@@ -99,8 +99,106 @@ test_that("the same rows are accepted after filtering and renumbering", {
   rownames(filtered) <- NULL
   m <- row_identity_pair(filtered, d)
   expect_false(identical(rownames(m$reduced$data), rownames(m$full$data)))
-  expect_true(is.finite(anova(m$reduced, m$full)$Chisq[[2L]]))
-  expect_s3_class(lrt_boundary(m$full, m$reduced), "drm_lrt_boundary")
+  # Renumbered rows of a shorter data frame cannot be matched to the longer
+  # one, so the test is made and the user is told that rows were not confirmed.
+  expect_warning(
+    tab <- anova(m$reduced, m$full),
+    class = "drmTMB_lrt_rows_unconfirmed"
+  )
+  expect_true(is.finite(tab$Chisq[[2L]]))
+  expect_warning(
+    boundary <- lrt_boundary(m$full, m$reduced),
+    class = "drmTMB_lrt_rows_unconfirmed"
+  )
+  expect_s3_class(boundary, "drm_lrt_boundary")
+  # na.omit() keeps the row names, which settle it.
+  kept <- row_identity_pair(stats::na.omit(d), d)
+  expect_no_warning(tab <- anova(kept$reduced, kept$full))
+  expect_true(is.finite(tab$Chisq[[2L]]))
+  expect_no_warning(lrt_boundary(kept$full, kept$reduced))
+})
+
+# Rows 3 and 4 have the same response, the two models share no predictor, and
+# each fit drops one of the two rows: no compared value differs.
+tied_response_pair <- function(dA, dB, ...) {
+  list(
+    reduced = drmTMB(
+      bf(y ~ x1, sigma ~ 1), family = gaussian(), data = dA, ...
+    ),
+    full = drmTMB(
+      bf(y ~ x2 + x, sigma ~ 1), family = gaussian(), data = dB, ...
+    )
+  )
+}
+
+test_that("tied responses with no shared predictor are refused by row number", {
+  d <- row_identity_data()
+  d$y[4] <- d$y[3]
+  dA <- dB <- d
+  dA$x1[3] <- NA_real_
+  dB$x2[4] <- NA_real_
+  m <- tied_response_pair(dA, dB)
+  expect_identical(sort(m$reduced$model$y), sort(m$full$model$y))
+  expect_error(
+    anova(m$reduced, m$full),
+    regexp = "row numbers",
+    class = "drmTMB_lrt_row_mismatch"
+  )
+  expect_error(
+    lrt_boundary(m$full, m$reduced),
+    class = "drmTMB_lrt_row_mismatch"
+  )
+  # Both models on one data frame that lacks both rows: nothing to report.
+  dAB <- dA
+  dAB$x2[3] <- NA_real_
+  same <- tied_response_pair(dAB, dAB)
+  expect_no_warning(tab <- anova(same$reduced, same$full))
+  expect_true(is.finite(tab$Chisq[[2L]]))
+})
+
+test_that("row numbers are compared when the model frames were dropped", {
+  d <- row_identity_data()
+  d$y[8] <- d$y[3]
+  dA <- dB <- d
+  dA$x1[3] <- NA_real_
+  dB$x2[8] <- NA_real_
+  control <- drm_control(keep_model_frame = FALSE, keep_data = FALSE)
+  m <- row_identity_pair(dA, dB, control = control)
+  expect_null(m$reduced$model$model_frame)
+  expect_null(m$reduced$data)
+  expect_error(anova(m$reduced, m$full), class = "drmTMB_lrt_row_mismatch")
+  expect_error(
+    lrt_boundary(m$full, m$reduced),
+    class = "drmTMB_lrt_row_mismatch"
+  )
+  same <- row_identity_pair(dA, dA, control = control)
+  expect_no_warning(tab <- anova(same$reduced, same$full))
+  expect_true(is.finite(tab$Chisq[[2L]]))
+})
+
+test_that("unconfirmed row identity is a warning, not a silent test", {
+  d <- row_identity_data()
+  d$y[4] <- d$y[3]
+  # Two data frames of one size: the kept row numbers agree, the row names
+  # (1, 2, 4, ... and 1, 2, 3, 5, ...) do not.
+  m <- tied_response_pair(d[-3L, ], d[-4L, ])
+  expect_warning(
+    tab <- anova(m$reduced, m$full),
+    regexp = "could not confirm",
+    class = "drmTMB_lrt_rows_unconfirmed"
+  )
+  expect_true(is.finite(tab$Chisq[[2L]]))
+  # Different sizes and no row names to go by.
+  short <- d[-3L, ]
+  rownames(short) <- NULL
+  dB <- d
+  dB$x2[4] <- NA_real_
+  m <- tied_response_pair(short, dB, control = drm_control(keep_data = FALSE))
+  expect_warning(
+    anova(m$reduced, m$full),
+    regexp = "different numbers of rows",
+    class = "drmTMB_lrt_rows_unconfirmed"
+  )
 })
 
 test_that("rows are still checked with keep_data = FALSE", {
