@@ -242,23 +242,28 @@
 #'
 #' @section Coverage in small samples:
 #' In simulations with simple, balanced designs, default 95% intervals were too
-#' narrow in small samples: coverage was 88--94% at n = 30 and 91--94% at
-#' n = 50, but 93--96% at n = 100 and 200. Profile intervals were closer to 95%
-#' but did not fully correct this. For the standard deviation of a Gaussian
-#' `(1 | g)` term with 5 to 40 groups, profile intervals from a fit with
-#' `REML = TRUE` covered 93--98%. With 5 groups, intervals for the mean
-#' intercept were also too narrow. With 10 groups, percentile bootstrap
-#' intervals for the group standard deviation covered 81%, and basic intervals
-#' often had extremely large upper limits.
+#' narrow in small samples. For fixed-effect Gaussian, Gamma, lognormal and beta
+#' location-scale models without grouping (one covariate for the mean and one
+#' for `sigma`), coverage was 88--94% at n = 30 and 91--94% at n = 50, but
+#' 93--96% at n = 100 and 200. Profile intervals were closer to 95% but did not
+#' fully correct this. Other families were not measured.
 #'
-#' The sample-size figures come from fixed-effect Gaussian, Gamma, lognormal,
-#' and beta location-scale models with one covariate for the mean and one for
-#' `sigma`. They do not cover other families or random-effect structures.
-#' The next section describes a smaller true SD, 0.1, where Wald intervals for
-#' an ordinary SD covered too little. In the present simulations (true SD 0.25
-#' and 0.5) the same intervals often covered more than 95% with few groups,
-#' frequently with an infinite upper limit. Neither pattern makes them
-#' calibrated.
+#' For the standard deviation of a Gaussian `(1 | g)` term (true SD 0.25 or 0.5,
+#' 5 to 40 groups of 5 or 10 observations, `sigma ~ z`), profile intervals from
+#' a fit with `REML = TRUE` covered 93--98%, and those from the default ML fit
+#' covered 87--95% with 5 to 10 groups. A Gaussian fit with `REML = TRUE` gives
+#' no Wald or profile intervals for `mu` coefficients. Default intervals for the
+#' mean intercept were also too narrow with few groups: about 85% with 5 groups,
+#' 91% with 10 and 93% with 20. The next section reports Wald SD intervals
+#' covering too little at a smaller true SD, 0.1; at 0.25 and 0.5 they often
+#' covered more than 95% with few groups, frequently with an infinite upper
+#' limit.
+#'
+#' Bootstrap intervals for this SD were measured with ML, true SD 0.5, 5
+#' observations per group, `sigma ~ 1` and 199 refits, one setting for each
+#' group count. Percentile intervals covered 81% with 10 groups, 89% with 25 and
+#' 93% with 50. With 10 groups, basic intervals often had extremely large upper
+#' limits.
 #'
 #' @section Wald intervals for ordinary `(1 | g)` SDs:
 #' The default `confint(fit)` is Wald for every row, including random-effect SD
@@ -357,11 +362,11 @@
 #' coefficient showed no such gap. For scale intercepts at small `n`, prefer
 #' `method = "wald"` or `method = "profile"`, or set
 #' `bootstrap_interval = "basic"`. The default is unchanged. In a later
-#' simulation of a Gaussian `sigma` intercept at n = 50 to 250 with 199 refits,
-#' the basic interval covered 93.3--94.6% and the percentile interval
-#' 91.6--93.7%. This result is for the `sigma` intercept only. It does not carry
-#' over to a group standard deviation with few groups (see *Coverage in small
-#' samples*).
+#' simulation of a Gaussian `sigma` intercept (`sigma ~ 1` models, with or
+#' without a `(1 | g)` term, n = 50 to 250, 199 refits), the basic interval
+#' covered 93.3--94.6% and the percentile interval 91.6--93.7%. This result is
+#' for the `sigma` intercept only. It does not carry over to a group standard
+#' deviation with few groups (see *Coverage in small samples*).
 #'
 #' @section Profiling a structured `sigma` random-effect SD:
 #' A profile of a `sigma`-axis random-effect SD under `phylo()`, `animal()`,

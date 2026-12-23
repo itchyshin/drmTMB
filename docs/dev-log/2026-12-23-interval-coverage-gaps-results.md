@@ -51,7 +51,7 @@ The default Wald interval fails at n = 30 and at n = 50 in all four families (88
 | 0.5 | 40 | 5 | 95.0 | 94.3 | 95.9 | 95.0 |
 | 0.5 | 40 | 10 | 94.9 | 95.2 | 95.5 | 95.7 |
 
-Default Wald over-covers (98 to 100%) with few groups or a small SD, often with an infinite upper bound, so those rows are uninformative. ML profile under-covers in most cells at G = 5 and 10 (down to 87.5%), mostly because the truth lies above the upper bound. REML profile is within 93 to 97% in 15 of 16 cells (one at 97.6%) and never gave an infinite bound.
+Default Wald often over-covers (up to 99.6%), in most cells with few groups or a true SD of 0.25, often with an infinite upper bound; those rows are uninformative. Not always: 10 groups of 10 at SD 0.5 gave 94.0%. ML profile under-covers in most cells at G = 5 and 10 (down to 87.5%), mostly because the truth lies above the upper bound. REML profile passed in 15 of 16 cells; one was too high (97.6%, above the 97.5% fail limit) and never gave an infinite bound.
 
 The `mu` intercept is also low with few groups (mean over cells, ML Wald / profile): G = 5 84.6 / 89.1, G = 10 90.6 / 93.0, G = 20 92.7 / 94.0, G = 40 93.8 / 94.4.
 
@@ -66,11 +66,11 @@ The `mu` intercept is also low with few groups (mean over cells, ML Wald / profi
 Percentile under-covers the SD (81.0, 88.7, 92.6%). Basic covers 93.0 to 96.0%, but at 10 groups 64% of its upper bounds are more than 10 times the truth (median width in the thousands), so it is not a usable fix there. At 50 groups it is usable.
 
 ## Other findings
-- Under `REML = TRUE` with `sigma ~ z`, `mu` coefficients get no interval (status `wald_unavailable`; profile not offered). Seen in the pilot; the full run did not request them.
+- A Gaussian fit with `REML = TRUE` gives no Wald or profile interval for `mu` coefficients (status `wald_unavailable`; profile not offered). Seen in the pilot with `sigma ~ z`; checked afterwards with `sigma ~ 1`, `sigma ~ z` and `sigma` omitted, with and without `(1 | g)`. The full run did not request them.
 - Small-sample coverage of location-scale scale parameters: we found no published few-group result in a limited search; that is not evidence that none exists.
 
 ## Limits
 One covariate per parameter, x and z independent standard normal, one true value of each coefficient, balanced groups, gaussian only for blocks B and C. Not covered: slopes, correlations, structured effects, `rho12`, `meta_V`, near-zero SD below 0.25.
 
 ## Where
-Raw files: `totoro:~/covgap-totoro/all/` (340 files; block A also at `rorqual:~/covgap-full/raw/`). drmTMB `508e262b0`; R 4.5.0 on rorqual (block A), R 4.6.1 on Totoro (B, C); cross-host check agreed to 1.3e-10.
+Raw files: `covgap-totoro/all/` on Totoro (340 files; block A also in `covgap-full/raw/` on rorqual). drmTMB `508e262b0`; R 4.5.0 on rorqual (block A), R 4.6.1 on Totoro (B, C); cross-host check agreed to 1.3e-10.

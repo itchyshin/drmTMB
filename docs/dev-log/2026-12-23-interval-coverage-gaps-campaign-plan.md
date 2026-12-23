@@ -50,8 +50,8 @@ Block C: ML bootstrap, R = 199, percentile and basic built from the same refits.
 - No capability claim changes from this run without the D-43 gate.
 
 ## Compute
-DRAC rorqual, `def-snakagaw_cpu`, one core per array task, `OPENBLAS_NUM_THREADS=1`.
-Raw per-task `.rds`: `rorqual:/scratch/snakagaw/covgap/` (purged after about 60 days; summaries are copied out).
+DRAC rorqual, a default CPU allocation, one core per array task, `OPENBLAS_NUM_THREADS=1`.
+Raw per-task `.rds`: a `covgap/` folder in rorqual scratch (purged after about 60 days; summaries are copied out).
 `/project` is at its file-count limit and is not written to.
 
 ## Pilot
@@ -68,7 +68,7 @@ MCSE: reported for every coverage. Worked example on real data: not part of this
 36/36 array tasks completed; slowest 25 min 44 s; about 3.7 core-hours. 24,450 rows, 0 non-converged fits.
 Summary: `pilot-summary.csv`. 50 replicates per cell (10 in C), so per-cell MCSE is about 3 points: **no coverage verdicts**.
 
-- Under `REML = TRUE` with `sigma ~ z`, `mu` coefficients get no interval (Wald `wald_unavailable`; profile
+- Under `REML = TRUE` (seen here with `sigma ~ z`; later confirmed general for Gaussian fits), `mu` coefficients get no interval (Wald `wald_unavailable`; profile
   "not ready for direct profiling"). 4,000 of 4,000 such rows, blocks A and B. Flagged to the user, not silent.
 - The `(1 | g)` SD Wald interval is often infinite with few groups (54% of rows at G = 5, sd 0.25, ML).
 - No ML arm lost a bound in block A (no errors, no infinite intervals).
@@ -83,15 +83,15 @@ Summary: `pilot-summary.csv`. 50 replicates per cell (10 in C), so per-cell MCSE
 1. Bootstrap seed is now replicate seed + 1e9. It reused the data-generating seed, so early bootstrap draws reused the data's random numbers. Data seeds are unchanged.
 2. A failed fit in block C is now recorded under `ML_wald`, `ML_boot_percentile` and `ML_boot_basic`, so it counts in the bootstrap denominators.
 3. The summariser also reports, for SD targets, the share of intervals with upper bound above 10 x truth (descriptive only).
-Pilot block C bootstrap rows are not reused. Full run approved by the coordinating session under Shinichi's delegation ("Yes, if sound"), for this run only.
-Full-run results and logs go to `rorqual:/home/snakagaw/covgap-full/` (scratch and project are at their file limits). Results are written to a temporary name, read back, then renamed.
+Pilot block C bootstrap rows are not reused.
+Full-run results and logs go to a `covgap-full/` folder on rorqual (scratch and project are at their file limits). Results are written to a temporary name, read back, then renamed.
 
 ## Amendment 3 (2026-12-23 about 08:30): where cells ran
 | cells | tasks | host | R | TMB | raw |
 |---|---|---|---|---|---|
-| block A (1-16) | 0-159, job 30090893 | rorqual | 4.5.0 | 1.9.27 | `~/covgap-full/raw` |
-| blocks B, C (17-36) | 160-339 | totoro, GNU parallel, 80 jobs | 4.6.1 | 1.9.27 (private library) | `~/covgap-totoro/raw` |
+| block A (1-16) | 0-159, job 30090893 | rorqual | 4.5.0 | 1.9.27 | `covgap-full/raw` |
+| blocks B, C (17-36) | 160-339 | totoro, GNU parallel, 80 jobs | 4.6.1 | 1.9.27 (private library) | `covgap-totoro/raw` |
 
 drmTMB `508e262b0` on both. Moved because rorqual ran only about 9 tasks at once. Before the move, cells 17 and 34, replicates 1-2, gave the same bounds, statuses and convergence on both hosts (largest relative difference 1.3e-10, bootstrap included). Tasks 160-339 were cancelled on rorqual and none had produced a file there.
 
-A first cross-host run on Totoro used drmTMB 0.7.0 because `~/.Renviron` overrides `R_LIBS_USER`; it was caught by the comparison and discarded. The runner script now pins the library and checks the version. The same override sent a TMB 1.9.27 install into the shared `~/R/lib`; it was restored to 1.9.25.
+A first cross-host run on Totoro used drmTMB 0.7.0 because the user `.Renviron` overrides `R_LIBS_USER`; it was caught by the comparison and discarded. The runner script now pins the library and checks the version. The same override sent a TMB 1.9.27 install into the shared the shared R library; it was restored to 1.9.25.

@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --account=def-snakagaw_cpu
+#SBATCH --account=def-USER_cpu
 #SBATCH --job-name=covgap-pilot
 #SBATCH --time=01:00:00
 #SBATCH --cpus-per-task=1
