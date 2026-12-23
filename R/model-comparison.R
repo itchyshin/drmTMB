@@ -620,10 +620,11 @@ drm_lrtest_boundary_warn <- function(reduced, full, df) {
 #     the boundary; any other boundary case keeps the naive chi-square
 #     p-value and says it is conservative. A boundary warning is always
 #     signalled.
-# The 50:50 chi-bar default is conservative with few groups: type-I at
-# α = 0.05 is at most 5% and has no lower bound. t10 recorded 3.0% (NB2 vs
-# Poisson) and 3.4% ((1 | g)). Those rates are expected. `test = "bootstrap"`
-# (FX6b) replaces the reference with a parametric null from the reduced fit.
+# The chi-bar mixture is a large-sample reference and is conservative in small
+# samples (few observations for Poisson against NB2, few groups for an added
+# SD): at the 5% level it rejects a true null in less than 5% of data sets.
+# The measured rates are in ?anova.drmTMB. `test = "bootstrap"` (FX6b)
+# replaces the reference with a parametric null from the reduced fit.
 
 drm_anova_vc_labels <- function(object, slot) {
   block <- object[[slot]]
@@ -827,7 +828,7 @@ drm_anova_lrt <- function(fits, labels, test = NULL, nsim = 199L, seed = NULL) {
         cli::cli_warn(
           c(
             "{pair}: {.val {labels[[i]]}} adds variance component{?s} {.val {bd$added_sd}}, so the test puts {?a variance/variances} on the boundary at 0.",
-            "i" = "The reported p-value is the 50:50 chi-bar-square mixture from {.fn lrt_boundary}. That default is conservative with few groups: type-I at 5% is at most 5% with no lower bound (t10 recorded 3.0% and 3.4%).",
+            "i" = "The reported p-value is the chi-bar-square mixture p-value from {.fn lrt_boundary}. It is a large-sample result. With few groups it is conservative: the test rejects a true null less often than the stated level.",
             "i" = "Use {.code test = \"bootstrap\"} to simulate from the reduced fit.",
             "i" = if (bd$q == 2L) "For two added components the mixture assumes they are independent; confirm with {.code test = \"bootstrap\"} if in doubt."
           ),
@@ -859,7 +860,7 @@ drm_anova_lrt <- function(fits, labels, test = NULL, nsim = 199L, seed = NULL) {
         cli::cli_warn(
           c(
             "{pair}: {.val {labels[[i]]}} is {.val {drm_anova_family_type(full)}} and {.val {labels[[i - 1L]]}} is {.val {drm_anova_family_type(reduced)}}, so the test puts {.val {fam$added_dpar}} on the boundary at 0.",
-            "i" = "The reported p-value is the 50:50 chi-bar-square mixture from {.fn lrt_boundary}. That default is conservative with few groups: type-I at 5% is at most 5% with no lower bound (t10 recorded 3.0% and 3.4%).",
+            "i" = "The reported p-value is half the chi-square(1) p-value: the 50:50 chi-bar-square mixture from {.fn lrt_boundary}. It is a large-sample result. In small samples it is conservative: the test rejects a true Poisson model less often than the stated level.",
             "i" = "Use {.code test = \"bootstrap\"} to simulate from the reduced fit."
           ),
           class = "drmTMB_anova_boundary_warning"

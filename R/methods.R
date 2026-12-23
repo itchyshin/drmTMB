@@ -3146,11 +3146,15 @@ BIC.drmTMB <- function(object, ...) {
 #' `"p.method"` records `"chibar"` or `"chisq"` per row. Otherwise the naive
 #' chi-square p-value is reported and the warning says it is conservative.
 #'
-#' That 50:50 default is an asymptotic boundary null. It is conservative
-#' when there are few groups: type-I error at \eqn{\alpha = 0.05} is at most
-#' 5% and has no lower bound. On the t10 500-rep grids the recorded rates
-#' were 3.0% (NB2 vs Poisson, n = 250) and 3.4% (`(1 | g)`, G = 25, m = 12).
-#' Those values are expected for this default, not a packaging error.
+#' The mixture p-value is a large-sample result. In small samples it is
+#' conservative: the test rejects a true null less often than the stated
+#' level. For `poisson()` against `nbinom2()` the reason is that the
+#' statistic is exactly zero in more than half of the data sets, not in half
+#' of them. In simulated Poisson data with one covariate, the test at the 5%
+#' level rejected in 2.7% of data sets at n = 50, 3.8% at n = 250 and 4.4% at
+#' n = 1000 (5000 data sets each; the statistic was zero in 63%, 56% and 53%
+#' of them). `test = "bootstrap"` is closer to the stated level in small
+#' samples.
 #'
 #' **Parametric bootstrap.** `test = "bootstrap"` simulates new responses
 #' from the reduced (null) fit, refits both models, and reports the

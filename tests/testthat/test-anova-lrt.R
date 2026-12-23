@@ -103,6 +103,8 @@ test_that("anova() uses the chi-bar-square p-value when one SD is added (#1240)"
   w <- testthat::capture_warnings(anova(r0, r1))
   expect_length(w, 1L)
   expect_match(w, "chi-bar-square")
+  expect_match(w, "few\\s+groups")
+  expect_false(grepl("t10", w))
 })
 
 test_that("anova() keeps the naive p-value and says so when the mixture does not apply (#1240)", {
@@ -191,6 +193,10 @@ test_that("anova() uses chi-bar for Poisson vs NB2 and warns (#1557)", {
   expect_length(w, 1L)
   expect_match(w, "sigma")
   expect_match(w, "chi-bar-square")
+  # The wording fits a pair without groups and names no internal run.
+  expect_match(w, "small\\s+samples")
+  expect_false(grepl("group", w))
+  expect_false(grepl("t10", w))
 })
 
 test_that("drm_lrtest() warns on Poisson vs NB2 but keeps the naive p (#1557)", {
