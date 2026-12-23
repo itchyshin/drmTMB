@@ -158,10 +158,18 @@ drm_rescale_prefit <- function(spec, control, plan) {
 
 # sdreport() calls solve() on the Hessian it is given. Solve in standardised
 # units and map the answer, V = J V* J with J = diag(s on beta_mu, 1 elsewhere).
+# A conditioned mu design (R/fe-affine.R) stores a full matrix A as
+# `to_original`: V = A V* A'.
 #' @export
 solve.drm_rescaled_hessian <- function(a, b, ...) {
   d <- attr(a, "to_original")
   h <- attr(a, "standardized")
+  if (is.matrix(d)) {
+    if (missing(b)) {
+      return(d %*% solve(h, ...) %*% t(d))
+    }
+    return(d %*% solve(h, t(d) %*% b, ...))
+  }
   if (missing(b)) {
     return(solve(h, ...) * outer(d, d))
   }

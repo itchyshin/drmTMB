@@ -990,9 +990,6 @@ drm_fit_spec <- function(
     spec$start_override <- utils::modifyList(base_override, public_override)
   }
   spec <- drm_apply_start_override(spec)
-  if (isTRUE(control$condition_mu_fe)) {
-    spec <- drm_apply_fe_affine_spec(spec)
-  }
   spec <- drm_complete_shared_tmb_parameters(spec)
   drm_abort_if_nothing_to_estimate(spec, family)
 
@@ -1009,6 +1006,16 @@ drm_fit_spec <- function(
         spec$tmb_data$logsigma_clamp[1:2] + log(rescale_plan$scale)
       spec$rescale_y <- list(scale = rescale_plan$scale)
     }
+  }
+  # Opt-in conditioning of the mu design (#1737): the optimizer and the
+  # Hessian run on a centred and scaled copy of the design; the object built
+  # below keeps the ORIGINAL design. NULL = ordinary path.
+  condition_pre <- if (isTRUE(control$condition_mu_fe)) {
+    drm_condition_mu_prefit(
+      spec, control, REML, priors, rescaled = !is.null(rescale_pre)
+    )
+  } else {
+    NULL
   }
 
   mi_quad_abort <- drm_spec_uses_mi_quadrature_abort(spec)
@@ -1051,8 +1058,18 @@ drm_fit_spec <- function(
       "i" = "Temporal fits use fixed structure-specific starting values instead; inspect {.code fit$temporal_start_attempts}."
     ))
   }
-  if (!is.null(rescale_pre)) {
+  if (!is.null(condition_pre)) {
+    # A conditioned fit fills the slots of a rescaled fit and is read through
+    # `rescale_pre` from here on. NULL (ordinary path) when the original
+    # design does not reproduce the conditioned objective.
+    rescale_pre <- drm_condition_mu_finish(condition_pre, obj)
+    if (!is.null(rescale_pre)) {
+      spec$condition_mu_fe <- condition_pre$meta[c("center", "scale")]
+    }
+  } else if (!is.null(rescale_pre)) {
     rescale_pre <- drm_rescale_finish(rescale_pre, obj)
+  }
+  if (!is.null(rescale_pre)) {
     optimizer <- rescale_pre$optimizer
   } else {
     optimizer <- drm_optimize_with_preset_retry(
@@ -1183,9 +1200,6 @@ drm_fit_spec <- function(
     opt$par,
     opt$objective
   )
-  restored <- drm_fe_affine_restore_fit(opt, sdr, spec)
-  sdr <- restored$sdr
-  uncertainty$sdr <- sdr
   # sdreport() can leave the mutable full parameter vector at a Hessian
   # perturbation. Use the selected pre-SE state for random/marginalized entries;
   # parList still takes fixed parameters from opt$par and does not mutate obj.
@@ -26396,7 +26410,6 @@ split_tmb_sigma_random_scale_parameters <- function(out, par, spec) {
 }
 
 split_tmb_parameters <- function(par, spec) {
-  par <- drm_fe_affine_unscale_parlist(par, spec)
   if (identical(spec$model_type, "poisson")) {
     beta_mu <- unname(par$beta_mu)
     names(beta_mu) <- colnames(spec$X$mu)

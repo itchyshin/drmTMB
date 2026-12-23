@@ -72,15 +72,23 @@ standard deviations themselves are always available (they are recomputed
 from the parameters); only their standard errors are opt-in. Set to \code{TRUE}
 to restore the pre-0.3.0 behaviour.}
 
-\item{condition_mu_fe}{Logical; opt-in centre-and-scale conditioning for
-non-intercept numeric columns in the \code{mu} fixed-effect design before
-optimization and \code{\link[TMB:sdreport]{TMB::sdreport()}}, then map Wald coefficients and
-\code{\link[stats:vcov]{stats::vcov()}} back to the user's predictor units. Defaults to \code{FALSE},
-leaving the fit path unchanged. Set to \code{TRUE} when numeric location
-predictors are heavily scaled (for example predictor values at or above
-\code{1e3}, or shifted so the mean is at or above \code{1000}) and Wald standard
-errors otherwise depend on units or fail to converge even though
-coefficients and the log-likelihood are correct.}
+\item{condition_mu_fe}{Logical; opt-in conditioning of the \code{mu} fixed-effect
+design. With \code{TRUE} the optimizer and the Hessian run on a copy of the
+design whose columns, other than the intercept, are centred and scaled.
+The estimates and their covariance are then mapped back, and the fit that
+is returned holds the design as supplied, so coefficients,
+\code{\link[stats:vcov]{stats::vcov()}}, \code{fitted()}, \code{predict()}, \code{residuals()} and \code{simulate()}
+are all in the user's predictor units. Defaults to \code{FALSE}, which leaves
+the fit path unchanged. Set to \code{TRUE} when a location predictor is large
+or far from zero (for example values at or above \code{1e3}, or a year such as
+2020) and standard errors are missing or change with the units of the
+predictor, although the coefficients and the log-likelihood are correct.
+Columns are centred only when the design has an intercept. The option
+applies to maximum likelihood fits with one dense \code{mu} design. With
+\code{REML = TRUE}, priors, missing-data terms, a temporal term, or a response
+that is rescaled internally, the model is fitted on the design as supplied
+and a warning of class \code{drmTMB_condition_mu_fe_not_applied_warning} says
+so.}
 
 \item{keep_data}{Logical; keep the complete-case model data in the fitted
 object. Set to \code{FALSE} to drop \code{fit$data} and \code{fit$model$data} after
