@@ -3449,9 +3449,10 @@ predict.drmTMB <- function(
     ))
   }
   if (length(dots) > 0L) {
-    if ("quantile" %in% names(dots)) {
+    wrong_prob <- intersect(c("quantile", "probs"), names(dots))
+    if (length(wrong_prob) > 0L) {
       cli::cli_abort(c(
-        "{.code type = \"quantile\"} uses {.arg prob}, not {.arg quantile}.",
+        "{.code type = \"quantile\"} uses {.arg prob}, not {.arg {wrong_prob[[1L]]}}.",
         "i" = "Try {.code predict(fit, type = \"quantile\", prob = 0.5, dpar = \"mu\")}."
       ), class = "drmTMB_predict_quantile_prob")
     }
