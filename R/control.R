@@ -122,7 +122,9 @@
 #'   maximum-likelihood fits without priors, known sampling variances or
 #'   `start` values only. The rule looks at `sd(y)`, not at the residual
 #'   scale, so a near-perfect fit whose `sd(y)` is inside that range can still
-#'   meet the band.
+#'   meet the band. For a very large response (`sd(y)` from about 1e5), a
+#'   profile limit can be `NA` or differ slightly from the unscaled fit; use
+#'   Wald intervals there.
 #' @param logsigma_clamp_margin Positive number; the soft-clamp saturation
 #'   margin beyond `logsigma_clamp` (default `3`, saturating to `[-15, 15]` for
 #'   the default band). Ignored when `logsigma_clamp = NULL`.

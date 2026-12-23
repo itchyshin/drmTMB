@@ -562,7 +562,10 @@
   not at the residual scale, so a near-perfect fit whose `sd(y)` is inside the
   window can still meet the clamp; and only maximum-likelihood fits with fixed
   effects and `(1 | g)` mean intercepts are covered (#1751 stays open for the
-  rest). `check_drm()` still has two absolute rules (standard-error floor,
+  rest). Profile limits can still depend on the units when the response is
+  very large (`sd(y)` from about 1e5): a limit can be `NA` with
+  `tmbprofile_bracket_overflow`, or differ slightly from the unscaled fit. Wald
+  intervals do not have this problem. `check_drm()` still has two absolute rules (standard-error floor,
   random-effect SD boundary) that can read a rescaled response as
   non-converged; they are not changed here.
 

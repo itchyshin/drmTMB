@@ -112,7 +112,9 @@ and the result does not depend on the units of \code{y}. This covers
 maximum-likelihood fits without priors, known sampling variances or
 \code{start} values only. The rule looks at \code{sd(y)}, not at the residual
 scale, so a near-perfect fit whose \code{sd(y)} is inside that range can still
-meet the band.}
+meet the band. For a very large response (\code{sd(y)} from about 1e5), a
+profile limit can be \code{NA} or differ slightly from the unscaled fit; use
+Wald intervals there.}
 
 \item{logsigma_clamp_margin}{Positive number; the soft-clamp saturation
 margin beyond \code{logsigma_clamp} (default \code{3}, saturating to \verb{[-15, 15]} for
