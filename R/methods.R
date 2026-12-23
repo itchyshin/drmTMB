@@ -3305,7 +3305,10 @@ model.frame.drmTMB_julia <- function(formula, ...) {
 #'   evaluate to finite design-matrix values. If `newdata` includes the grouping
 #'   column of a random effect on the requested `dpar`, a missing value or a
 #'   level that is not in the fit is an error; leave the column out for a
-#'   population-level prediction. The rule also covers `spatial(coords = )`,
+#'   population-level prediction. A column that the fixed-effect terms of that
+#'   `dpar` also use, as in `y ~ year + (1 | year)`, follows the predictor rules
+#'   instead, so a new numeric value is allowed; so is a new value of a numeric
+#'   or date column that is a predictor of another `dpar`. The rule also covers `spatial(coords = )`,
 #'   `phylo()`, `phylo_interaction()`, `animal()` and `relmat()` terms. A tree
 #'   tip without data is not in the fit, whereas an `animal()` or `relmat()`
 #'   level without data is in the fit when the matrix or pedigree lists it. The
@@ -6979,8 +6982,12 @@ drm_fixed_effect_basis <- function(
 # column does not change the prediction. A missing or unfitted value in it is
 # still refused, like an unknown fixed-effect factor level; leaving the column
 # out stays allowed (#1898, #1991). Levels come from the stored random-effect
-# structure, so fits with `keep_data = FALSE` are checked too.
+# structure, so fits with `keep_data = FALSE` are checked too. A column that is
+# also a fixed-effect predictor is not checked here (#1965, #2053).
 drm_check_newdata_group_levels <- function(object, newdata, dpar) {
+  newdata <- newdata[setdiff(
+    names(newdata), drm_newdata_covariate_columns(object, newdata, dpar)
+  )]
   random <- object$model$random
   for (re in random) {
     for (k in which(re$dpars %in% dpar)) {
@@ -7018,6 +7025,22 @@ drm_check_newdata_group_levels <- function(object, newdata, dpar) {
     }
   }
   invisible(NULL)
+}
+
+# `newdata` columns whose values the fixed-effect terms read, so a value that is
+# not a fitted group is a valid covariate value: with `y ~ yr + (1 | yr)` a new
+# year, or the mean year that prediction_grid() supplies. The terms of `dpar`
+# check the column themselves (missing values, factor levels). prediction_grid(),
+# predict_parameters() and quantiles use one `newdata` for several parameters, so
+# a complete numeric or date column that another parameter's terms use counts too.
+drm_newdata_covariate_columns <- function(object, newdata, dpar) {
+  used <- lapply(object$model$terms, function(one_terms) {
+    all.vars(stats::delete.response(one_terms))
+  })
+  numeric_columns <- names(newdata)[vapply(newdata, function(x) {
+    (is.numeric(x) || inherits(x, c("Date", "POSIXt"))) && !anyNA(x)
+  }, logical(1L))]
+  union(used[[dpar]], intersect(unlist(used, use.names = FALSE), numeric_columns))
 }
 
 drm_abort_unknown_group_levels <- function(newdata, group, fitted, kind) {

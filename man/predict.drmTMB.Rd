@@ -25,7 +25,10 @@ levels. Transformed predictor terms, such as \code{log(size)}, must also
 evaluate to finite design-matrix values. If \code{newdata} includes the grouping
 column of a random effect on the requested \code{dpar}, a missing value or a
 level that is not in the fit is an error; leave the column out for a
-population-level prediction. The rule also covers \code{spatial(coords = )},
+population-level prediction. A column that the fixed-effect terms of that
+\code{dpar} also use, as in \code{y ~ year + (1 | year)}, follows the predictor rules
+instead, so a new numeric value is allowed; so is a new value of a numeric
+or date column that is a predictor of another \code{dpar}. The rule also covers \code{spatial(coords = )},
 \code{phylo()}, \code{phylo_interaction()}, \code{animal()} and \code{relmat()} terms. A tree
 tip without data is not in the fit, whereas an \code{animal()} or \code{relmat()}
 level without data is in the fit when the matrix or pedigree lists it. The
