@@ -14,6 +14,7 @@ test-aghq-coxreid.R	cran-lane	environment	runs	1
 test-aghq-coxreid.R	suggests-package	environment	runs	2
 test-animal-count-gamma-slope-oracle-b31no.R	cran-lane	environment	runs	6
 test-animal-relmat-gaussian.R	cran-lane	environment	runs	2
+test-anova-lrt.R	cran-lane	environment	runs	1
 test-arc-c-clamp-hardening.R	cran-lane	environment	runs	1
 test-arc1b-s2r-relmat-q2-recovery-runner.R	build-premise	build	skips	1
 test-arc1b-s2r-relmat-q2-recovery-runner.R	cran-lane	environment	runs	1
@@ -196,6 +197,14 @@ test-cov-1125x6-plot-surface-validators.R	runtime-conditional	runtime	depends	1
 test-cov-1125x7-postfit-corpairs-associate.R	runtime-conditional	runtime	depends	1
 test-cov-1125x7-postfit-emmeans.R	suggests-package	environment	runs	2
 test-cov-1125x8-julia-joint-methods.R	runtime-conditional	runtime	depends	1
+test-cov-1127-df-topup.R	suggests-package	environment	runs	3
+test-cov-1127-df2-topup.R	suggests-package	environment	runs	1
+test-cov-1127-pr2-provenance-baked.R	runtime-conditional	runtime	depends	1
+test-cov-1127-w5-topup.R	suggests-package	environment	runs	1
+test-cov-1127-w7-47b7-topup.R	suggests-package	environment	runs	1
+test-cov3-1128-fixed-priors-workflow.R	suggests-package	environment	runs	1
+test-covr-ac2-topup.R	cran-lane	environment	runs	1
+test-covr-ac2-topup.R	suggests-package	environment	runs	2
 test-cran-lane-filter.R	cran-lane	environment	runs	1
 test-cran-lane-filter.R	engine-drm-jl	environment	skips	3
 test-cumulative-logit-disc.R	suggests-package	environment	runs	1
@@ -473,6 +482,8 @@ test-julia-bridge-coef-labels.R	suggests-package	environment	runs	1
 test-julia-bridge-summary.R	engine-drm-jl	environment	skips	2
 test-julia-bridge.R	engine-drm-jl	environment	skips	4
 test-julia-bridge.R	suggests-package	environment	runs	2
+test-julia-conditional-components.R	engine-drm-jl	environment	skips	2
+test-julia-conditional-components.R	suggests-package	environment	runs	1
 test-julia-convergence-status-parity.R	cran-lane	environment	runs	2
 test-julia-convergence-status-parity.R	engine-drm-jl	environment	skips	2
 test-julia-convergence-status-parity.R	suggests-package	environment	runs	2
@@ -588,6 +599,8 @@ test-julia-poisson-sd.R	engine-drm-jl	environment	skips	6
 test-julia-poisson-sd.R	suggests-package	environment	runs	4
 test-julia-poisson-zi-sd-regression.R	engine-drm-jl	environment	skips	4
 test-julia-poisson-zi-sd-regression.R	suggests-package	environment	runs	2
+test-julia-predict-default-dpar.R	engine-drm-jl	environment	skips	1
+test-julia-predict-default-dpar.R	suggests-package	environment	runs	2
 test-julia-predict-newdata.R	engine-drm-jl	environment	skips	2
 test-julia-predict-newdata.R	suggests-package	environment	runs	1
 test-julia-predict-quantile.R	engine-drm-jl	environment	skips	1
@@ -703,6 +716,9 @@ test-optimizer-selection-downstream.R	suggests-package	environment	runs	1
 test-optimizer-tolerance.R	suggests-package	environment	runs	1
 test-parity-fenced-boundaries.R	build-premise	build	skips	2
 test-parity-honesty.R	build-premise	build	skips	13
+test-parity-jo-mf-accessors-1205.R	cran-lane	environment	runs	1
+test-parity-jo-mf-accessors-1205.R	engine-drm-jl	environment	skips	2
+test-parity-jo-mf-accessors-1205.R	suggests-package	environment	runs	2
 test-parity-matrix.R	build-premise	build	skips	3
 test-parity-matrix.R	engine-drm-jl	environment	skips	3
 test-parity-matrix.R	runtime-conditional	runtime	depends	1

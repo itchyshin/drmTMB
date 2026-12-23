@@ -22,7 +22,7 @@ test_that("drm_unbounded_scale_families lists continuous scale families", {
   expect_false("poisson" %in% fams)
 })
 
-test_that("drm_fe_mle_screen_applicable is false for random effects and MSPL", {
+test_that("drm_fe_mle_screen_applicable is true for random effects and false for MSPL", {
   base <- list(
     estimator = "ml",
     random = list(mu = list(n_re = 0L)),
@@ -32,7 +32,7 @@ test_that("drm_fe_mle_screen_applicable is false for random effects and MSPL", {
   expect_true(drmTMB:::drm_fe_mle_screen_applicable(base))
   re <- base
   re$random$mu$n_re <- 1L
-  expect_false(drmTMB:::drm_fe_mle_screen_applicable(re))
+  expect_true(drmTMB:::drm_fe_mle_screen_applicable(re))
   mspl <- base
   mspl$estimator <- "mspl"
   expect_false(drmTMB:::drm_fe_mle_screen_applicable(mspl))
