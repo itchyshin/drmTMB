@@ -174,6 +174,60 @@ validate_phylo_tree <- function(
   )
 }
 
+# Warn about species that the default complete-case policy hides (#1992).
+#
+# A species that is not in the tree stops the fit when one of its rows is
+# used. When its response is missing, `complete.cases()` drops the row first
+# and the fit runs. The dropped row cannot change an estimate, so that case is
+# a warning that names the species. `terms` is one phylo() term or a list of
+# them (`NULL` entries are ignored), so a species is named once per fit.
+# `response` holds the response as written in the formula; the variables
+# inside a transformed response such as `log(y)` are looked up.
+drm_warn_phylo_species_not_in_tree <- function(
+  data,
+  terms,
+  env,
+  rows,
+  response,
+  drop_missing_response = TRUE
+) {
+  if (!isTRUE(drop_missing_response) || all(rows)) {
+    return(invisible(NULL))
+  }
+  if (!is.null(terms$group)) {
+    terms <- list(terms)
+  }
+  terms <- Filter(Negate(is.null), terms)
+  columns <- unlist(lapply(response, function(y) {
+    if (y %in% names(data)) y else all.vars(str2lang(y))
+  }))
+  columns <- intersect(columns, names(data))
+  if (length(terms) == 0L || length(columns) == 0L) {
+    return(invisible(NULL))
+  }
+  hidden <- !rows &
+    !stats::complete.cases(drm_subset_model_columns(data, columns))
+  unknown <- unlist(lapply(terms, function(term) {
+    species <- as.character(data[[term$group]])[hidden]
+    species <- unique(species[!is.na(species) & nzchar(species)])
+    if (length(species) == 0L) {
+      return(NULL)
+    }
+    setdiff(species, evaluate_phylo_tree(term$tree, env)$tip.label)
+  }))
+  unknown <- unique(unknown)
+  if (length(unknown) > 0L) {
+    cli::cli_warn(
+      c(
+        "{length(unknown)} species in {.arg data} {?is/are} not in the {.fn phylo} tree: {.val {unknown}}.",
+        "i" = "{cli::qty(length(unknown))}{?Its/Their} rows with a missing response were dropped, so the estimates do not change. Check the spelling if you expected {?it/them} in the tree."
+      ),
+      class = "drmTMB_phylo_species_not_in_tree_warning"
+    )
+  }
+  invisible(NULL)
+}
+
 validate_phylo_species <- function(species, tip_label) {
   if (is.null(species)) {
     return(NULL)

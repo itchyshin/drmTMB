@@ -164,7 +164,13 @@ test_that("zero-one beta SD regression recovers the predictor and likelihood", {
     R = 2L,
     seed = 20261022L
   ))
-  expect_true(all(is.finite(as.matrix(bootstrap_ci))))
+  expect_identical(bootstrap_ci$conf.status, "bootstrap_unavailable")
+  expect_true(all(is.na(as.matrix(bootstrap_ci))))
+  expect_match(
+    bootstrap_ci$profile.message,
+    "need at least 10 (max(10, attempted %/% 2))",
+    fixed = TRUE
+  )
   expect_equal(
     nrow(attr(bootstrap_ci, "bootstrap.diagnostics", exact = TRUE)),
     2L

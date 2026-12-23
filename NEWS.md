@@ -9,6 +9,32 @@
   finite maximiser stays `"degenerate"`. `is_converged()` stays `FALSE`, and
   estimates are unchanged. `engine = "julia"` fits are not changed, so the two
   engines can differ for such a fit (#2000).
+* Pearson residuals, quantile residuals and `simulate()` return `NA` on a row
+  whose likelihood weight is 0, so `qq_plot()`, `worm_plot()` and `check_drm()`
+  leave such rows out. Before, these rows got ordinary numbers. The row stays in
+  the model frame, `nobs()` still counts it, and response residuals stay the
+  ordinary response residual, including `y - fitted` for a Gaussian model.
+  Positive weights still multiply the log-likelihood and do not rescale
+  Pearson residuals or simulated draws. Bootstrap intervals do not change
+  (#1988).
+
+* Models with a `phylo()` term now warn, with class
+  `drmTMB_phylo_species_not_in_tree_warning`, and name the species when a
+  species that is not in the tree has rows with a missing response. This holds
+  for every family with a `phylo()` term, with `engine = "tmb"` (#1992, #2020).
+  Those rows are dropped, so the fit still runs and its estimates do not
+  change; before, nothing was said. A species that is not in the tree still
+  stops the fit when one of its rows is used.
+
+* A bootstrap confidence interval is `conf.status = "bootstrap"` only when at
+  least `max(10, R %/% 2)` refits return a finite estimate for that target;
+  before, two were enough. Fewer retained refits return
+  `bootstrap_unavailable`, missing endpoints, and a `profile.message` that
+  states how many refits were used, how many were attempted, and the floor. A
+  call with `R` below 10 can never return an interval, and now says so in a
+  message before the refits start. `engine = "julia"` uses the same rule for
+  fixed-effect and random-effect correlation targets; for its other SD targets
+  the status still comes from DRModels.jl (#1458).
 
 * `engine = "julia"` Gaussian fits, including those with a `relmat()`,
   `animal()` or `spatial()` term, now run the same finite-value check as the

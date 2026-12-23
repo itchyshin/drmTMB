@@ -93,7 +93,10 @@ endpoints.}
 \code{method = "bootstrap"}. A refit whose \code{\link[=convergence_status]{convergence_status()}} is
 \code{"not_converged"} is dropped and counted in \code{bootstrap.failed}. Refits
 with status \code{"boundary"} or \code{"degenerate"} are kept, because dropping
-boundary refits can bias SD intervals away from zero.}
+boundary refits can bias SD intervals away from zero.
+A target is reported as \code{conf.status = "bootstrap"} only when at least
+\code{max(10, R \%/\% 2)} of those refits return a finite estimate. Fewer
+retained refits are \code{bootstrap_unavailable}.}
 
 \item{seed}{Optional seed for bootstrap simulation.}
 
@@ -195,7 +198,12 @@ target names used by \code{profile_targets()}, such as \code{fixef:sigma:z}, eve
 when the input \code{parm} used a compact label such as \code{sigma:z}. Normalize
 names before joining the result back to user-supplied compact labels.
 Successful rows currently use
-\code{conf.status = "wald"}, \code{"profile"}, or \code{"bootstrap"}. Failed numeric
+\code{conf.status = "wald"}, \code{"profile"}, or \code{"bootstrap"}. A bootstrap row
+uses \code{"bootstrap"} only when at least \code{max(10, R \%/\% 2)} refits return a
+finite estimate for that target. Fewer retained refits use
+\code{"bootstrap_unavailable"}, with missing endpoints and a
+\code{profile.message} that states how many refits were used, how many were
+attempted, and that floor. Failed numeric
 profile rows use \code{"profile_failed"} with missing endpoints; profile rows
 mark intervals that land near a lower SD boundary or correlation boundary.
 Bootstrap interval results carry a \code{"bootstrap.diagnostics"} attribute
@@ -214,7 +222,15 @@ parameter and \code{TMB::sdreport()} covariance are available.
 Correlation Wald intervals are computed on the fitted TMB correlation-link
 scale, equivalent to a guarded Fisher z/atanh transform, and then returned on
 the correlation scale.
-Bootstrap intervals simulate and refit direct targets. For positive scale and
+Bootstrap intervals simulate and refit direct targets. A row is
+\code{conf.status = "bootstrap"} only when at least \code{max(10, R \%/\% 2)} refits
+return a finite estimate for that target. With \code{R} below 10 no interval
+can be returned. The exception is \code{engine = "julia"} with an SD target,
+where DRModels.jl sets the status. Fewer retained refits are
+\code{conf.status = "bootstrap_unavailable"}: the endpoints are missing, and
+\code{profile.message} states how many refits were used, how many were
+attempted, and the floor. Inspect \code{attr(ci, "bootstrap.diagnostics")}
+before increasing \code{R}. For positive scale and
 SD targets, percentile endpoints are taken on the fitted log scale before
 back-transforming to the response scale.
 Profile-likelihood intervals are slower because nuisance parameters are

@@ -545,7 +545,11 @@ revisit condition.
   fitted-model targets with stored model data, including direct fixed-effect,
   scale, random-effect SD, random-effect correlation, and residual-correlation
   rows. It is a slower simulation-refit audit rather than a replacement for
-  Wald or endpoint-profile intervals. `summary(fit, conf.int = TRUE,
+  Wald or endpoint-profile intervals. A direct bootstrap row is
+  `conf.status = "bootstrap"` only when at least `max(10, R %/% 2)` refits
+  return a finite estimate for that target. Fewer retained refits are
+  `bootstrap_unavailable`, with missing endpoints and a `profile.message`
+  that states the used count, the attempted count, and the floor. `summary(fit, conf.int = TRUE,
   method = "bootstrap")`, `corpairs(fit, conf.int = TRUE,
   method = "bootstrap")`, `newdata` bootstrap intervals, and bootstrap
   intervals for derived targets remain unsupported. The first marginal helper
@@ -737,7 +741,10 @@ revisit condition.
   `sd_phylo*()` surfaces, q=2 phylogenetic `corpair()` regression, and ordinary
   Poisson q=1 `mu` intercepts. The tree must be an ultrametric `phylo` object
   with positive branch lengths, and every observed species must match a tip
-  label.
+  label. Observed species are the labels on rows that enter the fit. A
+  `phylo()` fit warns and names a species that is not in the tree when its rows
+  are dropped for a missing response; a species only on a row dropped for
+  another incomplete input is dropped without a warning.
 - `phylo_interaction(1 | partner1:partner2, tree1 = tree1, tree2 = tree2)`
   is fitted as one q=1 pair-level phylogenetic field for univariate Gaussian
   `mu` and ordinary Poisson/NB2 `mu`. It does not yet combine with separate

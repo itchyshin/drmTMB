@@ -252,5 +252,9 @@ drm_bootstrap_replicate_simulation <- function(object, seed, index, re_form) {
     stream <- parallel::nextRNGStream(stream)
   }
   assign(".Random.seed", stream, envir = globalenv())
-  stats::simulate(object, nsim = 1L, re.form = re_form)
+  stats::simulate(
+    bootstrap_simulation_object(object),
+    nsim = 1L,
+    re.form = re_form
+  )
 }

@@ -5539,6 +5539,14 @@ drm_build_gaussian_ls_spec <- function(
   V_known_model <- subset_known_v(V_known_full, model_keep, validate = FALSE)
   keep <- model_keep
   keep[model_keep] <- known_v_complete(V_known_model)
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    list(mu_phylo$term, sigma_phylo$term),
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   V_known <- subset_known_v(V_known_full, keep)
   weights_model <- subset_likelihood_weights(
@@ -6340,6 +6348,14 @@ drm_build_student_ls_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    nu_phylo$term,
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -7096,6 +7112,14 @@ drm_build_lognormal_ls_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    mu_phylo$term,
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -7623,6 +7647,14 @@ drm_build_gamma_ls_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    mu_phylo$term,
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -8061,6 +8093,14 @@ drm_build_tweedie_ls_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    mu_phylo$term,
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -8604,6 +8644,14 @@ drm_build_beta_ls_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    mu_phylo$term,
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -9238,6 +9286,19 @@ drm_build_zero_one_beta_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    list(
+      mu_phylo$term,
+      sigma_phylo$term,
+      zoi_phylo$term,
+      coi_phylo$term
+    ),
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -10334,6 +10395,14 @@ drm_build_binomial_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    mu_phylo$term,
+    env,
+    rows = keep,
+    response = all.vars(f_mu[[2L]]),
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -10762,6 +10831,14 @@ drm_build_cumulative_logit_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    mu_phylo$term,
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -11303,6 +11380,14 @@ drm_build_poisson_spec <- function(
       "i" = "Keep ordinary predictors complete, or model one supported binary missing predictor with {.fn mi} and {.arg impute}."
     ))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    mu_phylo$term,
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -12085,6 +12170,14 @@ drm_build_nbinom2_spec <- function(
   } else {
     keep <- rep(TRUE, nrow(data))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    list(mu_phylo$term, sigma_phylo$term),
+    env,
+    rows = keep,
+    response = mu_entry$response,
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   weights_model <- subset_likelihood_weights(
     weights,
@@ -13313,6 +13406,14 @@ drm_build_biv_gaussian_spec <- function(
       "i" = "Use complete predictors with {.code missing = miss_control(response = \"include\")}, or keep the default complete-case response policy."
     ))
   }
+  drm_warn_phylo_species_not_in_tree(
+    data,
+    phylo_mu_terms$term,
+    env,
+    rows = keep,
+    response = c(mu1_entry$response, mu2_entry$response),
+    drop_missing_response = !isTRUE(include_missing_response)
+  )
   data_model <- data[keep, , drop = FALSE]
   V_known_full <- evaluate_biv_known_v(meta$V, data, env)
   V_known <- subset_biv_known_v(V_known_full, keep)

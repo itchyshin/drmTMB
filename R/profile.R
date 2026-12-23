@@ -9,7 +9,15 @@
 #' Correlation Wald intervals are computed on the fitted TMB correlation-link
 #' scale, equivalent to a guarded Fisher z/atanh transform, and then returned on
 #' the correlation scale.
-#' Bootstrap intervals simulate and refit direct targets. For positive scale and
+#' Bootstrap intervals simulate and refit direct targets. A row is
+#' `conf.status = "bootstrap"` only when at least `max(10, R %/% 2)` refits
+#' return a finite estimate for that target. With `R` below 10 no interval
+#' can be returned. The exception is `engine = "julia"` with an SD target,
+#' where DRModels.jl sets the status. Fewer retained refits are
+#' `conf.status = "bootstrap_unavailable"`: the endpoints are missing, and
+#' `profile.message` states how many refits were used, how many were
+#' attempted, and the floor. Inspect `attr(ci, "bootstrap.diagnostics")`
+#' before increasing `R`. For positive scale and
 #' SD targets, percentile endpoints are taken on the fitted log scale before
 #' back-transforming to the response scale.
 #' Profile-likelihood intervals are slower because nuisance parameters are
@@ -112,6 +120,9 @@
 #'   `"not_converged"` is dropped and counted in `bootstrap.failed`. Refits
 #'   with status `"boundary"` or `"degenerate"` are kept, because dropping
 #'   boundary refits can bias SD intervals away from zero.
+#'   A target is reported as `conf.status = "bootstrap"` only when at least
+#'   `max(10, R %/% 2)` of those refits return a finite estimate. Fewer
+#'   retained refits are `bootstrap_unavailable`.
 #' @param seed Optional seed for bootstrap simulation.
 #' @param parallel Profile or bootstrap backend: `"none"`, Unix
 #'   `"multicore"`, or socket `"cluster"` (PSOCK, any platform including
@@ -202,7 +213,12 @@
 #'   when the input `parm` used a compact label such as `sigma:z`. Normalize
 #'   names before joining the result back to user-supplied compact labels.
 #'   Successful rows currently use
-#'   `conf.status = "wald"`, `"profile"`, or `"bootstrap"`. Failed numeric
+#'   `conf.status = "wald"`, `"profile"`, or `"bootstrap"`. A bootstrap row
+#'   uses `"bootstrap"` only when at least `max(10, R %/% 2)` refits return a
+#'   finite estimate for that target. Fewer retained refits use
+#'   `"bootstrap_unavailable"`, with missing endpoints and a
+#'   `profile.message` that states how many refits were used, how many were
+#'   attempted, and that floor. Failed numeric
 #'   profile rows use `"profile_failed"` with missing endpoints; profile rows
 #'   mark intervals that land near a lower SD boundary or correlation boundary.
 #'   Bootstrap interval results carry a `"bootstrap.diagnostics"` attribute
@@ -3004,6 +3020,53 @@ bootstrap_boundary_share <- 0.05
 # reported on every row, so a caller who used too few replicates can see it.
 bootstrap_boundary_min_draws <- 20L
 
+# Retained-refit floor for `conf.status = "bootstrap"`.
+# Status is `"bootstrap"` only when `used >= max(10, attempted %/% 2)`, the
+# rule of DRModels.jl `_mf_boot_status` (DRModels.jl #1051; #1650 proposes it
+# for `_bootstrap_status`). The Julia fixed-effect bridge snippet in
+# `R/julia-bridge.R` must keep the same threshold (`attempted ÷ 2`).
+bootstrap_retained_refit_floor <- function(attempted) {
+  max(10L, as.integer(attempted) %/% 2L)
+}
+
+# With fewer requested refits than the floor, no interval can be returned.
+bootstrap_inform_small_r <- function(R) {
+  floor_n <- bootstrap_retained_refit_floor(R)
+  if (R < floor_n) {
+    cli::cli_inform(
+      c(
+        "!" = "{.code R = {R}} cannot give a bootstrap interval: at least {floor_n} successful refits are needed, so the limits will be {.val {NA}}.",
+        "i" = "Increase {.arg R}; the default is 199."
+      ),
+      class = "drmTMB_bootstrap_small_R"
+    )
+  }
+  invisible(NULL)
+}
+
+bootstrap_refit_availability <- function(used, attempted) {
+  used <- as.integer(used)
+  attempted <- as.integer(attempted)
+  floor_n <- bootstrap_retained_refit_floor(attempted)
+  available <- used >= floor_n
+  message <- if (isTRUE(available)) {
+    paste0(used, "/", attempted, " successful refits")
+  } else {
+    paste0(
+      used, "/", attempted,
+      " successful bootstrap refits; need at least ",
+      floor_n,
+      " (max(10, attempted %/% 2))"
+    )
+  }
+  list(
+    status = if (isTRUE(available)) "bootstrap" else "bootstrap_unavailable",
+    message = message,
+    floor = floor_n,
+    available = available
+  )
+}
+
 drm_bootstrap_confint <- function(
   object,
   targets,
@@ -3044,6 +3107,7 @@ drm_bootstrap_confint <- function(
       i = "Refit with {.code drm_control(keep_data = TRUE)} before using {.code method = \"bootstrap\"}."
     ))
   }
+  bootstrap_inform_small_r(R)
 
   # Parametric bootstrap resamples the DATA-GENERATING process, so random
   # effects must be redrawn per replicate (`re.form = NA`, the simulate()
@@ -3054,10 +3118,11 @@ drm_bootstrap_confint <- function(
   # structures whose marginal draw is not yet implemented; it is NOT a neutral
   # choice. The default is not passed on, so simulate() does not print its
   # one-time re.form message for a caller who never set it.
+  sim_object <- bootstrap_simulation_object(object)
   simulations <- if (identical(re_form, NA)) {
-    stats::simulate(object, nsim = R, seed = seed)
+    stats::simulate(sim_object, nsim = R, seed = seed)
   } else {
-    stats::simulate(object, nsim = R, seed = seed, re.form = re_form)
+    stats::simulate(sim_object, nsim = R, seed = seed, re.form = re_form)
   }
   target_names <- targets$parm
   worker <- function(index) {
@@ -3110,12 +3175,14 @@ drm_bootstrap_confint <- function(
     draws$draw_value[target_index] <- draw_values
     draws$draw_used[target_index] <- finite
     n_ok <- sum(finite)
-    failed <- nrow(target_draws) - n_ok
-    if (n_ok < 2L) {
+    attempted <- nrow(target_draws)
+    failed <- attempted - n_ok
+    availability <- bootstrap_refit_availability(n_ok, attempted)
+    if (!isTRUE(availability$available)) {
       lower <- NA_real_
       upper <- NA_real_
-      status <- "bootstrap_unavailable"
-      message <- "fewer than two successful bootstrap refits"
+      status <- availability$status
+      message <- availability$message
     } else {
       qs <- if (identical(interval_type, "basic")) {
         bootstrap_basic_interval(
@@ -3132,7 +3199,6 @@ drm_bootstrap_confint <- function(
       }
       lower <- qs[[1L]]
       upper <- qs[[2L]]
-      status <- "bootstrap"
       # Test on the NATURAL scale, not `draw_values`: the latter is the link
       # scale whenever the percentile is taken there, and "an SD near zero" is
       # only meaningful untransformed. This matches `wald_boundary_targets()`,
@@ -3143,7 +3209,8 @@ drm_bootstrap_confint <- function(
         sd_boundary = sd_boundary,
         rho_boundary = rho_boundary
       )
-      message <- paste0(n_ok, "/", nrow(target_draws), " successful refits")
+      status <- availability$status
+      message <- availability$message
     }
     intervals[[i]] <- data.frame(
       parm = target$parm,
@@ -3622,6 +3689,17 @@ bootstrap_percentile_draws <- function(target_draws, target) {
 
 bootstrap_uses_link_percentiles <- function(target) {
   identical(target$transformation[[1L]], "exp")
+}
+
+# simulate() returns NA on zero-weight rows (#1988). A refit would then drop
+# those rows, and with them any group that has no other row. simulate() uses
+# the weights only for that mask, so unit weights keep every row in the refit,
+# where its weight is still 0.
+bootstrap_simulation_object <- function(object) {
+  if (length(object$model$weights) > 0L) {
+    object$model$weights[] <- 1
+  }
+  object
 }
 
 # Re-apply the seed fit's response NA mask to a simulated replicate draw

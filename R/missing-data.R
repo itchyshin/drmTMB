@@ -725,6 +725,49 @@ drm_mask_missing_response_values <- function(object, value) {
   value
 }
 
+# A weight of 0 keeps the row in the model frame and multiplies its
+# log-likelihood contribution by zero. Pearson and quantile residuals and
+# simulate() report NA there (#1988). Response residuals are left unchanged.
+drm_mask_zero_weight_values <- function(object, value) {
+  weights <- object$model$weights
+  if (is.null(weights) || length(weights) == 0L) {
+    return(value)
+  }
+  zero <- which(weights == 0)
+  if (length(zero) == 0L) {
+    return(value)
+  }
+  if (is.data.frame(value) || is.matrix(value)) {
+    if (nrow(value) != length(weights)) {
+      cli::cli_abort(c(
+        "Internal error: cannot mask zero-weight rows because of a length mismatch.",
+        "x" = "Received {nrow(value)} row{?s} but the weight vector has {length(weights)} entr{?y/ies}.",
+        "i" = "Zero-weight rows stay in the model frame and are reported as {.val NA} by Pearson and quantile residuals and {.fn simulate}."
+      ))
+    }
+    value[zero, ] <- NA
+    return(value)
+  }
+  if (length(value) != length(weights)) {
+    cli::cli_abort(c(
+      "Internal error: cannot mask zero-weight rows because of a length mismatch.",
+      "x" = "Received {length(value)} value{?s} but the weight vector has {length(weights)} entr{?y/ies}.",
+      "i" = "Zero-weight rows stay in the model frame and are reported as {.val NA} by Pearson and quantile residuals and {.fn simulate}."
+    ))
+  }
+  # Plain NA keeps integer draws integer.
+  value[zero] <- NA
+  value
+}
+
+# Both masks, for the univariate Pearson and quantile residuals and simulate().
+drm_mask_missing_and_zero_weight_values <- function(object, value) {
+  drm_mask_zero_weight_values(
+    object,
+    drm_mask_missing_response_values(object, value)
+  )
+}
+
 drm_mask_biv_missing_response_values <- function(object, value) {
   missing_data <- object$missing_data
   if (

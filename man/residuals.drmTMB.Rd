@@ -26,6 +26,14 @@ For \code{type = "quantile"} with \code{nsim > 1}, an
 \code{drmTMB} fit.
 }
 \details{
+A row with likelihood weight 0 stays in the model frame and contributes
+nothing to the likelihood. Pearson and quantile residuals are \code{NA} on that
+row, as they are for a missing response.
+Response residuals remain the family's ordinary response residual on every
+modelled row, including weight 0, so the unused observation can still be
+compared with its fitted mean. Positive weights multiply the
+log-likelihood and are not folded into the Pearson denominator.
+
 For univariate Gaussian models, response residuals are \code{y - mu}. Pearson
 residuals divide by the fitted observation standard deviation. Univariate Student-t
 Pearson residuals use the fitted Student-t scale; this is not the marginal
@@ -33,6 +41,12 @@ residual standard deviation when \code{nu > 2}. Skew-normal Pearson residuals us
 the public response-standard-deviation parameter. If a dense known sampling
 covariance was used, Pearson residuals are whitened by the fitted total
 observation covariance.
+
+Positive likelihood weights do not enter Pearson residuals in any family: a
+Gaussian Pearson residual is \code{(y - mu) / sigma} whatever the weight. This
+differs from \code{\link[stats:glm.summaries]{stats::residuals.glm()}}, which multiplies Pearson residuals by
+\code{sqrt(weights)}. Multiply by \code{sqrt(weights)} yourself if you need that
+convention.
 
 For univariate lognormal models, response residuals are \code{y - fitted_mean}. Pearson
 residuals are computed on the log-response scale as \code{(log(y) - mu) / sigma}.
