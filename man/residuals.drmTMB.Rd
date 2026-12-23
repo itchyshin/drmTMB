@@ -42,6 +42,12 @@ the public response-standard-deviation parameter. If a dense known sampling
 covariance was used, Pearson residuals are whitened by the fitted total
 observation covariance.
 
+Positive likelihood weights do not enter Pearson residuals in any family: a
+Gaussian Pearson residual is \code{(y - mu) / sigma} whatever the weight. This
+differs from \code{\link[stats:glm.summaries]{stats::residuals.glm()}}, which multiplies Pearson residuals by
+\code{sqrt(weights)}. Multiply by \code{sqrt(weights)} yourself if you need that
+convention.
+
 For univariate lognormal models, response residuals are \code{y - fitted_mean}. Pearson
 residuals are computed on the log-response scale as \code{(log(y) - mu) / sigma}.
 For Gamma models, response residuals are \code{y - mu} and Pearson residuals
