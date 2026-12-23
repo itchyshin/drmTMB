@@ -815,11 +815,56 @@ drm_update_drmTMB_fit <- function(object, formula., extras, evaluate, envir) {
       call <- as.call(c(as.list(call), extras[!existing]))
     }
   }
-  if (evaluate) {
-    eval(call, envir = envir)
-  } else {
-    call
+  if (!evaluate) {
+    return(call)
   }
+  eval_env <- drm_update_eval_env(object, call, names(extras), envir)
+  fit <- eval(call, envir = eval_env)
+  if (inherits(fit, c("drmTMB", "drmTMB_julia"))) {
+    fit$call_env <- eval_env
+  }
+  fit
+}
+
+# Where update() evaluates the stored call. That is the caller's environment,
+# as in stats::update.default(). A name in the stored call that the caller
+# cannot see (a control object made inside local(), or the data given to an
+# earlier update() inside a function) is taken from where the fit was made:
+# the environment of the earlier update(), kept as `call_env`, or else the
+# environment of the fit's bf() formula. Such names are bound in a child of the
+# caller's environment. Names in the arguments given to this update() are
+# never looked up there, so update() uses the data it is given.
+drm_update_eval_env <- function(object, call, given, envir) {
+  fitted_envs <- Filter(
+    is.environment,
+    list(object$call_env, object$formula$env)
+  )
+  if (!is.environment(envir) || length(fitted_envs) == 0L) {
+    return(envir)
+  }
+  arguments <- as.list(call)[-1L]
+  is_given <- names(arguments) %in% given
+  call_names <- function(x) {
+    unique(unlist(lapply(x, all.names, unique = TRUE), use.names = FALSE))
+  }
+  wanted <- setdiff(
+    call_names(arguments[!is_given]),
+    call_names(arguments[is_given])
+  )
+  wanted <- wanted[!vapply(wanted, exists, logical(1L), envir = envir)]
+  eval_env <- envir
+  for (name in wanted) {
+    for (fitted_env in fitted_envs) {
+      if (exists(name, envir = fitted_env)) {
+        if (identical(eval_env, envir)) {
+          eval_env <- new.env(parent = envir)
+        }
+        assign(name, get(name, envir = fitted_env), envir = eval_env)
+        break
+      }
+    }
+  }
+  eval_env
 }
 
 #' Update and refit a `drmTMB` model
@@ -828,7 +873,12 @@ drm_update_drmTMB_fit <- function(object, formula., extras, evaluate, envir) {
 #' formula; further named arguments (for example `data =`) override the
 #' original call. As in [stats::update.default()], the call is evaluated in the
 #' environment `update()` is called from, so the objects it names (such as the
-#' data) are looked up there.
+#' data) are looked up there. An object that cannot be seen from there is taken
+#' from where the fit was made: the environment of the fit's `bf()` formula, or
+#' of the earlier `update()` that made the fit. A fit made inside a function or
+#' `local()` can therefore be updated after that code has returned. Arguments
+#' given to `update()` itself, such as `data =`, are always looked up where
+#' `update()` is called.
 #'
 #' Stats-style formula patches such as `. ~ . + x` are not supported; pass a
 #' full `bf()` specification instead.

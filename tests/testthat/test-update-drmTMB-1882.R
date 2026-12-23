@@ -124,3 +124,70 @@ test_that("update() refuses unnamed and repeated arguments", {
   fit$call <- NULL
   expect_error(update(fit, bf(y ~ 1)), "stores its original")
 })
+
+test_that("update() works again on a refit whose data lived in a function", {
+  skip_on_cran()
+  fit <- drmTMB(
+    bf(mpg ~ wt),
+    data = mtcars,
+    control = drm_control(parallel = "none", se = FALSE)
+  )
+  refit <- local({
+    replacement <- mtcars[1:20, ]
+    update(fit, data = replacement)
+  })
+  expect_identical(nobs(refit), 20L)
+  expect_false(exists("replacement"))
+  # Was: object 'replacement' not found.
+  expect_identical(nobs(update(refit)), 20L)
+  expect_identical(nobs(update(update(refit), REML = TRUE)), 20L)
+  # The stored call still names the data; it is not replaced by its value.
+  expect_identical(refit$call$data, quote(replacement))
+
+  # The same when the formula is a variable made elsewhere.
+  form <- bf(mpg ~ wt)
+  fit_form <- drmTMB(
+    form, data = mtcars, control = drm_control(parallel = "none", se = FALSE)
+  )
+  refit_in_function <- function(object) {
+    local_data <- mtcars[1:25, ]
+    update(object, data = local_data)
+  }
+  expect_identical(nobs(update(refit_in_function(fit_form))), 25L)
+})
+
+test_that("update() finds objects that live where the fit was made", {
+  skip_on_cran()
+  fit <- local({
+    fit_data <- mtcars
+    fit_control <- drm_control(parallel = "none", se = FALSE)
+    drmTMB(bf(mpg ~ I(wt^2)), data = fit_data, control = fit_control)
+  })
+  expect_false(exists("fit_control"))
+  expect_false(exists("fit_data"))
+  # Was: object 'fit_control' not found.
+  expect_identical(nobs(update(fit)), nrow(mtcars))
+  dat <- mtcars[1:20, ]
+  refit <- update(fit, data = dat)
+  expect_identical(nobs(refit), 20L)
+  expect_null(refit$sdr)
+  reference <- drmTMB(
+    bf(mpg ~ I(wt^2)),
+    data = dat,
+    control = drm_control(parallel = "none", se = FALSE)
+  )
+  expect_equal(coef(refit), coef(reference), tolerance = 1e-6)
+  # DRModels.jl ffe6b6f33, Julia 1.12.6: the same 20 rows with a precomputed
+  # wt^2 column in the Gaussian location formula.
+  expect_lt(abs(as.numeric(logLik(refit)) - (-53.54971013443884)), 1e-6)
+  expect_identical(nobs(update(refit)), 20L)
+
+  # The caller still wins when it holds an object of the same name, and a
+  # name given to update() is never taken from where the fit was made.
+  fit_data <- mtcars[1:12, ]
+  expect_identical(nobs(update(fit)), 12L)
+  rm(fit_data)
+  expect_error(update(fit, data = fit_data), "fit_data")
+  replay <- update(fit, data = stop("data was forced"), evaluate = FALSE)
+  expect_identical(replay$data, quote(stop("data was forced")))
+})
