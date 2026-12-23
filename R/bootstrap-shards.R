@@ -246,7 +246,14 @@ drm_bootstrap_replicate_simulation <- function(object, seed, index, re_form) {
     },
     add = TRUE
   )
-  set.seed(seed, kind = "L'Ecuyer-CMRG")
+  # Pin normal.kind and sample.kind (R defaults) so a replicate's data depend
+  # only on `seed` and `index`, not on the caller's RNGkind().
+  set.seed(
+    seed,
+    kind = "L'Ecuyer-CMRG",
+    normal.kind = "Inversion",
+    sample.kind = "Rejection"
+  )
   stream <- get(".Random.seed", envir = globalenv())
   for (k in seq_len(index)) {
     stream <- parallel::nextRNGStream(stream)

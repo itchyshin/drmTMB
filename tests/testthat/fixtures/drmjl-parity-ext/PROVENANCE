@@ -1,0 +1,4 @@
+drmjl_commit: ffe6b6f33d7076e07797a1c5d5d850d9572fd11d
+julia_version: 1.12.6
+generator: gen-reference-ext.jl
+data: gen-data-ext.R

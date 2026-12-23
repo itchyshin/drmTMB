@@ -300,6 +300,23 @@ test_that("zi_nbinom2: DG3 smoke -- quantile residuals ~ N(0,1) under the true D
 
 # ---- truncated_nbinom2 (discrete, no atom -- renormalized lattice) ---------
 
+test_that("truncated and hurdle NB2 keep finite masses at small positive means", {
+  params <- data.frame(mu = rep(c(1e-18, 1e-10, 2), each = 2L),
+                       sigma = 1, hu = 0.25)
+  y <- rep(1:2, times = 3L)
+  # At size 1 the positive counts follow a geometric law shifted by one.
+  log_mass <- (y - 1) * log(params$mu) - y * log1p(params$mu)
+
+  truncated <- drm_family_dpq_truncated_nbinom2()
+  expect_equal(log(truncated$d(y, params)), log_mass, tolerance = 1e-8)
+  expect_equal(truncated$d(0, params), rep(0, nrow(params)))
+
+  hurdle <- drm_family_dpq_hurdle_nbinom2()
+  expect_equal(log(hurdle$d(y, params)), log_mass + log1p(-params$hu),
+               tolerance = 1e-8)
+  expect_equal(hurdle$d(0, params), params$hu)
+})
+
 test_that("truncated_nbinom2: DG2 right-inverse, renormalized-support normalization, density + hand-built truncation agreement", {
   set.seed(20260729)
   n <- 300

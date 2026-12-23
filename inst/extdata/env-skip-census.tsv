@@ -30,6 +30,10 @@ test-associate-pairs-general-sandwich-bernoulli-bernoulli.R	suggests-package	env
 test-associate-pairs-general-sandwich-nbinom2-nbinom2.R	suggests-package	environment	runs	1
 test-associate-pairs-nbinom2-nbinom2.R	suggests-package	environment	runs	2
 test-associate-pairs-staged-sandwich.R	suggests-package	environment	runs	6
+test-associate-update-roxygen-1653.R	build-premise	build	skips	1
+test-associate-update-roxygen-1653.R	cran-lane	environment	runs	1
+test-associate-update-roxygen-1653.R	runtime-conditional	runtime	depends	1
+test-associate-update-roxygen-1653.R	suggests-package	environment	runs	2
 test-b1-breadth-adapters.R	build-premise	build	skips	1
 test-b1-breadth-contract.R	build-premise	build	skips	1
 test-b1-breadth-dispatch.R	build-premise	build	skips	1
@@ -224,6 +228,8 @@ test-distributional-outputs.R	cran-lane	environment	runs	3
 test-distributional-outputs.R	suggests-package	environment	runs	2
 test-docs-audit-semantics.R	build-premise	build	skips	3
 test-docs-audit-semantics.R	suggests-package	environment	runs	2
+test-drmjl-parity-ext.R	cran-lane	environment	runs	4
+test-drmjl-parity-ext.R	suggests-package	environment	runs	5
 test-drmjl-parity-fixtures.R	engine-drm-jl	environment	skips	1
 test-drmjl-parity-fixtures.R	runtime-conditional	runtime	depends	1
 test-drmjl-parity-fixtures.R	suggests-package	environment	runs	3
@@ -538,6 +544,8 @@ test-julia-fe-only-fence.R	suggests-package	environment	runs	4
 test-julia-fitted-definition.R	engine-drm-jl	environment	skips	1
 test-julia-fitted-definition.R	suggests-package	environment	runs	2
 test-julia-fixed-priors-v2.R	env-var-optin	environment	skips	1
+test-julia-fitted-population-refusal.R	engine-drm-jl	environment	skips	2
+test-julia-fitted-population-refusal.R	suggests-package	environment	runs	1
 test-julia-formula-constructs-nongaussian.R	engine-drm-jl	environment	skips	5
 test-julia-formula-constructs-nongaussian.R	locale	environment	depends	4
 test-julia-formula-constructs-nongaussian.R	suggests-package	environment	runs	4
