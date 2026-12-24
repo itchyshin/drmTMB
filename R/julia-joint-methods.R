@@ -467,10 +467,15 @@ coef.drmTMB_julia_joint <- function(object, dpar = NULL, ...) {
 
 #' @export
 vcov.drmTMB_julia_joint <- function(object, ..., dpar = NULL) {
-  if (is.null(dpar)) {
-    return(object$vcov)
+  V <- object$vcov
+  if (!is.null(V) && !isTRUE(object$uncertainty$se)) {
+    # A failed Hessian may still supply a finite diagnostic covariance.
+    V[is.finite(V)] <- NA_real_
   }
-  drm_vcov_subset_dpar(object, object$vcov, dpar)
+  if (is.null(dpar)) {
+    return(V)
+  }
+  drm_vcov_subset_dpar(object, V, dpar)
 }
 
 #' @export
@@ -497,6 +502,7 @@ predict.drmTMB_julia_joint <- function(
   if (!is.character(dpar) || length(dpar) != 1L || !dpar %in% c("mu", "sigma")) {
     cli::cli_abort("Joint Julia prediction currently supports mu and sigma distributional parameters only.")
   }
+  dpar <- unname(dpar)
   if (is.null(newdata)) {
     value <- if (identical(dpar, "mu")) object$fitted else object$sigma
     return(if (identical(type, "link") && identical(dpar, "sigma")) log(value) else value)

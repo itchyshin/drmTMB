@@ -390,6 +390,17 @@ check_julia_bridge_standard_errors <- function(object) {
   if (!is.matrix(V) || nrow(V) == 0L || ncol(V) == 0L) {
     return(NULL)
   }
+  if (inherits(object, "drmTMB_julia_joint") && !isTRUE(object$uncertainty$se)) {
+    return(check_row(
+      "bridge_standard_errors",
+      "warning",
+      paste0("n=", nrow(V), "; unavailable=", nrow(V)),
+      paste0(
+        "Joint Julia standard errors and Wald intervals are unavailable. ",
+        "A diagnostic covariance is not valid for Wald inference."
+      )
+    ))
+  }
   variances <- diag(V)
   standard_errors <- rep(NA_real_, length(variances))
   non_negative <- is.finite(variances) & variances >= 0
