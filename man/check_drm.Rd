@@ -79,7 +79,11 @@ only when \code{sdr$cov.fixed} itself is absent or incomplete (for example
 \code{drm_control(se = FALSE)}, or a failed \code{sdreport()}), finite fixed-effect standard errors, standard errors that
 are finite but inflated relative to the others despite a positive-definite
 Hessian (a weakly identified, near-flat direction such as a boundary
-correlation), whether a finite binomial, Poisson, or NB2 MLE exists
+correlation; for this check a slope is read as the change in the linear
+predictor across the observed range of its design column and an intercept
+as the linear predictor at the column means, so the result does not depend
+on the origin or the units of a predictor), whether a finite binomial,
+Poisson, or NB2 MLE exists
 (screened on the fixed-effect design, including for fits with ordinary
 random effects) and whether a continuous location-scale likelihood is unbounded
 (\code{mle_existence}; a \code{"note"} with value \code{"inconclusive"}

@@ -26,7 +26,11 @@
 #' `drm_control(se = FALSE)`, or a failed `sdreport()`), finite fixed-effect standard errors, standard errors that
 #' are finite but inflated relative to the others despite a positive-definite
 #' Hessian (a weakly identified, near-flat direction such as a boundary
-#' correlation), whether a finite binomial, Poisson, or NB2 MLE exists
+#' correlation; for this check a slope is read as the change in the linear
+#' predictor across the observed range of its design column and an intercept
+#' as the linear predictor at the column means, so the result does not depend
+#' on the origin or the units of a predictor), whether a finite binomial,
+#' Poisson, or NB2 MLE exists
 #' (screened on the fixed-effect design, including for fits with ordinary
 #' random effects) and whether a continuous location-scale likelihood is unbounded
 #' (`mle_existence`; a `"note"` with value `"inconclusive"`
@@ -2302,6 +2306,69 @@ drm_se_reference_scales <- function(object, labels) {
   )
 }
 
+# Map from the coefficients of one design block to coefficients that do not
+# depend on the origin or the units of any design column (twin rule 8,
+# docs/design/278-twin-convergence-status.md). With `lo_j`, `hi_j` and `m_j`
+# the smallest value, the largest value and the mean of column j:
+#   a varying column (hi_j > lo_j):      gamma_j = (hi_j - lo_j) * beta_j,
+#     the change in the linear predictor across the observed range;
+#   the first constant, non-zero column k (the intercept), if there is one:
+#     gamma_k = lo_k * beta_k + sum over varying j of m_j * beta_j,
+#     the linear predictor at the mean of every varying column;
+#   any other column: unchanged.
+# A 0/1 indicator column has range 1, so its coefficient is unchanged, and
+# without varying columns the intercept is unchanged.
+drm_predictor_free_map <- function(X) {
+  p <- ncol(X)
+  A <- diag(p)
+  lo <- apply(X, 2L, min)
+  hi <- apply(X, 2L, max)
+  if (!all(is.finite(lo)) || !all(is.finite(hi))) {
+    return(A)
+  }
+  varying <- which(hi > lo)
+  constant <- which(hi == lo & lo != 0)
+  diag(A)[varying] <- (hi - lo)[varying]
+  if (length(constant) > 0L) {
+    k <- constant[[1L]]
+    A[k, k] <- lo[[k]]
+    A[k, varying] <- colMeans(X)[varying]
+  }
+  A
+}
+
+# Variances used by the inflated-SE rule: diag(A V A') block by block, with A
+# from drm_predictor_free_map(). A block whose design or covariance rows
+# cannot be matched keeps its ordinary variances.
+drm_predictor_free_variances <- function(object, vcov) {
+  variances <- diag(vcov)
+  labels <- rownames(vcov)
+  designs <- object$model$X
+  if (is.null(labels) || !is.list(designs) || is.null(names(designs))) {
+    return(variances)
+  }
+  for (dpar in names(designs)) {
+    X <- designs[[dpar]]
+    if (
+      !is.matrix(X) || !is.numeric(X) || nrow(X) == 0L || ncol(X) == 0L ||
+        is.null(colnames(X))
+    ) {
+      next
+    }
+    rows <- match(paste0(dpar, ":", colnames(X)), labels)
+    if (anyNA(rows) || anyDuplicated(rows) > 0L) {
+      next
+    }
+    block <- vcov[rows, rows, drop = FALSE]
+    if (!all(is.finite(block))) {
+      next
+    }
+    A <- drm_predictor_free_map(X)
+    variances[rows] <- rowSums((A %*% block) * A)
+  }
+  variances
+}
+
 check_standard_errors_inflated <- function(object) {
   if (is.null(object$sdr) || !isTRUE(object$sdr$pdHess)) {
     return(NULL)
@@ -2310,7 +2377,7 @@ check_standard_errors_inflated <- function(object) {
   if (is.null(vcov) || !is.matrix(vcov) || nrow(vcov) == 0L) {
     return(NULL)
   }
-  variances <- diag(vcov)
+  variances <- drm_predictor_free_variances(object, vcov)
   standard_errors <- rep(NA_real_, length(variances))
   non_negative <- is.finite(variances) & variances >= 0
   standard_errors[non_negative] <- sqrt(variances[non_negative])

@@ -20,6 +20,16 @@
   changed, so a predictor such as a raw time stamp near 1.7e9 can still stop
   short of the optimum; such a fit reads `"not_converged"`, and centring the
   predictor remains the remedy (refs #1737).
+* `convergence_status()` no longer reads `"degenerate"` only because a
+  predictor is not centred or is in very small units. The inflated standard
+  error step looked at the raw coefficients, so the intercept of a model with
+  a calendar year, which is the linear predictor extrapolated to year 0,
+  tripped it in every fit. The step now reads a slope as the change in the
+  linear predictor across the observed range of its design column, and an
+  intercept as the linear predictor at the column means. Separation and
+  nearly collinear predictors are still flagged, and the coefficient of a 0/1
+  indicator is judged as before. `engine = "julia"` fits and DRModels.jl still
+  use the earlier rule.
 * On Linux, `engine = "julia"` now loads the `libunwind` that ships with Julia
   before it starts JuliaCall. With R from Ubuntu's packages and an official
   Julia 1.12 build, R could crash during the first setup (exit 139). This sets

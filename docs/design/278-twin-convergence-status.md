@@ -54,11 +54,68 @@ before any Hessian step, so a flat Hessian at a boundary does not read
 | 5 | Geometry screen | R: `drm_mle_nonexistent()` (binomial cone; Poisson/NB2 cone with `s = 1{y > 0}`, `ntr = 1 + s`; unbounded location-scale). Julia: the same Poisson/NB2 cone (`_count_mle_existence_guard`) plus the Gaussian all-sigma collapse already in `_nondegenerate_fit`. | `"degenerate"` |
 | 6 | Covariance | `vcov` is a square matrix, every entry finite, and positive definite (R: `sdr$pdHess` when SEs were requested; Julia: `isposdef(Symmetric(V))`) | else `"degenerate"` |
 | 7 | Finite SEs | every diagonal SE `sqrt(diag(V))` is finite | else `"degenerate"` |
-| 8 | Inflated SE | a finite SE is inflated when, with `SE_i* = SE_i / s_i` (`s_i = sd(y)` for identity-link location coefficients `mu`, `mu1`, `mu2`; `s_i = 1` for link-scale coefficients, so the rule is unit-free under `y -> c y`), `SE* >= 50` **and** `SE* >= 1000 x median(SE* that are < 50)`. If every finite SE* is `>= 50`, the reference is `min(SE*)` (the min-SE fallback). | `"degenerate"` |
+| 8 | Inflated SE | a finite SE is inflated when, with `SE_i* = SE_i / s_i` (`s_i = sd(y)` for identity-link location coefficients `mu`, `mu1`, `mu2`; `s_i = 1` for link-scale coefficients, so the rule is unit-free under `y -> c y`), `SE* >= 50` **and** `SE* >= 1000 x median(SE* that are < 50)`. If every finite SE* is `>= 50`, the reference is `min(SE*)` (the min-SE fallback). R, native fits: `SE_i` is first taken free of the origin and units of the predictors, see "Inflated SE without the predictor's origin and units" below; DRModels.jl and the R path for `engine = "julia"` fits do not have this yet. | `"degenerate"` |
 | 9 | Design rank | any fixed-effect block with `qr(X, tol = 1e-8)$rank < ncol(X)` (R). Julia uses the same `1e-8` absolute tolerance on the stored mean design when it is available. | `"degenerate"` |
 | 10 | otherwise | interior, identified, finite-SE optimum | `"converged"` |
 
 Earlier draft (18 Nov 2026) used an uncalibrated relative gradient with cut 1e-3; replaced by the Newton step in SE units, which is unit-free by construction.
+
+## Inflated SE without the predictor's origin and units
+
+Added 23 Dec 2026, R native fits only (`drm_predictor_free_map()`,
+`drm_predictor_free_variances()` in `R/check.R`). To be ported to
+DRModels.jl `src/convergence_status.jl`; until then the two packages can
+disagree at step 8 for a predictor that is not centred or is in very large
+or very small units.
+
+Why. Step 8 read the raw coefficient SEs. With an uncentred predictor the
+intercept is the linear predictor extrapolated to predictor = 0, and its SE
+is about `|mean(x)| x SE(slope)`. A calendar year (2023, 2024) therefore
+tripped the rule in every fit although slope, log-likelihood and slope SE
+were right. Multiplying a predictor by 1e-6 tripped it through the slope.
+
+Rule. Let `V` be the covariance of the coefficients and take each
+fixed-effect design block `X` (n rows, p columns; `mu`, `sigma`, `nu`, `zi`,
+..., one block per distributional parameter) with its coefficient rows of
+`V`, `V_b`. For column `j` let `lo_j = min`, `hi_j = max`, `m_j = mean` over
+the n rows (no weights). Build the p x p matrix `A`, starting from the
+identity:
+
+1. A varying column (`hi_j > lo_j`): `A[j, j] = hi_j - lo_j`.
+2. If the block has a constant column that is not zero (`hi_k == lo_k`,
+   `lo_k != 0`), take the first one, `k` (the intercept): `A[k, k] = lo_k`
+   and `A[k, j] = m_j` for every varying column `j`.
+3. Every other entry stays as in the identity (further constant columns, an
+   all-zero column).
+
+Then `SE_i = sqrt(diag(A V_b A'))_i` for the rows of that block. Rows of `V`
+that belong to no design block (random-effect SDs, correlations, thresholds)
+keep `SE_i = sqrt(V_ii)`. A block is left untransformed when its design is
+not a dense numeric matrix with column names, when its rows cannot all be
+matched in `V` by the label `<dpar>:<column name>`, or when `V_b` has a
+non-finite entry. The division by `s_i` and the cuts 50 and 1000 are
+unchanged and are applied afterwards.
+
+What the transformed coefficients are: `gamma = A beta`, with
+`gamma_j = (hi_j - lo_j) beta_j` the change in the linear predictor across
+the observed range of column `j`, and
+`gamma_k = lo_k beta_k + sum_j m_j beta_j` the linear predictor at the mean
+of every varying column. Replacing column `j` by `a + b x_j` (`b != 0`)
+leaves `A V_b A'` unchanged, so the step no longer sees the origin or the
+units.
+
+What stays the same. A 0/1 indicator column has range 1, so the coefficient
+of a factor level is judged as before; an intercept-only block is unchanged.
+`A` is invertible with entries of ordinary size in these units, so a flat
+direction of the likelihood (separation, a nearly aliased pair of columns)
+still shows as a large `SE_i`. Steps 5, 6, 7 and 9 are not changed.
+
+Limits. Each column is treated on its own. A polynomial or an interaction
+of an uncentred predictor (`x`, `x^2` with `x` near 2000) is nearly
+collinear as a set of columns and can still be flagged; centring the
+predictor is the remedy there. A slope SE is now multiplied by the range of
+its column, so a continuous predictor with range above 1 is judged a little
+more strictly than before and one with range below 1 a little less.
 
 ## SD-prior optimiser gate
 
