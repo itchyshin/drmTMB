@@ -59,6 +59,64 @@ drm_rescale_plan <- function(spec, control, REML, estimator, priors, penalty) {
   list(scale = s, sigma_shift = sigma_shift)
 }
 
+# REML fits: move the clamp band with the response instead of refitting.
+#
+# Under REML the mean coefficients are integrated out with the random effects,
+# so every parameter the optimizer and the finite-difference Hessian see is a
+# log standard deviation, a correlation or a `sigma` coefficient. Multiplying y
+# by k then only adds log(k) to some of them, and the restricted likelihood is
+# the same function shifted by -(sum(w) - p) log(k), p being the number of
+# integrated mean coefficients. The one absolute quantity is the clamp band, so
+# shifting it by log(sd(y)) is enough; no fit on y / s is needed, and start
+# values, known sampling variances and priors stay in the units supplied.
+#
+# Returns the new `c(lo, hi)` or NULL (band unchanged). As for ML fits, nothing
+# changes while sd(y) is inside `drm_rescale_window`. Bivariate fits share one
+# band between both responses, so it runs from the smaller scale's lower limit
+# to the larger scale's upper limit. A direct-SD model (`sd(g) ~ x`) shares the
+# band too and its SD need not carry the units of y, so then the band is only
+# widened, never moved away from the limits the user set.
+drm_reml_clamp_band <- function(spec) {
+  td <- spec$tmb_data
+  if (!identical(as.integer(td$use_logsigma_clamp), 1L)) return(NULL)
+  responses <- switch(
+    spec$model_type,
+    gaussian = list(list(td$y, td$observed_y, "beta_mu")),
+    biv_gaussian = list(
+      list(td$y1, td$observed_y1, "beta_mu1"),
+      list(td$y2, td$observed_y2, "beta_mu2")
+    ),
+    NULL
+  )
+  if (is.null(responses)) return(NULL)
+  log_scale <- numeric(length(responses))
+  for (j in seq_along(responses)) {
+    y <- responses[[j]][[1L]]
+    # The argument above needs the mean coefficients to be integrated out.
+    if (!responses[[j]][[3L]] %in% spec$tmb_random_names) return(NULL)
+    keep <- is.finite(y)
+    observed <- responses[[j]][[2L]]
+    if (length(observed) == length(y)) keep <- keep & observed == 1L
+    if (length(td$weights) == length(y)) {
+      keep <- keep & is.finite(td$weights) & td$weights > 0
+    }
+    s <- if (sum(keep) >= 3L) stats::sd(y[keep]) else NA_real_
+    if (!is.finite(s) || s <= 0) return(NULL)
+    log_scale[[j]] <- log(s)
+  }
+  window <- log(drm_rescale_window)
+  if (all(log_scale >= window[[1L]] & log_scale <= window[[2L]])) return(NULL)
+  band <- td$logsigma_clamp[1:2]
+  out <- c(band[[1L]] + min(log_scale), band[[2L]] + max(log_scale))
+  shares_band <- is.list(spec$random_scale) && any(vapply(
+    spec$random_scale,
+    function(z) is.list(z) && isTRUE(z$n_models > 0L),
+    logical(1)
+  ))
+  if (shares_band) out <- c(min(out[[1L]], band[[1L]]), max(out[[2L]], band[[2L]]))
+  out
+}
+
 # Coefficients `a` with X_sigma %*% a = 1, so that adding a * log(s) adds log(s)
 # to log(sigma) in every row. An intercept column gives a unit vector; without
 # one, the columns can still span the constant, as in `sigma ~ 0 + f`. NULL when

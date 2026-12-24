@@ -1018,6 +1018,12 @@ drm_fit_spec <- function(
       control$logsigma_clamp_margin
     )
   }
+  # REML fits: the clamp band follows the response's units (R/rescale-response.R).
+  reml_clamp_band <- drm_reml_clamp_band(spec)
+  if (!is.null(reml_clamp_band)) {
+    spec$tmb_data$logsigma_clamp[1:2] <- reml_clamp_band
+    spec$reml_clamp_band <- reml_clamp_band
+  }
   # Per-group direct-SD ADREPORT is opt-in: it makes the joint ADREPORT covariance
   # n_group x n_group, which `vcov()` reads under REML. See `drm_control()`.
   spec$tmb_data$report_group_sd <- as.integer(isTRUE(control$se_group_sd))
