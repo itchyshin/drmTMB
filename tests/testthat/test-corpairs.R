@@ -507,8 +507,55 @@ test_that("corpairs returns an empty table when no correlations are fitted", {
       "link_min",
       "link_max",
       "modelled",
+      "constant",
       "conf.status",
       "interval_source"
     )
   )
+})
+
+# W16D-06-F1 (decision D5): corpairs() carries two flags. `modelled` is the model
+# structure (more than one rho12 coefficient); `constant` is the fitted values
+# (max - min <= 1e-8, the tolerance DRModels.jl's corpairs_data() shares).
+
+test_that("new_corpair_row() derives constant from a shared absolute tolerance", {
+  row <- function(min, max, modelled) {
+    new_corpair_row(
+      level = "residual", group = NA_character_, block = NA_character_,
+      from_dpar = "residual", to_dpar = "residual",
+      from_coef = NA_character_, to_coef = NA_character_,
+      from_response = "y1", to_response = "y2", class = "residual",
+      parameter = "rho12", estimate = (min + max) / 2, min = min, max = max,
+      n_values = 10L, link_estimate = 0, link_min = 0, link_max = 0,
+      modelled = modelled
+    )
+  }
+  expect_equal(corpairs_constant_tol, 1e-8)
+  near <- row(0.4, 0.4 + 1e-9, TRUE)
+  expect_true(near$modelled)
+  expect_true(near$constant)
+  wide <- row(0.4, 0.4 + 1e-6, TRUE)
+  expect_true(wide$modelled)
+  expect_false(wide$constant)
+  expect_false(row(0.4, 0.4, FALSE)$modelled)
+  expect_true(row(0.4, 0.4, FALSE)$constant)
+  expect_false(row(NA_real_, NA_real_, FALSE)$constant)
+})
+
+test_that("corpairs() reports modelled and constant separately for residual rho12", {
+  dat <- new_corpairs_biv_data()
+  fit_w <- drmTMB(
+    bf(mu1 = y1 ~ x, mu2 = y2 ~ x, sigma1 = ~z1, sigma2 = ~z2, rho12 = ~w),
+    family = c(gaussian(), gaussian()), data = dat
+  )
+  p_w <- corpairs(fit_w)
+  expect_true(p_w$modelled)
+  expect_false(p_w$constant)
+  fit_c <- drmTMB(
+    bf(mu1 = y1 ~ x, mu2 = y2 ~ x, sigma1 = ~z1, sigma2 = ~z2, rho12 = ~1),
+    family = c(gaussian(), gaussian()), data = dat
+  )
+  p_c <- corpairs(fit_c)
+  expect_false(p_c$modelled)
+  expect_true(p_c$constant)
 })

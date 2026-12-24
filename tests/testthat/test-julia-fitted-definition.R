@@ -188,3 +188,37 @@ test_that("engine = \"julia\" fitted() and residuals() match engine = \"tmb\" (l
     expect_lt(res[[case]][["residuals"]], 1e-5)
   }
 })
+
+test_that("bridge fitted() and residuals() refuse when random-effect modes were not retained (#1775)", {
+  dat <- data.frame(y = c(0, 1, 2, 3), x = c(-2, -1, 1, 2), g = c("b", "a", "b", "a"))
+  mk <- function(formula, family, model_type) {
+    structure(
+      list(
+        formula = formula,
+        family = family,
+        model = list(model_type = model_type),
+        data = dat,
+        coefficients = list(mu = c("(Intercept)" = 0.5, x = 0.3)),
+        fitted = c(9, 8, 7, 6),
+        residuals = c(1, 2, 3, 4),
+        engine = "julia"
+      ),
+      class = "drmTMB_julia"
+    )
+  }
+  refused <- list(
+    mk(bf(y ~ x + (1 | g), sd(g) ~ 1), poisson(), "poisson"),
+    mk(bf(y ~ x + (0 + x | g), sd(g) ~ 1), nbinom2(), "nbinom2"),
+    mk(bf(y ~ x + (1 | g), sigma ~ 1, sd(g) ~ 1), lognormal(), "lognormal"),
+    mk(bf(y ~ x + (1 | g), sigma ~ 1, sd(g) ~ 1), student(), "student"),
+    # A Gaussian shape whose modes the bridge does not export.
+    mk(bf(y ~ x + (1 | g) + (0 + x | g), sigma ~ 1), gaussian(), "gaussian")
+  )
+  for (fit in refused) {
+    expect_error(stats::fitted(fit), "did not retain its random-effect payload")
+    expect_error(stats::residuals(fit), "did not retain its random-effect payload")
+  }
+  fe <- mk(bf(y ~ x), poisson(), "poisson")
+  expect_identical(stats::fitted(fe), c(9, 8, 7, 6))
+  expect_identical(stats::residuals(fe), c(1, 2, 3, 4))
+})

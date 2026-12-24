@@ -860,6 +860,8 @@ drmTMB_julia_bridge <- function(
   )
   drm_julia_refuse_all_singleton_groups(formula, data)
   drm_julia_refuse_ordinary_mean_re_unlabelled(formula, family_type)
+  drm_julia_refuse_poisson_multi_sd_targets(formula, family_type)
+  drm_julia_refuse_multi_mean_re_sd(formula, family_type)
   drm_julia_refuse_gaussian_ordinary_re_factor_fe(formula, family_type, data)
   drm_julia_refuse_biv_student_beyond_native(formula, family_type)
   drm_julia_refuse_unadmitted_predictor_dpars(formula, family_type)
@@ -4181,6 +4183,78 @@ drm_julia_refuse_ordinary_mean_re_unlabelled <- function(formula, family_type) {
     x = "Found a random-effect bar term in the {.code mu} formula.",
     i = "Use native {.code engine = \"tmb\"} for this model. Structured {.fn phylo} / {.fn relmat} / {.fn animal} / {.fn spatial} terms keep their existing routes."
   ))
+}
+
+# #1758: Poisson passes the #1551 fence above when every ordinary mean bar
+# group has an ordinary `sd(<group>)` entry, and R then sends one
+# `sdtarget_<hex>` label block per SD target. The Poisson Julia fitters return
+# a single `:sd` block (independent slope) or a `:resd` block (crossed
+# intercepts), so two or more targets end in a raw `coef_labels ... unknown
+# dpar "sdtarget_<hex>"` Julia error after the fit. One target keeps the
+# existing route (the one-hashed-key adapter in julia-coefficient-labels.R).
+# This fence refuses two or more ordinary SD targets before Julia starts; it
+# changes no fitted route. Remove it once DRModels.jl returns one coefficient
+# block per SD target for Poisson.
+drm_julia_ordinary_sd_target_labels <- function(formula) {
+  labels <- character()
+  for (entry in formula$entries) {
+    if (is.null(entry$lhs) || !is_random_scale_lhs(entry$lhs)) next
+    target <- parse_sd_lhs(entry$lhs)
+    if (identical(target$fun, "sd") && is.na(target$level) &&
+        (is.na(target$target_dpar) || identical(target$target_dpar, "mu"))) {
+      labels <- c(labels, deparse1(entry$lhs))
+    }
+  }
+  unique(labels)
+}
+
+drm_julia_refuse_poisson_multi_sd_targets <- function(formula, family_type) {
+  if (!identical(family_type, "poisson")) {
+    return(invisible(NULL))
+  }
+  labels <- drm_julia_ordinary_sd_target_labels(formula)
+  if (length(labels) < 2L) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(class = "drmTMB_julia_multi_re_sd_unsupported", c(
+    "{.code engine = \"julia\"} does not yet fit {.val poisson} with more than one ordinary {.fn sd} target.",
+    x = "Found {length(labels)} ordinary {.fn sd} targets: {.code {labels}}.",
+    i = "Use native {.code engine = \"tmb\"} for this model. A single {.code sd(<group>) ~ ...} target keeps the existing Julia route."
+  ))
+}
+
+# #1758: with an ordinary sd() formula and two or more ordinary mean terms
+# (crossed groups, or an intercept and an independent slope), the Gaussian and
+# Poisson fits in DRM.jl return one SD block while R sends one label block per
+# sd() formula, so the label echo stops with a raw Julia error.
+drm_julia_refuse_multi_mean_re_sd <- function(formula, family_type) {
+  if (!(family_type %in% c("gaussian", "poisson"))) {
+    return(invisible(NULL))
+  }
+  has_sd <- any(vapply(formula$entries, function(entry) {
+    !is.null(entry$lhs) && is_random_scale_lhs(entry$lhs) &&
+      identical(parse_sd_lhs(entry$lhs)$fun, "sd") &&
+      is.na(parse_sd_lhs(entry$lhs)$level)
+  }, logical(1L)))
+  if (!has_sd) {
+    return(invisible(NULL))
+  }
+  n_bars <- sum(vapply(formula$entries, function(entry) {
+    if (!identical(entry$dpar, "mu") || is.null(entry$rhs)) {
+      return(0L)
+    }
+    sum(vapply(flatten_plus_terms(entry$rhs), is_random_bar_call, logical(1L)))
+  }, integer(1L)))
+  if (n_bars < 2L) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(
+    c(
+      "{.code engine = \"julia\"} cannot fit an {.fn sd} formula together with two or more ordinary random-effect terms in {.code mu} for {.val {family_type}}.",
+      i = "Use {.code engine = \"tmb\"} for this model."
+    ),
+    class = "drmTMB_julia_multi_re_sd_unsupported"
+  )
 }
 
 # #1567: Gaussian ordinary (1 | g) uses the conditional-components entry,
@@ -10294,8 +10368,21 @@ fixef.drmTMB_julia <- function(object, ...) {
 }
 
 #' @export
-vcov.drmTMB_julia <- function(object, ...) {
-  object$vcov
+vcov.drmTMB_julia <- function(object, ..., dpar = NULL) {
+  if (is.null(dpar)) {
+    return(object$vcov)
+  }
+  aliases <- drm_julia_lss_dpar_aliases(object)
+  if (length(dpar) == 1L && dpar %in% names(aliases)) {
+    dpar <- unname(aliases[[dpar]])
+  }
+  dpar <- drm_resolve_fitted_dpar_name(dpar, names(object$coefficients))
+  # Julia covariance rows are named "<block>_<coefficient>".
+  keep <- drm_julia_split_coef_name(rownames(object$vcov))$dpar == dpar
+  if (!any(keep)) {
+    cli::cli_abort("No covariance rows are available for {.code dpar = {.val {dpar}}}.")
+  }
+  object$vcov[keep, keep, drop = FALSE]
 }
 
 #' Confidence intervals for an `engine = "julia"` fit
@@ -11701,7 +11788,9 @@ drm_julia_conditional_structured_fitted <- function(object, model_type) {
 # These are recomputed here from the bridged dpars (the same path
 # predict.drmTMB_julia() uses), through the shared native helpers. Every other
 # route keeps the bridge slot. A fit whose dpars cannot be rebuilt R-side (a
-# random effect without a retained payload, or an offset) also keeps the slot.
+# random effect without a retained payload, or an offset) returns NULL here;
+# the callers then use the slot, except that non-Gaussian fits with an ordinary
+# random-effect bar are refused (#1775, drm_julia_refuse_population_fitted()).
 # The relmat(), animal() and spatial() routes whose Julia fitter exports the
 # conditional field (drm_julia_conditional_structured_fitted(), above this
 # comment) return the conditional mean like native fitted(). Any
@@ -11743,11 +11832,58 @@ drm_julia_fitted_recomputed <- function(object) {
   NULL
 }
 
+# #1775: when nothing above could rebuild the conditional mean, the bridge slot
+# is DRModels.jl's population-level value (random effects at zero). For a
+# non-Gaussian fit with an ordinary `(1 | g)` / `(0 + x | g)` bar in a dpar the
+# mean uses (mu, zi or hu; also sigma for lognormal and truncated or hurdle
+# NB2) that differs from engine = "tmb" by whole units (3 to
+# 11 on the #1775 grid), with no warning. Refuse loudly instead, with the same
+# reason predict() already gives for these fits. A Gaussian fit is refused only
+# when it has an ordinary `mu` bar in a shape that predict() cannot reconstruct
+# either, such as `(1 | g) + (0 + x | g)`; the other Gaussian fits keep their
+# documented slot fallback (#1566, #1757), and structured phylo/relmat/animal/spatial
+# routes keep theirs (see the comment above drm_julia_fitted_recomputed()).
+drm_julia_refuse_population_fitted <- function(object, fn) {
+  model_type <- tryCatch(
+    drm_julia_predict_model_object(object)$model$model_type,
+    error = function(e) NULL
+  )
+  entries <- object$formula$entries
+  if (!is.character(model_type) || length(model_type) != 1L ||
+      !is.list(entries)) {
+    return(invisible(NULL))
+  }
+  if (identical(model_type, "gaussian") && (
+    is.list(object$conditional_re) ||
+      any(vapply(entries, function(e) length(e$structured) > 0L, logical(1L))) ||
+      !is.null(drm_julia_conditional_gaussian_components_spec(object$formula, model_type))
+  )) {
+    return(invisible(NULL))
+  }
+  mean_dpars <- c("mu", "zi", "hu")
+  if (model_type %in% c("lognormal", "truncated_nbinom2", "hurdle_nbinom2")) {
+    mean_dpars <- c(mean_dpars, "sigma")
+  }
+  dpars <- Filter(
+    function(dpar) drm_julia_dpar_has_ordinary_bar(object$formula, dpar),
+    mean_dpars
+  )
+  if (length(dpars) == 0L) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(c(
+    "{.fn {fn}} cannot reconstruct the conditional {.val {model_type}} mean: the Julia bridge did not retain its random-effect payload.",
+    x = "Found an ordinary random-effect bar term in the {.code {dpars}} formula; the stored value has the random effects at zero.",
+    i = "Use native {.code engine = \"tmb\"} for conditional {.fn fitted} and {.fn residuals} on this model. Coefficients, {.fn logLik} and {.code predict(newdata = )} are unaffected."
+  ))
+}
+
 #' @export
 fitted.drmTMB_julia <- function(object, ...) {
   drm_refuse_fitted_dpar(...names())
   out <- drm_julia_fitted_recomputed(object)
   if (is.null(out)) {
+    drm_julia_refuse_population_fitted(object, "fitted")
     return(object$fitted)
   }
   out
@@ -11824,6 +11960,7 @@ residuals.drmTMB_julia <- function(object, type = c("response"), ...) {
   match.arg(type)
   out <- drm_julia_fitted_recomputed(object)
   if (is.null(out)) {
+    drm_julia_refuse_population_fitted(object, "residuals")
     return(object$residuals)
   }
   response <- drm_julia_structured_retained_response(object)

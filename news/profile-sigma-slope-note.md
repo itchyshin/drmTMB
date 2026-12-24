@@ -1,0 +1,1 @@
+* The help for `confint(..., method = "profile")` now notes that the profile interval for a Gaussian `sigma ~ x` slope in a model with a `(1 | g)` intercept can cover less often than stated when groups are few: about 90% for a 95% interval in one simulated design with 30 groups and a group SD of 0.5 (#1562, #1862).

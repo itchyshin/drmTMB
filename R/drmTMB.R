@@ -396,8 +396,25 @@ drmTMB <- function(
   # `droplevels()` itself rebuilds the factor and drops a contrasts
   # attribute, so `contrasts(f) <- contr.sum(3)` became treatment columns.
   # The helper drops unused levels and puts that attribute back (#1495).
-  data <- drm_droplevels_fixed_predictors(data, formula)
+  # `missing = miss_control(response = "include")` keeps rows with a missing
+  # response; a malformed `missing` is reported by its own check below.
+  keeps_missing_response <- identical(
+    tryCatch(drm_parse_missing_control(missing)$response, error = function(e) NULL),
+    "include"
+  )
+  data <- drm_droplevels_fixed_predictors(
+    data, formula, drop_response = !keeps_missing_response
+  )
   engine <- match.arg(engine)
+  # Keep `weights` with the environment it was written in: a wrapper that
+  # forwards `...` can have a variable with the same name (#1450, #1792).
+  weights_expr <- NULL
+  weights_env <- parent.frame()
+  if (!base::missing(weights)) {
+    weights_quo <- rlang::enquo0(weights)
+    weights_expr <- rlang::quo_get_expr(weights_quo)
+    weights_env <- rlang::quo_get_env(weights_quo)
+  }
   estimator <- drm_match_estimator(estimator)
   if (is.data.frame(priors)) {
     priors <- drm_normalize_prior_table(priors, formula, family, data,
@@ -449,10 +466,10 @@ drmTMB <- function(
       inherits(p, c("drm_sd_prior", "drm_residual_sd_prior"))
     }, logical(1)))
     weights_absent <- drm_julia_weights_absent(
-      base::missing(weights), substitute(weights), data, parent.frame()
+      base::missing(weights), weights_expr, data, weights_env
     )
     if (has_prior_sd_target && !weights_absent) {
-      bridge_weights <- drm_julia_sd_prior_weights(substitute(weights), data, parent.frame())
+      bridge_weights <- drm_julia_sd_prior_weights(weights_expr, data, weights_env)
       return(drmTMB_julia_bridge(
         formula = formula, family = family, data = data, env = formula_env,
         weights_missing = FALSE, weights = bridge_weights, control = control,
@@ -490,11 +507,10 @@ drmTMB <- function(
   REML <- drm_control_flag(REML, "REML")
   penalty <- drm_parse_phylo_penalty(penalty)
 
-  weights_expr <- if (base::missing(weights)) NULL else substitute(weights)
   weights_full <- evaluate_likelihood_weights_arg(
     weights_expr = weights_expr,
     data = data,
-    env = parent.frame()
+    env = weights_env
   )
   drm_validate_fixed_prior_request(priors, formula, family, data,
     REML = REML, estimator = estimator, penalty = penalty, impute = impute,
@@ -991,6 +1007,7 @@ drm_fit_spec <- function(
   }
   spec <- drm_apply_start_override(spec)
   spec <- drm_complete_shared_tmb_parameters(spec)
+  drm_abort_if_nothing_to_estimate(spec, family)
 
   # First-slice response rescaling (#1751): fit simple Gaussian / Student-t
   # location-scale models on y / sd(y), then evaluate on the original data with
@@ -1005,6 +1022,16 @@ drm_fit_spec <- function(
         spec$tmb_data$logsigma_clamp[1:2] + log(rescale_plan$scale)
       spec$rescale_y <- list(scale = rescale_plan$scale)
     }
+  }
+  # Opt-in conditioning of the mu design (#1737): the optimizer and the
+  # Hessian run on a centred and scaled copy of the design; the object built
+  # below keeps the ORIGINAL design. NULL = ordinary path.
+  condition_pre <- if (isTRUE(control$condition_mu_fe)) {
+    drm_condition_mu_prefit(
+      spec, control, REML, priors, rescaled = !is.null(rescale_pre)
+    )
+  } else {
+    NULL
   }
 
   mi_quad_abort <- drm_spec_uses_mi_quadrature_abort(spec)
@@ -1047,8 +1074,18 @@ drm_fit_spec <- function(
       "i" = "Temporal fits use fixed structure-specific starting values instead; inspect {.code fit$temporal_start_attempts}."
     ))
   }
-  if (!is.null(rescale_pre)) {
+  if (!is.null(condition_pre)) {
+    # A conditioned fit fills the slots of a rescaled fit and is read through
+    # `rescale_pre` from here on. NULL (ordinary path) when the original
+    # design does not reproduce the conditioned objective.
+    rescale_pre <- drm_condition_mu_finish(condition_pre, obj)
+    if (!is.null(rescale_pre)) {
+      spec$condition_mu_fe <- condition_pre$meta[c("center", "scale")]
+    }
+  } else if (!is.null(rescale_pre)) {
     rescale_pre <- drm_rescale_finish(rescale_pre, obj)
+  }
+  if (!is.null(rescale_pre)) {
     optimizer <- rescale_pre$optimizer
   } else {
     optimizer <- drm_optimize_with_preset_retry(
@@ -1396,6 +1433,89 @@ drm_complete_shared_tmb_parameters <- function(spec) {
   if (is.null(spec$map$u_coi) && !has_coi_re) spec$map$u_coi <- factor(NA)
   if (is.null(spec$map$log_sd_coi) && !has_coi_re) spec$map$log_sd_coi <- factor(NA)
   spec
+}
+
+# Number of parameters TMB would treat as free: every entry of `start`, less
+# the entries that `map` fixes (NA) or ties together (a shared factor level).
+drm_count_free_tmb_parameters <- function(start, map) {
+  n_free <- vapply(
+    names(start),
+    function(name) {
+      mapped <- map[[name]]
+      if (is.null(mapped)) {
+        return(length(start[[name]]))
+      }
+      length(unique(mapped[!is.na(mapped)]))
+    },
+    numeric(1)
+  )
+  sum(n_free)
+}
+
+# A formula such as `sigma ~ 0` gives a design with no columns, so the model has
+# no coefficient for that parameter: its linear predictor is 0 for every row.
+# Several start builders still write a first start value into the empty
+# coefficient vector, which makes it length one. The likelihood never uses
+# that value, so it is not a parameter of the model. Return `start` without
+# the coefficient vectors listed here whose design has no columns. Only the
+# fixed-effect coefficients of the response parameters are listed; every other
+# entry of `start` is kept. The zero-one beta coefficients `beta_zoi` and
+# `beta_coi` use the designs `X_zi` and `X_nu`. A zero-one beta missing
+# predictor reads them without a design, so they are kept when the model has a
+# missing predictor.
+drm_starts_with_design_columns <- function(start, tmb_data) {
+  design_of <- c(
+    beta_sigma = "X_sigma",
+    beta_nu = "X_nu",
+    beta_zi = "X_zi",
+    beta_sigma1 = "X_sigma1",
+    beta_sigma2 = "X_sigma2",
+    beta_rho12 = "X_rho12"
+  )
+  if (!identical(as.integer(tmb_data$has_mi), 1L)) {
+    design_of <- c(design_of, beta_zoi = "X_zi", beta_coi = "X_nu")
+  }
+  keep <- vapply(
+    names(start),
+    function(name) {
+      if (!name %in% names(design_of)) {
+        return(TRUE)
+      }
+      design <- tmb_data[[design_of[[name]]]]
+      !(is.matrix(design) && ncol(design) == 0L)
+    },
+    logical(1)
+  )
+  start[keep]
+}
+
+# A model with no parameter to estimate must stop before TMB is called. When
+# TMB has no free parameter at all, for example `poisson()` with `y ~ 0`,
+# TMB::MakeADFun() ends the R process (a segfault while taping). When the only
+# free value is the unused start of a design without columns, for example
+# `gaussian()` with `y ~ 0` and `sigma ~ 0`, TMB returns a fit that reports
+# one parameter the data do not inform. A model with only random effects, or
+# only a scale parameter that has a design column, still has something to
+# estimate and passes.
+drm_abort_if_nothing_to_estimate <- function(spec, family = NULL) {
+  start <- drm_starts_with_design_columns(spec$start, spec$tmb_data)
+  if (drm_count_free_tmb_parameters(start, spec$map) > 0L) {
+    return(invisible(spec))
+  }
+  family_name <- if (is.list(family) && is.character(family$family)) {
+    family$family[[1L]]
+  } else {
+    "this"
+  }
+  cli::cli_abort(
+    c(
+      "This model has nothing to estimate.",
+      "x" = "The formulas leave no coefficient, no random effect and no other parameter for the {.val {family_name}} family.",
+      "i" = "Add an intercept, a predictor or a random effect to a formula, for example {.code y ~ 1} instead of {.code y ~ 0}."
+    ),
+    class = "drmTMB_nothing_to_estimate_error",
+    call = NULL
+  )
 }
 
 # Build the starting points for a multi-start fit: the principled start
@@ -5728,7 +5848,9 @@ drm_build_gaussian_ls_spec <- function(
   if (sparse_mu) {
     validate_sparse_fixed_gaussian_design(X_sigma)
   }
-  gaussian_aggregation <- if (aggregate_gaussian) {
+  # The aggregated likelihood cannot take a scale design without columns
+  # (`sigma ~ 0`): TMB ends the R process. Such a model uses the full rows.
+  gaussian_aggregation <- if (aggregate_gaussian && ncol(X_sigma) > 0L) {
     drm_gaussian_aggregation(
       y = y,
       X_mu = X_mu,
@@ -13776,10 +13898,31 @@ drm_build_biv_lognormal_spec <- function(
   has_bar_term <- vapply(entries, function(entry) {
     grepl("|", paste(deparse(entry$rhs), collapse = " "), fixed = TRUE)
   }, logical(1L))
-  if (any(has_bar_term)) {
-    cli::cli_abort(
-      "{.fn biv_lognormal} currently allows fixed-effect formulas only; random and structured effects are deferred."
-    )
+  has_random_intercepts <- any(has_bar_term)
+  if (has_random_intercepts) {
+    barred_entries <- entries[has_bar_term]
+    barred_dpars <- dpars[has_bar_term]
+    re <- lapply(barred_entries, function(entry) {
+      extract_random_mu_terms(entry$rhs, entry$dpar)
+    })
+    is_labelled_intercept <- vapply(re, function(location) {
+      length(location$terms) == 1L &&
+        identical(location$terms[[1L]]$type, "intercept") &&
+        !is.null(location$terms[[1L]]$covariance_label) &&
+        !formula_contains_call(location$rhs, "|") &&
+        !formula_contains_call(location$rhs, "||")
+    }, logical(1L))
+    block_key <- c("group", "covariance_label")
+    if (
+      !identical(sort(barred_dpars), c("mu1", "mu2")) ||
+        !all(is_labelled_intercept) ||
+        !identical(re[[1L]]$terms[[1L]][block_key], re[[2L]]$terms[[1L]][block_key])
+    ) {
+      cli::cli_abort(c(
+        "{.fn biv_lognormal} supports fixed-effect formulas and one matched labelled random-intercept block across {.code mu1} and {.code mu2}.",
+        "i" = "Use the same {.code (1 | p | group)} term in both location formulas."
+      ))
+    }
   }
   response_entries <- entries[match(c("mu1", "mu2"), dpars)]
   response_names <- vapply(response_entries, `[[`, character(1), "response")
@@ -13805,19 +13948,25 @@ drm_build_biv_lognormal_spec <- function(
       length(attr(term, "term.labels")) == 0L
   }, logical(1L))
   if (
-    (include_partial && !all(intercept_only)) ||
+    ((include_partial || has_random_intercepts) && !all(intercept_only)) ||
       any(vapply(spec$X[constant_dpars], ncol, integer(1L)) != 1L) ||
-      any(has_offset) || spec$random$mu$n_re > 0L ||
+      any(has_offset) ||
       spec$random$sigma$n_re > 0L || spec$has_known_v ||
       isTRUE(spec$structured$phylo_mu$has)
   ) {
     cli::cli_abort(c(
-      "{.fn biv_lognormal} currently allows fixed-effect {.code mu1}/{.code mu2} only, with intercept-only {.code sigma1}, {.code sigma2}, and {.code rho12}.",
-      "i" = "Random or structured effects, {.fn meta_V}, offsets, and sigma/rho predictors are deferred."
+      "{.fn biv_lognormal} requires intercept-only {.code sigma1}, {.code sigma2}, and {.code rho12}.",
+      "i" = "Structured effects, {.fn meta_V}, offsets, and sigma/rho predictors are deferred."
     ))
   }
   observed_y1 <- spec$missing_data$observed_y1
   observed_y2 <- spec$missing_data$observed_y2
+  if (has_random_intercepts && !all(observed_y1 & observed_y2)) {
+    cli::cli_abort(c(
+      "{.fn biv_lognormal} random-intercept fits require complete response pairs.",
+      "i" = "Partly missing pairs are only supported for fixed-effect {.code mu1}/{.code mu2}."
+    ))
+  }
   if (any(spec$y1[observed_y1] <= 0) || any(spec$y2[observed_y2] <= 0)) {
     cli::cli_abort(
       "{.fn biv_lognormal} requires finite, strictly positive values in both responses."
@@ -16214,7 +16363,9 @@ drm_abort_unused_dots <- function(
 # A factor or text column that enters the design as itself needs two observed
 # levels, or `model.matrix()` stops with its contrasts error (#1731). A column
 # used only inside a call such as `interaction()` or `offset()` does not.
-drm_droplevels_fixed_predictors <- function(data, formula) {
+# Levels are counted over the rows the fit will use: rows complete in the
+# fixed-effect predictors and, when `drop_response` is TRUE, in the responses.
+drm_droplevels_fixed_predictors <- function(data, formula, drop_response = TRUE) {
   entries <- formula$entries
   if (is.null(entries)) {
     return(data)
@@ -16223,9 +16374,13 @@ drm_droplevels_fixed_predictors <- function(data, formula) {
   protect <- character(0)
   use <- character(0)
   direct <- character(0)
+  response <- character(0)
   for (entry in entries) {
     if (!is.null(entry$lhs)) {
       protect <- c(protect, all.vars(entry$lhs))
+      if (!is.null(entry$response) && !is.na(entry$response)) {
+        response <- c(response, all.vars(entry$lhs))
+      }
     }
     if (is.null(entry$rhs)) {
       next
@@ -16241,16 +16396,29 @@ drm_droplevels_fixed_predictors <- function(data, formula) {
     }
   }
   cols <- setdiff(intersect(unique(use), names(data)), unique(protect))
+  complete_in <- c(cols, if (drop_response) intersect(response, names(data)))
+  rows <- rep(TRUE, nrow(data))
+  for (name in unique(complete_in)) {
+    rows <- rows & stats::complete.cases(data[[name]])
+  }
+  # With no usable row, the later missing-data checks give the clearer error.
+  if (!any(rows)) {
+    rows <- !logical(nrow(data))
+  }
   for (col in cols) {
     column <- data[[col]]
     if (col %in% direct && (is.factor(column) || is.character(column))) {
-      present <- column[!is.na(column)]
-      used <- unique(as.character(present))
+      used <- unique(as.character(column[rows & !is.na(column)]))
       if (length(used) < 2L) {
-        detail <- if (length(used) == 0L) {
-          "{.field {col}} has no non-missing values in {.arg data}."
+        where <- if (length(unique(as.character(column[!is.na(column)]))) > length(used)) {
+          "the rows of {.arg data} that the fit uses"
         } else {
-          "{.field {col}} has only {length(used)} level{?s} present in {.arg data}: {.val {used}}."
+          "{.arg data}"
+        }
+        detail <- if (length(used) == 0L) {
+          paste0("{.field {col}} has no non-missing values in ", where, ".")
+        } else {
+          paste0("{.field {col}} has only {length(used)} level{?s} present in ", where, ": {.val {used}}.")
         }
         cli::cli_abort(
           c(
@@ -24158,7 +24326,10 @@ truncated_nbinom2_start <- function(
   sigma <- exp(as.vector(X_sigma %*% nb$beta_sigma))
   p0 <- stats::dnbinom(0, size = 1 / sigma^2, mu = mu)
   q <- pmin(pmax(1 - p0, 1e-6), 1)
-  nb$beta_mu[[1L]] <- nb$beta_mu[[1L]] + log(mean(q))
+  # With `y ~ 0` there is no mean coefficient to shift.
+  if (length(nb$beta_mu) > 0L) {
+    nb$beta_mu[[1L]] <- nb$beta_mu[[1L]] + log(mean(q))
+  }
   nb
 }
 
@@ -26763,6 +26934,7 @@ split_tmb_sdpars <- function(par, spec) {
       c(
         "gaussian",
         "biv_gaussian",
+        "biv_lognormal",
         "student",
         "skew_normal",
         "lognormal",
@@ -27010,6 +27182,7 @@ split_tmb_corpars <- function(par, spec) {
     !spec$model_type %in% c(
       "gaussian",
       "biv_gaussian",
+      "biv_lognormal",
       "binomial",
       "poisson",
       "nbinom2",
@@ -27318,6 +27491,7 @@ split_tmb_random_effects <- function(par, spec) {
       c(
         "gaussian",
         "biv_gaussian",
+        "biv_lognormal",
         "student",
         "skew_normal",
         "lognormal",
@@ -27445,6 +27619,24 @@ split_tmb_random_effects <- function(par, spec) {
           spec$random_scale$phylo$n_models > 0L
       ) {
         values <- latent * biv_phylo_node_sd_values(par, spec)
+      } else if (
+        isTRUE(as.integer(spec$tmb_data$model_type) == 2L) &&
+          length(par$log_sd_phylo) == 2L &&
+          !isTRUE(as.integer(spec$tmb_data$has_cor_mu_model) == 2L) &&
+          isTRUE(as.integer(spec$tmb_data$has_sd_phylo_model) == 0L) &&
+          !is.null(par$eta_cor_phylo)
+      ) {
+        rho_q2 <- 0.999999 * tanh(as.numeric(par$eta_cor_phylo[1L]))
+        c_q2 <- sqrt((1 + rho_q2) / 2)
+        d_q2 <- sqrt((1 - rho_q2) / 2)
+        sd_q2 <- exp(as.numeric(par$log_sd_phylo[seq_len(2L)]))
+        z1 <- latent[seq_len(n_phylo)]
+        z2 <- latent[n_phylo + seq_len(n_phylo)]
+        values <- c(
+          sd_q2[1L] * (c_q2 * z1 + d_q2 * z2),
+          sd_q2[2L] * (c_q2 * z1 - d_q2 * z2)
+        )
+        names(values) <- names(latent)
       }
       terms <- lapply(seq_along(dpars), function(i) {
         idx <- (i - 1L) * n_phylo + seq_len(n_phylo)

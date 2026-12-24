@@ -2,8 +2,9 @@
 #
 # The soft clamp on log(sigma) acts on an ABSOLUTE band, so a fit whose response
 # is measured in other units (y -> c * y shifts log(sigma) by log(c)) saw a
-# different, clamped problem. First slice: for the simple Gaussian and Student-t
-# location-scale path only, the optimizer runs on y / s (s = sd(y)), where the
+# different, clamped problem. For Gaussian and Student-t location-scale models
+# whose random effects, if any, are ordinary mean terms, the optimizer runs on
+# y / s (s = sd(y)), where the
 # clamp is inactive at any sane optimum, and the optimum is mapped back to the
 # original units. The final TMB object, standard errors, logLik, predictions,
 # simulations and residuals are then computed on the ORIGINAL data, so no
@@ -15,7 +16,8 @@
 #   beta_mu      = s * beta_mu*
 #   beta_sigma   = beta_sigma* + a log(s)   (X_sigma a = 1: a is 1 on an
 #                  intercept and 0 elsewhere, or 1 on every level of `0 + f`)
-#   log_sd_mu    = log_sd_mu* + log(s)      (ordinary (1 | g) intercepts)
+#   log_sd_mu    = log_sd_mu* + log(s)      (ordinary mean intercepts and slopes)
+#   eta_cor_mu   = eta_cor_mu*              (correlations are unit-free)
 #   u_mu         = u_mu*                    (unit-normal latent; mu adds sd * u)
 #   beta_nu      = beta_nu*                 (Student df is unit-free)
 #   logLik       = logLik* - sum(w) * log(s) (original-scale density; equals the
@@ -44,8 +46,7 @@ drm_rescale_plan <- function(spec, control, REML, estimator, priors, penalty) {
   if (is.list(spec$missing_predictor) && isTRUE(spec$missing_predictor$enabled)) return(NULL)
   if (isTRUE(spec$sparse_fixed$mu)) return(NULL)
   if (isTRUE(td$has_phylo_mu) || td$has_sd_mu_model > 0L || td$has_sd_phylo_model > 0L) return(NULL)
-  if (td$n_sigma_re_terms > 0L || td$n_mu_re_cors > 0L || td$n_sigma_re_cors > 0L) return(NULL)
-  if (td$n_mu_re_terms > 0L && !all(td$mu_re_value == 1)) return(NULL)  # intercept-only
+  if (td$n_sigma_re_terms > 0L || td$n_sigma_re_cors > 0L) return(NULL)
   if (!is.null(spec$structured) &&
       any(vapply(spec$structured, function(z) is.list(z) && isTRUE(z$has), logical(1)))) return(NULL)
   sigma_shift <- drm_rescale_sigma_shift(spec$X$sigma)
@@ -100,7 +101,7 @@ drm_rescale_map_par <- function(par, plan, to = c("original", "internal")) {
 # not apply, anything errors, or the clamp is active even on the standardised
 # scale (then the original path reproduces today's behaviour exactly).
 drm_rescale_prefit <- function(spec, control, plan) {
-  allowed <- c("beta_mu", "beta_sigma", "log_sd_mu", "beta_nu")
+  allowed <- c("beta_mu", "beta_sigma", "log_sd_mu", "eta_cor_mu", "beta_nu")
   s <- plan$scale
   spec_s <- spec
   spec_s$tmb_data$y <- spec_s$tmb_data$y / s
@@ -182,10 +183,18 @@ drm_rescale_prefit <- function(spec, control, plan) {
 
 # sdreport() calls solve() on the Hessian it is given. Solve in standardised
 # units and map the answer, V = J V* J with J = diag(s on beta_mu, 1 elsewhere).
+# A conditioned mu design (R/fe-affine.R) stores a full matrix A as
+# `to_original`: V = A V* A'.
 #' @export
 solve.drm_rescaled_hessian <- function(a, b, ...) {
   d <- attr(a, "to_original")
   h <- attr(a, "standardized")
+  if (is.matrix(d)) {
+    if (missing(b)) {
+      return(d %*% solve(h, ...) %*% t(d))
+    }
+    return(d %*% solve(h, t(d) %*% b, ...))
+  }
   if (missing(b)) {
     return(solve(h, ...) * outer(d, d))
   }

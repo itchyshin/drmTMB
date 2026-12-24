@@ -926,7 +926,12 @@ rho12.drmTMB <- function(
 #'
 #' @return A data frame with one row per fitted correlation pair or pair
 #'   summary. Predictor-dependent `rho12` is summarized by its mean, minimum,
-#'   and maximum over the fitted rows. Rows include `conf.status` and
+#'   and maximum over the fitted rows. `modelled` records the model structure
+#'   (more than one correlation coefficient) and `constant` records the fitted
+#'   values: `TRUE` when `max - min` is at most `1e-8`, the same absolute
+#'   tolerance as DRModels.jl's `corpairs_data()`. A modelled correlation with
+#'   almost equal fitted values is `modelled = TRUE` and `constant = TRUE`.
+#'   Rows include `conf.status` and
 #'   `interval_source` so point-only and interval-aware pair tables use the same
 #'   provenance vocabulary as prediction tables.
 #'
@@ -1261,6 +1266,7 @@ empty_corpairs <- function() {
     link_min = numeric(),
     link_max = numeric(),
     modelled = logical(),
+    constant = logical(),
     conf.status = character(),
     interval_source = character(),
     stringsAsFactors = FALSE
@@ -2148,7 +2154,8 @@ new_corpair_row <- function(
   link_estimate,
   link_min,
   link_max,
-  modelled
+  modelled,
+  constant = is.finite(min) & is.finite(max) & (max - min) <= corpairs_constant_tol
 ) {
   data.frame(
     level = level,
@@ -2170,9 +2177,15 @@ new_corpair_row <- function(
     link_min = link_min,
     link_max = link_max,
     modelled = modelled,
+    constant = constant,
     stringsAsFactors = FALSE
   )
 }
+
+# Shared absolute tolerance on max - min below which a fitted correlation vector
+# counts as constant (decision D5, W16D-06-F1). DRModels.jl uses the same value
+# (CORPAIRS_CONSTANT_TOL) in corpairs_data().
+corpairs_constant_tol <- 1e-8
 
 parse_random_correlation_label <- function(label) {
   if (!startsWith(label, "cor(") || !endsWith(label, ")")) {
@@ -2790,8 +2803,8 @@ drm_standard_error_status <- function(object) {
 #' @param dpar For `vcov()`, an optional distributional-parameter name, such
 #'   as `"mu"`, `"sigma"`, or `"sd(id)"`. When supplied, only the
 #'   fixed-effect covariance block for that parameter is returned. The name
-#'   must exactly match one used by [coef.drmTMB()]. Native `engine = "tmb"` fits
-#'   only: `engine = "julia"` fits ignore `dpar` and return their whole matrix.
+#'   must exactly match one used by [coef.drmTMB()]. `engine = "julia"` fits
+#'   follow the same rule.
 #' @param ... Reserved for future extractor options.
 #' @param k Numeric penalty per parameter for `AIC()`; the default is `2`.
 #' @param type For `vcov()`, `"model"` (the default) for the model-based
@@ -3136,13 +3149,33 @@ BIC.drmTMB <- function(object, ...) {
 #'   the same number of parameters (compare those with [AIC()]).
 #'
 #' **Boundary tests.** When the larger model adds a random-effect standard
-#' deviation, the null value 0 sits on the edge of the parameter space and the
-#' usual chi-square reference is conservative. A
+#' deviation, or when it is `nbinom2()` and the smaller model is `poisson()`
+#' (the extra `sigma` tested at 0), the null sits on the edge of the
+#' parameter space and the usual chi-square reference is conservative. A
 #' `drmTMB_anova_boundary_warning` is signalled for such a pair. If exactly one
-#' or two standard deviations are added and nothing else, `Pr(>Chisq)` is the
-#' chi-bar-square mixture from [lrt_boundary()]; the attribute `"p.method"`
-#' records `"chibar"` or `"chisq"` per row. Otherwise the naive chi-square
-#' p-value is reported and the warning says it is conservative.
+#' or two standard deviations are added and nothing else, or if the Poisson
+#' vs NB2 pair adds only the `sigma` intercept, `Pr(>Chisq)` is the
+#' 50:50 chi-bar-square mixture from [lrt_boundary()]; the attribute
+#' `"p.method"` records `"chibar"` or `"chisq"` per row. Otherwise the naive
+#' chi-square p-value is reported and the warning says it is conservative.
+#'
+#' The mixture p-value is a large-sample result. In small samples it is
+#' conservative: the test rejects a true null less often than the stated
+#' level. For `poisson()` against `nbinom2()` the reason is that the
+#' statistic is exactly zero in more than half of the data sets, not in half
+#' of them. In simulated Poisson data with one covariate, the test at the 5%
+#' level rejected in 2.7% of data sets at n = 50, 3.8% at n = 250 and 4.4% at
+#' n = 1000 (5000 data sets each; the statistic was zero in 63%, 56% and 53%
+#' of them). `test = "bootstrap"` is closer to the stated level in small
+#' samples.
+#'
+#' **Parametric bootstrap.** `test = "bootstrap"` simulates new responses
+#' from the reduced (null) fit, refits both models, and reports the
+#' Davison–Hinkley p-value \eqn{(1 + \#\{T^* \ge T_{\mathrm{obs}}\}) / (1 + n_{\mathrm{ok}})}.
+#' The table then carries `"p.method" = "bootstrap"` plus
+#' `"bootstrap.nsim"`, `"bootstrap.seed"`, and `"bootstrap.failed"` (the
+#' number of draws where either refit failed). The unexported
+#' `drm_lrtest()` accepts the same `test`, `nsim`, and `seed` arguments.
 #'
 #' The mixture is a large-sample reference, and with few groups the test is
 #' slightly conservative. In a simulation of 3000 Gaussian data sets with 25
@@ -3155,8 +3188,13 @@ BIC.drmTMB <- function(object, ...) {
 #'
 #' @param object A `drmTMB` fit.
 #' @param ... Further `drmTMB` fits to compare with `object`.
-#' @param test `NULL` (the default), `"Chisq"` or `"LRT"`; only the
-#'   likelihood-ratio test is offered.
+#' @param test `NULL` (the default), `"Chisq"` or `"LRT"` for the usual
+#'   likelihood-ratio reference (chi-bar on a clean boundary nest), or
+#'   `"bootstrap"` for a parametric null from the reduced fit.
+#' @param nsim Number of parametric-bootstrap draws when
+#'   `test = "bootstrap"`. Ignored otherwise.
+#' @param seed Optional seed passed to [stats::simulate()] on the reduced
+#'   fit when `test = "bootstrap"`.
 #'
 #' @return An object of class `c("anova", "data.frame")` with one row per
 #'   fit, in order of increasing number of parameters.
@@ -3172,7 +3210,7 @@ BIC.drmTMB <- function(object, ...) {
 #' anova(m0, m1)
 #' }
 #' @export
-anova.drmTMB <- function(object, ..., test = NULL) {
+anova.drmTMB <- function(object, ..., test = NULL, nsim = 199L, seed = NULL) {
   dots <- list(...)
   dot_exprs <- as.list(substitute(list(...)))[-1L]
   labels <- c(
@@ -3183,7 +3221,13 @@ anova.drmTMB <- function(object, ..., test = NULL) {
   if (!is.null(given)) {
     labels[-1L][nzchar(given)] <- given[nzchar(given)]
   }
-  drm_anova_lrt(c(list(object), dots), labels, test = test)
+  drm_anova_lrt(
+    c(list(object), dots),
+    labels,
+    test = test,
+    nsim = nsim,
+    seed = seed
+  )
 }
 
 #' @rdname model-fit-extractors

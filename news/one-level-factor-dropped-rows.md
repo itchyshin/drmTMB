@@ -1,0 +1,1 @@
+* A factor or text predictor that is left with one level after rows with a missing response or predictor are dropped now stops with the `drmTMB_one_level_factor` error. Before, a factor gave a fit with a coefficient that the data could not estimate, and a text column gave the base contrasts error (refs #1731).

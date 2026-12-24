@@ -1,0 +1,7 @@
+# 2026-12-05 Gaussian fit-information parity
+
+The Gaussian location-scale fit stores `ML` or `REML` in drmTMB's `fit$estimator`, matching DRModels.jl's `estimation_method()` labels exactly. For the scale random-intercept fit, both engines report positive-definite outer curvature. The Laplace log likelihood differs by about 1.5e-12, within the fixture bound of 1e-6 absolute. The Julia association accessor `integration_diagnostics()` measures rectangle quadrature error and raises `MethodError` on the Gaussian `DrmFit`. The original row never calls it. [Fit-info issue #2025](https://github.com/itchyshin/drmTMB/issues/2025) · [Scorecard #1689](https://github.com/itchyshin/DRModels.jl/pull/1689)
+
+R production base `8d950ba76517d6edf189fdf96404626fcf546e21`. DRModels.jl reference `45c69da2da2190913d841ac37da3d7a3a238399e`, Totoro, Julia 1.12.6. The 300-row fixture matches columns `y,x,z,f,g` of the regenerated scorecard data (seed `20261203`). The Julia generator reproduced the reference CSV byte for byte.
+
+The native R run (R 4.6.0, TMB 1.9.21) passed 121 expectations across the new fixture and four neighboring test files, with zero failures, errors, warnings or skips. Negative controls produced the expected failures when the reference labels were swapped, the curvature flag flipped, or the log likelihood shifted by 5e-5. The ML iteration counts were R 15 and Julia 9 and are optimizer-specific.

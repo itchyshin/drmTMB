@@ -50,7 +50,8 @@ drm_o3_cluster_ll <- function(u, beta, theta, family, Xm, zm, ym, trials) {
 # Per-cluster Laplace mode uhat and curvature^{-1/2} tau of g(u) = -[cll + logN(u;0,sd)].
 # Newton from a warm start u0 (cached mode from the previous marginal evaluation); Newton
 # converges to the SAME mode regardless of start, so the cache only speeds convergence and
-# cannot change the answer. Robust golden-section fallback if a Newton step misbehaves.
+# cannot change the answer. Robust golden-section fallback if a Newton step misbehaves
+# or the iteration does not converge (reported as ok = FALSE).
 drm_o3_mode <- function(beta, theta, sd, family, Xm, zm, ym, trials, u0 = 0) {
   inv_s2 <- 1 / sd^2; h <- 1e-4
   # A row with zero loading does not depend on u. Leave it out: its (possibly huge)
@@ -59,7 +60,7 @@ drm_o3_mode <- function(beta, theta, sd, family, Xm, zm, ym, trials, u0 = 0) {
   Xm <- Xm[uses_u, , drop = FALSE]
   zm <- zm[uses_u]; ym <- ym[uses_u]; trials <- trials[uses_u]
   cll <- function(uu) drm_o3_cluster_ll(uu, beta, theta, family, Xm, zm, ym, trials)
-  u <- u0; ok <- TRUE
+  u <- u0; ok <- TRUE; converged <- FALSE; step <- Inf
   for (it in seq_len(50L)) {
     f0 <- cll(u); fp <- cll(u + h); fm <- cll(u - h)
     g1 <- -(fp - fm) / (2 * h) + u * inv_s2          # g'(u),  g = -[cll + logN(0,sd)]
@@ -67,8 +68,13 @@ drm_o3_mode <- function(beta, theta, sd, family, Xm, zm, ym, trials, u0 = 0) {
     if (!is.finite(g2) || g2 <= 1e-8) { ok <- FALSE; break }
     step <- g1 / g2; u <- u - step
     if (!is.finite(u)) { ok <- FALSE; break }
-    if (abs(step) < 1e-9) break
+    if (abs(step) < 1e-9) { converged <- TRUE; break }
   }
+  # An undamped Newton iteration can cycle; exhausting the iteration limit without a
+  # small step is a failed solve, so fall back to the bracketed search below rather
+  # than using a non-converged iterate as the quadrature centre. A final step below
+  # 1e-6 is finite-difference noise around a mode, not cycling, and is still accepted.
+  if (!converged && !(is.finite(step) && abs(step) < 1e-6)) ok <- FALSE
   if (!ok) {
     f <- function(uu) {
       val <- -(cll(uu) + stats::dnorm(uu, 0, sd, log = TRUE))
@@ -85,7 +91,7 @@ drm_o3_mode <- function(beta, theta, sd, family, Xm, zm, ym, trials, u0 = 0) {
   }
   f0 <- cll(u); fp <- cll(u + h); fm <- cll(u - h)
   g2 <- -(fp - 2 * f0 + fm) / (h * h) + inv_s2
-  list(uhat = u, tau = 1 / sqrt(g2))
+  list(uhat = u, tau = 1 / sqrt(g2), ok = ok)
 }
 
 # AGHQ marginal log-likelihood, summed over clusters (adaptive, doc 224 S4.4). `cache` (an

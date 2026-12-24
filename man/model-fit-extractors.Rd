@@ -42,8 +42,8 @@
 \item{dpar}{For \code{vcov()}, an optional distributional-parameter name, such
 as \code{"mu"}, \code{"sigma"}, or \code{"sd(id)"}. When supplied, only the
 fixed-effect covariance block for that parameter is returned. The name
-must exactly match one used by \code{\link[=coef.drmTMB]{coef.drmTMB()}}. Native \code{engine = "tmb"} fits
-only: \code{engine = "julia"} fits ignore \code{dpar} and return their whole matrix.}
+must exactly match one used by \code{\link[=coef.drmTMB]{coef.drmTMB()}}. \code{engine = "julia"} fits
+follow the same rule.}
 
 \item{type}{For \code{vcov()}, \code{"model"} (the default) for the model-based
 covariance matrix. \code{"robust"} is not implemented and errors rather than

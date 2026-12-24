@@ -14,7 +14,7 @@ test-aghq-coxreid.R	cran-lane	environment	runs	1
 test-aghq-coxreid.R	suggests-package	environment	runs	2
 test-animal-count-gamma-slope-oracle-b31no.R	cran-lane	environment	runs	6
 test-animal-relmat-gaussian.R	cran-lane	environment	runs	2
-test-anova-lrt.R	cran-lane	environment	runs	1
+test-anova-lrt.R	cran-lane	environment	runs	5
 test-arc-c-clamp-hardening.R	cran-lane	environment	runs	1
 test-arc1b-s2r-relmat-q2-recovery-runner.R	build-premise	build	skips	1
 test-arc1b-s2r-relmat-q2-recovery-runner.R	cran-lane	environment	runs	1
@@ -30,6 +30,10 @@ test-associate-pairs-general-sandwich-bernoulli-bernoulli.R	suggests-package	env
 test-associate-pairs-general-sandwich-nbinom2-nbinom2.R	suggests-package	environment	runs	1
 test-associate-pairs-nbinom2-nbinom2.R	suggests-package	environment	runs	2
 test-associate-pairs-staged-sandwich.R	suggests-package	environment	runs	6
+test-associate-update-roxygen-1653.R	build-premise	build	skips	1
+test-associate-update-roxygen-1653.R	cran-lane	environment	runs	1
+test-associate-update-roxygen-1653.R	runtime-conditional	runtime	depends	1
+test-associate-update-roxygen-1653.R	suggests-package	environment	runs	2
 test-b1-breadth-adapters.R	build-premise	build	skips	1
 test-b1-breadth-contract.R	build-premise	build	skips	1
 test-b1-breadth-dispatch.R	build-premise	build	skips	1
@@ -152,6 +156,7 @@ test-biv-lognormal-rho12-coverage-docs.R	build-premise	build	skips	1
 test-biv-lognormal-rho12-coverage-driver.R	build-premise	build	skips	1
 test-biv-lognormal-rho12-coverage-driver.R	suggests-package	environment	runs	1
 test-biv-lognormal.R	suggests-package	environment	runs	6
+test-biv-phylo-q2-whitened.R	suggests-package	environment	runs	1
 test-biv-student.R	suggests-package	environment	runs	4
 test-bootstrap-shards.R	cran-lane	environment	runs	5
 test-bootstrap-shards.R	os	environment	runs	5
@@ -171,6 +176,8 @@ test-comparators-phase19.R	suggests-package	environment	runs	12
 test-comparators.R	suggests-package	environment	runs	18
 test-confint-dpar-shorthand.R	cran-lane	environment	runs	1
 test-control.R	cran-lane	environment	runs	4
+test-conv-boundary-unitfree.R	cran-lane	environment	runs	3
+test-conv-gradient-cut.R	cran-lane	environment	runs	7
 test-convergence-vignette-purl.R	build-premise	build	skips	1
 test-convergence-vignette-purl.R	suggests-package	environment	runs	1
 test-count-correlated-q2-sd-oracle-b29b.R	cran-lane	environment	runs	2
@@ -221,6 +228,8 @@ test-distributional-outputs.R	cran-lane	environment	runs	3
 test-distributional-outputs.R	suggests-package	environment	runs	2
 test-docs-audit-semantics.R	build-premise	build	skips	3
 test-docs-audit-semantics.R	suggests-package	environment	runs	2
+test-drmjl-parity-ext.R	cran-lane	environment	runs	4
+test-drmjl-parity-ext.R	suggests-package	environment	runs	5
 test-drmjl-parity-fixtures.R	engine-drm-jl	environment	skips	1
 test-drmjl-parity-fixtures.R	runtime-conditional	runtime	depends	1
 test-drmjl-parity-fixtures.R	suggests-package	environment	runs	3
@@ -489,6 +498,8 @@ test-julia-biv-q2-reml.R	engine-drm-jl	environment	skips	1
 test-julia-biv-q2-reml.R	suggests-package	environment	runs	3
 test-julia-bootstrap-tree.R	suggests-package	environment	runs	6
 test-julia-bridge-coef-labels.R	suggests-package	environment	runs	1
+test-julia-bridge-location-scale-parity.R	engine-drm-jl	environment	skips	1
+test-julia-bridge-location-scale-parity.R	suggests-package	environment	runs	1
 test-julia-bridge-summary.R	engine-drm-jl	environment	skips	2
 test-julia-bridge.R	engine-drm-jl	environment	skips	4
 test-julia-bridge.R	suggests-package	environment	runs	2
@@ -532,6 +543,8 @@ test-julia-fe-only-fence.R	runtime-conditional	runtime	depends	3
 test-julia-fe-only-fence.R	suggests-package	environment	runs	4
 test-julia-fitted-definition.R	engine-drm-jl	environment	skips	1
 test-julia-fitted-definition.R	suggests-package	environment	runs	2
+test-julia-fitted-population-refusal.R	engine-drm-jl	environment	skips	2
+test-julia-fitted-population-refusal.R	suggests-package	environment	runs	1
 test-julia-fixed-priors-v2.R	env-var-optin	environment	skips	1
 test-julia-formula-constructs-nongaussian.R	engine-drm-jl	environment	skips	5
 test-julia-formula-constructs-nongaussian.R	locale	environment	depends	4
@@ -727,6 +740,7 @@ test-nongaussian-structured-boundary.R	suggests-package	environment	runs	1
 test-nongaussian-structured-mu-slope.R	suggests-package	environment	runs	1
 test-nongaussian-structured-recovery.R	cran-lane	environment	runs	4
 test-nongaussian-structured-recovery.R	suggests-package	environment	runs	8
+test-nothing-to-estimate.R	cran-lane	environment	runs	1
 test-objective-at.R	cran-lane	environment	runs	2
 test-offset-families.R	cran-lane	environment	runs	4
 test-optimizer-false-convergence-restart.R	suggests-package	environment	runs	1
@@ -735,6 +749,7 @@ test-optimizer-tolerance.R	suggests-package	environment	runs	1
 test-parity-1210-phylo-used-rows-nongauss.R	suggests-package	environment	runs	7
 test-parity-fenced-boundaries.R	build-premise	build	skips	2
 test-parity-honesty.R	build-premise	build	skips	13
+test-parity-jo-lrtest-re-corpairs.R	cran-lane	environment	runs	3
 test-parity-jo-mf-accessors-1205.R	cran-lane	environment	runs	1
 test-parity-jo-mf-accessors-1205.R	engine-drm-jl	environment	skips	2
 test-parity-jo-mf-accessors-1205.R	suggests-package	environment	runs	2
@@ -816,6 +831,7 @@ test-predict-group-also-predictor.R	suggests-package	environment	runs	1
 test-predict-newdata-random-effects-warning.R	cran-lane	environment	runs	3
 test-predict-newdata-random-effects-warning.R	suggests-package	environment	runs	1
 test-predict-weights-hint-1897.R	cran-lane	environment	runs	1
+test-predictor-affine-se-1737.R	cran-lane	environment	runs	1
 test-prior-table-bivariate-mixed.R	suggests-package	environment	runs	1
 test-prior-table-bridge.R	env-var-optin	environment	skips	1
 test-prior-table-bridge.R	suggests-package	environment	runs	1
@@ -908,6 +924,6 @@ test-tweedie-dpq-power-snap-1994.R	suggests-package	environment	runs	2
 test-tweedie-location-scale.R	suggests-package	environment	runs	1
 test-two-ri-sd-priors.R	env-var-optin	environment	skips	1
 test-two-ri-sd-priors.R	suggests-package	environment	runs	7
-test-update-drmTMB-1882.R	cran-lane	environment	runs	2
+test-update-drmTMB-1882.R	cran-lane	environment	runs	3
 test-xfam-bridge.R	engine-drm-jl	environment	skips	8
 test-xfam-bridge.R	suggests-package	environment	runs	15

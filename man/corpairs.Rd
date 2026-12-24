@@ -64,7 +64,12 @@ are requested.}
 \value{
 A data frame with one row per fitted correlation pair or pair
 summary. Predictor-dependent \code{rho12} is summarized by its mean, minimum,
-and maximum over the fitted rows. Rows include \code{conf.status} and
+and maximum over the fitted rows. \code{modelled} records the model structure
+(more than one correlation coefficient) and \code{constant} records the fitted
+values: \code{TRUE} when \code{max - min} is at most \code{1e-8}, the same absolute
+tolerance as DRModels.jl's \code{corpairs_data()}. A modelled correlation with
+almost equal fitted values is \code{modelled = TRUE} and \code{constant = TRUE}.
+Rows include \code{conf.status} and
 \code{interval_source} so point-only and interval-aware pair tables use the same
 provenance vocabulary as prediction tables.
 }

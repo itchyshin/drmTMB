@@ -16,7 +16,7 @@
 #' @usage
 #' \method{coef}{drmTMB_julia}(object, dpar = NULL, ...)
 #' \method{fixef}{drmTMB_julia}(object, ...)
-#' \method{vcov}{drmTMB_julia}(object, ...)
+#' \method{vcov}{drmTMB_julia}(object, ..., dpar = NULL)
 #' \method{logLik}{drmTMB_julia}(object, ...)
 #' \method{nobs}{drmTMB_julia}(object, ...)
 #' \method{df.residual}{drmTMB_julia}(object, ...)
@@ -35,17 +35,20 @@
 #' @param object An existing `drmTMB_julia` fit; the `_xfam` methods require
 #'   an existing legacy `drmTMB_julia_xfam` fit.
 #' @param dpar Optional coefficient block name. `NULL` returns all retained
-#'   coefficient blocks; a name selects one block.
+#'   coefficient blocks or the whole covariance matrix; an exact name selects
+#'   one block.
 #' @param type Residual type. Only response residuals are available.
 #' @param ... `fixef()` forwards these arguments to `coef()`, so `dpar` can
 #'   select a coefficient block. The other accessors accept `...` for S3
 #'   compatibility and currently ignore it.
 #' @return `coef()` and `fixef()` return named coefficient vectors or named
 #'   lists of coefficient blocks. `vcov()` returns the retained covariance
-#'   value; it ignores `dpar`. `logLik()` returns a `logLik` object with `df` and `nobs`
+#'   matrix, or the block for `dpar`. `logLik()` returns a `logLik` object with `df` and `nobs`
 #'   attributes. `nobs()`, `df.residual()`, and `deviance()` return scalars;
 #'   `df.residual` is `nobs - df` and `deviance` is `-2 * logLik`. `fitted()`
 #'   and `residuals()` return stored fitted values and response residuals.
+#'   Both stop with an error for a fit whose ordinary random effects
+#'   cannot be included; use `engine = "tmb"` for those values.
 #'   `sigma()` returns the stored fitted scale value(s), in the structure
 #'   retained for that Julia-backed family. `rho12()` returns the stored
 #'   residual-correlation vector and errors if the fit has no residual `rho12`

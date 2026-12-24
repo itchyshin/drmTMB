@@ -313,3 +313,35 @@ test_that("a fresh OU draw keeps its innovation variance when 2 * decay overflow
   # The same step from ordinary values.
   expect_equal(ou_draw(0.5, 0.2), expected, tolerance = 1e-12)
 })
+
+test_that("temporal inflated-SE check does not depend on the units of y", {
+  # refs #1452: raw temporal labels (beta_mu, beta_mu_1) missed the sd(y) scale.
+  set.seed(1)
+  dat <- expand.grid(
+    elapsed = 0:5,
+    id = sprintf("id_%02d", seq_len(40L)),
+    KEEP.OUT.ATTRS = FALSE,
+    stringsAsFactors = FALSE
+  )
+  dat$x <- stats::rnorm(nrow(dat))
+  u <- unlist(lapply(seq_len(40L), function(i) {
+    as.numeric(stats::arima.sim(list(ar = 0.6), 6L, sd = 0.8))
+  }))
+  dat$y <- 0.3 + 0.4 * dat$x + u + stats::rnorm(nrow(dat), sd = 0.6)
+  forms <- list(
+    ou = drmTMB::bf(y ~ x + temporal(1 | id, time = elapsed, structure = "ou"), sigma ~ 1),
+    ar1 = drmTMB::bf(y ~ x + temporal(1 | id, time = elapsed, structure = "ar1"), sigma ~ 1)
+  )
+  for (structure in names(forms)) {
+    for (k in c(1, 1e4)) {
+      scaled <- dat
+      scaled$y <- dat$y * k
+      fit <- suppressWarnings(drmTMB::drmTMB(
+        forms[[structure]], data = scaled, family = gaussian(), REML = FALSE
+      ))
+      inflated <- drmTMB:::check_standard_errors_inflated(fit)
+      expect_identical(inflated$status, "ok", info = paste(structure, k))
+      expect_match(inflated$value, "^n_inflated=0;", info = paste(structure, k))
+    }
+  }
+})

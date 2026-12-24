@@ -71,6 +71,23 @@
 #'   of the number of groups; at ten thousand tips it dominates the fit. Set to
 #'   `FALSE` to keep per-quantity standard errors while skipping their joint
 #'   covariance.
+#' @param condition_mu_fe Logical; opt-in conditioning of the `mu` fixed-effect
+#'   design. With `TRUE` the optimizer and the Hessian run on a copy of the
+#'   design whose columns, other than the intercept, are centred and scaled.
+#'   The estimates and their covariance are then mapped back, and the fit that
+#'   is returned holds the design as supplied, so coefficients,
+#'   [stats::vcov()], `fitted()`, `predict()`, `residuals()` and `simulate()`
+#'   are all in the user's predictor units. Defaults to `FALSE`, which leaves
+#'   the fit path unchanged. Set to `TRUE` when a location predictor is large
+#'   or far from zero (for example values at or above `1e3`, or a year such as
+#'   2020) and standard errors are missing or change with the units of the
+#'   predictor, although the coefficients and the log-likelihood are correct.
+#'   Columns are centred only when the design has an intercept. The option
+#'   applies to maximum likelihood fits with one dense `mu` design. With
+#'   `REML = TRUE`, priors, missing-data terms, a temporal term, or a response
+#'   that is rescaled internally, the model is fitted on the design as supplied
+#'   and a warning of class `drmTMB_condition_mu_fe_not_applied_warning` says
+#'   so.
 #' @param se_group_sd Logical; report delta-method standard errors for the
 #'   *per-group* direct-SD surface (`sd_phylo(...) ~ .`). Defaults to `FALSE`.
 #'   The surface has one standard deviation per group, so `ADREPORT`ing it makes
@@ -217,6 +234,7 @@ drm_control <- function(
   se_report_covariance = TRUE,
   se_skip_delta_method = FALSE,
   se_group_sd = FALSE,
+  condition_mu_fe = FALSE,
   keep_data = TRUE,
   keep_model_frame = TRUE,
   keep_tmb_object = TRUE,
@@ -288,6 +306,7 @@ drm_control <- function(
     "se_skip_delta_method"
   )
   se_group_sd <- drm_control_flag(se_group_sd, "se_group_sd")
+  condition_mu_fe <- drm_control_flag(condition_mu_fe, "condition_mu_fe")
   keep_data <- drm_control_flag(keep_data, "keep_data")
   keep_model_frame <- drm_control_flag(keep_model_frame, "keep_model_frame")
   keep_tmb_object <- drm_control_flag(keep_tmb_object, "keep_tmb_object")
@@ -353,6 +372,7 @@ drm_control <- function(
       se_report_covariance = se_report_covariance,
       se_skip_delta_method = se_skip_delta_method,
       se_group_sd = se_group_sd,
+      condition_mu_fe = condition_mu_fe,
       keep_data = keep_data,
       keep_model_frame = keep_model_frame,
       keep_tmb_object = keep_tmb_object,

@@ -260,6 +260,18 @@
 #' For a short applied walkthrough, see the vignette
 #' \emph{First-week intervals: fit, profile, and boundary}.
 #'
+#' @section Profile intervals for Gaussian `sigma` slopes:
+#' Profile intervals for a `sigma ~ x` fixed slope in a Gaussian location-scale
+#' model with an ordinary `(1 | g)` random intercept can undercover at moderate
+#' group counts. In the sweep-oct16 t9 design (n_g = 10 per group, 300
+#' replicates per cell) at `G = 30` groups and a group SD of 0.5, profile
+#' coverage for `fixef:sigma:x` was about 0.903 against a nominal 0.95; Wald
+#' coverage matched the design bar on the same replicates. Treat such intervals
+#' as likelihood-based but not automatically coverage-calibrated for every cell;
+#' read `conf.status` and compare with the capability guide before reporting.
+#' That sweep does not calibrate profile intervals for other `sigma` routes or
+#' study designs.
+#'
 #' @section Coverage in small samples:
 #' In simulations with simple, balanced designs, default 95% intervals were too
 #' narrow in small samples. For fixed-effect Gaussian, Gamma, lognormal and beta

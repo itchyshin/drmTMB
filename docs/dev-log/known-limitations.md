@@ -312,19 +312,20 @@ revisit condition.
   explicit missing-data routes, simulation-based imputation summaries,
   response imputation, measurement-error models, and pigauto interoperability
   remain planned.
-- Exact `biv_lognormal()` and `biv_student()` are narrow direct complete-pair
-  development families. For `biv_lognormal()` only, a retained direct
+- Exact `biv_lognormal()` and `biv_student()` fit direct complete-pair models.
+  Native ML `biv_lognormal()` also fits one matched labelled random-intercept
+  block in `mu1` and `mu2`. A retained direct
   fixed-effect calibration ladder supports profile as the primary constant
   `rho12` interval within the tested `n = 100, 300, 1000` and
   `rho12 = 0, .5, .85` DGP; Wald/bootstrap coverage is reported only as a
   grid-specific comparator. The Student-t route has fixed-effect `mu1`/`mu2`,
   intercept-only Student-t scales, one shared intercept-only `nu > 2`, and
   intercept-only scatter/residual `rho12`. At finite `nu`, `rho12 = 0` is
-  uncorrelated but not independent. Neither exact-special route has random or
-  structured effects, scale/shape/correlation predictors, missing pairs,
-  explicit weights, offsets, `meta_V`, `mi()`, REML, Julia, or a broad
-  capability tier; Student-t intervals/smoke/recovery and every direct-
-  lognormal neighbour outside the stated DGP remain deferred.
+  uncorrelated but dependent. Student-t random effects, structured effects
+  in either family, scale/shape/correlation predictors, missing pairs,
+  explicit weights, offsets, `meta_V`, `mi()`, and REML remain deferred.
+  The Julia engine admits fixed-effect fits for both families. Interval
+  calibration for lognormal random-intercept fits remains unassessed.
 - Bivariate Gaussian location-scale-coscale models are implemented with `mu1`,
   `mu2`, `sigma1`, `sigma2`, and `rho12` formulas. The first group-level
   bivariate covariance slices are implemented for matching labelled
@@ -570,8 +571,8 @@ revisit condition.
   Arc 3a fits one recovery-grade unlabelled q1 `phylo()` or `relmat()` intercept using `K` or `Q` in `mu`.
   Labelled slopes, other structured routes,
   `sigma` structure, joint `mu`/`sigma`, simultaneous structured providers, spatial/animal,
-  REML, missing-response for the correlated wedge, intervals/coverage, and bivariate lognormal extensions beyond the
-  separate fixed-effect complete-pair Arc 6.3 slice remain rejected.
+  REML, missing-response for the correlated wedge, and interval validation
+  beyond the stated designs remain open.
 - Univariate Student-t location-scale-shape models are implemented for robust
   continuous responses, including fixed-effect `mu`, `sigma`, and `nu` formulas
   plus ordinary unlabelled `mu` random intercepts and independent numeric
@@ -1033,6 +1034,23 @@ revisit condition.
   repeated Gaussian rows, and repeated large phylogenetic benchmark runs beyond
   the initial optional harness in
   `bench/large-phylo-location.R`.
+- `anova()` on a Poisson fit versus a nested NB2 fit, and on a model that
+  adds one random-effect SD, reports the Self–Liang / Stram–Lee 50:50
+  chi-bar p-value by default. That mixture is conservative when there are
+  few groups: type-I at α = 0.05 is at most 5% and has no lower bound. On
+  the t10 500-rep grids the recorded chi-bar rates were 3.0% (NB2 vs
+  Poisson, n = 250) and 3.4% (`(1 | g)`, G = 25, m = 12), because 55–59%
+  of likelihood-ratio statistics sat on the χ²₀ atom. Those rates are
+  expected for the default. `anova(..., test = "bootstrap")` and
+  `drm_lrtest(..., test = "bootstrap")` simulate from the reduced fit and
+  return a finite-sample p-value with `nsim`, `seed`, and the number of
+  failed refits. On the same t10 500-rep grids with `nsim = 99`,
+  bootstrap type-I at `p < 0.05` was 3.8% (NB2) and 3.0% (`(1 | g)`);
+  the Davison–Hinkley 5% reading `p <= 0.05` was 4.8% on NB2 and 3.0%
+  on RE. At the default `nsim = 199` (same draws, 18 Oct 2026 rerun),
+  `p < 0.05` was 4.2% on both cells (21/500 each). Julia `lrtest` still reports naive χ² unless
+  `test = :bootstrap` is passed; call `lrt_boundary(..., q = 1)` for the
+  chi-bar p-value (#1557, #1559, #1560, DRModels.jl #1115, #1116, #1118).
 - Fixed-effect binomial, Poisson, and NB2 fits, and continuous
   location-scale fits whose scale predictor drives an exactly fitted
   observation onto the lower `log(sigma)` clamp, now return

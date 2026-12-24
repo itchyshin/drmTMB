@@ -24,7 +24,7 @@
 \usage{
 \method{coef}{drmTMB_julia}(object, dpar = NULL, ...)
 \method{fixef}{drmTMB_julia}(object, ...)
-\method{vcov}{drmTMB_julia}(object, ...)
+\method{vcov}{drmTMB_julia}(object, ..., dpar = NULL)
 \method{logLik}{drmTMB_julia}(object, ...)
 \method{nobs}{drmTMB_julia}(object, ...)
 \method{df.residual}{drmTMB_julia}(object, ...)
@@ -46,7 +46,8 @@
 an existing legacy \code{drmTMB_julia_xfam} fit.}
 
 \item{dpar}{Optional coefficient block name. \code{NULL} returns all retained
-coefficient blocks; a name selects one block.}
+coefficient blocks or the whole covariance matrix; an exact name selects
+one block.}
 
 \item{type}{Residual type. Only response residuals are available.}
 
@@ -57,10 +58,12 @@ compatibility and currently ignore it.}
 \value{
 \code{coef()} and \code{fixef()} return named coefficient vectors or named
 lists of coefficient blocks. \code{vcov()} returns the retained covariance
-value; it ignores \code{dpar}. \code{logLik()} returns a \code{logLik} object with \code{df} and \code{nobs}
+matrix, or the block for \code{dpar}. \code{logLik()} returns a \code{logLik} object with \code{df} and \code{nobs}
 attributes. \code{nobs()}, \code{df.residual()}, and \code{deviance()} return scalars;
 \code{df.residual} is \code{nobs - df} and \code{deviance} is \code{-2 * logLik}. \code{fitted()}
 and \code{residuals()} return stored fitted values and response residuals.
+Both stop with an error for a fit whose ordinary random effects
+cannot be included; use \code{engine = "tmb"} for those values.
 \code{sigma()} returns the stored fitted scale value(s), in the structure
 retained for that Julia-backed family. \code{rho12()} returns the stored
 residual-correlation vector and errors if the fit has no residual \code{rho12}
