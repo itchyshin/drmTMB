@@ -23,7 +23,9 @@ phase18_power_grid_conditions <- function(
   if (
     !is.character(effect_name) ||
       length(effect_name) != 1L ||
-      !nzchar(effect_name)
+      !is.null(dim(effect_name)) ||
+      is.na(effect_name) ||
+      !nzchar(trimws(effect_name))
   ) {
     stop("`effect_name` must be one non-empty string.", call. = FALSE)
   }
@@ -33,7 +35,15 @@ phase18_power_grid_conditions <- function(
       call. = FALSE
     )
   }
-  effect_values <- phase18_finite_numeric_vector(effect_values, "effect_values")
+  if (anyDuplicated(names(base)) || effect_name %in% c(
+    "effect_name", "effect_size", "null_value", "is_null"
+  )) {
+    stop("`base` must have unique names and `effect_name` must not be a bookkeeping column.", call. = FALSE)
+  }
+  if (!is.null(dim(effect_values)) || length(effect_values) == 0L) {
+    stop("`effect_values` must be a non-empty numeric vector.", call. = FALSE)
+  }
+  effect_values <- unname(phase18_finite_numeric_vector(effect_values, "effect_values"))
   if (
     !is.numeric(null_value) ||
       length(null_value) != 1L ||
@@ -48,7 +58,7 @@ phase18_power_grid_conditions <- function(
     block$effect_name <- effect_name
     block$effect_size <- value
     block$null_value <- null_value
-    block$is_null <- isTRUE(all.equal(value, null_value))
+    block$is_null <- isTRUE(all.equal(unname(value), unname(null_value)))
     block
   })
   out <- do.call(rbind, pieces)
@@ -67,33 +77,44 @@ phase18_summarise_power <- function(
   lower = "conf.low",
   upper = "conf.high"
 ) {
+  phase18_power_column_name(lower, "lower")
+  phase18_power_column_name(upper, "upper")
   phase18_assert_summary_columns(summary, c("parameter", lower, upper))
+  if (lower == upper) {
+    stop("`lower` and `upper` must identify different columns.", call. = FALSE)
+  }
+  phase18_power_check_table(summary)
+  if (!is.atomic(summary$parameter) || !is.null(dim(summary$parameter))) {
+    stop("`parameter` must be a vector.", call. = FALSE)
+  }
   if (is.null(by)) {
     by <- phase18_default_summary_groups(summary)
   }
   phase18_assert_group_columns(summary, by)
   null_for_row <- phase18_power_null_for_rows(summary$parameter, null_value)
 
-  split_key <- interaction(summary[by], drop = TRUE, lex.order = TRUE)
+  split_key <- phase18_power_group_key(summary, by)
   pieces <- split(summary, split_key)
   null_pieces <- split(null_for_row, split_key)
   rows <- Map(
     function(x, null) {
-      lower_value <- as.numeric(x[[lower]])
-      upper_value <- as.numeric(x[[upper]])
+      lower_value <- phase18_power_numeric(x[[lower]], lower)
+      upper_value <- phase18_power_numeric(x[[upper]], upper)
       usable <- is.finite(lower_value) &
         is.finite(upper_value) &
-        is.finite(null)
+        lower_value <= upper_value &
+        is.finite(null) & !is.na(x$parameter)
       if ("interval_status" %in% names(x)) {
-        usable <- usable & as.character(x$interval_status) == "ok"
+        usable <- usable & as.character(x$interval_status) %in% "ok"
       }
+      group_null <- unique(null[is.finite(null)])
       reject <- usable & (null < lower_value | null > upper_value)
       reject_usable <- reject[usable]
       n_usable <- sum(usable)
 
       data.frame(
         x[1L, by, drop = FALSE],
-        null_value = null[1L],
+        null_value = if (length(group_null) == 1L) group_null else NA_real_,
         inference = phase18_power_inference_label(x, null, usable),
         n_replicate = nrow(x),
         n_interval = n_usable,
@@ -127,7 +148,10 @@ phase18_power_target_sample_size <- function(
   power_col = "power",
   by = NULL
 ) {
+  phase18_power_column_name(sample_size, "sample_size")
+  phase18_power_column_name(power_col, "power_col")
   phase18_assert_summary_columns(power_table, c(sample_size, power_col))
+  phase18_power_check_table(power_table)
   if (
     !is.numeric(target_power) ||
       length(target_power) != 1L ||
@@ -143,22 +167,16 @@ phase18_power_target_sample_size <- function(
       names(power_table)
     )
   }
-  added_group <- FALSE
-  if (length(by) == 0L) {
-    power_table$.power_group <- "all"
-    by <- ".power_group"
-    added_group <- TRUE
+  if (length(by) > 0L) {
+    phase18_assert_group_columns(power_table, by)
   }
-  phase18_assert_group_columns(power_table, by)
-
-  split_key <- interaction(power_table[by], drop = TRUE, lex.order = TRUE)
+  split_key <- phase18_power_group_key(power_table, by)
   pieces <- split(power_table, split_key)
-  report_by <- setdiff(by, ".power_group")
+  report_by <- by
   rows <- lapply(pieces, function(x) {
-    n <- as.numeric(x[[sample_size]])
-    power <- as.numeric(x[[power_col]])
-    keep <- is.finite(n) & is.finite(power)
-    res <- phase18_interpolate_threshold(n[keep], power[keep], target_power)
+    n <- phase18_power_numeric(x[[sample_size]], sample_size)
+    power <- phase18_power_numeric(x[[power_col]], power_col)
+    res <- phase18_interpolate_threshold(n, power, target_power)
     base_cols <- if (length(report_by) == 0L) {
       x[1L, character(0), drop = FALSE]
     } else {
@@ -177,9 +195,6 @@ phase18_power_target_sample_size <- function(
   })
   out <- do.call(rbind, rows)
   row.names(out) <- NULL
-  if (added_group) {
-    out$.power_group <- NULL
-  }
   out
 }
 
@@ -196,6 +211,7 @@ phase18_assemble_power_table <- function(
   by = NULL,
   join_key = "cell_id"
 ) {
+  phase18_power_check_table(summary)
   has_intervals <- all(c("conf.low", "conf.high") %in% names(summary))
   intervals <- if (!has_intervals) {
     phase18_add_wald_intervals(summary, conf.level = conf.level)
@@ -205,12 +221,24 @@ phase18_assemble_power_table <- function(
     } else {
       rep("not_requested", nrow(summary))
     }
+    summary$conf.low <- phase18_power_numeric(summary$conf.low, "conf.low")
+    summary$conf.high <- phase18_power_numeric(summary$conf.high, "conf.high")
     needs_wald <- (!is.finite(summary$conf.low) | !is.finite(summary$conf.high)) &
       (is.na(status) | status == "not_requested")
     if (!any(needs_wald)) {
       summary
     } else {
       out <- summary
+      if (!"interval_status" %in% names(out)) {
+        out$interval_status <- rep("ok", nrow(out))
+      }
+      for (column in c("interval_method", "interval_status", "interval_message")) {
+        out[[column]] <- if (column %in% names(out)) {
+          as.character(out[[column]])
+        } else {
+          rep(NA_character_, nrow(out))
+        }
+      }
       wald <- phase18_add_wald_intervals(summary[needs_wald, , drop = FALSE],
         conf.level = conf.level
       )
@@ -243,6 +271,9 @@ phase18_join_power_conditions <- function(
   if (!is.data.frame(conditions) || nrow(conditions) == 0L) {
     stop("`conditions` must be a non-empty data frame.", call. = FALSE)
   }
+  phase18_power_column_name(join_key, "join_key")
+  phase18_power_check_table(power)
+  phase18_power_check_table(conditions)
   if (!join_key %in% names(power) || !join_key %in% names(conditions)) {
     stop(
       sprintf("`join_key` '%s' must be a column of both tables.", join_key),
@@ -250,9 +281,22 @@ phase18_join_power_conditions <- function(
     )
   }
   add_cols <- setdiff(names(conditions), names(power))
-  cond <- conditions[c(join_key, add_cols)]
-  cond <- cond[!duplicated(cond[[join_key]]), , drop = FALSE]
-  out <- merge(power, cond, by = join_key, all.x = TRUE, sort = FALSE)
+  for (key in list(power[[join_key]], conditions[[join_key]])) {
+    if (!is.atomic(key) || !is.null(dim(key)) || anyNA(key) ||
+        (is.numeric(key) && any(!is.finite(key))) ||
+        any(!nzchar(trimws(as.character(key))))) {
+      stop("`join_key` values must be non-missing, finite, non-empty identifiers.", call. = FALSE)
+    }
+  }
+  cond <- unique(conditions[c(join_key, add_cols)])
+  if (anyDuplicated(cond[[join_key]])) {
+    stop("Conflicting condition metadata for duplicate `join_key` values.", call. = FALSE)
+  }
+  index <- match(power[[join_key]], cond[[join_key]])
+  out <- power[c(join_key, setdiff(names(power), join_key))]
+  for (column in add_cols) {
+    out[[column]] <- cond[[column]][index]
+  }
   row.names(out) <- NULL
   out
 }
@@ -267,7 +311,9 @@ phase18_power_curve_data <- function(
   by = NULL,
   conf.level = 0.95
 ) {
+  phase18_power_column_name(sample_size, "sample_size")
   phase18_assert_summary_columns(power_table, c(sample_size, "power"))
+  phase18_power_check_table(power_table)
   if (
     !is.numeric(conf.level) ||
       length(conf.level) != 1L ||
@@ -284,10 +330,16 @@ phase18_power_curve_data <- function(
     )
   }
 
-  z <- stats::qnorm(1 - (1 - conf.level) / 2)
-  power <- as.numeric(power_table$power)
+  if (length(by) > 0L) {
+    phase18_assert_group_columns(power_table, by)
+    phase18_power_group_columns(power_table, by)
+  }
+  sample_values <- phase18_power_numeric(power_table[[sample_size]], sample_size)
+  sample_values[!is.finite(sample_values)] <- NA_real_
+  z <- stats::qnorm((1 - conf.level) / 2, lower.tail = FALSE)
+  power <- phase18_power_probability(power_table$power)
   mcse <- if ("power_mcse" %in% names(power_table)) {
-    as.numeric(power_table$power_mcse)
+    phase18_power_mcse_values(power_table$power_mcse)
   } else {
     rep(NA_real_, nrow(power_table))
   }
@@ -297,9 +349,9 @@ phase18_power_curve_data <- function(
   out$power_high <- pmin(1, power + z * mcse)
 
   ord <- if (length(by) > 0L) {
-    do.call(order, c(unname(out[by]), list(out[[sample_size]])))
+    do.call(order, c(unname(as.list(out[by])), list(sample_values)))
   } else {
-    order(out[[sample_size]])
+    order(sample_values)
   }
   out <- out[ord, , drop = FALSE]
   row.names(out) <- NULL
@@ -317,6 +369,7 @@ phase18_summarise_type_i_error <- function(
   tolerance_mcse = 2
 ) {
   phase18_assert_summary_columns(power_table, "power")
+  phase18_power_check_table(power_table)
   if (
     !is.numeric(alpha) ||
       length(alpha) != 1L ||
@@ -352,20 +405,79 @@ phase18_summarise_type_i_error <- function(
   }
 
   mcse <- if ("power_mcse" %in% names(null_rows)) {
-    as.numeric(null_rows$power_mcse)
+    phase18_power_mcse_values(null_rows$power_mcse)
   } else {
     rep(NA_real_, nrow(null_rows))
   }
   out <- null_rows
-  out$type_i_rate <- as.numeric(null_rows$power)
+  out$type_i_rate <- phase18_power_probability(null_rows$power)
   out$nominal_alpha <- alpha
-  out$within_tolerance <- is.finite(mcse) &
+  out$within_tolerance <- is.finite(out$type_i_rate) & is.finite(mcse) &
     abs(out$type_i_rate - alpha) <= tolerance_mcse * mcse
   row.names(out) <- NULL
   out
 }
 
 # --- internal helpers -------------------------------------------------------
+
+phase18_power_column_name <- function(x, name) {
+  if (!is.character(x) || length(x) != 1L || is.na(x) ||
+      !nzchar(trimws(x)) || !is.null(dim(x))) {
+    stop("`", name, "` must be one non-empty column name.", call. = FALSE)
+  }
+  invisible(x)
+}
+
+phase18_power_check_table <- function(x) {
+  if (!is.data.frame(x) || nrow(x) == 0L || anyDuplicated(names(x)) ||
+      anyNA(names(x)) || any(!nzchar(names(x)))) {
+    stop("Expected a non-empty data frame with unique, non-empty column names.", call. = FALSE)
+  }
+  invisible(x)
+}
+
+phase18_power_numeric <- function(x, name) {
+  if (!is.null(dim(x)) || !(is.numeric(x) || is.factor(x) ||
+      is.character(x) || (is.logical(x) && all(is.na(x))))) {
+    stop("`", name, "` must be a numeric vector.", call. = FALSE)
+  }
+  if (is.factor(x)) x <- as.character(x)
+  value <- suppressWarnings(as.numeric(x))
+  if (any(is.na(value) & !is.nan(value) & !is.na(x))) {
+    stop("`", name, "` contains non-numeric values.", call. = FALSE)
+  }
+  value
+}
+
+phase18_power_probability <- function(x) {
+  value <- phase18_power_numeric(x, "power")
+  value[!is.finite(value) | value < 0 | value > 1] <- NA_real_
+  value
+}
+
+phase18_power_mcse_values <- function(x) {
+  value <- phase18_power_numeric(x, "power_mcse")
+  value[!is.finite(value) | value < 0] <- NA_real_
+  value
+}
+
+phase18_power_group_columns <- function(x, by) {
+  if (!is.character(by) || anyNA(by) || anyDuplicated(by) ||
+      any(!nzchar(by)) || !all(by %in% names(x)) ||
+      any(!vapply(x[by], function(z) is.atomic(z) && is.null(dim(z)), logical(1L)))) {
+    stop("`by` must identify unique vector columns.", call. = FALSE)
+  }
+  invisible(by)
+}
+
+phase18_power_group_key <- function(x, by) {
+  if (length(by) == 0L) return(factor(rep.int(1L, nrow(x))))
+  phase18_power_group_columns(x, by)
+  # Integer codes avoid collisions between literal separators in group labels.
+  # Include missing groups rather than allowing split() to discard their rows.
+  codes <- lapply(x[by], function(z) as.integer(addNA(as.factor(z), ifany = TRUE)))
+  interaction(codes, drop = TRUE, lex.order = TRUE)
+}
 
 phase18_power_null_for_rows <- function(parameter, null_value) {
   if (!is.numeric(null_value) || length(null_value) == 0L) {
@@ -376,7 +488,14 @@ phase18_power_null_for_rows <- function(parameter, null_value) {
   }
   # A named vector is a per-parameter map, even when it has a single entry;
   # check names before treating a length-1 value as a scalar applied to all.
+  if (!is.null(dim(null_value)) || any(!is.finite(null_value))) {
+    stop("`null_value` must contain only finite numeric values.", call. = FALSE)
+  }
   if (!is.null(names(null_value))) {
+    if (anyNA(names(null_value)) || any(!nzchar(trimws(names(null_value)))) ||
+        anyDuplicated(names(null_value))) {
+      stop("`null_value` must have unique, non-empty parameter names.", call. = FALSE)
+    }
     return(unname(null_value[as.character(parameter)]))
   }
   if (length(null_value) == 1L && is.finite(null_value)) {
@@ -403,7 +522,8 @@ phase18_power_inference_label <- function(x, null, usable) {
     return("mixed")
   }
   if ("truth" %in% names(x)) {
-    truth <- as.numeric(x$truth)[usable]
+    truth <- phase18_power_numeric(x$truth, "truth")[usable]
+    if (any(!is.finite(truth))) return(NA_character_)
     near_null <- abs(truth - null[usable]) < 1e-8
     if (all(near_null)) {
       return("type_i_error")
@@ -423,12 +543,32 @@ phase18_interpolate_threshold <- function(n, power, target) {
     n_grid_min = NA_real_,
     n_grid_max = NA_real_
   )
-  if (length(n) == 0L) {
-    return(empty)
+  if (!is.numeric(target) || length(target) != 1L || !is.null(dim(target)) ||
+      !is.finite(target) || target < 0 || target > 1) {
+    stop("`target` must be one finite probability in [0, 1].", call. = FALSE)
   }
-  ord <- order(n)
+  if (length(n) != length(power)) {
+    stop("`n` and `power` must have equal lengths.", call. = FALSE)
+  }
+  if (length(n) == 0L) return(empty)
+  n <- phase18_power_numeric(n, "n")
+  power <- phase18_power_probability(power)
+  keep <- is.finite(n) & is.finite(power)
+  if (!any(keep)) return(empty)
+  n <- n[keep]
+  power <- power[keep]
+  # Break ties deterministically before averaging repeated grid points.
+  ord <- order(n, power)
   n <- n[ord]
   power <- power[ord]
+  if (anyDuplicated(n)) {
+    # Give each observed grid point one ordinate, independent of input order.
+    runs <- rle(n)
+    power <- vapply(split(power, rep.int(seq_along(runs$lengths), runs$lengths)),
+      mean, numeric(1L), USE.NAMES = FALSE
+    )
+    n <- runs$values
+  }
   grid_min <- min(n)
   grid_max <- max(n)
 
@@ -454,10 +594,19 @@ phase18_interpolate_threshold <- function(n, power, target) {
   hi_n <- n[cross]
   lo_p <- power[cross - 1L]
   hi_p <- power[cross]
-  n_target <- if (isTRUE(all.equal(hi_p, lo_p))) {
+  n_target <- if (hi_p == lo_p || target == hi_p) {
     hi_n
   } else {
-    lo_n + (target - lo_p) / (hi_p - lo_p) * (hi_n - lo_n)
+    span <- hi_n - lo_n
+    if (!is.finite(span)) {
+      # Opposite-sign finite endpoints can overflow on subtraction.
+      fraction <- (target - lo_p) / (hi_p - lo_p)
+      (1 - fraction) * lo_n + fraction * hi_n
+    } else if (target - lo_p <= hi_p - target) {
+      lo_n + ((target - lo_p) / (hi_p - lo_p)) * span
+    } else {
+      hi_n - ((hi_p - target) / (hi_p - lo_p)) * span
+    }
   }
   list(
     n_target = n_target,
