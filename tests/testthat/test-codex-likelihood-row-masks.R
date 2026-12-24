@@ -276,3 +276,30 @@ testthat::test_that("no dropped rows permits reordered tibble model frames", {
     drmTMB:::drm_abort_unless_same_likelihood_rows(a, b, "anova")
   )
 })
+
+testthat::test_that("tibbles in the same row order detect different dropped rows despite ties", {
+  testthat::skip_if_not_installed("tibble")
+  dat <- tibble::as_tibble(data.frame(
+    y = rep(1, 6),
+    x = c(NA, 1, 1, 1, 1, 1),
+    z = c(1, NA, 1, 1, 1, 1)
+  ))
+  make_fit <- function(input, predictor) {
+    fit <- make_masked_likelihood_fit(input, predictor)
+    fit$model$input_data <- input
+    fit
+  }
+  a <- make_fit(dat, "x")
+  testthat::expect_identical(a$model$y, make_fit(dat, "z")$model$y)
+  testthat::expect_false(identical(a$model$keep, make_fit(dat, "z")$model$keep))
+  for (fn in c("anova", "lrtest", "lrt_boundary")) {
+    testthat::expect_error(
+      drmTMB:::drm_abort_unless_same_likelihood_rows(a, make_fit(dat, "z"), fn),
+      class = "drmTMB_lrt_row_mismatch"
+    )
+  }
+  # Same dropped rows in the same order stay comparable.
+  testthat::expect_null(
+    drmTMB:::drm_abort_unless_same_likelihood_rows(a, make_fit(dat, "x"), "lrtest")
+  )
+})

@@ -269,7 +269,18 @@ drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
         rn_a <- rownames(input_a)
         rn_b <- rownames(input_b)
         default <- as.character(seq_along(keep_a))
-        if (drm_likelihood_row_labels(rn_a) &&
+        # NULL, zero-length or otherwise non-label row names carry no
+        # identity either; treat them as the default positions.
+        positional_a <- is.null(rn_a) || length(rn_a) != length(default) ||
+          !drm_likelihood_row_labels(rn_a)
+        positional_b <- is.null(rn_b) || length(rn_b) != length(default) ||
+          !drm_likelihood_row_labels(rn_b)
+        if (positional_a && positional_b) {
+          if (!identical(unname(keep_a), unname(keep_b)) &&
+              drm_likelihood_same_input_order(input_a, input_b)) {
+            abort_mismatch("The two fits dropped different input rows.")
+          }
+        } else if (drm_likelihood_row_labels(rn_a) &&
             drm_likelihood_row_labels(rn_b) && setequal(rn_a, rn_b)) {
           if (!identical(rn_a, default) || !identical(rn_b, default)) {
             if (!setequal(rn_a[keep_a], rn_b[keep_b])) {
