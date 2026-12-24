@@ -79,6 +79,27 @@ see part B.
 
 ### Part A: the SEs that are judged
 
+Which rows. In drmTMB the step judges the rows of `vcov(fit)`
+(`drm_check_covariance()`), and those are the formula coefficients only: one
+row per column of each formula design, labelled `<dpar>:<column name>`
+(`mu:x`, `sigma:(Intercept)`, `zi:w`, and the coefficients of `sd()`
+formulas such as `sd(g):w`). Random-effect SDs, correlations, ordinal
+thresholds and any other entry of the optimiser's parameter vector are not
+rows of that matrix and are not judged: a Gaussian REML fit of
+`y ~ z + (1 | g)` is judged on `mu:(Intercept)`, `mu:z` and
+`sigma:(Intercept)`, not on `log_sd_mu`, and a `cumulative_logit()` fit of
+`o ~ z` on `mu:z` alone. The one exception is a temporal fit, where the
+matrix is the full fixed-parameter covariance with raw parameter names and
+every entry is judged.
+
+For the port: DRModels.jl applies step 8 to every entry of `theta`. Parts A
+and B must be applied to the formula coefficients only, with the other
+entries left out of the set altogether, both from "is any SE below 50" and
+from the median. Otherwise a random-effect SD with a small SE keeps the
+"no SE below 50" case from firing on a separated fit, and it shifts the
+median reference for every other fit. If DRModels.jl keeps judging the other
+entries, that has to be a separate test with its own reference.
+
 Let `V` be the covariance of the coefficients and take each fixed-effect
 design block `X` (n rows, p columns; `mu`, `sigma`, `nu`, `zi`, ..., one
 block per distributional parameter) with its coefficient rows of `V`, `V_b`.
@@ -87,9 +108,10 @@ For column `j` let `lo_j = min`, `hi_j = max`, `m_j = mean` and
 Build the p x p matrix `A`, starting from the identity:
 
 1. A varying column (`hi_j > lo_j`): `A[j, j] = u_j`, where
-   `u_j = hi_j - lo_j` if every entry of the column equals `lo_j` or `hi_j`
-   (exactly two distinct values: an indicator or a two-level predictor), and
-   `u_j = s_j` otherwise.
+   `u_j = hi_j - lo_j` if the column holds two or three distinct values
+   (exact comparison; an indicator, a two-level predictor, or a sum, Helmert
+   or polynomial contrast of a three-level factor), and `u_j = s_j` if it
+   holds four or more.
 2. If the block has a constant column that is not zero (`hi_k == lo_k`,
    `lo_k != 0`), take the first one, `k` (the intercept): `A[k, k] = lo_k`
    and `A[k, j] = m_j` for every varying column `j`.
@@ -98,7 +120,9 @@ Build the p x p matrix `A`, starting from the identity:
 
 Then `SE_i = sqrt(diag(A V_b A'))_i` for the rows of that block. Rows of `V`
 that belong to no design block (random-effect SDs, correlations, thresholds)
-keep `SE_i = sqrt(V_ii)`. A block is left untransformed when its design is
+are not judged in an ordinary fit (see "Which rows"); in a temporal fit they
+keep `SE_i = sqrt(V_ii)`. A block is left untransformed, with
+`SE_i = sqrt(V_ii)`, when its design is
 not a dense numeric matrix with column names, when its rows cannot all be
 matched in `V` by the label `<dpar>:<column name>`, or when `V_b` has a
 non-finite entry. `SE_i* = SE_i / s_i` with the response scale `s_i` of the
@@ -106,7 +130,8 @@ table (identity-link location terms) is applied afterwards, as before.
 
 What the transformed coefficients are: `gamma = A beta`, with
 `gamma_j = u_j beta_j` the change in the linear predictor per standard
-deviation of column `j` (per switch of a two-valued column), and
+deviation of column `j` (across the range of a column with two or three
+values), and
 `gamma_k = lo_k beta_k + sum_j m_j beta_j` the linear predictor at the mean
 of every varying column. Replacing column `j` by `a + b x_j` (`b != 0`)
 leaves `A V_b A'` unchanged, so the step no longer sees the origin or the
@@ -120,7 +145,12 @@ for every column. That multiplied the SE of a continuous slope by about 5,
 raised the median reference with it, and let one fit with an all-success
 factor level through (largest SE 1757 against a reference of 2.23, ratio 788).
 The standard deviation of an indicator would have the opposite fault: it
-shrinks the SE of a sparse level, which is where separation shows.
+shrinks the SE of a sparse level, which is where separation shows. The same
+fault appeared with sum and polynomial contrasts of a three-level factor,
+whose columns hold three values: scaled by the standard deviation, 11 of
+2880 fits with a separated level read `"converged"` (all `beta_binomial()`);
+with the range for three values, 1 does, and none of 2325 sound fits changed
+status.
 
 ### Part B: the cut
 
@@ -158,10 +188,15 @@ Limits.
   standard deviation in its own units is above 1 is therefore judged more
   strictly than before, and one below 1 less strictly; nearly collinear
   predictors in such units are flagged a little sooner.
-- A column with exactly two distinct values is judged per switch whatever
-  its balance, a column with three or more per standard deviation; a
-  three-level numeric score is on the other side of that line from a
-  two-level one.
+- A column with two or three distinct values is judged across its range
+  whatever its balance, a column with four or more per standard deviation; a
+  four-level numeric score is on the other side of that line from a
+  three-level one. Contrast columns of a factor with four or more levels can
+  hold four or more values and are then judged per standard deviation, so a
+  sparse separated level under such contrasts can still be missed.
+- One separated fit in the 2880-fit contrast grid still reads `"converged"`
+  (`beta_binomial()`, sum contrasts, 40 of 160 rows in the separated level,
+  largest SE 2971).
 - The intercept is judged at the column means. A flat direction that
   involves only the reference level of a factor shows in the level
   coefficients and in the mean, not in a raw intercept SE.

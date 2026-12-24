@@ -25,8 +25,9 @@
   error step looked at the raw coefficients, so the intercept of a model with
   a calendar year, which is the linear predictor extrapolated to year 0,
   tripped it in every fit. The step now reads a slope as the change in the
-  linear predictor per standard deviation of its design column (per switch
-  for a column with two distinct values, such as a 0/1 indicator), and an
+  linear predictor per standard deviation of its design column (across the
+  range for a column with two or three distinct values, such as a 0/1
+  indicator or a sum or polynomial contrast of a three-level factor), and an
   intercept as the linear predictor at the column means. The coefficient of
   an indicator and of a standardised predictor is judged as before. A
   predictor whose standard deviation is above 1 in its own units is judged
@@ -71,7 +72,9 @@
   separation makes all standard errors huge together, and the earlier rule
   compared them with the smallest one, so a `beta_binomial()` or
   `cumulative_logit()` fit separated by a centred predictor read
-  `"converged"` with standard errors in the thousands. `engine = "julia"`
+  `"converged"` with standard errors in the thousands. A separated level of
+  a factor with four or more levels under sum, Helmert or polynomial
+  contrasts can still be missed. `engine = "julia"`
   fits and DRModels.jl still use the earlier rule for both changes.
 * On Linux, `engine = "julia"` now loads the `libunwind` that ships with Julia
   before it starts JuliaCall. With R from Ubuntu's packages and an official
