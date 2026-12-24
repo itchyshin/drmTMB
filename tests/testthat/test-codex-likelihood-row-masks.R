@@ -74,6 +74,118 @@ testthat::test_that("no dropped rows permits reordered observations and renumber
   )
 })
 
+make_masked_likelihood_fit <- function(dat, predictor = "x") {
+  keep <- !is.na(dat[[predictor]])
+  list(model = list(
+    keep = keep,
+    y = dat$y[keep],
+    model_frame = list(mu = dat[keep, c("y", predictor), drop = FALSE])
+  ))
+}
+
+testthat::test_that("reordering preserves dropped observations despite renumbering", {
+  dat <- data.frame(y = c(0, 0, 1, 0, 1, 1), x = c(NA, 2, 3, 4, 5, 6))
+  a <- make_masked_likelihood_fit(dat)
+  reordered <- dat[c(4, 3, 1, 6, 2, 5), , drop = FALSE]
+  check <- function(frame) {
+    b <- make_masked_likelihood_fit(frame)
+    testthat::expect_false(identical(a$model$keep, b$model$keep))
+    testthat::expect_null(
+      drmTMB:::drm_abort_unless_same_likelihood_rows(a, b, "lrtest")
+    )
+  }
+  check(reordered)
+  rownames(reordered) <- NULL
+  check(reordered)
+  if (requireNamespace("tibble", quietly = TRUE)) {
+    check(tibble::as_tibble(reordered))
+  }
+})
+
+testthat::test_that("preserved row identities detect different drops after reordering", {
+  dat <- data.frame(
+    y = c(0, 0, 1, 0, 1, 1),
+    x1 = c(NA, 2, 3, 4, 5, 6),
+    x2 = c(1, NA, 3, 4, 5, 6)
+  )
+  a <- make_masked_likelihood_fit(dat, "x1")
+  reordered <- dat[c(4, 3, 1, 6, 2, 5), , drop = FALSE]
+  b <- make_masked_likelihood_fit(reordered, "x2")
+  testthat::expect_identical(sort(a$model$y), sort(b$model$y))
+  testthat::expect_error(
+    drmTMB:::drm_abort_unless_same_likelihood_rows(a, b, "lrtest"),
+    class = "drmTMB_lrt_row_mismatch"
+  )
+})
+
+testthat::test_that("custom row names identify a shared input basis despite tied responses", {
+  dat <- data.frame(
+    y = c(0, 0, 1, 1),
+    x1 = c(NA, 2, 3, 4),
+    x2 = c(1, NA, 3, 4),
+    row.names = letters[1:4]
+  )
+  a <- make_masked_likelihood_fit(dat, "x1")
+  b <- make_masked_likelihood_fit(dat, "x2")
+  testthat::expect_identical(a$model$y, b$model$y)
+  testthat::expect_error(
+    drmTMB:::drm_abort_unless_same_likelihood_rows(a, b, "lrtest"),
+    class = "drmTMB_lrt_row_mismatch"
+  )
+  reordered <- dat[c(2, 1, 3, 4), , drop = FALSE]
+  testthat::expect_null(
+    drmTMB:::drm_abort_unless_same_likelihood_rows(
+      a, make_masked_likelihood_fit(reordered, "x1"), "lrtest"
+    )
+  )
+})
+
+testthat::test_that("permuted named filters compare dropped row identities", {
+  a <- list(model = list(
+    keep = c(a = FALSE, b = TRUE, c = TRUE, d = TRUE), y = c(0, 1, 0)
+  ))
+  b <- list(model = list(
+    keep = c(c = TRUE, a = FALSE, d = TRUE, b = TRUE), y = c(1, 0, 0)
+  ))
+  testthat::expect_null(
+    drmTMB:::drm_abort_unless_same_likelihood_rows(a, b, "lrtest")
+  )
+  b$model$keep <- c(c = TRUE, a = TRUE, d = TRUE, b = FALSE)
+  testthat::expect_error(
+    drmTMB:::drm_abort_unless_same_likelihood_rows(a, b, "lrtest"),
+    class = "drmTMB_lrt_row_mismatch"
+  )
+  names(b$model$keep) <- LETTERS[1:4]
+  # Common positions agree, but unrelated names rule out positional comparison.
+  b$model$y <- c(0, 0, 1)
+  testthat::expect_null(
+    drmTMB:::drm_abort_unless_same_likelihood_rows(a, b, "lrtest")
+  )
+})
+
+testthat::test_that("disjoint masks allow reordered observations but still check values", {
+  dat <- data.frame(y = c(0, 1, 0, 1), x = c(NA, NA, 3, 4))
+  a <- make_masked_likelihood_fit(dat)
+  reordered <- dat[c(4, 3, 2, 1), , drop = FALSE]
+  b <- make_masked_likelihood_fit(reordered)
+  testthat::expect_false(any(a$model$keep & b$model$keep))
+  testthat::expect_null(
+    drmTMB:::drm_abort_unless_same_likelihood_rows(a, b, "lrtest")
+  )
+  rownames(reordered) <- NULL
+  b <- make_masked_likelihood_fit(reordered)
+  testthat::expect_null(
+    drmTMB:::drm_abort_unless_same_likelihood_rows(a, b, "lrtest")
+  )
+  reordered$x[1] <- 10
+  testthat::expect_error(
+    drmTMB:::drm_abort_unless_same_likelihood_rows(
+      a, make_masked_likelihood_fit(reordered), "lrtest"
+    ),
+    class = "drmTMB_lrt_row_mismatch"
+  )
+})
+
 testthat::test_that("no dropped rows permits reordered tibble model frames", {
   testthat::skip_if_not_installed("tibble")
   dat <- data.frame(y = c(0, 1, 0, 1), x = c(5, 2, 8, 3))
