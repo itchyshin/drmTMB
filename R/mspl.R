@@ -198,6 +198,9 @@ mspl_jeffreys <- function(
       log_weight = log_weight
     ))
   }
+  # Finite row multiplicities and log weights do not guarantee a finite sum.
+  # Never construct a successful Jeffreys result without a scaling constant.
+  if (!scaling$ok) return(scaling)
   log_weight_scale <- max(log_weight)
   weight_scaled <- exp(log_weight - log_weight_scale)
   information_scaled <- crossprod(X, X * weight_scaled)
