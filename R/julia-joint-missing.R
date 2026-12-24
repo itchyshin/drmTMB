@@ -407,9 +407,16 @@ drm_julia_two_joint_payload <- function(spec, mi_setup, response_drop) {
       response_drop$original_row[spec$missing_data$predictors[[name]]$original_row])
   }
   observed_y <- as.logical(spec$missing_data$observed_y)
+  y <- as.numeric(spec$y); n <- length(y)
+  # cbind() silently recycles shorter columns when their lengths divide n.
+  # Check each predictor before combining values or observation masks.
+  if (any(vapply(models, function(m) {
+    length(m$x) != n || length(m$observed) != n
+  }, logical(1L)))) {
+    cli::cli_abort("Internal two-predictor Julia payload row mismatch.")
+  }
   observed_x <- do.call(cbind,lapply(models,function(m) as.logical(m$observed)))
   x <- do.call(cbind,lapply(models,function(m) as.numeric(m$x)))
-  y <- as.numeric(spec$y); n <- length(y)
   if (length(original_row)!=n || length(observed_y)!=n || !identical(dim(x),c(n,2L)) ||
       !identical(dim(observed_x),c(n,2L)) || nrow(X_mu)!=n || nrow(X_sigma)!=n ||
       any(vapply(X_predictor,nrow,integer(1))!=n)) {

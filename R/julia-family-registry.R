@@ -236,6 +236,8 @@ drm_julia_registry_families <- function(column) {
 # declaring the difference. This column declares it, per family, once.
 drm_julia_family_predictor_dpars <- function(family) {
   reg <- drm_julia_family_registry()
+  # A name retained by vector subsetting must not disable the scope fence.
+  family <- unname(family)
   row <- Find(function(s) identical(s$family, family), reg)
   if (is.null(row)) {
     return(NULL)
