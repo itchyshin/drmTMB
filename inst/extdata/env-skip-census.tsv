@@ -247,7 +247,8 @@ test-family-dpq-batchC.R	suggests-package	environment	runs	2
 test-family-dpq-batchD.R	cran-lane	environment	runs	2
 test-family-dpq-batchD.R	suggests-package	environment	runs	3
 test-fix-1540-skew-nu-wald-threshold.R	cran-lane	environment	runs	4
-test-fix-1661-lrt-row-identity.R	suggests-package	environment	runs	3
+test-fix-1661-lrt-row-identity.R	cran-lane	environment	runs	3
+test-fix-1661-lrt-row-identity.R	suggests-package	environment	runs	5
 test-fix-1702-sha256-portable.R	external-tool	environment	runs	3
 test-fix-1702-sha256-portable.R	runtime-conditional	runtime	depends	3
 test-fix-1702-sha256-portable.R	suggests-package	environment	runs	2
@@ -926,6 +927,6 @@ test-tweedie-dpq-power-snap-1994.R	suggests-package	environment	runs	2
 test-tweedie-location-scale.R	suggests-package	environment	runs	1
 test-two-ri-sd-priors.R	env-var-optin	environment	skips	1
 test-two-ri-sd-priors.R	suggests-package	environment	runs	7
-test-update-drmTMB-1882.R	cran-lane	environment	runs	9
+test-update-drmTMB-1882.R	cran-lane	environment	runs	12
 test-xfam-bridge.R	engine-drm-jl	environment	skips	8
 test-xfam-bridge.R	suggests-package	environment	runs	15
