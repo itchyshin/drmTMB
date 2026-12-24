@@ -140,6 +140,42 @@ test_that("a start, multi_start or an empty nu formula skips the slant reruns", 
   expect_null(no_slant$slant_restart_attempts)
 })
 
+test_that("nu ~ 0 + f starts from one slant in every row", {
+  skip_on_cran()
+  set.seed(2)
+  n <- 200
+  f <- factor(rep(c("a", "b"), 100))
+  x <- rnorm(n)
+  delta <- 3 / sqrt(10)
+  y <- x + delta * abs(rnorm(n)) + sqrt(1 - delta^2) * rnorm(n)
+  dat <- data.frame(y = y, x = x, f = f)
+  control <- drm_control(se = FALSE)
+  fits <- lapply(
+    list(bf(y ~ x, nu ~ f), bf(y ~ x, nu ~ 0 + f)),
+    function(formula) {
+      suppressWarnings(
+        drmTMB(formula, family = skew_normal(), data = dat, control = control)
+      )
+    }
+  )
+  # The two formulas are one model. The second one used to stop 5.8 lower,
+  # with slant 0 for level "b".
+  expect_equal(
+    suppressWarnings(as.numeric(logLik(fits[[2L]]))),
+    suppressWarnings(as.numeric(logLik(fits[[1L]]))),
+    tolerance = 1e-4
+  )
+  # The chosen fit does not depend on `se`.
+  with_se <- suppressWarnings(
+    drmTMB(bf(y ~ x, nu ~ 0 + f), family = skew_normal(), data = dat)
+  )
+  expect_equal(coef(with_se), coef(fits[[2L]]), tolerance = 1e-6)
+
+  expect_equal(drm_constant_slant(model.matrix(~ 0 + f)), c(1, 1))
+  expect_equal(drm_constant_slant(model.matrix(~ x + f)), c(1, 0, 0))
+  expect_equal(drm_constant_slant(cbind(x = x, z = x^2)), c(1, 0))
+})
+
 test_that("a rerun is kept only when it is better and acceptable", {
   first <- structure(
     list(logLik = -10, obj = list(env = list(parList = function(...) {
@@ -147,10 +183,17 @@ test_that("a rerun is kept only when it is better and acceptable", {
     })), opt = list(par = 0), tmb_state = list()),
     class = "fake_fit"
   )
-  candidate <- function(loglik, status) {
-    structure(list(logLik = loglik, status = status), class = "fake_fit")
+  candidate <- function(loglik, status, slant = 1, code = 0L) {
+    structure(
+      list(
+        logLik = loglik, status = status, coefficients = list(nu = slant),
+        opt = list(convergence = code, objective = -loglik)
+      ),
+      class = "fake_fit"
+    )
   }
   local_mocked_bindings(
+    drm_is_mspl = function(object) FALSE,
     convergence_status = function(object, ...) {
       if (is.null(object$status)) "converged" else object$status
     },
@@ -176,10 +219,21 @@ test_that("a rerun is kept only when it is better and acceptable", {
   expect_identical(
     pick(list(candidate(-10 + 1e-6, "converged"), better)), c(FALSE, FALSE, TRUE)
   )
-  # A higher log-likelihood from a fit that is not acceptable is not kept.
+  # A higher log-likelihood is not kept when the optimiser did not converge or
+  # the slant ran away.
+  # The user is told that the returned fit is not the best one.
+  expect_warning(
+    selected <- pick(list(
+      candidate(-1, "not_converged", code = 1L),
+      candidate(-1, "converged", slant = 1e4)
+    )),
+    class = "drmTMB_slant_restart_rejected"
+  )
+  expect_identical(selected, c(TRUE, FALSE, FALSE))
+  # The status reads the standard errors, so it does not decide.
   expect_identical(
-    pick(list(candidate(-1, "not_converged"), candidate(-1, "degenerate"))),
-    c(TRUE, FALSE, FALSE)
+    pick(list(candidate(-9, "degenerate"), candidate(-9.5, "converged"))),
+    c(FALSE, TRUE, FALSE)
   )
   expect_identical(
     pick(list(candidate(-9, "boundary"), candidate(-9.5, "converged"))),

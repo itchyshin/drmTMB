@@ -198,15 +198,18 @@ student <- function() {
 #' from the skewness of preliminary residuals, which can have the wrong sign when
 #' the model has random effects or predictors for `sigma`. Every fit that
 #' estimates `nu` is therefore rerun twice from its own estimates, with the `nu`
-#' intercept at 2 and at -2. A rerun replaces the first fit only when its
-#' log-likelihood is higher by more than `1e-5` and [convergence_status()] is
-#' `"converged"` or `"boundary"`. The three attempts are listed in
-#' `fit$slant_restart_attempts`. The reruns make a skew-normal fit take about two
-#' to three times as long. They are skipped when [drm_control()] is given `start`
-#' or `multi_start` above 1. Two reruns do not prove that the best fit was found,
-#' in particular when `nu` has predictors. When the residual SD of the response
-#' is very small (about 0.001), the Hessian of a better rerun can fail, and the
-#' first fit is then kept; express such a response in a smaller unit.
+#' intercept at 2 and at -2, or with one slant of 2 or -2 in every row when `nu`
+#' has no intercept, as in `nu ~ 0 + f`. A rerun replaces the first fit only when
+#' its log-likelihood is higher by more than `1e-5`, its optimiser converged and
+#' no fitted slant is above 100 in absolute value; a warning is given when a clearly better
+#' rerun is turned down for this. The choice does not depend on
+#' `se`. The three attempts are listed in `fit$slant_restart_attempts`. The reruns
+#' make a skew-normal fit take about two to four times as long. They are skipped
+#' when [drm_control()] is given `start` or `multi_start` above 1. Two reruns do
+#' not prove that the best fit was found, in particular when `nu` has predictors.
+#' When the residual SD of the response is very small (about 0.001), the Hessian
+#' can fail and [convergence_status()] is then `"degenerate"`; express such a
+#' response in a smaller unit.
 #'
 #' @return A `drm_family` object.
 #' @export

@@ -18,10 +18,14 @@ group effects, the sign can be wrong, and `nlminb()` then walks down to
 Fix. `drm_fit_spec()` now wraps the fit (`drm_fit_spec_once()`). For a
 skew-normal fit that estimates `nu`, no user `start` and `multi_start = 1`, it
 reruns from the first fit's estimates with the `nu` intercept at +2 and -2 and
-keeps a rerun only if its log-likelihood is higher by more than `1e-5` and
-`convergence_status()` is `"converged"` or `"boundary"`
-(`drm_skew_normal_slant_restarts()`; same rule as DRModels.jl
-`_skew_re_slant_restarts`, commit `f4ba6c1a7e`).
+keeps a rerun only if its log-likelihood is higher by more than `1e-5`, the
+optimiser converged and no fitted slant exceeds 100 in absolute value
+(`drm_skew_normal_slant_restarts()`). `convergence_status()` is not used for the
+choice, because it reads the standard errors and the chosen fit would then
+depend on `se`. When `nu` has no intercept (`nu ~ 0 + f`) the reruns start from a
+constant slant; setting only the first coefficient left 15 of 15 data sets
+stuck, 1.7 to 12.4 log-likelihood units below `nu ~ f`. A clearly better rerun
+that is turned down gives the warning `drmTMB_slant_restart_rejected`.
 
 Evidence, Totoro, R 4.6.1, installed package, 240 simulated data sets
 (`n = 200`, 20 groups, true slant 0 or 1, with and without `(1 | g)`, each
@@ -59,8 +63,7 @@ fit: 0.07 s before, 0.21 s after.
 Tests: `tests/testthat/test-skew-normal-slant-restarts.R`.
 
 Not covered: with the response multiplied by 0.001 (residual SD about 0.001)
-and `sigma ~ x`, the better rerun can have a Hessian that is not positive
-definite; it is then turned down and the first fit is kept at slant 0 (seeds
-7022, 7001 and 7003 of the check). `drm_control(start =
+and `sigma ~ x`, the Hessian can fail and the status is then `"degenerate"`.
+`drm_control(start =
 )` cannot name a skew-normal `nu` coefficient, because `beta_nu` carries no
 names in the start; that was so before and is not changed here.

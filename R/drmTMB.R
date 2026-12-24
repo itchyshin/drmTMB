@@ -994,11 +994,14 @@ drm_fit_spec <- function(
 # `sigma` and `nu` and no random effect, but every fit follows one rule.
 #
 # The fit is therefore rerun from its own estimates with the slant intercept
-# at +2 and at -2 (other `nu` coefficients at 0). A rerun replaces the fit only
-# when its log-likelihood is higher by more than `gain` and
-# `convergence_status()` calls it "converged" or "boundary", so a slant that
-# runs away is never preferred. A user-supplied `start` or `multi_start > 1`
-# switches the reruns off. Same rule as DRModels.jl `_skew_re_slant_restarts`.
+# at +2 and at -2 (other `nu` coefficients at 0). Without an intercept, `nu ~ 0 +
+# f` starts from the same constant slant in every row; when the columns cannot
+# give a constant (`nu ~ 0 + x`), the first coefficient is set to +2 or -2. A
+# rerun replaces the fit only when its log-likelihood is higher by more than
+# `gain`, its optimiser converged and no fitted slant exceeds `max_slant`, so a
+# slant that runs away is never preferred. `convergence_status()` is not used:
+# it reads the standard errors, and the chosen fit must not depend on `se`. A
+# user-supplied `start` or `multi_start > 1` switches the reruns off.
 drm_skew_normal_slant_restarts_wanted <- function(spec, control) {
   identical(spec$model_type, "skew_normal") &&
     isTRUE(NCOL(spec$X$nu) > 0L) &&
@@ -1012,7 +1015,8 @@ drm_skew_normal_slant_restarts <- function(
   control,
   fit_once,
   slants = c(2, -2),
-  gain = 1e-5
+  gain = 1e-5,
+  max_slant = 100
 ) {
   # The reruns read the estimates from the TMB object, so every run keeps the
   # whole fit; the user's storage settings are applied once, to the chosen fit.
@@ -1059,10 +1063,9 @@ drm_skew_normal_slant_restarts <- function(
         restart_spec$start[[name]][] <- estimates[[name]]
       }
     }
-    intercept <- match("(Intercept)", colnames(spec$X$nu), nomatch = 1L)
+    unit_slant <- drm_constant_slant(as.matrix(spec$X$nu))
     for (slant in slants) {
-      restart_spec$start$beta_nu[] <- 0
-      restart_spec$start$beta_nu[[intercept]] <- slant
+      restart_spec$start$beta_nu[] <- slant * unit_slant
       candidate <- tryCatch(run(restart_spec), error = function(e) NULL)
       row <- data.frame(
         slant_start = slant,
@@ -1076,9 +1079,10 @@ drm_skew_normal_slant_restarts <- function(
         row$convergence_status <-
           as.character(convergence_status(candidate$fit))[[1L]]
         best_loglik <- as.numeric(best$fit$logLik)
+        fitted_slant <- as.vector(spec$X$nu %*% candidate$fit$coefficients$nu)
         if (
-          is.finite(row$logLik) &&
-            row$convergence_status %in% c("converged", "boundary") &&
+          drm_optimizer_converged(candidate$fit) &&
+            isTRUE(max(abs(fitted_slant)) <= max_slant) &&
             (!is.finite(best_loglik) || row$logLik > best_loglik + gain)
         ) {
           best <- candidate
@@ -1092,9 +1096,36 @@ drm_skew_normal_slant_restarts <- function(
   for (condition in best$conditions) {
     if (inherits(condition, "warning")) warning(condition) else message(condition)
   }
+  # A rerun that was turned down although it is clearly higher means that the
+  # returned fit is not the best one; its own status may still read "converged".
+  missed <- max(c(attempts$logLik, -Inf), na.rm = TRUE) -
+    as.numeric(best$fit$logLik)
+  if (is.finite(missed) && missed > 0.01) {
+    cli::cli_warn(
+      c(
+        "{.fn drmTMB}: a rerun of this {.fn skew_normal} fit from another slant reached a log-likelihood {signif(missed, 3)} higher, but it was not kept.",
+        "x" = "In that rerun the slant {.code nu} ran away or the optimiser did not converge, so the best slant may be infinite.",
+        "i" = "Do not use the reported fit for inference or model comparison. See {.code fit$slant_restart_attempts}, and consider a simpler {.code nu} formula."
+      ),
+      class = "drmTMB_slant_restart_rejected"
+    )
+  }
   fit <- best$fit
   fit$slant_restart_attempts <- attempts
   drm_apply_storage_control(fit, control)
+}
+
+# Coefficients of `X` that give the value 1 in every row, or, when there are
+# none, 1 for the first column and 0 for the others.
+drm_constant_slant <- function(X) {
+  first <- as.numeric(seq_len(ncol(X)) == 1L)
+  intercept <- match("(Intercept)", colnames(X))
+  if (!is.na(intercept)) {
+    return(as.numeric(seq_len(ncol(X)) == intercept))
+  }
+  beta <- qr.coef(qr(X), rep(1, nrow(X)))
+  beta[is.na(beta)] <- 0
+  if (max(abs(X %*% beta - 1)) < 1e-8) as.numeric(beta) else first
 }
 
 drm_fit_spec_once <- function(
