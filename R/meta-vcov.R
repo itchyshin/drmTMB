@@ -53,6 +53,18 @@ meta_vcov_bivariate <- function(v1, v2, cov12 = NULL, cor12 = NULL) {
     cli::cli_abort("Supply only one of {.arg cov12} or {.arg cor12}.")
   }
 
+  # The geometric mean can be representable even when the product
+  # overflows or loses precision in the subnormal range. Keep the original
+  # arithmetic for ordinary products and split the roots otherwise.
+  variance_product <- v1 * v2
+  max_cov <- sqrt(variance_product)
+  unsafe_product <- !is.finite(variance_product) |
+    (variance_product < .Machine$double.xmin & v1 > 0 & v2 > 0)
+  if (any(unsafe_product)) {
+    max_cov[unsafe_product] <- sqrt(v1[unsafe_product]) *
+      sqrt(v2[unsafe_product])
+  }
+
   if (is.null(cov12) && is.null(cor12)) {
     cov12 <- rep(0, n)
   } else if (!is.null(cor12)) {
@@ -60,7 +72,7 @@ meta_vcov_bivariate <- function(v1, v2, cov12 = NULL, cor12 = NULL) {
     if (any(abs(cor12) > 1)) {
       cli::cli_abort("{.arg cor12} must lie between -1 and 1.")
     }
-    cov12 <- cor12 * sqrt(v1 * v2)
+    cov12 <- cor12 * max_cov
   } else {
     cov12 <- validate_meta_pair_vector(cov12, "cov12", n)
   }
@@ -71,7 +83,6 @@ meta_vcov_bivariate <- function(v1, v2, cov12 = NULL, cor12 = NULL) {
   # sqrt(v1 * v2) with a relative margin rejects both genuinely indefinite blocks
   # (on any scale) and singular blocks with sampling correlation +/-1, which are
   # degenerate covariance inputs for the dense bivariate meta likelihood.
-  max_cov <- sqrt(v1 * v2)
   tolerance <- sqrt(.Machine$double.eps)
   # relative margin: within tolerance of the singular boundary counts as invalid
   singular_bound <- max_cov * (1 - tolerance)

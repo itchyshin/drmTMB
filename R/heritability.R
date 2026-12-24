@@ -555,6 +555,27 @@ drm_variance_ratio_check_cov_alignment <- function(object, cov_fixed, quantity) 
       "{.fn {quantity}}: the fixed-parameter covariance matrix's row names do not match {.code names(object$opt$par)}; refusing to index it by position rather than risk silently misaligning the delta-method standard error."
     )
   }
+  n_par <- length(object$opt$par)
+  if (!identical(dim(cov_fixed), c(n_par, n_par))) {
+    cli::cli_abort(
+      "{.fn {quantity}}: the fixed-parameter covariance matrix must be square with one row and column per optimizer parameter."
+    )
+  }
+  # The quadratic form indexes columns by the same optimizer positions.
+  # A supplied column order must agree too, including repeated TMB names.
+  cov_columns <- colnames(cov_fixed)
+  if (!is.null(cov_columns) && !identical(cov_columns, opt_names)) {
+    cli::cli_abort(
+      "{.fn {quantity}}: the fixed-parameter covariance matrix's column names do not match {.code names(object$opt$par)}; refusing to risk silently misaligning the delta-method standard error."
+    )
+  }
+  # Repeated TMB names can conceal a one-sided permutation. Check the
+  # numerical covariance independently of optional column dimnames.
+  if (!isTRUE(isSymmetric(unname(cov_fixed), tol = sqrt(.Machine$double.eps)))) {
+    cli::cli_abort(
+      "{.fn {quantity}}: the fixed-parameter covariance matrix must be symmetric; its rows and columns may be misaligned."
+    )
+  }
   invisible(NULL)
 }
 
