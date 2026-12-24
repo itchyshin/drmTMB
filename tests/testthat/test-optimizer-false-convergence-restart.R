@@ -100,7 +100,14 @@ test_that("bivariate q2 phylo REML fixture: the restart clears false convergence
   # 2.6e-6; on GitHub's Ubuntu runner (R 4.6.2) it did not reach a clean stop.
   # What must hold everywhere is the helper's contract.
   if (identical(fit$opt$convergence, 0L)) {
-    expect_true(is_converged(fit))
+    # The phylo correlation can reach the +1 boundary even when the
+    # optimizer finishes successfully (#2083).
+    if (identical(convergence_status(fit), "boundary")) {
+      expect_true("re_cor" %in% convergence_info(fit)$boundary_params$kind)
+      expect_false(is_converged(fit))
+    } else {
+      expect_true(is_converged(fit))
+    }
     # The 1e-6 gradient bound is the helper's own acceptance rule, so it is
     # asserted only when the restart path was taken.
     if (grepl("restart after false convergence", fit$opt$message, fixed = TRUE)) {
