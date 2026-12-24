@@ -33,11 +33,16 @@ k = 1 (random intercept; random slope with `sigma ~ z`; weights; offset;
 user band `c(-8, 9)`; bivariate with equal units, mixed units and fixed
 effects only; `phylo()`; `sd_phylo() ~ x`).
 
-| | before | after |
+| 78 fits | before | after |
 |---|---|---|
-| largest relative error in mean coefficients, `sigma()`, SEs | 780 (`sigma()`, `meta_V`, k = 1e-9), fits reading "converged" | 1.5e-8 |
-| fits that errored or did not converge | 15 of 78 | 0 of 78 |
-| log-likelihood multiplier `(ll_1 - ll_k) / log(k)` | 127 to 1.7e6 | `sum(w) - p` exactly: 198, 269.563 with weights, 396 bivariate |
+| stopped with an error | 10 | 0 |
+| `convergence_status()` | 49 converged, 9 not_converged, 7 boundary, 3 degenerate | 72 converged, 6 boundary |
+| read "converged", no warning, no `check_drm()` flag, yet more than 0.1% off in a mean coefficient, `sigma()` or a standard error | 11 | 0 |
+| largest relative error among all fits that returned | 3.1e6 | 2.5e-8 |
+| log-likelihood multiplier `(ll_1 - ll_k) / log(k)` | 127 to 1.7e6 | `sum(w) - p` exactly: 198, 269.563 with weights, 396 bivariate, 178 phylogenetic (n = 180) |
+
+The 6 "boundary" fits after the change are the bivariate and `sd_phylo()`
+fits at k = 1e-9 and 1e-6; their estimates are right (see claim boundary).
 
 The example of the report (k = 1e-9): slope SE 370 times too large and
 `sigma()` 382 times too large before; both equal to the k = 1 fit times k to
