@@ -1,8 +1,30 @@
 # Finite-state missing predictors use the common Julia likelihood. Native R
 # owns parsing, ordered-factor contrasts and the response-row policy.
+drm_julia_finite_original_rows <- function(index, original_row) {
+  valid_ids <- function(x, upper) {
+    is.numeric(x) && is.null(dim(x)) && all(is.finite(x)) &&
+      all(x >= 1 & x <= upper) && all(x == trunc(x)) && !anyDuplicated(x)
+  }
+  if (!valid_ids(index, length(original_row)) ||
+      !valid_ids(original_row, .Machine$integer.max)) {
+    cli::cli_abort("Finite-state Julia original row indices must be distinct positive integers within range.")
+  }
+  as.integer(original_row[index])
+}
+
+drm_julia_finite_observed_mask <- function(x) {
+  if (!(is.logical(x) || is.numeric(x)) || !is.null(dim(x)) ||
+      anyNA(x) || !all(x %in% c(0, 1))) {
+    cli::cli_abort("Finite-state Julia observed values or masks are invalid.")
+  }
+  as.logical(x)
+}
+
 drm_julia_finite_joint_payload <- function(spec, mi_setup, response_drop) {
-  model <- spec$missing_predictor
-  if (!model$family %in% c("ordinal","categorical") ||
+  model <- spec[["missing_predictor"]]
+  family <- model[["family"]]
+  if (!is.character(family) || length(family) != 1L || !is.null(dim(family)) ||
+      !family %in% c("ordinal","categorical") ||
       isTRUE(model$random$enabled) || isTRUE(model$structured$enabled)) {
     cli::cli_abort("Finite-state Julia predictors require fixed-effect ordinal or categorical imputation models.")
   }
@@ -11,14 +33,27 @@ drm_julia_finite_joint_payload <- function(spec, mi_setup, response_drop) {
   if (K<3L || anyNA(levels) || any(!nzchar(levels)) || anyDuplicated(levels)) {
     cli::cli_abort("Finite-state Julia predictors need at least three distinct declared levels.")
   }
-  original_row <- as.integer(response_drop$original_row[spec$missing_data$original_row])
+  source_rows <- response_drop[["original_row"]]
+  original_row <- drm_julia_finite_original_rows(
+    spec$missing_data[["original_row"]], source_rows
+  )
   spec$missing_data$original_row <- original_row
-  for(name in names(spec$missing_data$predictors)) {
-    spec$missing_data$predictors[[name]]$original_row <- as.integer(
-      response_drop$original_row[spec$missing_data$predictors[[name]]$original_row])
+  for (i in seq_along(spec$missing_data[["predictors"]])) {
+    predictor <- spec$missing_data[["predictors"]][[i]]
+    predictor$original_row <- drm_julia_finite_original_rows(
+      predictor[["original_row"]], source_rows
+    )
+    spec$missing_data[["predictors"]][[i]] <- predictor
   }
-  y <- as.numeric(spec$y);x <- as.numeric(model$x);n <- length(y)
-  oy <- as.logical(spec$missing_data$observed_y);ox <- as.logical(model$observed)
+  y <- spec[["y"]]
+  x <- model[["x"]]
+  if (!(is.numeric(y) || is.logical(y)) ||
+      !(is.numeric(x) || is.factor(x))) {
+    cli::cli_abort("Finite-state Julia observed values or masks are invalid.")
+  }
+  y <- as.numeric(y); x <- as.numeric(x); n <- length(y)
+  oy <- drm_julia_finite_observed_mask(spec$missing_data[["observed_y"]])
+  ox <- drm_julia_finite_observed_mask(model[["observed"]])
   Xmu <- drm_julia_joint_numeric_matrix(spec$X$mu,"mu design")
   Xstate <- drm_julia_joint_numeric_matrix(model$X_mu_state,"state-expanded mu design")
   Xsigma <- drm_julia_joint_numeric_matrix(spec$X$sigma,"sigma design")
@@ -27,8 +62,7 @@ drm_julia_finite_joint_payload <- function(spec, mi_setup, response_drop) {
       nrow(Xmu)!=n || nrow(Xsigma)!=n || nrow(Xp)!=n || !identical(dim(Xstate),c(n*K,ncol(Xmu)))) {
     cli::cli_abort("Finite-state Julia payload dimensions do not match prepared rows.")
   }
-  if (anyNA(oy) || anyNA(ox) || any(!is.finite(y[oy])) ||
-      any(!is.finite(x[ox])) || any(x[ox]!=as.integer(x[ox])) || any(!x[ox] %in% seq_len(K))) {
+  if (any(!is.finite(y[oy])) || any(!x[ox] %in% seq_len(K))) {
     cli::cli_abort("Finite-state Julia observed values or masks are invalid.")
   }
   ids <- which(ox)

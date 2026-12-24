@@ -2,7 +2,7 @@
 # formula preparation here and pass only versioned primitive data to Julia.
 drm_julia_joint_requested <- function(formula, impute, missing) {
   !is.null(impute) ||
-    (is.list(missing) && identical(missing$predictor, "model")) ||
+    (is.list(missing) && identical(missing[["predictor"]], "model")) ||
     any(vapply(formula$entries, function(entry) {
       length(drm_find_mi_calls(entry$rhs)) > 0L
     }, logical(1)))

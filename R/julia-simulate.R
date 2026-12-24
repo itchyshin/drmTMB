@@ -272,15 +272,31 @@ simulate.drmTMB_julia <- function(
   draws
 }
 
+drm_julia_draw_matrix <- function(x) {
+  # Preserve vector-to-column conversion and matrix-like S3/S4 inputs, but
+  # do not let as.matrix() flatten higher-dimensional arrays or fail on NULL.
+  if (is.null(x) || length(dim(x)) > 2L) {
+    return(matrix(NA_real_, 0L, 0L))
+  }
+  out <- tryCatch(as.matrix(x), error = function(error) NULL)
+  if (!is.matrix(out)) {
+    return(matrix(NA_real_, 0L, 0L))
+  }
+  out
+}
+
 drm_julia_draw_correlated_random_effects <- function(correlation, group_sd) {
-  correlation <- as.matrix(correlation)
-  group_sd <- as.matrix(group_sd)
+  correlation <- drm_julia_draw_matrix(correlation)
+  group_sd <- drm_julia_draw_matrix(group_sd)
   q <- nrow(correlation)
-  if (q < 2L || ncol(correlation) != q || nrow(group_sd) != q ||
+  if (!is.numeric(correlation) || !is.numeric(group_sd) ||
+      q < 2L || ncol(correlation) != q || nrow(group_sd) != q ||
       ncol(group_sd) < 1L || any(!is.finite(group_sd)) ||
       any(group_sd <= 0) || any(!is.finite(correlation)) ||
       !isTRUE(all.equal(correlation, t(correlation))) ||
-      any(abs(correlation) > 1) ||
+      any(abs(diag(correlation) - 1) > 1e-12) ||
+      any(abs(correlation[upper.tri(correlation)]) > 1) ||
+      any(abs(correlation[lower.tri(correlation)]) > 1) ||
       inherits(tryCatch(chol(correlation), error = function(error) error),
                "error")) {
     cli::cli_abort(
@@ -294,19 +310,23 @@ drm_julia_draw_correlated_random_effects <- function(correlation, group_sd) {
 drm_julia_draw_structured_correlated_effects <- function(
   correlation, group_covariance, group_sd
 ) {
-  correlation <- as.matrix(correlation)
-  group_covariance <- as.matrix(group_covariance)
-  group_sd <- as.matrix(group_sd)
+  correlation <- drm_julia_draw_matrix(correlation)
+  group_covariance <- drm_julia_draw_matrix(group_covariance)
+  group_sd <- drm_julia_draw_matrix(group_sd)
   q <- nrow(correlation)
   n_group <- nrow(group_covariance)
-  invalid <- q < 2L || ncol(correlation) != q ||
-    nrow(group_sd) != q || ncol(group_sd) != n_group ||
-    ncol(group_covariance) != n_group || any(!is.finite(group_sd)) ||
-    any(group_sd <= 0) || any(!is.finite(correlation)) ||
-    any(!is.finite(group_covariance)) ||
+  invalid <- !is.numeric(correlation) || !is.numeric(group_covariance) ||
+    !is.numeric(group_sd) || q < 2L || n_group < 1L ||
+    ncol(correlation) != q || nrow(group_sd) != q ||
+    ncol(group_sd) != n_group || ncol(group_covariance) != n_group ||
+    any(!is.finite(group_sd)) || any(group_sd <= 0) ||
+    any(!is.finite(correlation)) || any(!is.finite(group_covariance)) ||
     !isTRUE(all.equal(correlation, t(correlation))) ||
     !isTRUE(all.equal(group_covariance, t(group_covariance))) ||
-    any(abs(correlation) > 1) || any(diag(group_covariance) <= 0) ||
+    any(abs(diag(correlation) - 1) > 1e-12) ||
+    any(abs(correlation[upper.tri(correlation)]) > 1) ||
+    any(abs(correlation[lower.tri(correlation)]) > 1) ||
+    any(diag(group_covariance) <= 0) ||
     inherits(tryCatch(chol(correlation), error = function(error) error),
              "error") ||
     inherits(tryCatch(chol(group_covariance), error = function(error) error),
@@ -321,7 +341,25 @@ drm_julia_draw_structured_correlated_effects <- function(
     group_sd
 }
 
+drm_julia_group_labels <- function(groups) {
+  if (is.null(groups) || !is.null(dim(groups)) || !length(groups) ||
+      (!is.atomic(groups) && !inherits(groups, "POSIXlt")) || anyNA(groups)) {
+    return(NULL)
+  }
+  labels <- as.character(groups)
+  if (length(labels) != length(groups) || anyNA(labels) || any(!nzchar(labels))) {
+    return(NULL)
+  }
+  labels
+}
+
 drm_julia_align_group_sd <- function(value, groups, dpar, group) {
+  groups <- drm_julia_group_labels(groups)
+  if (is.null(groups) || anyDuplicated(groups)) {
+    cli::cli_abort(
+      "The Julia SD predictions for {.field {group}} require distinct, non-missing fitted group labels."
+    )
+  }
   if (!is.numeric(value) || length(value) != length(groups) ||
       any(!is.finite(value)) || any(value <= 0)) {
     cli::cli_abort(
@@ -1033,8 +1071,20 @@ drm_julia_binomial_sd_simulation_spec <- function(object) {
 }
 
 drm_julia_binomial_animal_q2_sd_component <- function(object, term) {
-  group <- term$group
-  groups <- unique(as.character(object$data[[group]]))
+  group <- term[["group"]]
+  data <- object[["data"]]
+  labels <- NULL
+  if (is.data.frame(data) && is.character(group) && length(group) == 1L &&
+      is.null(dim(group)) && !is.na(group) && nzchar(group) &&
+      sum(names(data) %in% group) == 1L) {
+    labels <- drm_julia_group_labels(data[[group]])
+  }
+  if (is.null(labels) || length(labels) != nrow(data)) {
+    cli::cli_abort(
+      "Julia Binomial animal q2 simulation requires complete stored grouping values."
+    )
+  }
+  groups <- unique(labels)
   coefficients <- term$coef_names
   sd_entries <- Filter(function(entry) {
     !is.null(entry$lhs) && is_random_scale_lhs(entry$lhs)
