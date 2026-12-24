@@ -135,7 +135,14 @@ on the units. The rule looks at \code{sd(y)}, not at the residual
 scale, so a near-perfect fit whose \code{sd(y)} is inside that range can still
 meet the band. For a very large response (\code{sd(y)} from about 1e5), a
 profile limit can be \code{NA} or differ slightly from the unscaled fit; use
-Wald intervals there.}
+Wald intervals there.
+Gaussian fits with \code{REML = TRUE} are not refitted on \code{y / sd(y)}. There
+the band itself is moved by \code{log(sd(y))} when \code{sd(y)} is outside about
+0.01 to 100, whatever the random effects, known sampling variances or
+\code{start} values, so a band you set is read relative to \code{sd(y)} as well. A
+bivariate fit has one band for both responses; it then runs from the lower
+limit of the response with the smaller \code{sd(y)} to the upper limit of the
+other. With an \code{sd()} formula the band is widened and not moved.}
 
 \item{logsigma_clamp_margin}{Positive number; the soft-clamp saturation
 margin beyond \code{logsigma_clamp} (default \code{3}, saturating to \verb{[-15, 15]} for

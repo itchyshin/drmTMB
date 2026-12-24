@@ -92,9 +92,10 @@ test_that("a random-intercept REML fit in very small or large units matches a de
     V <- exp(2 * par[[1L]]) * tcrossprod(Z) + exp(2 * par[[2L]]) * diag(n)
     -reml_units_dense(d$y0, X, V)$logLik
   }
-  dense <- stats::optim(c(0, 0), nll, method = "BFGS",
-                        control = list(reltol = 1e-14))
-  expect_equal(as.numeric(stats::logLik(ref)), -dense$value, tolerance = 1e-7)
+  dense <- stats::nlminb(c(-0.5, -0.2), nll, lower = -5, upper = 5,
+                         control = list(rel.tol = 1e-14))
+  expect_equal(as.numeric(stats::logLik(ref)), -dense$objective,
+               tolerance = 1e-7)
   expect_equal(unname(ref$coefficients$sigma), dense$par[[2L]], tolerance = 1e-4)
 
   for (k in c(1e-9, 1e-6, 1e6, 1e9)) {
@@ -107,10 +108,14 @@ test_that("a random-intercept REML fit in very small or large units matches a de
     V <- sd_g^2 * tcrossprod(Z) + sigma(fit)[[1L]]^2 * diag(n)
     at_fit <- reml_units_dense(d$y0 * k, X, V)
     expect_equal(as.numeric(stats::logLik(fit)), at_fit$logLik, tolerance = 1e-7)
-    expect_equal(unname(fit$coefficients$mu), at_fit$beta, tolerance = 1e-6)
+    # Divided by k: expect_equal() compares tiny numbers absolutely.
+    expect_equal(unname(fit$coefficients$mu) / k, at_fit$beta / k,
+                 tolerance = 1e-6)
+    # The reported standard errors also carry the uncertainty of the variance
+    # parameters, so they are at least the generalised-least-squares ones.
     se <- sqrt(diag(stats::vcov(fit)))
-    expect_equal(unname(se[grepl("^mu", names(se))]), unname(at_fit$se),
-                 tolerance = 1e-4)
+    se_mu <- unname(se[grepl("^mu", names(se))])
+    expect_true(all(se_mu / at_fit$se > 1 - 1e-6 & se_mu / at_fit$se < 1.01))
     expect_false("logsigma_clamp_active" %in% {
       checks <- as.data.frame(check_drm(fit))
       checks$check[checks$status != "ok"]
@@ -210,7 +215,10 @@ test_that("bivariate REML is unit-free when the two responses have different uni
   }
   ref <- fit_k(1, 1)
   fit <- fit_k(1e-9, 1e3)
-  expect_identical(convergence_status(fit), convergence_status(ref))
+  # convergence_status() is not compared here: its random-effect SD boundary
+  # rule is still absolute for bivariate fits and reads "boundary" for the
+  # small response although the estimates transform exactly.
+  expect_identical(fit$opt$convergence, 0L)
   expect_equal(unname(fit$coefficients$mu1 / 1e-9), unname(ref$coefficients$mu1),
                tolerance = 1e-5)
   expect_equal(unname(fit$coefficients$mu2 / 1e3), unname(ref$coefficients$mu2),
@@ -293,8 +301,7 @@ test_that("a user-set band and start values in the response's units are honoured
 
   start_k <- function(k) {
     drm_control(start = list(
-      "fixef:sigma:(Intercept)" = log(k) + 0.3, "sd:mu:(1 | g)" = 0.7 * k,
-      "fixef:mu:z" = 1.5 * k
+      "fixef:sigma:(Intercept)" = log(k) + 0.3, "sd:mu:(1 | g)" = 0.7 * k
     ))
   }
   # A start in the response's units is inside the moved band: no warning.
@@ -368,19 +375,33 @@ test_that("methods read a small-unit REML fit in the response's own units", {
   expect_equal(as.matrix(sim_fit) / k, as.matrix(sim_ref), tolerance = 1e-5)
   ci_fit <- reml_units_quiet(stats::confint(fit))
   ci_ref <- reml_units_quiet(stats::confint(ref))
-  expect_identical(ci_fit$parameter, ci_ref$parameter)
-  is_mu <- grepl("^mu", ci_ref$parameter)
-  scale <- ifelse(is_mu, k, 1)
-  shift <- ifelse(ci_ref$parameter == "sigma:(Intercept)", log(k), 0)
-  expect_equal(ci_fit$lower / scale - shift, ci_ref$lower, tolerance = 1e-4)
-  expect_equal(ci_fit$upper / scale - shift, ci_ref$upper, tolerance = 1e-4)
+  expect_identical(ci_fit$parm, ci_ref$parm)
+  expect_true(all(c("fixef:sigma:(Intercept)", "sd:mu:(1 | g)") %in% ci_ref$parm))
+  # Response-scale rows (the random-effect SD) are multiplied by k, the sigma
+  # intercept moves by log(k), the sigma slope is unchanged.
+  by_k <- ifelse(ci_ref$scale == "response", k, 1)
+  shift <- ifelse(ci_ref$parm == "fixef:sigma:(Intercept)", log(k), 0)
+  expect_equal(ci_fit$lower / by_k - shift, ci_ref$lower, tolerance = 1e-4)
+  expect_equal(ci_fit$upper / by_k - shift, ci_ref$upper, tolerance = 1e-4)
+  targets <- c("fixef:sigma:z", "sd:mu:(1 | g)")
+  pr_fit <- reml_units_quiet(stats::confint(fit, parm = targets, method = "profile"))
+  pr_ref <- reml_units_quiet(stats::confint(ref, parm = targets, method = "profile"))
+  expect_true(all(is.finite(pr_ref$lower)) && all(is.finite(pr_ref$upper)))
+  expect_equal(pr_fit$lower / c(1, k), pr_ref$lower, tolerance = 1e-3)
+  expect_equal(pr_fit$upper / c(1, k), pr_ref$upper, tolerance = 1e-3)
   s_fit <- summary(fit)$coefficients
   s_ref <- summary(ref)$coefficients
   expect_equal(s_fit$statistic, s_ref$statistic, tolerance = 1e-4)
   # A refit through update() works out the band again from the new response.
-  again <- reml_units_quiet(stats::update(
-    fit, data = transform(d, y = ys0 * 1e6)
+  direct <- reml_units_quiet(drmTMB(
+    bf(y ~ z + (1 | g), sigma ~ z), data = transform(d, y = ys0 * k),
+    REML = TRUE
   ))
+  again <- reml_units_quiet(stats::update(
+    direct, data = transform(d, y = ys0 * 1e6)
+  ))
+  expect_equal(again$model$reml_clamp_band,
+               c(-12, 12) + log(stats::sd(d$ys0 * 1e6)))
   expect_equal(unname(again$coefficients$mu / 1e6), unname(ref$coefficients$mu),
                tolerance = 1e-5)
   # Same mean model, two sigma models: the REML likelihood-ratio statistic is

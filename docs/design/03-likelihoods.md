@@ -256,6 +256,51 @@ Other shapes (structured, random effects on `sigma`, known V, priors, REML, aggr
 included: scaling `y` only shifts `log y`, leaving `sigma` and the clamp
 unchanged.
 
+### REML fits: the band follows the response
+
+A Gaussian REML fit integrates the mean coefficients out together with the
+random effects, so the optimizer and the finite-difference Hessian only see
+log standard deviations, correlations and `sigma` coefficients. For `y -> k y`
+(offsets and known sampling standard deviations times `k`):
+
+| Quantity | After `y -> k y` |
+|---|---|
+| mean coefficients, random-effect SDs, `sigma()` and their standard errors | times `k` |
+| `sigma` intercept and log SDs | `+ log(k)`; standard errors unchanged |
+| `sigma` slopes, correlations, `rho12` | unchanged |
+| restricted log-likelihood | `- (sum(w) - p) log(k)`, `p` = number of integrated mean coefficients |
+
+The last row differs from the ML shift `- sum(w) log(k)`: the restricted
+likelihood is the integral of the likelihood over the `p` mean coefficients,
+and each of them scales with `k`. A bivariate fit with factors `k1` and `k2`
+shifts by `- (sum(w) - p1) log(k1) - (sum(w) - p2) log(k2)`.
+
+Two quantities in the fit were absolute and broke this, and both are now set
+from `s = sd(y)` when `s` is outside [0.01, 100] (`R/rescale-response.R`,
+`drm_reml_response_log_scale()`); no fit on `y / s` is made:
+
+1. The `logsigma_clamp` band. It is moved to `c(lo, hi) + log(s)`
+   (`drm_reml_clamp_band()`, stored as `fit$model$reml_clamp_band`). Bivariate
+   fits share one band, which then runs from `lo + min(log s1, log s2)` to
+   `hi + max(log s1, log s2)`. A direct-SD model shares the band and its SD
+   need not carry the units of `y`, so there the band is the union of the old
+   and the moved one.
+2. The gradient tolerance of TMB's inner Newton solve (1e-8). The gradient in
+   the mean coefficients is proportional to `1 / k`, so for a large `k` the
+   solve stopped at the least-squares start. The tolerance is `1e-8 / s` when
+   `s > 100` (`drm_reml_inner_tolerance()`, kept in `fit$obj$env$inner.control`).
+
+Start values: the Gaussian start builders floored every SD at 1e-4. Below
+`sd(y) = 0.01` the floor is `0.01 sd(y)` (`drm_start_sd_floor()`); at
+`sd(y) >= 0.01` it is 1e-4 as before. This also changes the start, not the
+optimum, of an ML fit of a response in small units.
+
+Not unit-free yet: maximum-likelihood fits outside the first slice above
+(known V, structured terms, `sd()` formulas, random effects on `sigma`,
+bivariate), and the absolute random-effect SD cut-offs behind
+`convergence_status()` for bivariate and `sd()`-on-phylogeny fits and behind
+the `wald_at_boundary` label of `confint()`.
+
 ## Implemented TMB Routing
 
 The R builders use descriptive model labels, such as `"gaussian"`,

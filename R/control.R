@@ -144,6 +144,13 @@
 #'   meet the band. For a very large response (`sd(y)` from about 1e5), a
 #'   profile limit can be `NA` or differ slightly from the unscaled fit; use
 #'   Wald intervals there.
+#'   Gaussian fits with `REML = TRUE` are not refitted on `y / sd(y)`. There
+#'   the band itself is moved by `log(sd(y))` when `sd(y)` is outside about
+#'   0.01 to 100, whatever the random effects, known sampling variances or
+#'   `start` values, so a band you set is read relative to `sd(y)` as well. A
+#'   bivariate fit has one band for both responses; it then runs from the lower
+#'   limit of the response with the smaller `sd(y)` to the upper limit of the
+#'   other. With an `sd()` formula the band is widened and not moved.
 #' @param logsigma_clamp_margin Positive number; the soft-clamp saturation
 #'   margin beyond `logsigma_clamp` (default `3`, saturating to `[-15, 15]` for
 #'   the default band). Ignored when `logsigma_clamp = NULL`.
