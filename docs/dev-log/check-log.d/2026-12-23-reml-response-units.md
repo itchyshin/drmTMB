@@ -105,7 +105,7 @@ Evidence at the code of the repair (Totoro, single thread; `src/` unchanged):
 | same, strong predictor: sigma coefficients (log-likelihood) | -0.654, 0.279 (-98.639) | -1.50, 0.617 (-99.07) | -0.654, 0.279 (-98.639) |
 | same, ML `sigma ~ 1 + (1 | g)`: mean SE / k at k = 1, 1e-3, 1e-4 | 0.0434; 0.0738; 0.440 (not_converged) | same as before | 0.04337 at all three, converged |
 | 78-fit grid: errors; silent wrong; worst relative error | 10; 11; 3.1e6 | 0; 0; 2.5e-8 | 0; 0; 1.3e-7 (72 converged, 6 boundary) |
-| Checker's second script (strong slope to 1e7, small units, RE SD to 1e6, outlier, huge mean, sd(y) near 0.01 and 100; 39 fits) | reference | 2 worse (slope 1e7 degenerate, RE SD 1e5 not_converged) | none worse than before; 6 small-unit fits and the 1e8 outlier repaired |
+| Checker's second script (strong slope to 1e7, small units, RE SD to 1e6, outlier, huge mean, sd(y) near 0.01 and 100; 41 fits) | 34 converged and right, 7 not | 2 worse (slope 1e7 degenerate, RE SD 1e5 not_converged) | none worse than before; 40 converged and right, the one left (RE SD 1e6) reads not_converged as before |
 
 New grid against a dense restricted likelihood: residual SD / `sd(y)` in
 1e-8, 1e-6, 1e-4, 1e-2, 1 by `sd(y)` in 1e-9, 1e-6, 1e-3, 1, 1e3, 1e6, 1e9,
