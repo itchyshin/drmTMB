@@ -1198,6 +1198,9 @@ drm_update_drmTMB_fit <- function(object, formula., extras, evaluate, envir) {
 # environment of the fit's bf() formula. Such names are bound in a child of the
 # caller's environment. Names in the arguments given to this update() are
 # never looked up there, so update() uses the data it is given.
+#
+# A name used as a value is not found by a function of that name: `data` and
+# `df` are functions on the search path, and data frames are often called that.
 drm_update_eval_env <- function(object, call, given, envir) {
   fitted_envs <- Filter(
     is.environment,
@@ -1208,27 +1211,67 @@ drm_update_eval_env <- function(object, call, given, envir) {
   }
   arguments <- as.list(call)[-1L]
   is_given <- names(arguments) %in% given
-  call_names <- function(x) {
-    unique(unlist(lapply(x, all.names, unique = TRUE), use.names = FALSE))
-  }
-  wanted <- setdiff(
-    call_names(arguments[!is_given]),
-    call_names(arguments[is_given])
-  )
-  wanted <- wanted[!vapply(wanted, exists, logical(1L), envir = envir)]
-  eval_env <- envir
-  for (name in wanted) {
+  used <- drm_call_names(arguments[!is_given])
+  given_names <- unlist(drm_call_names(arguments[is_given]), use.names = FALSE)
+  eval_env <- new.env(parent = envir)
+  for (name in setdiff(used$values, given_names)) {
+    seen <- drm_lookup(name, envir)
+    if (!is.null(seen) && !is.function(seen$value)) {
+      next
+    }
     for (fitted_env in fitted_envs) {
-      if (exists(name, envir = fitted_env)) {
-        if (identical(eval_env, envir)) {
-          eval_env <- new.env(parent = envir)
-        }
-        assign(name, get(name, envir = fitted_env), envir = eval_env)
+      found <- drm_lookup(name, fitted_env)
+      if (!is.null(found) && (is.null(seen) || !is.function(found$value))) {
+        assign(name, found$value, envir = eval_env)
         break
       }
     }
   }
-  eval_env
+  for (name in setdiff(used$functions, c(used$values, given_names))) {
+    if (!is.null(drm_lookup(name, envir, "function"))) {
+      next
+    }
+    for (fitted_env in fitted_envs) {
+      found <- drm_lookup(name, fitted_env, "function")
+      if (!is.null(found)) {
+        assign(name, found$value, envir = eval_env)
+        break
+      }
+    }
+  }
+  if (length(ls(eval_env, all.names = TRUE)) == 0L) envir else eval_env
+}
+
+# The object that `name` stands for in `env`, in a list, or NULL when there is
+# none. An argument that was not supplied, or whose value fails, counts as none.
+drm_lookup <- function(name, env, mode = "any") {
+  tryCatch(
+    list(value = get(name, envir = env, mode = mode)),
+    error = function(e) NULL
+  )
+}
+
+# Names in a list of unevaluated arguments: those used as values, and those
+# called as functions.
+drm_call_names <- function(arguments) {
+  values <- functions <- character()
+  walk <- function(x) {
+    if (is.name(x)) {
+      values <<- c(values, as.character(x))
+    } else if (is.call(x)) {
+      if (is.name(x[[1L]])) {
+        functions <<- c(functions, as.character(x[[1L]]))
+      } else {
+        walk(x[[1L]])
+      }
+      for (i in seq_along(x)[-1L]) walk(x[[i]])
+    }
+  }
+  for (argument in arguments) walk(argument)
+  list(
+    values = setdiff(unique(values), ""),
+    functions = unique(functions)
+  )
 }
 
 #' Update and refit a `drmTMB` model
@@ -1240,7 +1283,9 @@ drm_update_eval_env <- function(object, call, given, envir) {
 #' data) are looked up there. An object that cannot be seen from there is taken
 #' from where the fit was made: the environment of the fit's `bf()` formula, or
 #' of the earlier `update()` that made the fit. A fit made inside a function or
-#' `local()` can therefore be updated after that code has returned. Arguments
+#' `local()` can therefore be updated after that code has returned, provided its
+#' `bf()` formula was written there too. A function of the same name, such as
+#' `data()` or `df()`, does not count as the object. Arguments
 #' given to `update()` itself, such as `data =`, are always looked up where
 #' `update()` is called.
 #'

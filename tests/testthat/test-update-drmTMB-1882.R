@@ -210,3 +210,44 @@ test_that("update() with replacement data matches the DRModels.jl reference", {
   expect_lt(abs(as.numeric(logLik(refit)) - (-53.54971013443884)), 1e-8)
   expect_identical(nobs(update(fit)), nrow(mtcars))
 })
+
+test_that("update() finds data named like a function, such as data or df", {
+  skip_on_cran()
+  # `data` and `df` are functions on the search path; update() used to stop
+  # with "`data` must be a data frame".
+  wrapper <- function(data) drmTMB(bf(mpg ~ wt), data = data)
+  fit <- wrapper(mtcars)
+  expect_identical(nobs(update(fit)), 32L)
+  expect_identical(nobs(update(fit, data = mtcars[1:15, ])), 15L)
+  fit_df <- local({
+    df <- mtcars[1:20, ]
+    drmTMB(bf(mpg ~ wt), data = df)
+  })
+  expect_identical(nobs(update(fit_df)), 20L)
+  refit <- local({
+    df <- mtcars[1:18, ]
+    update(fit, data = df)
+  })
+  expect_identical(nobs(update(refit)), 18L)
+  refit <- (function(object, data) update(object, data = data))(
+    fit, mtcars[1:17, ]
+  )
+  expect_identical(nobs(update(refit)), 17L)
+  # A function that makes the data and lives in the wrapper.
+  wrapper <- function(data) {
+    first <- function(d) d[1:19, ]
+    drmTMB(bf(mpg ~ wt), data = first(data))
+  }
+  expect_identical(nobs(update(wrapper(mtcars))), 19L)
+})
+
+test_that("update() ignores an argument that was not supplied", {
+  skip_on_cran()
+  wrapper <- function(dat, wt) drmTMB(bf(mpg ~ wt), data = dat)
+  fit <- wrapper(mtcars)
+  expect_identical(nobs(update(fit)), 32L)
+  expect_identical(nobs(update(fit, data = mtcars[1:15, ])), 15L)
+  # The same when the caller of update() has such an argument.
+  caller <- function(object, dat) nobs(update(object))
+  expect_identical(caller(fit), 32L)
+})

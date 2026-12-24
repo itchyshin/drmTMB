@@ -30,7 +30,9 @@ environment \code{update()} is called from, so the objects it names (such as the
 data) are looked up there. An object that cannot be seen from there is taken
 from where the fit was made: the environment of the fit's \code{bf()} formula, or
 of the earlier \code{update()} that made the fit. A fit made inside a function or
-\code{local()} can therefore be updated after that code has returned. Arguments
+\code{local()} can therefore be updated after that code has returned, provided its
+\code{bf()} formula was written there too. A function of the same name, such as
+\code{data()} or \code{df()}, does not count as the object. Arguments
 given to \code{update()} itself, such as \verb{data =}, are always looked up where
 \code{update()} is called.
 }

@@ -19,8 +19,12 @@ Not taken from PR 2046: its test expected `update(fit)` to use the data of the
 fit's environment when the caller holds another object of the same name. Under
 the documented rule the caller's object is used, and the tests say so.
 
+A function does not count as a match for a name used as a value, because `data`
+and `df` are functions on the search path. An argument that was not supplied,
+or whose value fails, counts as not found and is never forced into an error.
+
 Limit: a fit made by `drmTMB()` directly inside `local()` with a formula
 object built elsewhere has no record of the `local()` environment.
 
-Tests: `tests/testthat/test-update-drmTMB-1882.R`, 39 passed; 2 new tests error before
+Tests: `tests/testthat/test-update-drmTMB-1882.R`; the 4 new tests error before
 the fix.
