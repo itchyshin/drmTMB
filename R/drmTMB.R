@@ -23224,7 +23224,7 @@ gaussian_ls_start <- function(
   if (!is.finite(y_scale) || y_scale <= 0) {
     y_scale <- 1
   }
-  sigma_floor <- max(1e-4, 0.05 * y_scale)
+  sigma_floor <- max(drm_start_sd_floor(y_scale), 0.05 * y_scale)
   # For a pure meta-analysis (positive known V, no location random effects) use a
   # variance-weighted DerSimonian-Laird moment start for the between-study
   # variance (issue #710.3); otherwise keep the median(V) moment start.
@@ -23300,6 +23300,20 @@ gaussian_ls_start <- function(
     log_sd_re_cov = re_cov_start$log_sd_re_cov,
     theta_re_cov = re_cov_start$theta_re_cov
   )
+}
+
+# Smallest standard deviation a Gaussian start value may take. A fixed 1e-4 is
+# far above the truth for a response in very small units (and can sit outside a
+# clamp band that follows the response), so below sd(y) = 0.01 the floor shrinks
+# in proportion. At sd(y) >= 0.01 it is 1e-4 exactly, as before.
+drm_start_sd_floor <- function(y_scale) {
+  if (
+    length(y_scale) != 1L || !is.finite(y_scale) || y_scale <= 0 ||
+      y_scale >= 1e-2
+  ) {
+    return(1e-4)
+  }
+  1e-2 * y_scale
 }
 
 gaussian_sigma_fixed_start <- function(
@@ -24989,7 +25003,7 @@ gaussian_phylo_start <- function(y, phylo_mu) {
   )
   list(
     u_phylo = rep(0, q * phylo_mu$n_re),
-    log_sd_phylo = log(pmax(endpoint_scale, 1e-4))
+    log_sd_phylo = log(pmax(endpoint_scale, drm_start_sd_floor(y_scale)))
   )
 }
 
@@ -25015,7 +25029,8 @@ gaussian_sd_phylo_start <- function(y_scale, sd_phylo) {
       nomatch = 0L
     )
     if (intercept > 0L) {
-      out[[coef_index[[intercept]]]] <- log(max(0.25 * scale, 1e-4))
+      out[[coef_index[[intercept]]]] <-
+        log(max(0.25 * scale, drm_start_sd_floor(scale)))
     }
   }
   names(out) <- colnames(sd_phylo$X)
@@ -25050,7 +25065,10 @@ biv_gaussian_phylo_start <- function(phylo_mu, y_scale) {
   )
   list(
     u_phylo = rep(0, q * phylo_mu$n_re),
-    log_sd_phylo = log(pmax(0.25 * endpoint_scale, 1e-4)),
+    log_sd_phylo = log(pmax(
+      0.25 * endpoint_scale,
+      vapply(endpoint_scale, drm_start_sd_floor, numeric(1L))
+    )),
     eta_cor_phylo = 0,
     theta_phylo = if (q > 2L) {
       rep(0, phylo_mu_theta_count(phylo_mu))
@@ -25102,7 +25120,7 @@ gaussian_mu_re_start <- function(
     if (!is.finite(sd0) || sd0 <= 0) {
       sd0 <- 0.25
     }
-    log_sd_mu[[k]] <- log(max(sd0, 1e-4))
+    log_sd_mu[[k]] <- log(max(sd0, drm_start_sd_floor(y_scale)))
   }
 
   list(
@@ -25201,7 +25219,8 @@ biv_gaussian_start <- function(
   resid2[!observed_y2] <- 0
   V1 <- V_known_diag[seq.int(1L, by = 2L, length.out = length(y1))]
   V2 <- V_known_diag[seq.int(2L, by = 2L, length.out = length(y1))]
-  sigma_floor <- 1e-4
+  sigma_floor1 <- drm_start_sd_floor(stats::sd(y1[observed_y1]))
+  sigma_floor2 <- drm_start_sd_floor(stats::sd(y2[observed_y2]))
   # Between-study variance start per endpoint: use variance-weighted DL when this
   # is a meta-analysis (positive known V, no location random effects) and fall
   # back to the median(V) moment start otherwise (issue #710.3).
@@ -25209,12 +25228,12 @@ biv_gaussian_start <- function(
   tau2_1_fallback <- max(
     stats::var(resid1[observed_y1]) -
       stats::median(V1[observed_y1], na.rm = TRUE),
-    sigma_floor^2
+    sigma_floor1^2
   )
   tau2_2_fallback <- max(
     stats::var(resid2[observed_y2]) -
       stats::median(V2[observed_y2], na.rm = TRUE),
-    sigma_floor^2
+    sigma_floor2^2
   )
   sigma1 <- sqrt(
     if (no_location_re && any(V1[observed_y1] > 0)) {
@@ -25224,7 +25243,7 @@ biv_gaussian_start <- function(
           V1[observed_y1],
           tau2_1_fallback
         ),
-        sigma_floor^2
+        sigma_floor1^2
       )
     } else {
       tau2_1_fallback
@@ -25238,7 +25257,7 @@ biv_gaussian_start <- function(
           V2[observed_y2],
           tau2_2_fallback
         ),
-        sigma_floor^2
+        sigma_floor2^2
       )
     } else {
       tau2_2_fallback
@@ -25278,14 +25297,14 @@ biv_gaussian_start <- function(
     resid = resid1,
     X_sigma = X_sigma1,
     sigma0 = sigma1,
-    sigma_floor = sigma_floor,
+    sigma_floor = sigma_floor1,
     observed_y = observed_y1
   )
   beta_sigma2 <- gaussian_sigma_fixed_start(
     resid = resid2,
     X_sigma = X_sigma2,
     sigma0 = sigma2,
-    sigma_floor = sigma_floor,
+    sigma_floor = sigma_floor2,
     observed_y = observed_y2
   )
   beta_rho12[1L] <- atanh(rho)
@@ -25365,7 +25384,10 @@ biv_gaussian_mu_re_start <- function(re_mu, y_scale) {
     return(list(u_mu = 0, log_sd_mu = 0, eta_cor_mu = 0))
   }
   dpar_index <- match(re_mu$dpars, c("mu1", "mu2"))
-  log_sd_mu <- log(pmax(0.25 * y_scale[dpar_index], 1e-4))
+  log_sd_mu <- log(pmax(
+    0.25 * y_scale[dpar_index],
+    vapply(y_scale[dpar_index], drm_start_sd_floor, numeric(1L))
+  ))
   list(
     u_mu = rep(0, re_mu$n_re),
     log_sd_mu = log_sd_mu,
@@ -25497,7 +25519,10 @@ covariance_block_re_start <- function(registry, y_scale = c(1, 1)) {
         if (is.na(response)) {
           response <- 1L
         }
-        return(pmax(0.25 * y_scale[[response]], 1e-4))
+        return(pmax(
+          0.25 * y_scale[[response]],
+          drm_start_sd_floor(y_scale[[response]])
+        ))
       }
       0.2
     },
