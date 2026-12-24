@@ -2,8 +2,33 @@ drm_formula_primary_location_entry <- function(x) {
   if (!inherits(x, "drm_formula")) {
     cli::cli_abort("{.arg x} must inherit from class {.cls drm_formula}.")
   }
-  entries <- x$entries
-  dpars <- vapply(entries, `[[`, character(1L), "dpar")
+  if (typeof(x) != "list" || !is.null(dim(x))) {
+    cli::cli_abort("Invalid {.cls drm_formula} object: expected a list.")
+  }
+  if (sum(names(x) %in% "entries") > 1L) {
+    cli::cli_abort("Invalid {.cls drm_formula} object: duplicate {.field entries} fields.")
+  }
+  entries <- x[["entries"]]
+  if (!is.null(entries) &&
+      (typeof(entries) != "list" || !is.null(dim(entries)))) {
+    cli::cli_abort("Invalid {.cls drm_formula} object: {.field entries} must be a list.")
+  }
+  dpars <- vapply(seq_along(entries), function(i) {
+    entry <- entries[[i]]
+    dpar <- if (typeof(entry) == "list" && is.null(dim(entry)) &&
+                sum(names(entry) %in% "dpar") == 1L) {
+      entry[["dpar"]]
+    } else {
+      NULL
+    }
+    if (!is.character(dpar) || length(dpar) != 1L ||
+        !is.null(dim(dpar)) || is.na(dpar) || !nzchar(trimws(dpar))) {
+      cli::cli_abort(
+        "Invalid {.cls drm_formula} entry {i}: {.field dpar} must be a single non-empty character string."
+      )
+    }
+    dpar
+  }, character(1L))
   if ("mu" %in% dpars) {
     return(entries[[which(dpars == "mu")[1L]]])
   }
