@@ -204,17 +204,27 @@ drm_likelihood_row_labels <- function(labels) {
 }
 
 drm_likelihood_kept_rownames <- function(fit, keep) {
-  for (frame in fit$model$model_frame) {
+  frames <- fit$model$model_frame
+  row_level <- grepl("^(mu|sigma|nu|zi|hu|zoi|coi|rho)[0-9]*$", names(frames))
+  for (frame in frames[row_level]) {
     if (is.data.frame(frame) && nrow(frame) == sum(keep)) {
       rn <- rownames(frame)
       if (drm_likelihood_row_labels(rn) &&
           !identical(rn, as.character(seq_len(nrow(frame))))) {
         return(rn)
       }
-      break
     }
   }
   NULL
+}
+
+# Default input row names are positions, not identities. Compare the full
+# columns (including missing values) without data-frame class or row names.
+drm_likelihood_same_input_order <- function(a, b) {
+  length(a) > 0L && setequal(names(a), names(b)) &&
+    all(vapply(names(a), function(name) {
+      identical(a[[name]], b[[name]])
+    }, logical(1L)))
 }
 
 # Different values prove different observations. The response is compared
@@ -252,26 +262,38 @@ drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
         abort_mismatch("The two fits dropped different input rows.")
       }
     } else if (!anyNA(keep_a) && !anyNA(keep_b)) {
-      rn_a <- drm_likelihood_kept_rownames(a, keep_a)
-      rn_b <- drm_likelihood_kept_rownames(b, keep_b)
-      # Subsetting a renumbered data frame also produces non-default row
-      # names. Those are positions, not independent evidence of identity.
-      if (!is.null(rn_a) && !is.null(rn_b) &&
-          (!identical(rn_a, as.character(which(keep_a))) ||
-           !identical(rn_b, as.character(which(keep_b))))) {
-        domain <- as.character(seq_along(keep_a))
-        if (!setequal(rn_a, rn_b)) {
-          common <- which(keep_a & keep_b)
-          same_basis <- length(common) > 0L && identical(
-            rn_a[match(common, which(keep_a))],
-            rn_b[match(common, which(keep_b))]
-          )
-          if (all(c(rn_a, rn_b) %in% domain) || same_basis) {
+      input_a <- a$model$input_data
+      input_b <- b$model$input_data
+      if (is.data.frame(input_a) && is.data.frame(input_b) &&
+          nrow(input_a) == length(keep_a) && nrow(input_b) == length(keep_b)) {
+        rn_a <- rownames(input_a)
+        rn_b <- rownames(input_b)
+        default <- as.character(seq_along(keep_a))
+        if (drm_likelihood_row_labels(rn_a) &&
+            drm_likelihood_row_labels(rn_b) && setequal(rn_a, rn_b)) {
+          if (!identical(rn_a, default) || !identical(rn_b, default)) {
+            if (!setequal(rn_a[keep_a], rn_b[keep_b])) {
+              abort_mismatch("The two fits dropped different input rows.")
+            }
+          } else if (!identical(unname(keep_a), unname(keep_b)) &&
+                     drm_likelihood_same_input_order(input_a, input_b)) {
             abort_mismatch("The two fits dropped different input rows.")
           }
         }
-      } else if (!identical(unname(keep_a), unname(keep_b))) {
-        both_pos <- which(keep_a & keep_b)
+      } else {
+        rn_a <- drm_likelihood_kept_rownames(a, keep_a)
+        rn_b <- drm_likelihood_kept_rownames(b, keep_b)
+        # Subsetting a renumbered data frame also produces non-default row
+        # names. Those are positions, not independent evidence of identity.
+        if (!is.null(rn_a) && !is.null(rn_b) &&
+            (!identical(rn_a, as.character(which(keep_a))) ||
+             !identical(rn_b, as.character(which(keep_b))))) {
+          if (!setequal(rn_a, rn_b)) {
+            abort_mismatch("The two fits dropped different input rows.")
+          }
+        } else if (!identical(unname(keep_a), unname(keep_b))) {
+          both_pos <- which(keep_a & keep_b)
+        }
       }
     }
   }

@@ -186,6 +186,82 @@ testthat::test_that("disjoint masks allow reordered observations but still check
   )
 })
 
+testthat::test_that("renumbered tied inputs preserve the same dropped observations", {
+  dat <- data.frame(y = rep(1, 6), x = c(1, 1, 1, NA, 1, 1))
+  make_fit <- function(input) {
+    fit <- make_masked_likelihood_fit(input)
+    fit$model$input_data <- input
+    fit
+  }
+  a <- make_fit(dat)
+  reordered <- dat[c(4, 2, 6, 1, 3, 5), , drop = FALSE]
+  check <- function(input) {
+    b <- make_fit(input)
+    testthat::expect_false(identical(a$model$keep, b$model$keep))
+    testthat::expect_null(
+      drmTMB:::drm_abort_unless_same_likelihood_rows(a, b, "lrtest")
+    )
+  }
+  check(reordered)
+  rownames(reordered) <- NULL
+  check(reordered)
+  if (requireNamespace("tibble", quietly = TRUE)) {
+    check(tibble::as_tibble(reordered))
+  }
+})
+
+testthat::test_that("full inputs distinguish different drops despite tied observations", {
+  dat <- data.frame(
+    y = rep(1, 6),
+    x = c(NA, 1, 1, 1, 1, 1),
+    z = c(1, NA, 1, 1, 1, 1)
+  )
+  make_fit <- function(input, predictor) {
+    fit <- make_masked_likelihood_fit(input, predictor)
+    fit$model$input_data <- input
+    fit
+  }
+  testthat::expect_error(
+    drmTMB:::drm_abort_unless_same_likelihood_rows(
+      make_fit(dat, "x"), make_fit(dat, "z"), "lrtest"
+    ),
+    class = "drmTMB_lrt_row_mismatch"
+  )
+  rownames(dat) <- paste0("r", seq_len(nrow(dat)))
+  reordered <- dat[c(4, 3, 1, 6, 2, 5), , drop = FALSE]
+  a <- make_fit(dat, "x")
+  b <- make_fit(reordered, "z")
+  testthat::expect_null(
+    drmTMB:::drm_abort_unless_same_likelihood_rows(
+      a, make_fit(reordered, "x"), "lrtest"
+    )
+  )
+  testthat::expect_error(
+    drmTMB:::drm_abort_unless_same_likelihood_rows(a, b, "lrtest"),
+    class = "drmTMB_lrt_row_mismatch"
+  )
+  a$model$input_data <- b$model$input_data <- NULL
+  testthat::expect_error(
+    drmTMB:::drm_abort_unless_same_likelihood_rows(a, b, "lrtest"),
+    class = "drmTMB_lrt_row_mismatch"
+  )
+})
+
+testthat::test_that("kept row labels come only from observation-level frames", {
+  keep <- c(TRUE, FALSE, TRUE)
+  groups <- data.frame(x = 1:2, row.names = c("g1", "g2"))
+  observations <- data.frame(y = 1:2, row.names = c("r1", "r3"))
+  fit <- list(model = list(model_frame = list(
+    sd_mu = groups, cor_mu = groups, mu = data.frame(y = 1:2),
+    sigma2 = observations
+  )))
+  testthat::expect_identical(
+    drmTMB:::drm_likelihood_kept_rownames(fit, keep), rownames(observations)
+  )
+  fit$model$model_frame$sigma2 <- NULL
+  testthat::expect_null(drmTMB:::drm_likelihood_kept_rownames(fit, keep))
+})
+
 testthat::test_that("no dropped rows permits reordered tibble model frames", {
   testthat::skip_if_not_installed("tibble")
   dat <- data.frame(y = c(0, 1, 0, 1), x = c(5, 2, 8, 3))
