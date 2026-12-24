@@ -272,7 +272,12 @@
 #'   Active priors produce
 #'   penalized/MAP point estimates. Covariance is local penalized-Hessian
 #'   curvature, not calibrated sampling covariance. Confidence intervals and
-#'   likelihood comparisons are not implemented. Cannot be combined with
+#'   likelihood comparisons are not implemented. On such a fit,
+#'   `pd_hessian_unpenalised = TRUE` says that the likelihood alone has
+#'   positive curvature at the penalized estimate; it does not say that a
+#'   finite estimate would exist without the prior (under complete separation
+#'   it can be `TRUE` although the unpenalized likelihood has no maximum).
+#'   Cannot be combined with
 #'   `REML`, `estimator = "mspl"`, or `penalty`.
 #' @param estimator Estimator for the native TMB route. The default `"ml"`
 #'   preserves ordinary maximum likelihood. Experimental `"mspl"` implements

@@ -8,13 +8,18 @@ test_that("the coefficient map removes the origin and the units of a column", {
   A <- drm_predictor_free_map(X)
   expect_equal(A, rbind(c(1, 2023.5, 0.75), c(0, 1, 0), c(0, 0, 1)))
 
-  # A column with more than two values is scaled by its standard deviation
-  # (divisor n), a two-valued one by its range.
+  # A column with more than three distinct values is scaled by its standard
+  # deviation (divisor n), one with two or three by its range.
   x <- c(1, 2, 3, 6)
-  A3 <- drm_predictor_free_map(cbind(1, x, c(5, 5, 9, 9)))
+  A3 <- drm_predictor_free_map(cbind(1, x, c(5, 5, 9, 9), c(-1, 0, 1, 1)))
   expect_equal(
     A3,
-    rbind(c(1, 3, 7), c(0, sqrt(mean((x - 3)^2)), 0), c(0, 0, 4))
+    rbind(
+      c(1, 3, 7, 0.25),
+      c(0, sqrt(mean((x - 3)^2)), 0, 0),
+      c(0, 0, 4, 0),
+      c(0, 0, 0, 2)
+    )
   )
 
   # Shifting and rescaling the year column (year2 = a + b * year) changes the
@@ -32,8 +37,8 @@ test_that("the coefficient map removes the origin and the units of a column", {
 
   # No intercept: units only.
   expect_equal(
-    drm_predictor_free_map(cbind(c(0, 5, 10))),
-    matrix(sqrt(50 / 3))
+    drm_predictor_free_map(cbind(c(0, 5, 10, 15))),
+    matrix(sqrt(31.25))
   )
   # Intercept only: unchanged.
   expect_equal(drm_predictor_free_map(cbind(rep(1, 4))), matrix(1))
@@ -162,4 +167,27 @@ test_that("a factor level with only successes stays flagged in any predictor uni
     ))
     expect_false(identical(convergence_status(fit), "converged"))
   }
+})
+
+# A sum or polynomial contrast of a three-level factor holds three values.
+# Scaled by its standard deviation, the SE of a sparse separated level shrank
+# below the cut and the fit read "converged".
+test_that("a separated factor level is flagged with sum and polynomial contrasts", {
+  one <- function(seed, contrast, n_rare) {
+    set.seed(1000 + seed)
+    n <- 160
+    z <- stats::rnorm(n)
+    f <- factor(c(rep("r", n_rare), rep(c("a", "b"), length.out = n - n_rare)))
+    stats::contrasts(f) <- contrast(3)
+    succ <- stats::rbinom(n, 6, stats::plogis(0.4 * z))
+    succ[f == "r"] <- 6L
+    suppressWarnings(drmTMB(
+      bf(cbind(succ, fail) ~ z + f),
+      family = beta_binomial(),
+      data = data.frame(succ = succ, fail = 6L - succ, z = z, f = f)
+    ))
+  }
+  expect_false(identical(convergence_status(one(1, stats::contr.sum, 2)), "converged"))
+  expect_false(identical(convergence_status(one(9, stats::contr.sum, 4)), "converged"))
+  expect_false(identical(convergence_status(one(36, stats::contr.poly, 40)), "converged"))
 })

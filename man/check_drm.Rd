@@ -80,11 +80,16 @@ only when \code{sdr$cov.fixed} itself is absent or incomplete (for example
 are finite but inflated relative to the others despite a positive-definite
 Hessian (a weakly identified, near-flat direction such as a boundary
 correlation; for this check a slope is read as the change in the linear
-predictor per standard deviation of its design column, or per switch of a
-column with two distinct values, and an intercept as the linear predictor
-at the column means, so the result does not depend on the origin or the
-units of a predictor; when no standard error is below 50 on that scale,
-all are reported as inflated), whether a finite binomial,
+predictor per standard deviation of its design column, or across the range
+of a column with two or three distinct values, and an intercept as the
+linear predictor at the column means, so the result does not depend on
+the origin or the units of a predictor that enters as a single column;
+each column is taken on its own, so an interaction or a polynomial of an
+uncentred predictor, for example \code{y ~ year * f} or
+\code{y ~ year + I(year^2)} with a raw calendar year, is nearly collinear
+as it stands and can still be reported, and centring the predictor is the
+remedy; when no standard error is below 50 on that scale, all are reported
+as inflated), whether a finite binomial,
 Poisson, or NB2 MLE exists
 (screened on the fixed-effect design, including for fits with ordinary
 random effects) and whether a continuous location-scale likelihood is unbounded
