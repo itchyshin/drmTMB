@@ -25,6 +25,16 @@ recorded only when they cannot be seen from the global environment, so that fits
 made at top level do not grow. With `keep_data = FALSE` the data and weights are not
 stored and `update()` stops (`drmTMB_update_object_not_found`).
 
+Objects that belong to rows by position (weights, the `V` of `meta_V()`, a mesh,
+coordinates without one named row per group) come from the fit only together with
+its data (`drm_update_check_rows()`); otherwise `update()` stops
+(`drmTMB_update_rows_unmatched`). Before this check, `update(f, data = B)` with
+`weights = d$w` made in a function paired the old weights with a bootstrap sample
+of equal size: slope 0.366, where a fit with the right weights gives 1.076. The
+check also covers stored data next to weights or a `V` that changed since. Names
+inside `data =` are now always treated as objects, so `data = D[D$g == g, ]` in a
+loop over `g` uses the stored data.
+
 Not taken from PR 2046: its test expected `update(fit)` to use the data of the
 fit's environment when the caller holds another object of the same name. Under
 the documented rule the caller's object is used, and the tests say so.

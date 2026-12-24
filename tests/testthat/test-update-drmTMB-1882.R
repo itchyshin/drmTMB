@@ -330,3 +330,129 @@ test_that("update() stops when the fit does not store data it cannot see", {
   expect_error(update(fit), "data_here", class = "drmTMB_update_object_not_found")
   expect_identical(nobs(update(fit, data = mtcars[1:20, ])), 20L)
 })
+
+test_that("update() does not pair stored row values with other data", {
+  skip_on_cran()
+  set.seed(1)
+  d_all <- data.frame(x = rnorm(60), w = rep(c(0.2, 5), 30))
+  d_all$y <- d_all$x + rnorm(60) / sqrt(d_all$w)
+  boot <- d_all[sample(60, 60, TRUE), ]
+  unmatched <- "drmTMB_update_rows_unmatched"
+  fit_w <- function(d_here) drmTMB(bf(y ~ x), data = d_here, weights = d_here$w)
+  fit <- fit_w(d_all)
+  expect_error(update(fit, data = boot), "weights", class = unmatched)
+  expect_equal(
+    coef(update(fit, data = boot, weights = boot$w)), coef(fit_w(boot))
+  )
+  # The same rows, with one more column, are not other data.
+  expect_equal(coef(update(fit, data = cbind(d_all, z = 1))), coef(fit))
+  # Weights that are a column follow the data.
+  fit_column <- (function(d_here) drmTMB(bf(y ~ x), data = d_here, weights = w))(d_all)
+  expect_equal(coef(update(fit_column, data = boot)), coef(fit_w(boot)))
+
+  # `d_here` is now seen from here, but the weights are not.
+  fit_vector <- function(d_here, w_here) {
+    drmTMB(bf(y ~ x), data = d_here, weights = w_here)
+  }
+  fit <- fit_vector(d_all, d_all$w)
+  d_here <- boot
+  expect_error(update(fit), class = unmatched)
+  expect_error(update(fit, bf(y ~ 1)), class = unmatched)
+  rm(d_here)
+  # And the other way round.
+  w_here <- rev(d_all$w)
+  expect_error(update(fit), "weights", class = unmatched)
+  expect_error(update(fit, bf(y ~ 1)), class = unmatched)
+  w_here <- d_all$w
+  expect_equal(coef(update(fit)), coef(fit))
+})
+
+test_that("update() does not pair a stored V or coordinates with other data", {
+  skip_on_cran()
+  set.seed(3)
+  d_all <- data.frame(x = rnorm(60), v0 = rep(c(0.05, 9), 30))
+  d_all$y <- d_all$x + rnorm(60, sd = sqrt(d_all$v0 + 0.1))
+  turned <- d_all[c(2:60, 1), ]
+  unmatched <- "drmTMB_update_rows_unmatched"
+  fit_v <- function(d_here, as_matrix = FALSE) {
+    V_here <- if (as_matrix) diag(d_here$v0) + 0.01 else d_here$v0
+    drmTMB(bf(y ~ x + meta_V(V = V_here)), data = d_here)
+  }
+  for (as_matrix in c(FALSE, TRUE)) {
+    fit <- fit_v(d_all, as_matrix)
+    expect_error(update(fit, data = turned), "V_here", class = unmatched)
+    expect_equal(coef(update(fit)), coef(fit))
+  }
+  # The formula is held in the call as a value after an earlier update().
+  fit <- (function(d_here) {
+    V_late <- d_here$v0
+    fit <- drmTMB(bf(y ~ x), data = d_here)
+    fit <- update(fit, bf(y ~ x + meta_V(V = V_late)))
+    V_late <- rev(V_late) * 2
+    fit
+  })(d_all)
+  expect_equal(coef(update(fit)), coef(fit))
+  expect_error(update(fit, data = turned), "V_late", class = unmatched)
+  # Stored data next to another V of that name.
+  fit <- fit_v(d_all)
+  V_here <- turned$v0
+  expect_error(update(fit), class = unmatched)
+  expect_error(update(fit, bf(y ~ 1 + meta_V(V = V_here))), class = unmatched)
+  V_here <- d_all$v0
+  expect_equal(coef(update(fit)), coef(fit))
+
+  # A relatedness matrix goes by label; coordinates only when they are named.
+  ids <- letters[1:6]
+  d_id <- data.frame(id = rep(ids, 10), x = rnorm(60))
+  d_id$y <- d_id$x + rnorm(6)[match(d_id$id, ids)] + rnorm(60, sd = 0.5)
+  other <- d_id[c(2:60, 1), ]
+  fit_id <- function(d_here, kind) {
+    K_here <- diag(6) + 0.2
+    dimnames(K_here) <- list(ids, ids)
+    xy <- matrix(c(1:6, 2, 5, 1, 6, 3, 4), 6, dimnames = list(ids, NULL))
+    if (kind == "unnamed") rownames(xy) <- NULL
+    if (kind == "rows") xy <- xy[d_here$id, ]
+    form <- if (kind == "relmat") {
+      bf(y ~ x + relmat(1 | id, K = K_here))
+    } else {
+      bf(y ~ x + spatial(1 | id, coords = xy))
+    }
+    suppressWarnings(drmTMB(form, data = d_here))
+  }
+  for (kind in c("relmat", "named")) {
+    refit <- suppressWarnings(update(fit_id(d_id, kind), data = other))
+    expect_equal(
+      as.numeric(suppressWarnings(logLik(refit))),
+      as.numeric(suppressWarnings(logLik(fit_id(other, kind)))),
+      tolerance = 1e-6, info = kind
+    )
+  }
+  for (kind in c("unnamed", "rows")) {
+    expect_error(
+      update(fit_id(d_id, kind), data = other), "xy", class = unmatched, info = kind
+    )
+  }
+})
+
+test_that("update() finds data built from a name that is also a column", {
+  skip_on_cran()
+  set.seed(2)
+  d_all <- data.frame(g = rep(c("a", "b"), each = 20), x = rnorm(40))
+  d_all$y <- d_all$x + rnorm(40) + 5 * (d_all$g == "b")
+  parts <- split(d_all, d_all$g)
+  # The data can be seen from here, the loop variable cannot.
+  fits <- (function() {
+    out <- list()
+    for (g in c("a", "b")) {
+      out[[g]] <- drmTMB(bf(y ~ x), data = d_all[d_all$g == g, ])
+    }
+    out
+  })()
+  expect_equal(coef(update(fits$a)), coef(fits$a))
+  fits <- (function() {
+    out <- list()
+    for (x in names(parts)) out[[x]] <- drmTMB(bf(y ~ x), data = parts[[x]])
+    out
+  })()
+  expect_equal(coef(update(fits$a)), coef(fits$a))
+})

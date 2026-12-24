@@ -560,4 +560,16 @@ test_that("mesh locations are compared and never paired with other data", {
     test(fit(bf(y ~ w + spatial(1 | site, mesh = mesh_moved)))),
     class = "drmTMB_lrt_known_input_mismatch"
   )
+  inside <- (function(data) {
+    mesh_here <- mesh_of(data)
+    suppressWarnings(drmTMB(
+      bf(y ~ 1 + spatial(1 | site, mesh = mesh_here)),
+      data = data, control = drm_control(se = FALSE)
+    ))
+  })(d)
+  other <- moved
+  other$y <- rev(other$y)
+  expect_error(
+    update(inside, data = other), "mesh_here", class = "drmTMB_update_rows_unmatched"
+  )
 })

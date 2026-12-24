@@ -1414,6 +1414,7 @@ drm_update_drmTMB_fit <- function(object, formula., extras, evaluate, envir) {
   }
   given <- c(names(extras), if (!missing(formula.) && length(formula.)) "formula")
   stored <- drm_update_stored_arguments(object, call, given, envir)
+  drm_update_check_rows(object, call, given, stored, envir)
   if (length(stored) == 0L) {
     return(eval(call, envir = envir))
   }
@@ -1427,7 +1428,178 @@ drm_update_drmTMB_fit <- function(object, formula., extras, evaluate, envir) {
   fit$call[replaced] <- as.list(call)[replaced]
   fit$model$call_record$needs[replaced] <-
     object$model$call_record$needs[replaced]
+  if ("data" %in% replaced) {
+    drm_update_check_known_inputs(object, fit, "formula" %in% given)
+  }
   fit
+}
+
+# Weights, the V of `meta_V()`, a mesh and row-wise coordinates belong to the
+# rows of the data by position. update() may take them from the fit only
+# together with the data of the fit; next to other data they would be paired
+# with the wrong rows without any sign of it. The same holds the other way
+# round: weights that are looked up now must not go with the stored data when
+# they are not the weights of the fit.
+drm_update_check_rows <- function(object, call, given, stored, envir) {
+  model <- object$model
+  abort <- function(what, why, how) {
+    cli::cli_abort(
+      c(paste0("{.fn update} cannot match ", what, " to the rows of the data."), "x" = why, "i" = how),
+      class = "drmTMB_update_rows_unmatched"
+    )
+  }
+  if ("data" %in% names(stored)) {
+    if (!is.null(call$weights) && !"weights" %in% c(given, names(stored))) {
+      now <- eval(call$weights, model$input_data, envir)
+      if (!isTRUE(all.equal(as.numeric(now), as.numeric(model$input_weights)))) {
+        abort(
+          "{.arg weights}",
+          "The data can only be taken from the fit, but {.code {deparse1(call$weights)}} is no longer what the fit was made with.",
+          "Give both, for example {.code update(fit, data = ..., weights = ...)}."
+        )
+      }
+    }
+    return(invisible(NULL))
+  }
+  objects <- if ("formula" %in% given) {
+    list()
+  } else {
+    drm_update_hidden_objects(object, call, stored, envir)
+  }
+  if (!"weights" %in% names(stored) && length(objects) == 0L) {
+    return(invisible(NULL))
+  }
+  # A failure here is reported by the refit itself.
+  data <- tryCatch(eval(call$data, envir), error = function(e) NULL)
+  if (!is.data.frame(data) || drm_same_data(data, model$input_data)) {
+    return(invisible(NULL))
+  }
+  if ("weights" %in% names(stored)) {
+    abort(
+      "the stored {.arg weights}",
+      "The refit uses other data than the fit, or data that cannot be compared with those of the fit, and {.code {deparse1(call$weights)}} cannot be seen from here.",
+      "Give the weights for these data, for example {.code update(fit, data = ..., weights = ...)}."
+    )
+  }
+  bound <- drm_row_bound_objects(
+    c(object$formula$calls, as.list(object$call$impute)), objects, data
+  )
+  if (length(bound) > 0L) {
+    abort(
+      "{.code {bound}}",
+      "The refit uses other data than the fit, or data that cannot be compared with those of the fit, and the formula would still use {.code {bound}} from where the fit was made.",
+      "Give a formula too, written where {.code {bound}} is made for these data: {.code update(fit, bf(...), data = ...)}."
+    )
+  }
+  invisible(NULL)
+}
+
+# Objects that the formula of the refit takes from where the fit was made and
+# not from where update() is called.
+drm_update_hidden_objects <- function(object, call, stored, envir) {
+  objects <- object$model$call_record$formula_objects
+  if (length(objects) == 0L || "formula" %in% names(stored)) {
+    return(objects)
+  }
+  formula <- tryCatch(eval(call$formula, envir), error = function(e) NULL)
+  env <- drm_formula_env(formula, envir)
+  objects[!vapply(names(objects), function(name) {
+    identical(drm_lookup(name, env), drm_lookup(name, envir))
+  }, logical(1L))]
+}
+
+# Does `new` hold every column of `old` with the same values, row by row?
+drm_same_data <- function(new, old) {
+  is.data.frame(old) && nrow(new) == nrow(old) &&
+    all(names(old) %in% names(new)) &&
+    identical(
+      lapply(as.list(new)[names(old)], identity),
+      lapply(as.list(old), identity)
+    )
+}
+
+# Names of the `objects` that a formula matches to the rows of `data` by
+# position. A relatedness matrix, a tree and a pedigree are matched to the
+# groups by label, and drmTMB() stops when a label is missing. Coordinates are
+# matched by label only when they have one named row for each group.
+drm_row_bound_objects <- function(calls, objects, data) {
+  bound <- character()
+  by_label <- function(object, group) {
+    if (!is.data.frame(object) && !is.matrix(object)) {
+      return(FALSE)
+    }
+    levels <- unique(as.character(data[[group]]))
+    nrow(object) == length(levels) &&
+      all(levels %in% rownames(as.matrix(object)))
+  }
+  walk <- function(x) {
+    if (!is.call(x)) {
+      return(invisible(NULL))
+    }
+    marker <- drm_call_name(x)
+    used <- intersect(unlist(drm_call_names(list(x))), names(objects))
+    if (marker %in% c("meta_V", "meta_known_V")) {
+      bound <<- c(bound, used)
+    } else if (identical(marker, "spatial")) {
+      group <- utils::tail(all.vars(x[[2L]]), 1L)
+      place <- as.list(x)$coords
+      labelled <- is.name(place) && as.character(place) %in% used &&
+        by_label(objects[[as.character(place)]], group)
+      if (!labelled) {
+        bound <<- c(bound, used)
+      }
+    } else {
+      for (part in as.list(x)[-1L]) walk(part)
+    }
+  }
+  for (one in calls) walk(one)
+  unique(bound)
+}
+
+# The data came from the fit. A V or coordinates that are looked up now must
+# then still be those of the fit. With a new formula, only a V that is written
+# as before is checked.
+drm_update_check_known_inputs <- function(old, new, new_formula) {
+  if (!identical(old$model$keep, new$model$keep)) {
+    return(invisible(NULL))
+  }
+  known_v <- function(fit) {
+    calls <- character()
+    walk <- function(x) {
+      if (is.call(x)) {
+        if (drm_call_name(x) %in% c("meta_V", "meta_known_V")) {
+          calls <<- c(calls, deparse1(as.list(x)[-1L]))
+        }
+        for (part in as.list(x)[-1L]) walk(part)
+      }
+    }
+    for (one in fit$formula$calls) walk(one)
+    unique(calls)
+  }
+  changed <- if (
+    length(known_v(old)) > 0L && identical(known_v(old), known_v(new)) &&
+      !isTRUE(all.equal(
+        old$model$V_known, new$model$V_known, check.attributes = FALSE
+      ))
+  ) {
+    "the V of {.fn meta_V}"
+  } else if (
+    !new_formula &&
+      length(drm_different_known_structures(old$model, new$model, "spatial")) > 0L
+  ) {
+    "the coordinates or mesh of {.fn spatial}"
+  }
+  if (!is.null(changed)) {
+    cli::cli_abort(
+      c(
+        paste0("{.fn update} cannot match ", changed, " to the rows of the data."),
+        "x" = "The data can only be taken from the fit, but the object of that name seen from here is not the one the fit was made with.",
+        "i" = "Give the data and the formula together: {.code update(fit, bf(...), data = ...)}."
+      ),
+      class = "drmTMB_update_rows_unmatched"
+    )
+  }
+  invisible(NULL)
 }
 
 # Arguments of the stored call that update() takes from the fit and not from the
@@ -1447,6 +1619,14 @@ drm_update_stored_arguments <- function(object, call, given, envir) {
     logical(1L)
   )]
   replace <- intersect(replace, names(call))
+  # A formula given to an earlier update() is held in the call as a value. The
+  # objects it names may have changed since, so they come from the fit too.
+  if (
+    !is.null(call$formula) && !is.language(call$formula) &&
+      !"formula" %in% given && length(record$formula_objects) > 0L
+  ) {
+    replace <- union(replace, "formula")
+  }
   stored <- list()
   for (argument in replace) {
     known <- switch(
@@ -1493,11 +1673,21 @@ drm_record_formula <- function(formula, objects) {
 # fit stores elsewhere.
 drm_call_record <- function(call, env, formula, data, values) {
   arguments <- as.list(call)[-1L]
-  needs <- lapply(arguments, drm_needed_names, env = env, columns = names(data))
+  # Only these arguments are evaluated in the data. Elsewhere a name such as `g`
+  # in `data = d[d$g == g, ]` is an object, also when the data have a column `g`.
+  needs <- lapply(names(arguments), function(argument) {
+    in_data <- argument %in% c("formula", "weights", "impute")
+    drm_needed_names(
+      arguments[[argument]], env, if (in_data) names(data) else character()
+    )
+  })
+  names(needs) <- names(arguments)
   needs <- needs[lengths(needs) > 0L]
   is_local <- !vapply(needs, drm_sees_names, logical(1L), env = globalenv(), like = env)
   formula_env <- drm_formula_env(formula, env)
-  objects <- drm_needed_names(formula$calls, formula_env, names(data))
+  objects <- drm_needed_names(
+    c(formula$calls, as.list(values$impute)), formula_env, names(data)
+  )
   formula_objects <- list()
   for (kind in names(objects)) {
     for (name in objects[[kind]]) {
@@ -1578,7 +1768,12 @@ drm_call_names <- function(arguments) {
       } else {
         walk(x[[1L]])
       }
-      for (i in seq_along(x)[-1L]) walk(x[[i]])
+      # The name after `$` or `@` is not an object.
+      parts <- seq_along(x)[-1L]
+      if (identical(x[[1L]], quote(`$`)) || identical(x[[1L]], quote(`@`))) {
+        parts <- 2L
+      }
+      for (i in parts) walk(x[[i]])
     }
   }
   for (argument in arguments) walk(argument)
@@ -1599,7 +1794,11 @@ drm_call_names <- function(arguments) {
 #' the fit was made inside a function or `local()`, that argument gets the value
 #' the fit was made with, which the fit stores. The data are never looked up
 #' again in that function, where they may have changed since. A function of the
-#' same name, such as `data()` or `df()`, does not count as the object. A fit made
+#' same name, such as `data()` or `df()`, does not count as the object. Weights, the
+#' `V` of [meta_V()], a mesh and coordinates given per row belong to the rows of the
+#' data, so `update()` stops when it would pair stored ones with other data, for
+#' example in `update(fit, data = new)`; give them for the new data as well. A
+#' relatedness matrix or tree is matched by label and is kept. A fit made
 #' with `drm_control(keep_data = FALSE)` does not store its data or weights;
 #' `update()` then stops and asks for them. Arguments given to `update()` itself,
 #' such as `data =`, are always looked up where `update()` is called.

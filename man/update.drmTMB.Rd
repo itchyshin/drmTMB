@@ -32,7 +32,11 @@ argument names an object that cannot be seen from there, for example because
 the fit was made inside a function or \code{local()}, that argument gets the value
 the fit was made with, which the fit stores. The data are never looked up
 again in that function, where they may have changed since. A function of the
-same name, such as \code{data()} or \code{df()}, does not count as the object. A fit made
+same name, such as \code{data()} or \code{df()}, does not count as the object. Weights, the
+\code{V} of \code{\link[=meta_V]{meta_V()}}, a mesh and coordinates given per row belong to the rows of the
+data, so \code{update()} stops when it would pair stored ones with other data, for
+example in \code{update(fit, data = new)}; give them for the new data as well. A
+relatedness matrix or tree is matched by label and is kept. A fit made
 with \code{drm_control(keep_data = FALSE)} does not store its data or weights;
 \code{update()} then stops and asks for them. Arguments given to \code{update()} itself,
 such as \verb{data =}, are always looked up where \code{update()} is called.
