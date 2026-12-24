@@ -268,6 +268,81 @@ structured_effects.drmTMB <- function(object, ...) {
   out
 }
 
+drm_validate_predict_structured_groups <- function(object, newdata) {
+  structured <- object$model$structured
+  if (!is.list(structured) || !length(structured)) {
+    return(invisible(NULL))
+  }
+
+  check_group <- function(group, known) {
+    if (!is.character(group) || length(group) != 1L || is.na(group) ||
+        !group %in% names(newdata)) {
+      return(invisible(NULL))
+    }
+    values <- as.character(newdata[[group]])
+    bad <- is.na(values)
+    if (length(known)) {
+      bad <- bad | !values %in% as.character(known)
+    }
+    if (any(bad)) {
+      unknown <- unique(values[bad])
+      unknown[is.na(unknown)] <- "<NA>"
+      cli::cli_abort(c(
+        "Unknown or missing grouping levels in {.arg newdata} column {.field {group}}: {.val {unknown}}.",
+        "i" = "Supply fitted grouping levels or omit the grouping column for population-level prediction."
+      ))
+    }
+    invisible(NULL)
+  }
+
+  for (effect in structured) {
+    if (!is.list(effect) || !isTRUE(effect$has)) {
+      next
+    }
+    marker <- structured_mu_type(effect)
+    if (!marker %in% c("spatial", "phylo", "relmat", "animal", "phylo_interaction")) {
+      next
+    }
+    if (identical(marker, "phylo_interaction")) {
+      for (i in 1:2) {
+        group <- effect[[paste0("group", i)]]
+        if (!is.character(group) || length(group) != 1L || is.na(group) ||
+            !group %in% names(newdata)) {
+          next
+        }
+        known <- effect[[paste0("group", i, "_levels")]]
+        if (!length(known)) {
+          known <- effect[[paste0("group_levels", i)]]
+        }
+        if (!length(known) && group %in% names(object$data)) {
+          known <- unique(as.character(object$data[[group]]))
+        }
+        if (!length(known) && group %in% names(object$model$data)) {
+          known <- unique(as.character(object$model$data[[group]]))
+        }
+        check_group(group, known)
+      }
+    }
+    group <- effect[["group_col"]]
+    if (!length(group)) {
+      group <- effect[["group"]]
+    }
+    if (!is.character(group) || length(group) != 1L || is.na(group) ||
+        !group %in% names(newdata)) {
+      next
+    }
+    known <- effect[["group_levels"]]
+    if (!length(known)) {
+      known <- effect[["levels"]]
+    }
+    if (!length(known)) {
+      known <- structured_effects_observed_levels(effect, marker)
+    }
+    check_group(group, known)
+  }
+  invisible(NULL)
+}
+
 structured_effects_table_row <- function(structured_mu, model_type = NULL) {
   if (!is.list(structured_mu) || !isTRUE(structured_mu$has)) {
     return(empty_structured_effects_table())
@@ -3436,11 +3511,11 @@ predict.drmTMB <- function(
       "i" = "Training rows are predicted conditionally on the fitted random effects; {.arg newdata} rows are predicted at the population level."
     ))
   }
-  if (
-    !is.null(newdata) &&
-      drm_predict_omits_conditional_random_effects(object)
-  ) {
-    drm_predict_newdata_random_effects_message()
+  if (!is.null(newdata)) {
+    drm_validate_predict_structured_groups(object, newdata)
+    if (drm_predict_omits_conditional_random_effects(object)) {
+      drm_predict_newdata_random_effects_message()
+    }
   }
   dots <- list(...)
   drm_abort_mi_weights_predict(object, dots)
