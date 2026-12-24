@@ -136,14 +136,19 @@ scale, so a near-perfect fit whose \code{sd(y)} is inside that range can still
 meet the band. For a very large response (\code{sd(y)} from about 1e5), a
 profile limit can be \code{NA} or differ slightly from the unscaled fit; use
 Wald intervals there.
-Gaussian fits with \code{REML = TRUE} are not refitted on \code{y / sd(y)}. There
-the band itself is widened when \code{sd(y)} is outside about 0.01 to 100:
-\code{log(sd(y))} is added to the lower limit for a response in small units
-and to the upper limit for one in large units, whatever the
-random effects, known sampling variances or \code{start} values. The band is
+Every other Gaussian, Student-t or skew-normal fit, with one response or
+two, is not refitted on \code{y / sd(y)}: fits with \code{REML = TRUE}, and
+maximum-likelihood fits with random effects on \code{sigma}, known sampling
+variances, structured terms, \code{sd()} formulas, two responses, priors or
+\code{start} values. There the band itself is widened when \code{sd(y)} is outside
+about 0.01 to 100: \code{log(sd(y))} is added to the lower limit for a response
+in small units and to the upper limit for one in large units. The band is
 never narrowed, so it always contains the band you set (or the default),
-and a band you set is widened in the same way. A bivariate fit has one
-band for both responses, widened to cover each of them.}
+and a band you set is widened in the same way. For those fits a limit you
+set is therefore not a hard limit on \code{sigma} once \code{sd(y)} is outside that
+range; set \code{logsigma_clamp} after putting the response in ordinary units
+if you need one. A bivariate fit has one band for both responses, widened
+to cover each of them.}
 
 \item{logsigma_clamp_margin}{Positive number; the soft-clamp saturation
 margin beyond \code{logsigma_clamp} (default \code{3}, saturating to \verb{[-15, 15]} for

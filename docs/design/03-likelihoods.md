@@ -256,7 +256,7 @@ Other shapes (structured, random effects on `sigma`, known V, priors, REML, aggr
 included: scaling `y` only shifts `log y`, leaving `sigma` and the clamp
 unchanged.
 
-### REML fits: the band and the inner solve follow the response
+### Fits not made on `y / sd(y)`: the band, the inner solve and the Hessian step
 
 A Gaussian REML fit integrates the mean coefficients out together with the
 random effects, so the optimizer and the finite-difference Hessian only see
@@ -276,7 +276,10 @@ and each of them scales with `k`. A bivariate fit with factors `k1` and `k2`
 shifts by `- (sum(w) - p1) log(k1) - (sum(w) - p2) log(k2)`.
 
 Two quantities in the fit were absolute and broke this. Both are now set per
-response from `s = sd(y)` when `s` is outside [0.01, 100]
+response from `s = sd(y)` when `s` is outside [0.01, 100]; the first is set
+in the same way for every maximum-likelihood Gaussian, Student-t, skew-normal
+or bivariate fit that `drm_rescale_plan()` leaves out (a plan that applies
+takes the band as set and shifts it, as before)
 (`R/rescale-response.R`, `drm_reml_response_log_scale()`); no fit on `y / s`
 is made. A response of a bivariate fit that is constant or has fewer than
 three usable values is left out, and the other one is still treated.
@@ -308,26 +311,35 @@ Start values: the Gaussian start builders floored every SD at 1e-4. Below
 `sd(y) >= 0.01` it is 1e-4 as before. This also changes the start, not the
 optimum, of an ML fit of a response in small units.
 
-Hessian step (ML and REML): `drm_hessian_step_scale()` multiplies the
+Hessian step (ML): `drm_hessian_step_scale()` multiplies the
 finite-difference step 0.001 of identity-link location coefficients
-(`beta_mu`; `beta_mu1` and `beta_mu2` each by their own response) by `sd(y)`
-when `sd(y) < 0.1`, for Gaussian, Student-t, skew-normal and bivariate
-Gaussian and Student-t fits (`drm_hessian_response_scale()`). With the
-absolute step the relative error of a mean-coefficient standard error grows
-as `1 / sd(y)^2`: 1.6e-4 at `sd(y) = 0.1`, 1.6% at 0.01, 1.7 times at 1e-3
-and 10 times at 1e-4 for a random effect on `sigma`. A step that is too
-short did no measurable harm (2e-6 at 1e9), so large units keep the step.
-Fits made on `y / sd(y)` and REML fits (mean coefficients integrated out)
-are not affected.
+(`beta_mu`; `beta_mu1` and `beta_mu2` each by their own response) by
+`m / 0.1` when `m < 0.1`, where `m` is the median fitted `sigma` at the
+optimum (`sigma1`, `sigma2` for two responses), for Gaussian, Student-t,
+skew-normal and bivariate Gaussian and Student-t fits
+(`drm_hessian_response_scale()`). So the step is 1% of the residual scale
+below 0.1 and 0.001 from there on; the factor is continuous at 0.1. The
+scale is the fitted `sigma` and not `sd(y)`: `y = 0.11 (z + 0.001 r)` has
+`sd(y) = 0.11` and a residual SD of 1e-4, and a rule on `sd(y)` left its
+intercept standard error at 0.428 against 0.0647 (in units of the residual
+SD). With the absolute step the relative error of a mean-coefficient
+standard error grows as `1 / sigma^2`: 1.6e-4 at 0.1, 1.6% at 0.01, 1.7 times
+at 1e-3 and 10 times at 1e-4 for a random effect on `sigma`. A step that is
+too short did no measurable harm (2e-6 at 1e9), so a large residual scale
+keeps the step. REML fits have no mean coefficient among the outer
+parameters and are not affected.
 
 Not unit-free yet: maximum-likelihood fits outside the first slice above
 (known V, structured terms, `sd()` formulas, random effects on `sigma`,
-bivariate) in units near 1e-9, which fail and read "not_converged"; a
-residual SD below about `6e-6 * min(1, sd(y))` under REML, which meets the
-lower arm of the band with a `check_drm()` note only; and the absolute
-random-effect SD cut-offs behind `convergence_status()` for bivariate and
-`sd()`-on-phylogeny fits and behind the `wald_at_boundary` label of
-`confint()`.
+bivariate) keep the mean coefficients among the outer parameters in the
+units of the response, and the optimizer fails for `sd(y)` of about 1e-7 or
+less and about 1e4 or more; those fits read "not_converged" or "degenerate".
+Under REML a residual SD below about 6e-6, or below `6e-6 * sd(y)` when
+`sd(y) < 0.01`, meets the lower arm of the band with a `check_drm()` note
+only. The absolute random-effect SD cut-offs behind `convergence_status()`
+for bivariate and `sd()`-on-phylogeny fits and behind the `wald_at_boundary`
+label of `confint()`, and the absolute gradient check of `check_drm()`, are
+unchanged.
 
 ## Implemented TMB Routing
 

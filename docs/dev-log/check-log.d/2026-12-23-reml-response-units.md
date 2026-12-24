@@ -100,8 +100,8 @@ Evidence at the code of the repair (Totoro, single thread; `src/` unchanged):
 
 | Check | before any change (`241dcbe11`) | first version (`8b485a26b`) | now |
 |---|---|---|---|
-| Checker's script, `sigma ~ x` with `y = 1 + exp(10 x) e` | converged, sigma 0.000886667 | degenerate, 0.0015 | as before the change |
-| same, smallest sigma, three groups (log-likelihood) | 4.20e-5 (-165.2947) | 6.16e-4 (-182.73) | 4.20e-5 (-165.2947) |
+| Checker's script, `sigma ~ f`, three groups with residual SDs 1e-3, 1, 1e4: sigma of the first group | converged, 0.000886667 | degenerate, 0.0015 | as before the change |
+| same, `sigma ~ x` with `y = 1 + exp(10 x) e`: smallest sigma (log-likelihood) | 4.20e-5 (-165.2947) | 6.16e-4 (-182.73) | 4.20e-5 (-165.2947) |
 | same, strong predictor: sigma coefficients (log-likelihood) | -0.654, 0.279 (-98.639) | -1.50, 0.617 (-99.07) | -0.654, 0.279 (-98.639) |
 | same, ML `sigma ~ 1 + (1 | g)`: mean SE / k at k = 1, 1e-3, 1e-4 | 0.0434; 0.0738; 0.440 (not_converged) | same as before | 0.04337 at all three, converged |
 | 78-fit grid: errors; silent wrong; worst relative error | 10; 11; 3.1e6 | 0; 0; 2.5e-8 | 0; 0; 1.3e-7 (72 converged, 6 boundary) |
@@ -143,3 +143,78 @@ Claim boundary now: as above, plus the lower arm of the band for a residual
 SD below about `6e-6 * min(1, sd(y))` under REML; ML fits outside the
 rescaling at k near 1e-9 still read "not_converged". Not run: the full test
 suite, `R CMD check`.
+
+## Second review round: ML fits outside the rescaling, and the Hessian step
+
+The second check (head `f06719522`) asked for a small fix. Where this section
+differs from the ones above, this section holds.
+
+1. The Hessian-step repair of the first round let ML fits outside the
+   rescaling read "converged" at 1e-6 although the floor of the band distorted
+   them (before any change they read "degenerate"). Repair: those fits get
+   the same widened band as REML fits (`drm_reml_response_log_scale()` no
+   longer asks for integrated mean coefficients; Gaussian, Student-t,
+   skew-normal, bivariate Gaussian and Student-t). A fit made on `y / sd(y)`
+   takes the band as set, as before.
+2. The Hessian step followed `sd(y)` and jumped at 0.1. Repair: it follows
+   the median fitted `sigma`, `m`, with the factor `m / 0.1` below 0.1.
+
+Evidence (Totoro, single thread; `src/` unchanged):
+
+| Check | before any change | `f06719522` | now |
+|---|---|---|---|
+| Checker's third script, part A: `sigma ~ 1 + (1 | g)` with and without `(1 | g)` in the mean, 5 seeds, ML, k = 1e-6 (10 fits) | 10 degenerate | 10 converged and wrong (sigma random-effect SD 0.84 against 0.38 for seed 5) | 9 converged and equal to k = 1; 1 not_converged |
+| same, k = 1e-5 | 2 converged, 7 degenerate, 1 not_converged | 10 converged | 10 converged and equal to k = 1 |
+| same, k = 1e-7 and 1e-9 (20 fits) | none converged | none converged | 3 converged and equal to k = 1, 17 not_converged |
+| part B: `y = b z + q r`, mean SE / q for q = 0.1, 0.01, 0.001; b = 1 | 0.0647, 0.0651, 0.0902 | the same | 0.06471 at all three |
+| `y = 0.11 (z + 0.001 r)`: intercept SE in units of the residual | 0.428 | 0.428 | 0.0647 |
+
+ML fits outside the rescaling, `y -> k y`, against the k = 1 fit (10 shapes:
+random effect on `sigma` with and without a mean random intercept, `meta_V()`
+with a random intercept and with `sigma ~ z`, `sd()` formula, bivariate with a
+shared random intercept, bivariate fixed effects, bivariate with mixed units,
+`phylo()`, skew-normal; k = 1e-9, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e3, 1e4,
+1e6, 1e9; 100 fits):
+
+| 100 fits | before any change | `f06719522` | now |
+|---|---|---|---|
+| right (mean and sigma fitted values, log-likelihood, mean SEs) | 41 | 49 | 60 |
+| wrong, reads "converged", no warning, no flag | 2 | 0 | 0 |
+| wrong, `check_drm()` note only | 1 | 1 | 0 |
+| wrong, reads "converged" with a warning | 3 | 4 | 0 |
+| wrong, another status | 53 | 46 | 40 |
+
+No fit that was right before any change is not right now. The k = 1 fits are
+identical to those before any change. The 40 left are at k of 1e-7 or less
+and 1e4 or more (optimizer failure in raw units, all with a status other than
+"converged"). Student-t shapes outside the rescaling that the package accepts
+were not found (`sigma` random effects, `meta_V()` and `biv_student()` as
+tried were refused), so the Student-t side of the widening has unit tests
+only.
+
+ML ratio grid against a dense ML likelihood (known sampling variances, so
+outside the rescaling; same 70 cells as the REML grid): right 25 before, 25
+at `f06719522`, 31 now; wrong with a note only 1, 3, 0; every other wrong
+cell has a warning or a status other than "converged". The 25 cells right
+before are right now, and their mean SEs changed by at most 1.2e-7 relative.
+
+REML: the 70-cell grid and the 78-fit grid give the same counts as at
+`f06719522` (54 right; 0 errors, 72 converged, 6 boundary, worst 1.3e-7).
+Of 108 extreme-unit fits (10 shapes, ML and REML, k = 1e-9 to 1e9), the 72
+REML fits and ML fits made on `y / sd(y)` are identical to `f06719522`; the
+36 that differ are the ML fits outside the rescaling.
+
+Ordinary units (90 fits) against `241dcbe11`: 80 bit-identical. The 10 that
+differ are the ML fits at k = 0.02 (fitted sigma below 0.1): coefficients and
+log-likelihoods identical; SEs changed by at most 1e-11 for 8, and by 2.6e-4
+(random effect on `sigma`) and 1.5e-4 (Student-t) for the other two. Against
+the k = 1 fit those two are now off by 7.8e-6 and 4.8e-6; before they were off
+by 2.6e-4 and 1.6e-4, so the change is the correction.
+
+Tests: `test-reml-response-units.R` has 242 expectations, 0 failures now; 22
+failures at `f06719522` (11 in "ML fits outside the rescaling do not meet the
+floor in small units", 6 in "ML standard errors follow the residual scale
+under a strong predictor", the rest in the unit tests of the two helpers).
+137 related test files: 10445 passed, 9 skipped, 1 failed
+(`test-reml-phylo-location.R:172`, the same before any change). Not run: the
+full test suite, `R CMD check`.
