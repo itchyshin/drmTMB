@@ -75,9 +75,10 @@
 #'   \eqn{\chi^2(q)} upper tail at `max(statistic, 0)`, for comparison; always
 #'   `pvalue <= pvalue_naive`), and `df` (`df(full) - df(reduced)`, the number
 #'   of extra parameters in `full`; `DRM.jl` does not report it). The two
-#'   fits must be on the same observations; for `engine = "julia"` fits only
-#'   the number of observations is checked, not which rows they are. when `df` differs from `q` a
-#'   `drmTMB_lrt_boundary_df_mismatch` warning says the mixture may not apply.
+#'   fits must be on the same observations. For `engine = "julia"` fits only
+#'   the number of observations is checked, not which rows they are. When `df`
+#'   differs from `q`, a `drmTMB_lrt_boundary_df_mismatch` warning says the
+#'   mixture may not apply.
 #'
 #' @references
 #' Self, S. G. and Liang, K.-Y. (1987). Asymptotic properties of maximum

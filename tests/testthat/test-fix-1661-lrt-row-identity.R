@@ -99,19 +99,12 @@ test_that("the same rows are accepted after filtering and renumbering", {
   rownames(filtered) <- NULL
   m <- row_identity_pair(filtered, d)
   expect_false(identical(rownames(m$reduced$data), rownames(m$full$data)))
-  # Renumbered rows of a shorter data frame cannot be matched to the longer
-  # one, so the test is made and the user is told that rows were not confirmed.
-  expect_warning(
-    tab <- anova(m$reduced, m$full),
-    class = "drmTMB_lrt_rows_unconfirmed"
-  )
+  # The rows of the longer data frame hold the same values of every variable
+  # the reduced model reads, so the reduced fit would be the same on them.
+  expect_no_warning(tab <- anova(m$reduced, m$full))
   expect_true(is.finite(tab$Chisq[[2L]]))
-  expect_warning(
-    boundary <- lrt_boundary(m$full, m$reduced),
-    class = "drmTMB_lrt_rows_unconfirmed"
-  )
+  expect_no_warning(boundary <- lrt_boundary(m$full, m$reduced))
   expect_s3_class(boundary, "drm_lrt_boundary")
-  # na.omit() keeps the row names, which settle it.
   kept <- row_identity_pair(stats::na.omit(d), d)
   expect_no_warning(tab <- anova(kept$reduced, kept$full))
   expect_true(is.finite(tab$Chisq[[2L]]))
@@ -182,6 +175,12 @@ test_that("unconfirmed row identity is a warning, not a silent test", {
   # Two data frames of one size: the kept row numbers agree, the row names
   # (1, 2, 4, ... and 1, 2, 3, 5, ...) do not.
   m <- tied_response_pair(d[-3L, ], d[-4L, ])
+  # The data show that neither model would be the same fit on the other rows.
+  expect_error(anova(m$reduced, m$full), class = "drmTMB_lrt_row_mismatch")
+  # Without the data only the row names speak against the same rows.
+  m <- tied_response_pair(
+    d[-3L, ], d[-4L, ], control = drm_control(keep_data = FALSE)
+  )
   expect_warning(
     tab <- anova(m$reduced, m$full),
     regexp = "could not confirm",
@@ -196,7 +195,7 @@ test_that("unconfirmed row identity is a warning, not a silent test", {
   m <- tied_response_pair(short, dB, control = drm_control(keep_data = FALSE))
   expect_warning(
     anova(m$reduced, m$full),
-    regexp = "different numbers of rows",
+    regexp = "different row names",
     class = "drmTMB_lrt_rows_unconfirmed"
   )
 })
@@ -350,10 +349,8 @@ test_that("na.omit() of data whose last rows are incomplete is recognised", {
   m <- row_identity_pair(stats::na.omit(d), d)
   expect_no_warning(tab <- anova(m$reduced, m$full))
   expect_true(is.finite(tab$Chisq[[2L]]))
-  # Rows removed after na.omit() make its record out of date: not used.
   m <- row_identity_pair(stats::na.omit(d)[1:30, ], d[1:30, ])
   expect_no_warning(anova(m$reduced, m$full))
-  expect_length(drm_na_omitted_rows(stats::na.omit(d)[1:30, ], 30L), 0L)
   # Two na.omit() copies that lack different rows are still refused.
   d <- row_identity_data()
   d$y[4] <- d$y[3]
@@ -370,4 +367,89 @@ test_that("named rows and a tibble of the same data are compared silently", {
   full <- drmTMB(bf(mpg ~ wt + hp), data = tibble::as_tibble(mtcars))
   expect_no_warning(tab <- anova(reduced, full))
   expect_equal(tab$Chisq[[2L]], 11.37709, tolerance = 1e-5)
+})
+
+# Rows of sites "b" and "c" against rows of sites "a" and "c", renumbered as
+# dplyr::filter() does. The responses of "a" and "b" are the same.
+site_subsets <- function() {
+  set.seed(5)
+  d <- data.frame(
+    site = rep(c("a", "b", "c"), each = 40), x = rnorm(120), w = rnorm(120)
+  )
+  d$b <- c(rep(0:1, 40), rbinom(40, 1, 0.5))
+  renumbered <- function(rows) {
+    out <- d[rows, ]
+    rownames(out) <- NULL
+    out
+  }
+  list(
+    bc = renumbered(d$site != "a"), ac = renumbered(d$site != "b"), all = d
+  )
+}
+
+test_that("different subsets of one size are refused in every storage setting", {
+  d <- site_subsets()
+  fit <- function(formula, data, ...) {
+    drmTMB(formula, family = binomial(), data = data, ...)
+  }
+  # The shared predictor is only in the model as a matrix column.
+  expect_error(
+    anova(fit(bf(b ~ poly(x, 2)), d$bc), fit(bf(b ~ poly(x, 2) + w), d$ac)),
+    regexp = "data given to the two fits",
+    class = "drmTMB_lrt_row_mismatch"
+  )
+  control <- drm_control(keep_model_frame = FALSE)
+  expect_error(
+    anova(
+      fit(bf(b ~ x), d$bc, control = control),
+      fit(bf(b ~ x + w), d$ac, control = control)
+    ),
+    class = "drmTMB_lrt_row_mismatch"
+  )
+  # Without data and model frames nothing tells the rows apart: a warning.
+  control <- drm_control(keep_model_frame = FALSE, keep_data = FALSE)
+  expect_warning(
+    anova(
+      fit(bf(b ~ x), d$bc, control = control),
+      fit(bf(b ~ x + w), d$ac, control = control)
+    ),
+    regexp = "same compared values",
+    class = "drmTMB_lrt_rows_unconfirmed"
+  )
+  # An intercept-only model reads only the response, which is the same, so the
+  # statistic equals that on one data frame.
+  expect_no_warning(tab <- anova(fit(bf(b ~ 1), d$bc), fit(bf(b ~ x), d$ac)))
+  expect_equal(
+    tab$Chisq[[2L]],
+    anova(fit(bf(b ~ 1), d$ac), fit(bf(b ~ x), d$ac))$Chisq[[2L]],
+    tolerance = 1e-6
+  )
+})
+
+test_that("copies of the same rows are compared without a warning", {
+  skip_if_not_installed("tibble")
+  d <- row_identity_data()
+  d$x[c(3, 20)] <- NA_real_
+  complete <- d[stats::complete.cases(d), ]
+  renumbered <- complete
+  rownames(renumbered) <- NULL
+  sorted <- renumbered[order(renumbered$y), ]
+  rownames(sorted) <- NULL
+  tib <- tibble::as_tibble(d)
+  reference <- row_identity_pair(complete, complete)
+  chisq <- anova(reference$reduced, reference$full)$Chisq[[2L]]
+  pairs <- list(
+    filtered = list(renumbered, d),
+    filtered_and_subset = list(renumbered, complete),
+    sorted = list(complete, sorted),
+    merged = list(complete, merge(sorted, data.frame(k = 1), by = NULL)),
+    tibble_complete = list(tib[stats::complete.cases(tib), ], tib),
+    tibble_and_frame = list(tibble::as_tibble(complete), complete),
+    selected = list(complete[c("y", "x1", "x2")], tib)
+  )
+  for (name in names(pairs)) {
+    m <- row_identity_pair(pairs[[name]][[1L]], pairs[[name]][[2L]])
+    expect_no_warning(tab <- anova(m$reduced, m$full))
+    expect_equal(tab$Chisq[[2L]], chisq, tolerance = 1e-6, info = name)
+  }
 })

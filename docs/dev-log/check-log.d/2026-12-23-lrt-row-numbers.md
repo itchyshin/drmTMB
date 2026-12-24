@@ -7,33 +7,30 @@ Goal (#1661): two fits to different rows were still tested when no compared
 value differed, that is with tied responses and no shared predictor, or with
 `drm_control(keep_model_frame = FALSE)`.
 
-Fix. `drm_abort_unless_same_likelihood_rows()` keeps the value check and then
-uses `model$keep`, the logical vector of input rows each fit kept, which
-survives `keep_data = FALSE` and `keep_model_frame = FALSE`:
+Fix. `drm_abort_unless_same_likelihood_rows()` keeps the value check on the
+response and the model frames and then asks whether one of the two models would
+be the same fit on the rows of the other (`drm_fit_holds_on_rows()`): the rows
+of the other fit hold the same response and the same values of every data
+column that the model reads, as a set of rows. This uses `model$input_data`.
 
-- equal row names of the kept rows that are not just `1..n`: the same rows,
-  whatever the row numbers (a sorted copy, `na.omit(data)`);
-- inputs with the same number of rows in the same order and different kept row
-  numbers: refused (`drmTMB_lrt_row_mismatch`). The order is known to differ
-  when a row number kept by both fits holds different compared values;
-- otherwise, when rows were dropped from inputs of different sizes or in a
-  different order, or the row names differ (`data[-3, ]` and `data[-4, ]`):
-  warning `drmTMB_lrt_rows_unconfirmed`.
+- Yes for either model: the statistic is valid, whatever the row order, names or
+  ties. Accepted without a warning.
+- No for both, or a variable that both read differs: refused
+  (`drmTMB_lrt_row_mismatch`).
+- Not known (`keep_data = FALSE`, or a variable that is not in the other data
+  frame): equal informative row names are accepted, different row numbers in one
+  row order are refused, and otherwise there is a warning
+  (`drmTMB_lrt_rows_unconfirmed`), unless nothing speaks against the same rows and
+  no compared row occurs twice.
 
-Rows dropped by `na.omit()` are read from the `na.action` attribute of the
-data, so `data` and `na.omit(data)` share one numbering, also when the
-incomplete rows are the last ones. The attribute is used only when the row
-names agree with it. Numbers are not compared with other row names (`mtcars`
-and `as_tibble(mtcars)`).
+Evidence, Totoro, R 4.6.1: `b ~ poly(x, 2)` on sites a, c against `+ w` on
+sites b, c was tested with chi-square -4.67 (right value 0.08) and is refused
+now, and so is `b ~ x` against `b ~ x + w` with `keep_model_frame = FALSE`. Sixteen
+valid comparisons of filtered, sorted, merged, renumbered and tibble copies give
+the reference value and no warning.
 
-Evidence, Totoro, R 4.6.1, installed package:
-`tests/testthat/test-fix-1661-lrt-row-identity.R`. A sorted copy of 50 rows
-with two missing responses: chi-square 0.006755280831, equal to the comparison
-on one data frame; it was refused in an earlier state of this branch.
-
-Claim boundary. Tied rows that differ between two fits whose data are in a
-different order give the warning and not the refusal, unless row names settle
-it. Two data frames of one size with the same kept row numbers and row names
-`1..n` (tibbles) that hold different rows with equal compared values still pass
-silently; nothing stored in the fits can tell them apart. `lrt_boundary()` on
-Julia fits checks only the number of observations.
+Claim boundary. An object that is matched to rows by position and is not a data
+column, such as a matrix in `meta_V(V = V)`, is not compared. With
+`keep_data = FALSE` two fits to different rows whose compared rows are all
+distinct can pass without a warning when no row names or numbers differ.
+`lrt_boundary()` on Julia fits checks only the number of observations.
