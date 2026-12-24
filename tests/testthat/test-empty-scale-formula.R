@@ -96,6 +96,35 @@ test_that("sigma ~ 0 with a random intercept counts the mean and the SD", {
   expect_identical(attr(logLik(reml), "df"), 3L)
 })
 
+test_that("a fit without any fixed coefficient can be converged", {
+  skip_on_cran()
+  d <- empty_formula_data()
+  effect <- rep(c(-1.5, -1, -0.5, 0, 0, 0.5, 1, 1.5), 10)
+  d$c <- effect + d$c
+  d$cnt <- rpois(80, exp(effect))
+  d$o <- factor(cut(d$c, 4, labels = FALSE), ordered = TRUE)
+  fits <- list(
+    gaussian = drmTMB(bf(c ~ 0 + (1 | g), sigma ~ 0), data = d),
+    poisson = drmTMB(bf(cnt ~ 0 + (1 | g)), family = poisson(), data = d),
+    ordinal = drmTMB(bf(o ~ 0), family = cumulative_logit(), data = d)
+  )
+  for (name in names(fits)) {
+    fit <- fits[[name]]
+    expect_identical(nrow(vcov(fit)), 0L, info = name)
+    expect_identical(
+      as.character(convergence_status(fit)), "converged", info = name
+    )
+    checks <- check_drm(fit)
+    expect_identical(
+      checks$status[checks$check == "standard_errors_finite"], "ok", info = name
+    )
+  }
+  # A Hessian that is not positive definite is still degenerate.
+  bad <- fits$gaussian
+  bad$sdr$pdHess <- FALSE
+  expect_identical(as.character(convergence_status(bad)), "degenerate")
+})
+
 test_that("a model with nothing to estimate is refused with a next step", {
   d <- empty_formula_data()
   expect_error(

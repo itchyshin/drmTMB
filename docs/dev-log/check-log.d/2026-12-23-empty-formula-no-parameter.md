@@ -42,8 +42,13 @@ Evidence, Totoro, R 4.6.1, `n = 80`:
 Log-likelihoods are equal before and after to the printed 5 decimals in every
 row. Gaussian `sigma ~ 0`: AIC 214.7335 before, 212.7335 after.
 
-Tests: `tests/testthat/test-empty-scale-formula.R`, 51 passed; all 4 tests fail before
-the fix.
+A fit with no fixed coefficient at all, such as `bf(y ~ 0 + (1 | g), sigma ~ 0)`
+or `cumulative_logit()` with `y ~ 0`, was still `"degenerate"` because its
+fixed-effect covariance has no rows. `drm_inference_degenerate()` and the
+`standard_errors_finite` row of `check_drm()` now accept that when the Hessian
+is positive definite.
+
+Tests: `tests/testthat/test-empty-scale-formula.R`; all tests fail before the fix.
 
 Not changed: with a formula that has columns but no intercept (`sigma ~ 0 +
 z`) the start value meant for the intercept still goes to the first column.

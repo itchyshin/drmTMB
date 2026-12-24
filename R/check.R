@@ -1158,8 +1158,13 @@ drm_inference_degenerate <- function(object) {
     return(TRUE)
   }
   vcov <- tryCatch(drm_check_covariance(object), error = function(e) NULL)
-  if (is.null(vcov) || !is.matrix(vcov) || nrow(vcov) == 0L) {
+  if (is.null(vcov) || !is.matrix(vcov)) {
     return(TRUE)
+  }
+  if (nrow(vcov) == 0L) {
+    # `y ~ 0 + (1 | g)` with `sigma ~ 0` has no fixed coefficient, so there is
+    # no standard error to miss; the Hessian was checked above.
+    return(length(coefficient_labels(object)) > 0L)
   }
   variances <- diag(vcov)
   standard_errors <- rep(NA_real_, length(variances))
@@ -2236,6 +2241,15 @@ check_standard_errors_finite <- function(object) {
         "Could not extract fixed-effect standard errors:",
         conditionMessage(vcov)
       )
+    ))
+  }
+
+  if (nrow(vcov) == 0L && length(coefficient_labels(object)) == 0L) {
+    return(check_row(
+      "standard_errors_finite",
+      "ok",
+      "n=0",
+      "The model has no fixed-effect coefficient, so there is no fixed-effect standard error to check."
     ))
   }
 
