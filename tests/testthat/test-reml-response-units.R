@@ -317,7 +317,7 @@ test_that("a user-set band and start values in the response's units are honoured
   expect_reml_units(started, fit_k(1, start_k(1)), 1e-9, n - 2)
 })
 
-test_that("ordinary units and maximum-likelihood fits keep the band as set", {
+test_that("ordinary units and fits made on y / sd(y) keep the band as set", {
   skip_on_cran()
   d <- reml_units_data()
   for (k in c(0.02, 1, 50)) {
@@ -332,11 +332,11 @@ test_that("ordinary units and maximum-likelihood fits keep the band as set", {
     bf(y ~ z + (1 | g), sigma ~ z), data = transform(d, y = ys0 * 1e-9)
   ))
   expect_null(ml$model$reml_clamp_band)
-  # The band function itself: no clamp, or mean coefficients not integrated.
+  expect_equal(ml$model$tmb_data$logsigma_clamp[1:2],
+               c(-12, 12) + log(ml$model$rescale_y$scale))
+  # The band function itself.
   spec <- ml$model
-  expect_null(drmTMB:::drm_reml_clamp_band(spec))
   spec$tmb_data$logsigma_clamp[1:2] <- c(-12, 12)
-  spec$tmb_random_names <- c(spec$tmb_random_names, "beta_mu")
   # The band is widened, never moved: no limit is tighter than the one set.
   expect_equal(
     drmTMB:::drm_reml_clamp_band(spec),
@@ -368,16 +368,17 @@ test_that("each response of a bivariate REML fit is treated on its own", {
   scale <- drmTMB:::drm_reml_response_log_scale(spec)
   expect_equal(scale, c(log(stats::sd(d$y0 * 1e-9)), NA))
   expect_equal(drmTMB:::drm_reml_clamp_band(spec), c(-12 + scale[[1L]], 12))
-  # Fewer than three values, or mean coefficients not integrated.
+  # Fewer than three values.
   spec$tmb_data$y2 <- d$y0 * 1e6
   spec$tmb_data$observed_y2 <- c(1L, 1L, rep(0L, nrow(d) - 2L))
   expect_equal(drmTMB:::drm_reml_response_log_scale(spec), scale)
   spec$tmb_data$observed_y2 <- rep(1L, nrow(d))
-  spec$tmb_random_names <- "beta_mu1"
-  expect_equal(drmTMB:::drm_reml_response_log_scale(spec), scale)
-  spec$tmb_random_names <- "beta_mu2"
-  expect_equal(drmTMB:::drm_reml_clamp_band(spec),
-               c(-12, 12 + log(stats::sd(d$y0 * 1e6))))
+  expect_equal(
+    drmTMB:::drm_reml_clamp_band(spec),
+    c(-12 + scale[[1L]], 12 + log(stats::sd(d$y0 * 1e6)))
+  )
+  spec$model_type <- "poisson"
+  expect_null(drmTMB:::drm_reml_response_log_scale(spec))
 })
 
 # A large sd(y) does not mean a large residual scale. Each of these fits has
@@ -471,20 +472,97 @@ test_that("ML standard errors of mean coefficients do not depend on small units"
   for (k in c(0.05, 1e-3, 1e-4)) {
     expect_equal(se_k(k), ref, tolerance = 1e-4)
   }
-  # The step factor itself: below sd(y) = 0.1 only, each response its own.
+  # The step factor itself: from the fitted sigma, continuous at 0.1, each
+  # response its own.
   scale <- drmTMB:::drm_hessian_response_scale
-  data <- list(model_type = 1L, y = y * 1e-3, observed_y = rep(1L, 160),
-               weights = rep(1, 160))
-  expect_equal(scale(data), list(beta_mu = stats::sd(y * 1e-3)))
-  data$y <- y
-  expect_identical(scale(data), list())
-  data$y <- y * 1e6
-  expect_identical(scale(data), list())
-  biv <- list(model_type = 2L, y1 = y * 1e-6, y2 = y,
-              observed_y1 = rep(1L, 160), observed_y2 = rep(1L, 160),
-              weights = rep(1, 160))
-  expect_equal(scale(biv), list(beta_mu1 = stats::sd(y * 1e-6)))
-  expect_identical(scale(list(model_type = 6L, y = y * 1e-6)), list())
+  fake <- function(code, par, report) {
+    list(
+      par = par,
+      env = list(data = list(model_type = code), last.par = par,
+                 last.par.best = par),
+      report = function(par) report
+    )
+  }
+  par <- c(beta_mu = 0, beta_mu = 0, beta_sigma = 0)
+  expect_equal(scale(fake(1L, par, list(sigma = rep(2e-4, 5)))),
+               list(beta_mu = 2e-3))
+  expect_equal(scale(fake(3L, par, list(sigma = rep(0.0999, 5)))),
+               list(beta_mu = 0.999))
+  expect_identical(scale(fake(1L, par, list(sigma = rep(0.1, 5)))), list())
+  expect_identical(scale(fake(1L, par, list(sigma = rep(1e6, 5)))), list())
+  # Mean coefficients integrated out (REML), another family, no report.
+  expect_identical(scale(fake(1L, par[3], list(sigma = rep(1e-6, 5)))), list())
+  expect_identical(scale(fake(6L, par, list(sigma = rep(1e-6, 5)))), list())
+  expect_identical(scale(fake(1L, par, list())), list())
+  biv <- c(beta_mu1 = 0, beta_mu2 = 0)
+  expect_equal(
+    scale(fake(2L, biv, list(sigma1 = rep(1e-6, 5), sigma2 = rep(3, 5)))),
+    list(beta_mu1 = 1e-5)
+  )
+})
+
+# The residual scale, not sd(y), sets how long a Hessian step may be: with a
+# strong predictor sd(y) is ordinary and the residual small. A rule on sd(y)
+# also jumped at sd(y) = 0.1.
+test_that("ML standard errors follow the residual scale under a strong predictor", {
+  skip_on_cran()
+  set.seed(5)
+  g <- gl(16, 10)
+  z <- stats::rnorm(160)
+  r <- exp(stats::rnorm(16, 0, 0.4)[g]) * stats::rnorm(160)
+  se_of <- function(sy, q) {
+    fit <- reml_units_quiet(drmTMB(
+      bf(y ~ z, sigma ~ 1 + (1 | g)), data = data.frame(z, g, y = sy * (z + q * r))
+    ))
+    expect_identical(convergence_status(fit), "converged")
+    sqrt(diag(stats::vcov(fit)))[1:2] / (q * sy)
+  }
+  ref <- se_of(1, 1)
+  for (sy in c(1, 0.11, 0.09)) {
+    for (q in c(1e-2, 1e-3)) {
+      expect_equal(se_of(sy, q), ref, tolerance = 1e-3)
+    }
+  }
+})
+
+# Maximum-likelihood fits that are not made on y / sd(y) (here a random
+# effect on sigma) met the floor of the band in small units: at 1e-6 the SD of
+# the sigma random effect came out at 0.84 against 0.38.
+test_that("ML fits outside the rescaling do not meet the floor in small units", {
+  skip_on_cran()
+  set.seed(5)
+  g <- gl(16, 10)
+  z <- stats::rnorm(160)
+  u <- stats::rnorm(16, 0, 0.6)[g]
+  v <- stats::rnorm(16, 0, 0.4)[g]
+  y <- 3 + z + u + exp(-0.4 + v) * stats::rnorm(160)
+  fit_k <- function(k) {
+    reml_units_quiet(drmTMB(
+      bf(y ~ z + (1 | g), sigma ~ 1 + (1 | g)), data = data.frame(z, g, y = k * y)
+    ))
+  }
+  ref <- fit_k(1)
+  expect_null(ref$model$reml_clamp_band)
+  # From about 1e-7 down the optimizer itself fails in these units, and the
+  # fit says so ("not_converged"); that is not the floor and is not tested.
+  for (k in c(1e-5, 1e-6)) {
+    fit <- fit_k(k)
+    expect_null(fit$model$rescale_y)
+    expect_equal(
+      fit$model$tmb_data$logsigma_clamp[1:2],
+      c(-12 + min(0, log(stats::sd(k * y))), 12 + max(0, log(stats::sd(k * y))))
+    )
+    expect_identical(convergence_status(fit), "converged")
+    expect_equal(fit$coefficients$mu / k, ref$coefficients$mu, tolerance = 1e-5)
+    expect_equal(unname(fit$sdpars$sigma), unname(ref$sdpars$sigma),
+                 tolerance = 1e-4)
+    expect_equal(unname(fit$sdpars$mu) / k, unname(ref$sdpars$mu),
+                 tolerance = 1e-4)
+    expect_equal(as.numeric(logLik(fit)) + 160 * log(k),
+                 as.numeric(logLik(ref)), tolerance = 1e-6)
+    expect_equal(sqrt(diag(stats::vcov(fit)))[1:2] / k,
+                 sqrt(diag(stats::vcov(ref)))[1:2], tolerance = 1e-3)
+  }
 })
 
 test_that("methods read a small-unit REML fit in the response's own units", {

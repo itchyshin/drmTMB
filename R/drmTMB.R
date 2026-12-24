@@ -1023,8 +1023,10 @@ drm_fit_spec <- function(
       control$logsigma_clamp_margin
     )
   }
-  # REML fits: the clamp band is widened to the response's units
-  # (R/rescale-response.R).
+  # The clamp band is widened to the response's units, REML or not
+  # (R/rescale-response.R). A fit made on y / sd(y) below takes the band as
+  # set instead.
+  clamp_band_set <- spec$tmb_data$logsigma_clamp[1:2]
   reml_log_scale <- drm_reml_response_log_scale(spec)
   reml_clamp_band <- drm_reml_clamp_band(spec, reml_log_scale)
   if (!is.null(reml_clamp_band)) {
@@ -1050,11 +1052,16 @@ drm_fit_spec <- function(
   rescale_pre <- NULL
   rescale_plan <- drm_rescale_plan(spec, control, REML, estimator, priors, penalty)
   if (!is.null(rescale_plan)) {
+    spec$tmb_data$logsigma_clamp[1:2] <- clamp_band_set
+    spec$reml_clamp_band <- NULL
     rescale_pre <- drm_rescale_prefit(spec, control, rescale_plan)
     if (!is.null(rescale_pre)) {
       spec$tmb_data$logsigma_clamp[1:2] <-
         spec$tmb_data$logsigma_clamp[1:2] + log(rescale_plan$scale)
       spec$rescale_y <- list(scale = rescale_plan$scale)
+    } else if (!is.null(reml_clamp_band)) {
+      spec$tmb_data$logsigma_clamp[1:2] <- reml_clamp_band
+      spec$reml_clamp_band <- reml_clamp_band
     }
   }
   # Opt-in conditioning of the mu design (#1737): the optimizer and the
@@ -4585,7 +4592,7 @@ drm_hessian_step_scale <- function(obj) {
     rescale <- free_max > 10 | (free_max > 0 & free_max < 0.1)
     out[hits[rescale]] <- 1 / free_max[rescale]
   }
-  response <- drm_hessian_response_scale(data)
+  response <- drm_hessian_response_scale(obj)
   for (block in intersect(names(response), unique(par_names))) {
     hits <- which(par_names == block)
     out[hits] <- out[hits] * response[[block]]
@@ -4594,40 +4601,41 @@ drm_hessian_step_scale <- function(obj) {
 }
 
 # Identity-link location coefficients carry the units of the response, so the
-# step 0.001 is many standard errors long when the response is in small units
+# step 0.001 is many standard errors long when the residual scale is small,
 # and the Hessian then reads the likelihood far from its optimum (random
 # effects on `sigma`, known sampling variances, skew-normal and bivariate
-# fits gave standard errors up to ten times too large at sd(y) = 1e-4). Below
-# sd(y) = 0.1 the step of those coefficients is multiplied by sd(y), each
-# response of a bivariate fit by its own. A step that is too short did no
-# measurable harm, so large units keep the step. Named by parameter block;
-# empty when nothing applies. A fit made on y / sd(y) has sd(y) = 1 here.
-drm_hessian_response_scale <- function(data) {
-  code <- as.integer(data$model_type)
+# fits gave standard errors up to ten times too large at a residual SD of
+# 1e-4). The scale that matters is the fitted `sigma`, not sd(y): a strong
+# predictor leaves sd(y) ordinary and the residual small. With m the median
+# fitted `sigma` at the optimum, the step of those coefficients is multiplied
+# by m / 0.1 when m < 0.1, each response of a bivariate fit by its own; the
+# factor reaches 1 at m = 0.1, so nothing jumps there and a fit with m >= 0.1
+# keeps the step. A step that is too short did no measurable harm, so a large
+# residual scale keeps the step too. Named by parameter block; empty when
+# nothing applies (other families, mean coefficients integrated out).
+drm_hessian_response_scale <- function(obj) {
+  code <- as.integer(obj$env$data$model_type)
   if (length(code) != 1L) return(list())
   # 1 gaussian, 3 student, 17 skew_normal; 2 biv_gaussian, 20 biv_student.
-  responses <- if (code %in% c(1L, 3L, 17L)) {
-    list(beta_mu = list(data$y, data$observed_y))
+  blocks <- if (code %in% c(1L, 3L, 17L)) {
+    c(beta_mu = "sigma")
   } else if (code %in% c(2L, 20L)) {
-    list(
-      beta_mu1 = list(data$y1, data$observed_y1),
-      beta_mu2 = list(data$y2, data$observed_y2)
-    )
+    c(beta_mu1 = "sigma1", beta_mu2 = "sigma2")
   } else {
-    list()
+    character()
   }
+  blocks <- blocks[names(blocks) %in% names(obj$par)]
+  if (length(blocks) == 0L) return(list())
+  last_par <- obj$env$last.par
+  report <- tryCatch(obj$report(obj$env$last.par.best), error = function(e) NULL)
+  obj$env$last.par <- last_par
   out <- list()
-  for (block in names(responses)) {
-    y <- responses[[block]][[1L]]
-    observed <- responses[[block]][[2L]]
-    if (!is.numeric(y)) next
-    keep <- is.finite(y)
-    if (length(observed) == length(y)) keep <- keep & observed == 1L
-    if (length(data$weights) == length(y)) {
-      keep <- keep & is.finite(data$weights) & data$weights > 0
-    }
-    s <- if (sum(keep) >= 3L) stats::sd(y[keep]) else NA_real_
-    if (is.finite(s) && s > 0 && s < 0.1) out[[block]] <- s
+  for (block in names(blocks)) {
+    fitted <- report[[blocks[[block]]]]
+    fitted <- fitted[is.finite(fitted) & fitted > 0]
+    if (length(fitted) == 0L) next
+    m <- stats::median(fitted)
+    if (m < 0.1) out[[block]] <- m / 0.1
   }
   out
 }

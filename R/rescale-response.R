@@ -59,7 +59,15 @@ drm_rescale_plan <- function(spec, control, REML, estimator, priors, penalty) {
   list(scale = s, sigma_shift = sigma_shift)
 }
 
-# REML fits: widen the clamp band with the response instead of refitting.
+# Fits that are not made on y / sd(y): widen the clamp band with the response.
+#
+# The band is widened (`drm_reml_response_log_scale()`,
+# `drm_reml_clamp_band()`) for every Gaussian, Student-t, skew-normal and
+# bivariate Gaussian or Student-t fit that `drm_rescale_plan()` leaves out,
+# REML or not: random effects on `sigma`, known sampling variances, structured
+# terms, `sd()` formulas, two responses, `start` values, priors. The `reml`
+# in the names is where this began. What follows explains why widening is the
+# whole repair under REML; the inner tolerance is for REML alone.
 #
 # Under REML the mean coefficients are integrated out with the random effects,
 # so every parameter the optimizer and the finite-difference Hessian see is a
@@ -76,19 +84,19 @@ drm_rescale_plan <- function(spec, control, REML, estimator, priors, penalty) {
 #     small error (`drm_reml_inner_tolerance()`).
 # As for ML fits, nothing changes while sd(y) is inside `drm_rescale_window`.
 #
-# log(sd(y)) per response for a Gaussian fit whose mean coefficients are
-# integrated out. A response without a usable sd(y) (constant, fewer than
-# three values, mean coefficients not integrated) is NA and is left out, so the
-# other response of a bivariate fit is still treated. NULL when the fit is not
-# of that kind or no response is outside the window.
+# log(sd(y)) per response for a fit with an identity-link location and a
+# `sigma` in the units of the response. A response without a usable sd(y)
+# (constant, fewer than three values) is NA and is left out, so the other
+# response of a bivariate fit is still treated. NULL when the fit is not of
+# that kind or no response is outside the window.
 drm_reml_response_log_scale <- function(spec) {
   td <- spec$tmb_data
   responses <- switch(
     spec$model_type,
-    gaussian = list(list(td$y, td$observed_y, "beta_mu")),
-    biv_gaussian = list(
-      list(td$y1, td$observed_y1, "beta_mu1"),
-      list(td$y2, td$observed_y2, "beta_mu2")
+    gaussian = , student = , skew_normal = list(list(td$y, td$observed_y)),
+    biv_gaussian = , biv_student = list(
+      list(td$y1, td$observed_y1),
+      list(td$y2, td$observed_y2)
     ),
     NULL
   )
@@ -96,7 +104,7 @@ drm_reml_response_log_scale <- function(spec) {
   log_scale <- rep(NA_real_, length(responses))
   for (j in seq_along(responses)) {
     y <- responses[[j]][[1L]]
-    if (!responses[[j]][[3L]] %in% spec$tmb_random_names) next
+    if (!is.numeric(y)) next
     keep <- is.finite(y)
     observed <- responses[[j]][[2L]]
     if (length(observed) == length(y)) keep <- keep & observed == 1L
