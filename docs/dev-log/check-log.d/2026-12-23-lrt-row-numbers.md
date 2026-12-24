@@ -29,8 +29,16 @@ now, and so is `b ~ x` against `b ~ x + w` with `keep_model_frame = FALSE`. Sixt
 valid comparisons of filtered, sorted, merged, renumbered and tibble copies give
 the reference value and no warning.
 
-Claim boundary. An object that is matched to rows by position and is not a data
-column, such as a matrix in `meta_V(V = V)`, is not compared. With
+Known inputs outside the data. `meta_V()` values, mesh locations, and the known
+matrix, tree or coordinates of a structured term that both models hold are
+compared as well (`drm_known_row_values()`, `drm_different_known_structures()`).
+Two fits to different rows with an external `V` and tied responses gave a
+chi-square of -7.01 without a message, where the right value is 0.22. They are now
+refused (`drmTMB_lrt_known_input_mismatch`).
+
+Claim boundary. Not compared: the matrix or tree of a structured `impute` model,
+and the level order of a factor that a formula turns into numbers inside another
+call, such as `poly(as.numeric(f), 1)`. With
 `keep_data = FALSE` two fits to different rows whose compared rows are all
 distinct can pass without a warning when no row names or numbers differ.
 `lrt_boundary()` on Julia fits checks only the number of observations.

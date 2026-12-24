@@ -187,6 +187,8 @@ drm_likelihood_response <- function(object) {
   columns <- lapply(drm_likelihood_columns(model, nrow(out)), `[`, keep)
   list(
     response = out[keep, , drop = FALSE],
+    known = lapply(drm_known_row_values(model, nrow(out)), `[`, keep),
+    known_matrix = drm_known_v_matrix(model, keep),
     columns = columns,
     # Every input column at the likelihood rows, or the model-frame columns when
     # the data were not kept.
@@ -196,6 +198,122 @@ drm_likelihood_response <- function(object) {
     row_names = row_names,
     n_input = length(model$keep)
   )
+}
+
+# Known inputs of the likelihood with one value per row that need not be data
+# columns: the sampling variances of `meta_V()` (zero without it, two per row
+# for a bivariate fit) and the place of each row in a mesh. The place is given
+# by one number, a fixed combination of the row's projection weights.
+drm_known_row_values <- function(model, n) {
+  v <- model$V_known_diag
+  out <- list()
+  if (length(v) == n) {
+    out$V <- as.numeric(v)
+  } else if (length(v) == 2L * n) {
+    out$V1 <- as.numeric(v[seq(1L, by = 2L, length.out = n)])
+    out$V2 <- as.numeric(v[seq(2L, by = 2L, length.out = n)])
+  }
+  projection <- model$structured$mesh_spatial_mu$projection
+  if (!is.null(projection) && nrow(projection) == n) {
+    out$mesh <- as.numeric(projection %*% cos(seq_len(ncol(projection))))
+  }
+  out
+}
+
+# The full `meta_V()` matrix at the rows in `keep`, NULL when it is diagonal.
+drm_known_v_matrix <- function(model, keep) {
+  if (!identical(model$V_known_type, "matrix")) {
+    return(NULL)
+  }
+  per_row <- nrow(model$V_known) / length(keep)
+  model$V_known[rep(keep, each = per_row), rep(keep, each = per_row), drop = FALSE]
+}
+
+# Are the known sampling covariance matrices of two fits the same once the rows
+# are put in one order? `values` are the compared columns of each fit. NA when
+# rows with equal values leave the order open.
+drm_same_known_matrix <- function(a, b, values_a, values_b) {
+  if (is.null(a$known_matrix) && is.null(b$known_matrix)) {
+    return(TRUE)
+  }
+  if (is.null(a$known_matrix) || is.null(b$known_matrix)) {
+    return(FALSE)
+  }
+  ordered <- function(x, values) {
+    rows <- do.call(order, unname(as.list(values)))
+    per_row <- nrow(x$known_matrix) / length(rows)
+    index <- as.vector(outer(seq_len(per_row), (rows - 1L) * per_row, `+`))
+    unname(x$known_matrix[index, index])
+  }
+  if (
+    isTRUE(all.equal(unname(a$known_matrix), unname(b$known_matrix))) ||
+      isTRUE(all.equal(ordered(a, values_a), ordered(b, values_b)))
+  ) {
+    return(TRUE)
+  }
+  if (anyDuplicated(as.data.frame(unname(values_a))) > 0L) NA else FALSE
+}
+
+# Do two structured terms use the same known matrix, tree or coordinates? The
+# precision matrices are compared by label. When they differ, the covariances of
+# the levels in the data decide, because one matrix may hold more levels or
+# number the nodes of a tree in another way. NA when that is too large to do.
+drm_same_known_structure <- function(s, t) {
+  q_s <- s$precision$precision
+  q_t <- t$precision$precision
+  order_t <- match(s$node_labels, t$node_labels)
+  if (identical(dim(q_s), dim(q_t)) && !anyNA(order_t) && !anyDuplicated(order_t)) {
+    gap <- max(abs(q_s - q_t[order_t, order_t]))
+    if (gap <= 1e-8 * max(abs(q_s))) {
+      return(TRUE)
+    }
+  }
+  if (identical(s$structure, "mesh")) {
+    return(FALSE)
+  }
+  levels <- intersect(
+    unique(s$node_labels[s$observation_node_index]),
+    unique(t$node_labels[t$observation_node_index])
+  )
+  if (length(levels) * max(nrow(q_s), nrow(q_t)) > 2e7) {
+    return(NA)
+  }
+  covariance <- function(q, labels) {
+    at <- match(levels, labels)
+    unit <- matrix(0, nrow(q), length(at))
+    unit[cbind(at, seq_along(at))] <- 1
+    unname(as.matrix(Matrix::solve(q, unit))[at, , drop = FALSE])
+  }
+  isTRUE(all.equal(
+    covariance(q_s, s$node_labels), covariance(q_t, t$node_labels),
+    tolerance = 1e-6
+  ))
+}
+
+# Labels of the structured terms that both models hold but with another known
+# matrix, tree, mesh or set of coordinates. Attribute `unknown` holds the terms
+# that could not be compared.
+drm_different_known_structures <- function(a, b, types = NULL) {
+  different <- unknown <- character()
+  for (slot in intersect(names(a$structured), names(b$structured))) {
+    s <- a$structured[[slot]]
+    t <- b$structured[[slot]]
+    if (
+      !is.list(s) || !is.list(t) || !isTRUE(s$has) || !isTRUE(t$has) ||
+        is.null(s$precision$precision) || is.null(t$precision$precision) ||
+        !identical(s$type, t$type) || !identical(s$group, t$group) ||
+        !(is.null(types) || s$type %in% types)
+    ) {
+      next
+    }
+    same <- drm_same_known_structure(s, t)
+    if (is.na(same)) {
+      unknown <- c(unknown, s$label[[1L]])
+    } else if (!same) {
+      different <- c(different, s$label[[1L]])
+    }
+  }
+  structure(unique(different), unknown = unique(unknown))
 }
 
 # Columns of the input data at `rows`, as plain vectors. A matrix column gives
@@ -308,7 +426,9 @@ drm_fit_holds_on_rows <- function(a, b) {
   if (length(shared) == 0L && !with_response) {
     return(NA)
   }
-  values <- function(x) c(if (with_response) x$response, x$recorded[shared])
+  values <- function(x) {
+    c(if (with_response) c(x$response, x$known), x$recorded[shared])
+  }
   if (!drm_same_row_values(values(a), values(b))) {
     return(FALSE)
   }
@@ -328,6 +448,11 @@ drm_fit_holds_on_rows <- function(a, b) {
 # and nor do ties. When neither model would be, or when a variable that both
 # read differs, the pair is refused.
 #
+# Known sampling variances from `meta_V()` and the places of the rows in a mesh
+# are compared with the response, because they need not be data columns. The
+# known matrix, tree or coordinates of a structured term that both models hold
+# are compared at the end.
+#
 # With `keep_data = FALSE`, or when a variable is not in the other data frame,
 # less is known, and the row names and numbers are used:
 #
@@ -342,6 +467,39 @@ drm_fit_holds_on_rows <- function(a, b) {
 # out only when nothing speaks against the same rows and no compared row occurs
 # twice.
 drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
+  drm_abort_unless_same_rows(a, b, fn)
+  different <- drm_different_known_structures(a$model, b$model)
+  if (length(different) > 0L) {
+    drm_abort_known_inputs(fn, paste0(
+      "The term `", different[[1L]],
+      "` has another known matrix, tree, mesh or set of coordinates in the two fits."
+    ))
+  }
+  unknown <- attr(different, "unknown")
+  if (length(unknown) > 0L) {
+    cli::cli_warn(
+      c(
+        "{.fn {fn}}: could not confirm that the two fits use the same known matrix or tree.",
+        "x" = "The matrices of {.code {unknown}} differ in size or labels and are too large to compare."
+      ),
+      class = "drmTMB_lrt_rows_unconfirmed"
+    )
+  }
+  invisible(NULL)
+}
+
+drm_abort_known_inputs <- function(fn, reason) {
+  cli::cli_abort(
+    c(
+      "{.fn {fn}}: the two fits do not use the same known inputs.",
+      "x" = "{reason}",
+      "i" = "A likelihood ratio needs one set of observations with one set of known variances and matrices in both fits."
+    ),
+    class = c("drmTMB_lrt_known_input_mismatch", "drmTMB_lrt_row_mismatch")
+  )
+}
+
+drm_abort_unless_same_rows <- function(a, b, fn) {
   a <- drm_likelihood_response(a)
   b <- drm_likelihood_response(b)
   if (
@@ -352,13 +510,30 @@ drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
     return(invisible(NULL))
   }
   shared <- drm_comparable_columns(a$columns, b$columns)
-  compared <- function(x) c(x$response, x$columns[shared])
+  known <- intersect(names(a$known), names(b$known))
+  a$known <- a$known[known]
+  b$known <- b$known[known]
+  compared <- function(x) c(x$response, x$known, x$columns[shared])
+  same_known_matrix <- TRUE
   reason <- if (!drm_same_row_values(a$response, b$response)) {
     "The response values that entered the two likelihoods differ."
+  } else if (!drm_same_row_values(c(a$response, a$known), c(b$response, b$known))) {
+    drm_abort_known_inputs(fn, paste(
+      "The response values match, but the known sampling variances from",
+      "`meta_V()` or the mesh locations that go with them differ."
+    ))
   } else if (!drm_same_row_values(compared(a), compared(b))) {
     "The response values match, but the predictor values that go with them differ."
   }
   if (is.null(reason)) {
+    same_known_matrix <- drm_same_known_matrix(a, b, compared(a), compared(b))
+    if (isFALSE(same_known_matrix)) {
+      drm_abort_known_inputs(
+        fn, "The known sampling covariances from `meta_V()` differ."
+      )
+    }
+  }
+  if (is.null(reason) && isTRUE(same_known_matrix)) {
     a_holds <- drm_fit_holds_on_rows(a, b)
     b_holds <- drm_fit_holds_on_rows(b, a)
     if (isTRUE(a_holds) || isTRUE(b_holds)) {
@@ -398,7 +573,9 @@ drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
     }
   }
   if (is.null(reason)) {
-    unconfirmed <- if (rows_differ) {
+    unconfirmed <- if (is.na(same_known_matrix)) {
+      "The known sampling covariances from `meta_V()` are in a different order, and rows with equal values leave open which rows belong together."
+    } else if (rows_differ) {
       "The fits were given their rows in a different order and dropped some, and row names do not settle which rows they share."
     } else if (names_known && !names_match) {
       "The rows of the two fits have different row names, so the two data frames may hold different rows."

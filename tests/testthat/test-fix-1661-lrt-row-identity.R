@@ -453,3 +453,111 @@ test_that("copies of the same rows are compared without a warning", {
     expect_equal(tab$Chisq[[2L]], chisq, tolerance = 1e-6, info = name)
   }
 })
+
+test_that("known sampling variances outside the data are compared", {
+  skip_on_cran()
+  set.seed(3)
+  s <- data.frame(s = rep(1:3, each = 40), w = rnorm(120), vv = runif(120, 0.5, 3))
+  s$y <- rep(1:4, 30) + 0
+  one <- s[s$s != 1, ]
+  two <- s[s$s != 2, ]
+  known <- "drmTMB_lrt_known_input_mismatch"
+  fit <- function(form, data, as_matrix = FALSE) {
+    V_here <- if (as_matrix) diag(data$vv) + 0.05 else data$vv
+    form$env <- environment()
+    suppressWarnings(drmTMB(form, data = data))
+  }
+  small <- bf(y ~ 1 + meta_V(V = V_here))
+  large <- bf(y ~ w + meta_V(V = V_here))
+  for (as_matrix in c(FALSE, TRUE)) {
+    m2 <- fit(large, two, as_matrix)
+    expect_error(
+      suppressWarnings(anova(fit(small, one, as_matrix), m2)), class = known
+    )
+    right <- suppressWarnings(anova(fit(small, two, as_matrix), m2))$Chisq[[2L]]
+    # A sorted copy of the same rows is the same data.
+    sorted <- two[order(two$vv), ]
+    expect_equal(
+      suppressWarnings(anova(fit(small, sorted, as_matrix), m2))$Chisq[[2L]],
+      right,
+      tolerance = 1e-6
+    )
+  }
+  # A fit without V is not the same likelihood.
+  expect_error(
+    suppressWarnings(anova(drmTMB(bf(y ~ 1), data = two), fit(large, two))),
+    class = known
+  )
+  # Equal variances, another covariance.
+  V_plain <- diag(two$vv)
+  V_paired <- V_plain
+  V_paired[1, 2] <- V_paired[2, 1] <- 0.3
+  expect_error(
+    suppressWarnings(anova(
+      drmTMB(bf(y ~ 1 + meta_V(V = V_plain)), data = two),
+      drmTMB(bf(y ~ w + meta_V(V = V_paired)), data = two)
+    )),
+    class = known
+  )
+})
+
+test_that("a shared structured term must use the same known matrix", {
+  skip_on_cran()
+  set.seed(4)
+  ids <- letters[1:8]
+  d <- data.frame(id = rep(ids, 8), x = rnorm(64))
+  d$y <- rnorm(8)[match(d$id, ids)] + rnorm(64)
+  K <- diag(8) + 0.3
+  dimnames(K) <- list(ids, ids)
+  K_other <- 0.5^abs(outer(1:8, 1:8, `-`))
+  dimnames(K_other) <- list(ids, ids)
+  # The same matrix, in another order and with a level that is not in the data.
+  K_more <- diag(9) + 0.3
+  dimnames(K_more) <- list(c("z", rev(ids)), c("z", rev(ids)))
+  Q_same <- solve(K)
+  fit <- function(form) suppressWarnings(drmTMB(form, data = d))
+  small <- fit(bf(y ~ 1 + relmat(1 | id, K = K)))
+  test <- function(large) suppressWarnings(anova(small, large))$Chisq[[2L]]
+  right <- test(fit(bf(y ~ x + relmat(1 | id, K = K))))
+  expect_equal(
+    test(fit(bf(y ~ x + relmat(1 | id, K = K_more)))), right, tolerance = 1e-5
+  )
+  expect_equal(
+    test(fit(bf(y ~ x + relmat(1 | id, Q = Q_same)))), right, tolerance = 1e-5
+  )
+  expect_error(
+    test(fit(bf(y ~ x + relmat(1 | id, K = K_other)))),
+    "relmat",
+    class = "drmTMB_lrt_known_input_mismatch"
+  )
+})
+
+test_that("mesh locations are compared and never paired with other data", {
+  skip_on_cran()
+  skip_if_not_installed("sf")
+  skip_if_not_installed("fmesher")
+  set.seed(5)
+  d <- data.frame(
+    y = rep(1:4, 10) + 0, w = rnorm(40), site = as.character(1:40),
+    lon = runif(40, -123.1, -123), lat = runif(40, 49.2, 49.3)
+  )
+  mesh_of <- function(data) {
+    make_mesh(spatial_coords(data, lon, lat, crs_out = 32610), kappa = 1 / 5000)
+  }
+  mesh_d <- mesh_of(d)
+  moved <- d
+  moved[c("lon", "lat")] <- d[c(2:40, 1), c("lon", "lat")]
+  mesh_moved <- mesh_of(moved)
+  fit <- function(form) {
+    suppressWarnings(
+      drmTMB(form, data = d[c("y", "w", "site")], control = drm_control(se = FALSE))
+    )
+  }
+  small <- fit(bf(y ~ 1 + spatial(1 | site, mesh = mesh_d)))
+  test <- function(large) suppressWarnings(anova(small, large))$Chisq[[2L]]
+  expect_true(is.finite(test(fit(bf(y ~ w + spatial(1 | site, mesh = mesh_d))))))
+  expect_error(
+    test(fit(bf(y ~ w + spatial(1 | site, mesh = mesh_moved)))),
+    class = "drmTMB_lrt_known_input_mismatch"
+  )
+})
