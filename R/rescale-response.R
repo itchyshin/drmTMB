@@ -66,19 +66,21 @@ drm_rescale_plan <- function(spec, control, REML, estimator, priors, penalty) {
 # log standard deviation, a correlation or a `sigma` coefficient. Multiplying y
 # by k then only adds log(k) to some of them, and the restricted likelihood is
 # the same function shifted by -(sum(w) - p) log(k), p being the number of
-# integrated mean coefficients. The one absolute quantity is the clamp band, so
-# shifting it by log(sd(y)) is enough; no fit on y / s is needed, and start
-# values, known sampling variances and priors stay in the units supplied.
+# integrated mean coefficients. Two absolute quantities are left, and both are
+# set from sd(y) here, so no fit on y / s is needed and start values, known
+# sampling variances and priors stay in the units supplied:
+#   * the clamp band on log(sigma) (`drm_reml_clamp_band()`);
+#   * the gradient tolerance of TMB's inner Newton solve, 1e-8, against a
+#     gradient in the mean coefficients that is proportional to 1 / k. For a
+#     large k the solve stopped at its start and the mean coefficients kept a
+#     small error (`drm_reml_inner_tolerance()`).
+# As for ML fits, nothing changes while sd(y) is inside `drm_rescale_window`.
 #
-# Returns the new `c(lo, hi)` or NULL (band unchanged). As for ML fits, nothing
-# changes while sd(y) is inside `drm_rescale_window`. Bivariate fits share one
-# band between both responses, so it runs from the smaller scale's lower limit
-# to the larger scale's upper limit. A direct-SD model (`sd(g) ~ x`) shares the
-# band too and its SD need not carry the units of y, so then the band is only
-# widened, never moved away from the limits the user set.
-drm_reml_clamp_band <- function(spec) {
+# log(sd(y)) per response for a Gaussian fit whose mean coefficients are
+# integrated out, or NULL when the fit is not of that kind or every response is
+# inside the window.
+drm_reml_response_log_scale <- function(spec) {
   td <- spec$tmb_data
-  if (!identical(as.integer(td$use_logsigma_clamp), 1L)) return(NULL)
   responses <- switch(
     spec$model_type,
     gaussian = list(list(td$y, td$observed_y, "beta_mu")),
@@ -92,7 +94,6 @@ drm_reml_clamp_band <- function(spec) {
   log_scale <- numeric(length(responses))
   for (j in seq_along(responses)) {
     y <- responses[[j]][[1L]]
-    # The argument above needs the mean coefficients to be integrated out.
     if (!responses[[j]][[3L]] %in% spec$tmb_random_names) return(NULL)
     keep <- is.finite(y)
     observed <- responses[[j]][[2L]]
@@ -106,6 +107,18 @@ drm_reml_clamp_band <- function(spec) {
   }
   window <- log(drm_rescale_window)
   if (all(log_scale >= window[[1L]] & log_scale <= window[[2L]])) return(NULL)
+  log_scale
+}
+
+# The new `c(lo, hi)`, or NULL (band unchanged). Bivariate fits share one band
+# between both responses, so it runs from the smaller scale's lower limit to
+# the larger scale's upper limit. A direct-SD model (`sd(g) ~ x`) shares the
+# band too and its SD need not carry the units of y, so then the band is only
+# widened, never moved away from the limits the user set.
+drm_reml_clamp_band <- function(spec, log_scale = drm_reml_response_log_scale(spec)) {
+  td <- spec$tmb_data
+  if (is.null(log_scale)) return(NULL)
+  if (!identical(as.integer(td$use_logsigma_clamp), 1L)) return(NULL)
   band <- td$logsigma_clamp[1:2]
   out <- c(band[[1L]] + min(log_scale), band[[2L]] + max(log_scale))
   shares_band <- is.list(spec$random_scale) && any(vapply(
@@ -115,6 +128,14 @@ drm_reml_clamp_band <- function(spec) {
   ))
   if (shares_band) out <- c(min(out[[1L]], band[[1L]]), max(out[[2L]], band[[2L]]))
   out
+}
+
+# Tolerance for TMB's inner Newton solve (default 1e-8), or NULL to keep it.
+drm_reml_inner_tolerance <- function(log_scale) {
+  if (is.null(log_scale)) return(NULL)
+  largest <- max(log_scale)
+  if (largest <= log(drm_rescale_window[[2L]])) return(NULL)
+  1e-8 / exp(largest)
 }
 
 # Coefficients `a` with X_sigma %*% a = 1, so that adding a * log(s) adds log(s)

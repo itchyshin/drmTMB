@@ -1019,7 +1019,8 @@ drm_fit_spec <- function(
     )
   }
   # REML fits: the clamp band follows the response's units (R/rescale-response.R).
-  reml_clamp_band <- drm_reml_clamp_band(spec)
+  reml_log_scale <- drm_reml_response_log_scale(spec)
+  reml_clamp_band <- drm_reml_clamp_band(spec, reml_log_scale)
   if (!is.null(reml_clamp_band)) {
     spec$tmb_data$logsigma_clamp[1:2] <- reml_clamp_band
     spec$reml_clamp_band <- reml_clamp_band
@@ -1078,6 +1079,11 @@ drm_fit_spec <- function(
       stop(e)
     }
   )
+  reml_inner_tolerance <- drm_reml_inner_tolerance(reml_log_scale)
+  if (!is.null(reml_inner_tolerance)) {
+    # Read by every later inner solve on this object, the stored fit included.
+    obj$env$inner.control$tol <- reml_inner_tolerance
+  }
   if (isTRUE(mi_quad_abort)) {
     drm_probe_mi_quadrature_objective(obj, obj$par, "starting")
   }

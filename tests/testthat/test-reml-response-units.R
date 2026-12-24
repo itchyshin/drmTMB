@@ -164,6 +164,36 @@ test_that("REML with known sampling variances is unit-free when V scales by k^2"
   }
 })
 
+test_that("the mean coefficients of a large-unit REML fit are solved to the same accuracy", {
+  skip_on_cran()
+  # Unequal known variances and a sigma predictor: the weighted mean
+  # coefficients differ from the least-squares start. TMB's inner Newton solve
+  # stops at an absolute gradient of 1e-8, and the gradient in the mean
+  # coefficients is proportional to 1 / k, so at k = 1e9 it stopped at once.
+  d <- reml_units_data()
+  n <- nrow(d)
+  set.seed(11)
+  d$ym0 <- 1 + 0.5 * d$z + stats::rnorm(n, 0, sqrt(d$vi0 + 0.4^2))
+  fit_k <- function(k) {
+    reml_units_quiet(drmTMB(
+      bf(y ~ z + meta_V(V = vi), sigma ~ z),
+      data = transform(d, y = ym0 * k, vi = vi0 * k^2), REML = TRUE
+    ))
+  }
+  ref <- fit_k(1)
+  expect_identical(ref$obj$env$inner.control$tol, NULL)
+  X <- stats::model.matrix(~z, d)
+  for (k in c(1e6, 1e9)) {
+    fit <- fit_k(k)
+    expect_equal(fit$obj$env$inner.control$tol, 1e-8 / stats::sd(d$ym0 * k))
+    expect_reml_units(fit, ref, k, n - 2, tolerance = 1e-7)
+    V <- diag(d$vi0 * k^2 + exp(2 * drop(X %*% fit$coefficients$sigma)))
+    at_fit <- reml_units_dense(d$ym0 * k, X, V)
+    expect_equal(unname(fit$coefficients$mu), at_fit$beta, tolerance = 1e-8)
+    expect_equal(as.numeric(stats::logLik(fit)), at_fit$logLik, tolerance = 1e-8)
+  }
+})
+
 test_that("bivariate REML is unit-free when the two responses have different units", {
   skip_on_cran()
   d <- reml_units_data()
