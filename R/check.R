@@ -395,9 +395,6 @@ convergence_status.drmTMB <- function(object, ...) {
       "{.arg ...} is reserved for future {.fn convergence_status} options."
     )
   }
-  if (!is.null(object[["fixed_gradient_error"]])) {
-    return("not_converged")
-  }
   drm_convergence_info(object)$convergence_status
 }
 
@@ -1072,8 +1069,9 @@ drm_newton_step_se_tol <- 1e-3
 #   degenerate:    non-PD Hessian, non-finite or inflated SEs, aliased design,
 #                  no finite MLE.
 drm_convergence_info <- function(object) {
-  optimizer_ok <- drm_optimizer_converged(object)
-  newton_step <- drm_newton_step_se(object)
+  has_gradient_error <- !is.null(object[["fixed_gradient_error"]])
+  optimizer_ok <- !has_gradient_error && drm_optimizer_converged(object)
+  newton_step <- if (has_gradient_error) NA_real_ else drm_newton_step_se(object)
   boundary <- if (optimizer_ok) {
     drm_native_boundary_params(object)
   } else {

@@ -52,6 +52,26 @@ test_that("recorded gradient errors survive removal or retention of TMB objects"
   }
 })
 
+test_that("all convergence readers reject fits with recorded gradient errors", {
+  fit <- drmTMB(dist ~ speed, data = datasets::cars, family = gaussian())
+  expect_identical(convergence_status(fit), "converged")
+  expect_true(is_converged(fit, include_hessian = TRUE))
+
+  fit$fixed_gradient_error <- "gradient evaluation failed"
+
+  expect_identical(convergence_status(fit), "not_converged")
+  info <- convergence_info(fit)
+  expect_identical(info$convergence_status, "not_converged")
+  expect_false(info$converged)
+  expect_identical(info$boundary_params, drm_empty_boundary_params())
+  expect_false(is_converged(fit))
+  expect_false(is_converged(fit, include_hessian = TRUE))
+
+  fit_summary <- summary(fit)
+  expect_identical(fit_summary$convergence_status, "not_converged")
+  expect_false(fit_summary$converged)
+})
+
 test_that("legacy fits without a recorded gradient error retain the missing-object note", {
   legacy <- list(obj = NULL)
   current <- list(obj = NULL, fixed_gradient_error = NULL)
