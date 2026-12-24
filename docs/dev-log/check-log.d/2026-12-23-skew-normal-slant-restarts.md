@@ -62,6 +62,15 @@ fit: 0.07 s before, 0.21 s after.
 
 Tests: `tests/testthat/test-skew-normal-slant-restarts.R`.
 
+A second check's 360 data sets (nine designs, `n` 50 or 150): the chosen fit is
+the same with `se = TRUE` and `se = FALSE` in all 360 (4 differed when the
+choice used `convergence_status()`), and none has a lower log-likelihood than
+without reruns. Of the 40 with `nu ~ 0 + f`, 25 converged. A separately written
+likelihood with nine starts puts the best slant of the other 15 at infinity in
+14; in one (seed 5006) slants -3.7 and 3.0 are 0.55 better and were missed,
+because both reruns start with one sign for all rows. That fit reads
+`"degenerate"`, and `"converged"` with `se = FALSE`.
+
 Not covered: with the response multiplied by 0.001 (residual SD about 0.001)
 and `sigma ~ x`, the Hessian can fail and the status is then `"degenerate"`.
 `drm_control(start =
