@@ -236,21 +236,14 @@ drm_pair_gaussian_nbinom2_sandwich_margin_blocks <- function(
   sigma2_g <- gaussian_sigma^2
   standardized_g <- residual / gaussian_sigma
   r <- nbinom2_sigma^(-2)
-  d <- digamma(nbinom2_y + r) -
-    digamma(r) +
-    log(r) + 1 -
-    log(r + nbinom2_mu) -
-    (r + nbinom2_y) / (r + nbinom2_mu)
-  d_dr <- trigamma(nbinom2_y + r) -
-    trigamma(r) +
-    1 / r -
-    1 / (r + nbinom2_mu) +
-    (nbinom2_y - nbinom2_mu) / (r + nbinom2_mu)^2
+  dispersion <- drm_pair_sandwich_nbinom2_dispersion(
+    nbinom2_y, nbinom2_mu, r
+  )
   score_n_mu_scalar <- r * (nbinom2_y - nbinom2_mu) / (r + nbinom2_mu)
-  score_n_sigma_scalar <- -2 * r * d
+  score_n_sigma_scalar <- dispersion$score
   h_n_mm <- r * nbinom2_mu * (r + nbinom2_y) / (r + nbinom2_mu)^2
   h_n_ms <- 2 * r * nbinom2_mu * (nbinom2_y - nbinom2_mu) / (r + nbinom2_mu)^2
-  h_n_ss <- -4 * r * d - 4 * r^2 * d_dr
+  h_n_ss <- dispersion$bread
   list(
     score_g_mu = x_g * (residual / sigma2_g),
     score_g_sigma = z_g * (standardized_g^2 - 1),

@@ -83,15 +83,35 @@ drm_pair_public_alpha_inference <- function(object) {
       i = "Inspect {.code object$diagnostics}; verify predictor variation and design rank, then simplify or refit the association model."
     ))
   }
-  covariance <- inference$covariance
+  covariance <- inference[["covariance"]]
+  se <- inference[["se"]]
   p <- length(object$association_coefficients)
   if (
-    !is.matrix(covariance) ||
+    p == 0L ||
+      !is.matrix(covariance) ||
+      !is.numeric(covariance) ||
       !identical(dim(covariance), c(p, p)) ||
       any(!is.finite(covariance)) ||
       any(diag(covariance) <= 0) ||
-      any(!is.finite(inference$se)) ||
-      any(inference$se <= 0)
+      !isSymmetric(unname(covariance), tol = 1e-8) ||
+      (!is.null(rownames(covariance)) && !is.null(colnames(covariance)) &&
+        !identical(rownames(covariance), colnames(covariance))) ||
+      any(vapply(dimnames(covariance), function(labels) {
+        !is.null(labels) && (anyNA(labels) || any(!nzchar(labels)) ||
+          anyDuplicated(labels) > 0L)
+      }, logical(1L))) ||
+      !is.numeric(se) ||
+      !is.null(dim(se)) ||
+      length(se) != p ||
+      any(!is.finite(se)) ||
+      any(se <= 0) ||
+      (!is.null(names(se)) && (anyNA(names(se)) ||
+        any(!nzchar(names(se))) || anyDuplicated(names(se)) > 0L)) ||
+      (!is.null(names(se)) && !is.null(colnames(covariance)) &&
+        !identical(names(se), colnames(covariance))) ||
+      (!is.null(names(se)) && !is.null(rownames(covariance)) &&
+        !identical(names(se), rownames(covariance))) ||
+      any(abs(se / sqrt(diag(covariance)) - 1) > 1e-8)
   ) {
     cli::cli_abort(c(
       "The stored two-stage alpha covariance is invalid; no interval is returned.",
@@ -466,6 +486,39 @@ drm_pair_sandwich_unavailable <- function(reason) {
   list(status = "unavailable", reason = reason)
 }
 
+# Ordinary-NB2 derivatives in tau = log(sigma), with r = sigma^(-2).
+# For y = 0 and small mu/r, the usual digamma/log expressions subtract
+# nearly equal terms before multiplying by r or r^2.  Instead use
+# -log(1 - w) - w = sum_{k >= 2} w^k / k, w = mu / (r + mu).
+drm_pair_sandwich_nbinom2_dispersion <- function(y, mu, r) {
+  d <- digamma(y + r) - digamma(r) + log(r) + 1 - log(r + mu) -
+    (r + y) / (r + mu)
+  d_dr <- trigamma(y + r) - trigamma(r) + 1 / r - 1 / (r + mu) +
+    (y - mu) / (r + mu)^2
+  score <- -2 * r * d
+  bread <- -4 * r * d - 4 * r^2 * d_dr
+
+  # Allow for rounding in sigma^(-2) and division at the inclusive
+  # cutoff (e.g. mu = 1, sigma = 0.1).
+  cutoff <- 0.01 * (1 + 8 * .Machine$double.eps)
+  small_zero <- which(y == 0 & is.finite(r) & r > 0 &
+    is.finite(mu) & mu >= 0 & mu / r <= cutoff)
+  if (length(small_zero)) {
+    # Expand scalar parameters consistently with the vectorized formulas.
+    size <- rep_len(r, length(score))[small_zero]
+    mean <- rep_len(mu, length(score))[small_zero]
+    w <- mean / (size + mean)
+    series <- 1 / 9
+    for (k in 8:2) {
+      series <- 1 / k + w * series
+    }
+    rw2 <- (size * w) * w
+    score[small_zero] <- 2 * rw2 * series
+    bread[small_zero] <- 2 * score[small_zero] - 4 * rw2
+  }
+  list(score = score, bread = bread)
+}
+
 drm_pair_sandwich_margin_blocks <- function(
   binary_y,
   nbinom2_y,
@@ -479,21 +532,11 @@ drm_pair_sandwich_margin_blocks <- function(
   r <- sigma^(-2)
   score_b_scalar <- binary_y - p
   score_n_scalar <- r * (nbinom2_y - mu) / (r + mu)
-  d <- digamma(nbinom2_y + r) -
-    digamma(r) +
-    log(r) +
-    1 -
-    log(r + mu) -
-    (r + nbinom2_y) / (r + mu)
-  score_s_scalar <- -2 * r * d
-  d_dr <- trigamma(nbinom2_y + r) -
-    trigamma(r) +
-    1 / r -
-    1 / (r + mu) +
-    (nbinom2_y - mu) / (r + mu)^2
+  dispersion <- drm_pair_sandwich_nbinom2_dispersion(nbinom2_y, mu, r)
+  score_s_scalar <- dispersion$score
   h_nn <- r * mu * (r + nbinom2_y) / (r + mu)^2
   h_ns <- 2 * r * mu * (nbinom2_y - mu) / (r + mu)^2
-  h_ss <- -4 * r * d - 4 * r^2 * d_dr
+  h_ss <- dispersion$bread
   list(
     score_b = x_b * score_b_scalar,
     score_n = x_n * score_n_scalar,

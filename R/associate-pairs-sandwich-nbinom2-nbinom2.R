@@ -211,14 +211,11 @@ drm_pair_nbinom2_nbinom2_sandwich_margin_block <- function(y, mu, sigma, x, z) {
   sigma <- as.vector(sigma)
   r <- sigma^(-2)
   score_mu_scalar <- r * (y - mu) / (r + mu)
-  d <- digamma(y + r) - digamma(r) + log(r) + 1 - log(r + mu) -
-    (r + y) / (r + mu)
-  score_sigma_scalar <- -2 * r * d
-  d_dr <- trigamma(y + r) - trigamma(r) + 1 / r - 1 / (r + mu) +
-    (y - mu) / (r + mu)^2
+  dispersion <- drm_pair_sandwich_nbinom2_dispersion(y, mu, r)
+  score_sigma_scalar <- dispersion$score
   h_mu_mu <- r * mu * (r + y) / (r + mu)^2
   h_mu_sigma <- 2 * r * mu * (y - mu) / (r + mu)^2
-  h_sigma_sigma <- -4 * r * d - 4 * r^2 * d_dr
+  h_sigma_sigma <- dispersion$bread
   n <- length(y)
   list(
     score_mu = x * score_mu_scalar,
