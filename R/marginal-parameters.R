@@ -119,29 +119,31 @@ marginal_parameters_by_columns <- function(newdata, by) {
       i = "Available columns: {.val {names(newdata)}}."
     ))
   }
-  reserved <- c(
-    "row",
-    "row_label",
-    "dpar",
-    "component",
-    "type",
-    "estimate",
-    "conf.status",
-    "interval_source"
-  )
-  output <- ifelse(by %in% reserved, paste0("newdata_", by), by)
+  output_names <- predict_parameters_newdata_names(names(newdata))
+  output <- output_names[match(by, names(newdata))]
   list(input = by, output = output)
 }
 
 marginalise_parameter_predictions <- function(pred, by) {
   group_cols <- c("dpar", "component", "type", by)
-  keys <- do.call(
-    paste,
-    c(pred[group_cols], sep = "\r")
-  )
-  key_levels <- unique(keys)
-  rows <- lapply(key_levels, function(key) {
-    idx <- which(keys == key)
+  # Match values before grouping so formatting cannot merge distinct keys.
+  values <- do.call(c, unname(lapply(pred[group_cols], function(x) {
+    if (is.matrix(x)) {
+      return(lapply(seq_len(ncol(x)), function(j) x[, j, drop = TRUE]))
+    }
+    list(x)
+  })))
+  codes <- lapply(values, function(x) {
+    if (is.factor(x)) x <- as.integer(x)
+    match(x, x)
+  })
+  ord <- do.call(order, unname(codes))
+  changed <- Reduce(`|`, lapply(codes, function(x) diff(x[ord]) != 0L))
+  keys <- integer(nrow(pred))
+  keys[ord] <- cumsum(c(TRUE, changed))
+  # Number groups in first-seen order, not lexicographic order.
+  groups <- split(seq_along(keys), match(keys, unique(keys)))
+  rows <- lapply(unname(groups), function(idx) {
     first <- idx[[1L]]
     out <- pred[first, group_cols, drop = FALSE]
     out$estimate <- marginal_parameter_group_mean(
@@ -155,7 +157,17 @@ marginalise_parameter_predictions <- function(pred, by) {
     row.names(out) <- NULL
     out
   })
-  out <- do.call(rbind, rows)
+  out <- {
+    result <- do.call(rbind, rows)
+    # Binding factor rows can turn missing codes into an explicit NA level.
+    # Recover the original grouping values without re-encoding them.
+    first_rows <- which(!duplicated(keys))
+    original_groups <- pred[first_rows, group_cols, drop = FALSE]
+    for (column in group_cols) {
+      result[[column]] <- original_groups[[column]]
+    }
+    result
+  }
   row.names(out) <- NULL
   out
 }
