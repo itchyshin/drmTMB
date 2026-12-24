@@ -543,6 +543,7 @@ drmTMB <- function(
   )
   n_rows_before_mspl_filter <- nrow(data)
   input_data <- data
+  input_weights <- if (!is.null(weights_expr)) weights_full
   mspl_frequency_rows <- drm_mspl_filter_frequency_rows(
     data,
     weights_full,
@@ -796,6 +797,17 @@ drmTMB <- function(
     spec$keep <- keep_full
   }
   spec$input_data <- input_data
+  spec$input_weights <- input_weights
+  # For update(): what the call was built from (see drm_call_record()).
+  caller_env <- parent.frame()
+  spec$call_record <- drm_call_record(
+    fit_call, caller_env, formula, input_data,
+    values = list(
+      family = family, control = control, impute = impute, missing = missing,
+      engine = engine, REML = REML, penalty = penalty, estimator = estimator,
+      priors = priors
+    )
+  )
 
   drm_fit_spec(
     spec = spec,
@@ -952,6 +964,181 @@ drm_fit_spec <- function(
   fit_call = NULL,
   priors = NULL
 ) {
+  if (is.null(fit_call)) {
+    fit_call <- match.call()
+  }
+  fit_once <- function(spec, control) {
+    drm_fit_spec_once(
+      spec = spec, formula = formula, family = family, control = control,
+      REML = REML, penalty = penalty, estimator = estimator,
+      fit_call = fit_call, priors = priors
+    )
+  }
+  if (!drm_skew_normal_slant_restarts_wanted(spec, control)) {
+    return(fit_once(spec, control))
+  }
+  drm_skew_normal_slant_restarts(spec, control, fit_once)
+}
+
+# Slant restarts for a skew-normal fit.
+#
+# In the mean-and-SD parameterisation that `skew_normal()` uses, the score in
+# the slant `nu` is exactly zero at `nu = 0`, so the Gaussian fit is always a
+# stationary point. The start takes the sign of the slant from the sample
+# skewness of the fixed-effect residuals (`skew_normal_nu_start()`). That sign
+# can be wrong when the residuals still contain group effects (`(1 | g)`) or
+# when `sigma` has predictors, because the start is not yet the best fit. The
+# optimiser then walks down to `nu = 0` and stops there with code 0 (19 of 120
+# simulated `(1 | g)` data sets and 8 of 98 with `sigma ~ x`; which ones
+# depended on the units of the response). No such case was seen with a constant
+# `sigma` and `nu` and no random effect, but every fit follows one rule.
+#
+# The fit is therefore rerun from its own estimates with the slant intercept
+# at +2 and at -2 (other `nu` coefficients at 0). Without an intercept, `nu ~ 0 +
+# f` starts from the same constant slant in every row; when the columns cannot
+# give a constant (`nu ~ 0 + x`), the first coefficient is set to +2 or -2. A
+# rerun replaces the fit only when its log-likelihood is higher by more than
+# `gain`, its optimiser converged and no fitted slant exceeds `max_slant`, so a
+# slant that runs away is never preferred. `convergence_status()` is not used:
+# it reads the standard errors, and the chosen fit must not depend on `se`. A
+# user-supplied `start` or `multi_start > 1` switches the reruns off.
+drm_skew_normal_slant_restarts_wanted <- function(spec, control) {
+  identical(spec$model_type, "skew_normal") &&
+    isTRUE(NCOL(spec$X$nu) > 0L) &&
+    length(control$start) == 0L &&
+    is.null(spec[["start_override"]]) &&
+    !isTRUE(control$multi_start > 1L)
+}
+
+drm_skew_normal_slant_restarts <- function(
+  spec,
+  control,
+  fit_once,
+  slants = c(2, -2),
+  gain = 1e-5,
+  max_slant = 100
+) {
+  # The reruns read the estimates from the TMB object, so every run keeps the
+  # whole fit; the user's storage settings are applied once, to the chosen fit.
+  control_run <- control
+  control_run$keep_tmb_object <- TRUE
+  control_run$keep_data <- TRUE
+  control_run$keep_model_frame <- TRUE
+  run <- function(spec) {
+    conditions <- list()
+    fit <- withCallingHandlers(
+      fit_once(spec, control_run),
+      warning = function(w) {
+        conditions[[length(conditions) + 1L]] <<- w
+        invokeRestart("muffleWarning")
+      },
+      message = function(m) {
+        conditions[[length(conditions) + 1L]] <<- m
+        invokeRestart("muffleMessage")
+      }
+    )
+    list(fit = fit, conditions = conditions)
+  }
+  best <- run(spec)
+  estimates <- tryCatch(
+    best$fit$obj$env$parList(
+      best$fit$opt$par,
+      par = best$fit$tmb_state$last.par.best
+    ),
+    error = function(e) NULL
+  )
+  attempts <- data.frame(
+    slant_start = NA_real_,
+    logLik = as.numeric(best$fit$logLik),
+    convergence_status = as.character(convergence_status(best$fit))[[1L]],
+    selected = TRUE,
+    stringsAsFactors = FALSE
+  )
+  usable <- !is.null(estimates) &&
+    all(is.finite(unlist(estimates[names(spec$start)], use.names = FALSE)))
+  if (usable) {
+    restart_spec <- spec
+    for (name in intersect(names(spec$start), names(estimates))) {
+      if (length(spec$start[[name]]) == length(estimates[[name]])) {
+        restart_spec$start[[name]][] <- estimates[[name]]
+      }
+    }
+    unit_slant <- drm_constant_slant(as.matrix(spec$X$nu))
+    for (slant in slants) {
+      restart_spec$start$beta_nu[] <- slant * unit_slant
+      candidate <- tryCatch(run(restart_spec), error = function(e) NULL)
+      row <- data.frame(
+        slant_start = slant,
+        logLik = NA_real_,
+        convergence_status = "error",
+        selected = FALSE,
+        stringsAsFactors = FALSE
+      )
+      if (!is.null(candidate)) {
+        row$logLik <- as.numeric(candidate$fit$logLik)
+        row$convergence_status <-
+          as.character(convergence_status(candidate$fit))[[1L]]
+        best_loglik <- as.numeric(best$fit$logLik)
+        fitted_slant <- as.vector(spec$X$nu %*% candidate$fit$coefficients$nu)
+        if (
+          drm_optimizer_converged(candidate$fit) &&
+            isTRUE(max(abs(fitted_slant)) <= max_slant) &&
+            (!is.finite(best_loglik) || row$logLik > best_loglik + gain)
+        ) {
+          best <- candidate
+          attempts$selected <- FALSE
+          row$selected <- TRUE
+        }
+      }
+      attempts <- rbind(attempts, row)
+    }
+  }
+  for (condition in best$conditions) {
+    if (inherits(condition, "warning")) warning(condition) else message(condition)
+  }
+  # A rerun that was turned down although it is clearly higher means that the
+  # returned fit is not the best one; its own status may still read "converged".
+  missed <- max(c(attempts$logLik, -Inf), na.rm = TRUE) -
+    as.numeric(best$fit$logLik)
+  if (is.finite(missed) && missed > 0.01) {
+    cli::cli_warn(
+      c(
+        "{.fn drmTMB}: a rerun of this {.fn skew_normal} fit from another slant reached a log-likelihood {signif(missed, 3)} higher, but it was not kept.",
+        "x" = "In that rerun the slant {.code nu} ran away or the optimiser did not converge, so the best slant may be infinite.",
+        "i" = "Do not use the reported fit for inference or model comparison. See {.code fit$slant_restart_attempts}, and consider a simpler {.code nu} formula."
+      ),
+      class = "drmTMB_slant_restart_rejected"
+    )
+  }
+  fit <- best$fit
+  fit$slant_restart_attempts <- attempts
+  drm_apply_storage_control(fit, control)
+}
+
+# Coefficients of `X` that give the value 1 in every row, or, when there are
+# none, 1 for the first column and 0 for the others.
+drm_constant_slant <- function(X) {
+  first <- as.numeric(seq_len(ncol(X)) == 1L)
+  intercept <- match("(Intercept)", colnames(X))
+  if (!is.na(intercept)) {
+    return(as.numeric(seq_len(ncol(X)) == intercept))
+  }
+  beta <- qr.coef(qr(X), rep(1, nrow(X)))
+  beta[is.na(beta)] <- 0
+  if (max(abs(X %*% beta - 1)) < 1e-8) as.numeric(beta) else first
+}
+
+drm_fit_spec_once <- function(
+  spec,
+  formula,
+  family,
+  control,
+  REML = FALSE,
+  penalty = NULL,
+  estimator = "ml",
+  fit_call = NULL,
+  priors = NULL
+) {
   if (is.null(priors) && !is.null(spec$priors)) priors <- spec$priors
   if (is.null(fit_call)) {
     fit_call <- match.call()
@@ -1007,7 +1194,7 @@ drm_fit_spec <- function(
   }
   spec <- drm_apply_start_override(spec)
   spec <- drm_complete_shared_tmb_parameters(spec)
-  drm_abort_if_nothing_to_estimate(spec, family)
+  drm_abort_if_nothing_to_estimate(spec, family, REML)
 
   # First-slice response rescaling (#1751): fit simple Gaussian / Student-t
   # location-scale models on y / sd(y), then evaluate on the original data with
@@ -1496,11 +1683,33 @@ drm_starts_with_design_columns <- function(start, tmb_data) {
 # `gaussian()` with `y ~ 0` and `sigma ~ 0`, TMB returns a fit that reports
 # one parameter the data do not inform. A model with only random effects, or
 # only a scale parameter that has a design column, still has something to
-# estimate and passes.
-drm_abort_if_nothing_to_estimate <- function(spec, family = NULL) {
+# estimate and passes. The optimiser also needs a parameter outside the block
+# that TMB integrates out: `REML = TRUE` with `sigma ~ 0` and no random effect
+# leaves none.
+drm_abort_if_nothing_to_estimate <- function(spec, family = NULL, REML = FALSE) {
   start <- drm_starts_with_design_columns(spec$start, spec$tmb_data)
   if (drm_count_free_tmb_parameters(start, spec$map) > 0L) {
-    return(invisible(spec))
+    outer <- start[!names(start) %in% spec$tmb_random_names]
+    if (drm_count_free_tmb_parameters(outer, spec$map) > 0L) {
+      return(invisible(spec))
+    }
+    cli::cli_abort(
+      c(
+        "This model has nothing left to optimise.",
+        "x" = if (isTRUE(REML)) {
+          "{.code REML = TRUE} integrates the mean coefficients out, and no scale or variance parameter is estimated."
+        } else {
+          "Every parameter is a random effect, and no fixed coefficient or variance parameter is estimated."
+        },
+        "i" = if (isTRUE(REML)) {
+          "Use {.code REML = FALSE}, or give the scale formula a column, for example {.code sigma ~ 1}."
+        } else {
+          "Give at least one formula a column, for example {.code sigma ~ 1}."
+        }
+      ),
+      class = "drmTMB_nothing_to_estimate_error",
+      call = NULL
+    )
   }
   family_name <- if (is.list(family) && is.character(family$family)) {
     family$family[[1L]]
@@ -18797,7 +19006,11 @@ build_mesh_spatial_mu_structure <- function(term, data, env) {
     ),
     kappa_fixed = kappa,
     mesh = mesh,
-    observation_ids = as.character(model_ids)
+    observation_ids = as.character(model_ids),
+    # Fitted labels of the grouping column, kept so predict(newdata=) can say
+    # when it is given a label the fit did not see, also after the data are
+    # dropped.
+    group_levels = unique(drm_id_labels(data[[term$group]]))
   )
 }
 
@@ -23114,6 +23327,16 @@ gaussian_ls_start <- function(
   )
 }
 
+# Put `value` in the first coefficient of a start vector. A formula without
+# columns, such as `sigma ~ 0`, has no coefficient: the start then stays empty,
+# so no parameter is estimated or counted for it.
+drm_start_first <- function(beta, value) {
+  if (length(beta) > 0L) {
+    beta[[1L]] <- value
+  }
+  beta
+}
+
 gaussian_sigma_fixed_start <- function(
   resid,
   X_sigma,
@@ -23123,7 +23346,7 @@ gaussian_sigma_fixed_start <- function(
 ) {
   beta_sigma <- numeric(ncol(X_sigma))
   names(beta_sigma) <- colnames(X_sigma)
-  beta_sigma[[1L]] <- log(sigma0)
+  beta_sigma <- drm_start_first(beta_sigma, log(sigma0))
   if (ncol(X_sigma) <= 1L || sum(observed_y) <= ncol(X_sigma)) {
     return(beta_sigma)
   }
@@ -23269,7 +23492,7 @@ student_nu_start <- function(
   }
   nu0 <- max(min(nu0, 30), 3)
   beta_nu <- numeric(ncol(X_nu))
-  beta_nu[[1L]] <- log(nu0 - 2)
+  beta_nu <- drm_start_first(beta_nu, log(nu0 - 2))
   beta_nu
 }
 
@@ -23511,7 +23734,7 @@ beta_ls_start <- function(
   ratio <- min(max(ratio, 1e-4), 0.95)
   sigma0 <- sqrt(ratio / (1 - ratio))
   beta_sigma <- rep(0, ncol(X_sigma))
-  beta_sigma[[1L]] <- log(max(sigma0, 1e-4))
+  beta_sigma <- drm_start_first(beta_sigma, log(max(sigma0, 1e-4)))
   link_y <- stats::qlogis(pmin(pmax(y, 1e-4), 1 - 1e-4))
   resid <- link_y - eta_mu
   resid[!observed_y] <- 0
@@ -23658,7 +23881,7 @@ beta_binomial_start <- function(
   beta_sigma <- rep(0, ncol(X_sigma))
   names(beta_mu) <- colnames(X_mu)
   names(beta_sigma) <- colnames(X_sigma)
-  beta_sigma[[1L]] <- log(0.35)
+  beta_sigma <- drm_start_first(beta_sigma, log(0.35))
   eta_mu <- as.vector(X_mu %*% beta_mu)
   link_y <- stats::qlogis((successes + 0.5) / (trials + 1))
   resid <- link_y - eta_mu
@@ -23917,7 +24140,7 @@ zero_one_beta_start <- function(
     beta_mu[[1L]] <- stats::qlogis(
       min(max(mean(y_obs[interior]), 1e-4), 1 - 1e-4)
     )
-    beta_sigma[[1L]] <- log(0.5)
+    beta_sigma <- drm_start_first(beta_sigma, log(0.5))
   }
   names(beta_mu) <- colnames(X_mu)
   names(beta_sigma) <- colnames(X_sigma)
@@ -23933,8 +24156,8 @@ zero_one_beta_start <- function(
   beta_coi <- numeric(ncol(X_coi))
   names(beta_zoi) <- colnames(X_zoi)
   names(beta_coi) <- colnames(X_coi)
-  beta_zoi[[1L]] <- stats::qlogis(zoi0)
-  beta_coi[[1L]] <- stats::qlogis(coi0)
+  beta_zoi <- drm_start_first(beta_zoi, stats::qlogis(zoi0))
+  beta_coi <- drm_start_first(beta_coi, stats::qlogis(coi0))
 
   eta_mu <- as.vector(X_mu %*% beta_mu)
   link_y <- stats::qlogis(pmin(pmax(y, 1e-4), 1 - 1e-4))
@@ -24227,8 +24450,7 @@ nbinom2_start <- function(
     0.3
   }
   sigma0 <- min(max(sigma0, 0.05), 2)
-  beta_sigma <- numeric(ncol(X_sigma))
-  beta_sigma[[1L]] <- log(sigma0)
+  beta_sigma <- drm_start_first(numeric(ncol(X_sigma)), log(sigma0))
   sigma_re_start <- gaussian_sigma_re_start(re_sigma)
   beta_sd_sigma <- numeric(ncol(sd_sigma$X))
   if (sd_sigma$n_models > 0L) {
@@ -24359,7 +24581,7 @@ hurdle_nbinom2_start <- function(
   phylo_start <- gaussian_phylo_start(as.numeric(y == 0), phylo_mu)
   hu0 <- min(max(mean(y == 0), 0.02), 0.8)
   beta_hu <- numeric(ncol(X_hu))
-  beta_hu[[1L]] <- stats::qlogis(hu0)
+  beta_hu <- drm_start_first(beta_hu, stats::qlogis(hu0))
   nb$beta_zi <- beta_hu
   nb$u_phylo <- phylo_start$u_phylo
   nb$log_sd_phylo <- phylo_start$log_sd_phylo
@@ -24506,7 +24728,7 @@ gamma_ls_start <- function(
     beta_sd_mu <- 0
   }
   beta_sigma <- rep(0, ncol(X_sigma))
-  beta_sigma[[1L]] <- log(max(cv0, 1e-3))
+  beta_sigma <- drm_start_first(beta_sigma, log(max(cv0, 1e-3)))
   c(
     list(
       beta_mu = beta_mu,
@@ -24578,7 +24800,7 @@ tweedie_ls_start <- function(
   }
   sigma0 <- sqrt(min(max(phi0, 1e-4), 9))
   beta_sigma <- numeric(ncol(X_sigma))
-  beta_sigma[[1L]] <- log(max(sigma0, 1e-4))
+  beta_sigma <- drm_start_first(beta_sigma, log(max(sigma0, 1e-4)))
   beta_nu <- numeric(ncol(X_nu))
   beta_nu[[1L]] <- stats::qlogis(nu0 - 1)
   y_scale <- stats::sd(log_y_start)
@@ -25100,7 +25322,7 @@ biv_gaussian_start <- function(
     sigma_floor = sigma_floor,
     observed_y = observed_y2
   )
-  beta_rho12[1L] <- atanh(rho)
+  beta_rho12 <- drm_start_first(beta_rho12, atanh(rho))
 
   y1_scale <- stats::sd(resid1[observed_y1])
   y2_scale <- stats::sd(resid2[observed_y2])

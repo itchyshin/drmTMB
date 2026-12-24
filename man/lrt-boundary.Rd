@@ -32,8 +32,10 @@ elements \code{statistic} (\code{2 * (logLik(full) - logLik(reduced))}), \code{q
 \eqn{\chi^2(q)} upper tail at \code{max(statistic, 0)}, for comparison; always
 \code{pvalue <= pvalue_naive}), and \code{df} (\code{df(full) - df(reduced)}, the number
 of extra parameters in \code{full}; \code{DRM.jl} does not report it). The two
-fits must be on the same observations; when \code{df} differs from \code{q} a
-\code{drmTMB_lrt_boundary_df_mismatch} warning says the mixture may not apply.
+fits must be on the same observations. For \code{engine = "julia"} fits only
+the number of observations is checked, not which rows they are. When \code{df}
+differs from \code{q}, a \code{drmTMB_lrt_boundary_df_mismatch} warning says the
+mixture may not apply.
 }
 \description{
 \code{chibar_pvalue()} and \code{lrt_boundary()} are the chi-bar-square (\eqn{\bar\chi^2})
