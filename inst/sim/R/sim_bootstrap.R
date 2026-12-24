@@ -12,9 +12,9 @@ phase18_parametric_bootstrap <- function(
   }
   phase18_assert_bootstrap_function(statistic_fun, "statistic_fun")
   phase18_assert_bootstrap_function(refit_fun, "refit_fun")
-  assert_positive_whole_number(nsim, "nsim")
+  phase18_assert_bootstrap_count(nsim, "nsim")
   if (!is.null(seed)) {
-    assert_positive_whole_number(seed, "seed")
+    phase18_assert_bootstrap_count(seed, "seed")
   }
   plan <- phase18_bootstrap_parallel_plan(
     nsim = as.integer(nsim),
@@ -22,6 +22,22 @@ phase18_parametric_bootstrap <- function(
     backend = backend
   )
 
+  if (!is.null(seed)) {
+    had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+    if (had_seed) {
+      old_seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+    }
+    on.exit({
+      if (had_seed) {
+        assign(".Random.seed", old_seed, envir = .GlobalEnv)
+      } else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
+        rm(list = ".Random.seed", envir = .GlobalEnv)
+      }
+    }, add = TRUE)
+    # Include stochastic refits and statistics in the seeded scope, even
+    # when the simulate method restores its caller's RNG state.
+    set.seed(as.integer(seed))
+  }
   simulations <- stats::simulate(fit, nsim = nsim, seed = seed)
   worker <- function(i) {
     phase18_parametric_bootstrap_one(
@@ -83,14 +99,28 @@ phase18_bootstrap_statistic_rows <- function(
   status,
   error
 ) {
-  if (!is.numeric(statistic) || length(statistic) == 0L) {
+  if (!is.numeric(statistic) || !is.null(dim(statistic)) ||
+      length(statistic) == 0L) {
     stop(
       "`statistic_fun()` must return a non-empty numeric vector.",
       call. = FALSE
     )
   }
-  if (is.null(names(statistic)) || any(!nzchar(names(statistic)))) {
+  statistic_names <- names(statistic)
+  if (is.null(statistic_names) ||
+      (!anyNA(statistic_names) && all(!nzchar(statistic_names)))) {
     names(statistic) <- paste0("statistic_", seq_along(statistic))
+  } else if (anyNA(statistic_names) || any(!nzchar(statistic_names)) ||
+             anyDuplicated(statistic_names) > 0L) {
+    stop("`statistic_fun()` must return unique, non-empty parameter names or an unnamed vector.",
+         call. = FALSE)
+  }
+  phase18_assert_bootstrap_count(index, "index")
+  if (!is.character(status) || !is.null(dim(status)) || length(status) != 1L ||
+      is.na(status) || !nzchar(status) ||
+      !(is.character(error) || (is.logical(error) && all(is.na(error)))) ||
+      !is.null(dim(error)) || length(error) != 1L) {
+    stop("`status` and `error` must be scalar bootstrap metadata.", call. = FALSE)
   }
   data.frame(
     artifact_grain = "bootstrap",
@@ -113,11 +143,21 @@ phase18_bootstrap_percentile_intervals <- function(
   if (!is.data.frame(draws) || nrow(draws) == 0L) {
     stop("`draws` must be a non-empty data frame.", call. = FALSE)
   }
-  use_status <- !is.null(status) &&
-    is.character(status) &&
-    length(status) == 1L &&
-    nzchar(status)
+  valid_column <- function(z) {
+    is.character(z) && is.null(dim(z)) && length(z) == 1L &&
+      !is.na(z) && nzchar(z)
+  }
+  use_status <- !is.null(status)
+  if (!valid_column(parameter) || !valid_column(estimate) ||
+      (use_status && !valid_column(status))) {
+    stop("`parameter`, `estimate` and non-NULL `status` must be non-empty column names.",
+         call. = FALSE)
+  }
   required <- c(parameter, estimate, if (use_status) status else character())
+  if (anyDuplicated(required) > 0L || anyNA(names(draws)) ||
+      anyDuplicated(names(draws)) > 0L) {
+    stop("`draws` must have distinct, unambiguous column names.", call. = FALSE)
+  }
   missing <- setdiff(required, names(draws))
   if (length(missing) > 0L) {
     stop(
@@ -129,6 +169,7 @@ phase18_bootstrap_percentile_intervals <- function(
   }
   if (
     !is.numeric(conf.level) ||
+      !is.null(dim(conf.level)) ||
       length(conf.level) != 1L ||
       !is.finite(conf.level) ||
       conf.level <= 0 ||
@@ -136,15 +177,32 @@ phase18_bootstrap_percentile_intervals <- function(
   ) {
     stop("`conf.level` must be one number between 0 and 1.", call. = FALSE)
   }
+  for (column in required) {
+    z <- draws[[column]]
+    if (!is.atomic(z) || !is.null(dim(z))) {
+      stop("`", column, "` must be an atomic vector.", call. = FALSE)
+    }
+  }
+  values <- draws[[estimate]]
+  if (!(is.numeric(values) || (is.logical(values) && all(is.na(values))))) {
+    stop("The bootstrap estimate column must be numeric.", call. = FALSE)
+  }
 
   ok <- if (use_status) {
-    as.character(draws[[status]]) == "ok"
+    as.character(draws[[status]]) %in% "ok"
   } else {
     rep(TRUE, nrow(draws))
   }
-  draws <- draws[ok & !is.na(draws[[parameter]]), , drop = FALSE]
+  raw_labels <- draws[[parameter]]
+  labels <- as.character(raw_labels)
+  keep <- ok & !is.na(raw_labels) & !is.na(labels) & nzchar(labels)
+  draws <- draws[keep, , drop = FALSE]
   if (nrow(draws) == 0L) {
     return(phase18_empty_bootstrap_intervals(parameter))
+  }
+  # Do not create empty groups for unused or entirely filtered factor levels.
+  if (is.factor(raw_labels)) {
+    draws[[parameter]] <- droplevels(draws[[parameter]])
   }
   split_key <- as.character(draws[[parameter]])
   pieces <- split(draws, split_key)
@@ -180,7 +238,7 @@ phase18_bootstrap_percentile_intervals <- function(
       stringsAsFactors = FALSE
     )
   })
-  out <- do.call(rbind, rows)
+  out <- do.call(rbind, unname(rows))
   row.names(out) <- NULL
   out
 }
@@ -198,17 +256,20 @@ phase18_bootstrap_interval_columns <- function(
   backend = "none"
 ) {
   phase18_assert_summary_columns(summary, c("parameter"))
-  if (
-    !is.numeric(nsim) ||
-      length(nsim) != 1L ||
-      is.na(nsim) ||
-      nsim < 0 ||
-      nsim != as.integer(nsim)
-  ) {
-    stop("`nsim` must be a non-negative whole number.", call. = FALSE)
+  if (!is.data.frame(summary) || nrow(summary) == 0L ||
+      anyNA(names(summary)) || anyDuplicated(names(summary)) > 0L ||
+      !is.atomic(summary$parameter) || !is.null(dim(summary$parameter))) {
+    stop("`summary` must be a non-empty data frame with unique columns and a parameter vector.",
+         call. = FALSE)
   }
+  phase18_assert_bootstrap_count(nsim, "nsim", allow_zero = TRUE)
+  if (!is.null(seed)) {
+    phase18_assert_bootstrap_count(seed, "seed")
+  }
+  phase18_assert_bootstrap_count(cores, "cores")
   if (
     !is.numeric(conf.level) ||
+      !is.null(dim(conf.level)) ||
       length(conf.level) != 1L ||
       !is.finite(conf.level) ||
       conf.level <= 0 ||
@@ -218,7 +279,9 @@ phase18_bootstrap_interval_columns <- function(
   }
   if (
     !is.character(interval_scale) ||
+      !is.null(dim(interval_scale)) ||
       length(interval_scale) != 1L ||
+      is.na(interval_scale) ||
       !nzchar(interval_scale)
   ) {
     stop("`interval_scale` must be one non-empty string.", call. = FALSE)
@@ -273,15 +336,18 @@ phase18_bootstrap_parallel_plan <- function(
   cores = 1L,
   backend = "none"
 ) {
-  assert_positive_whole_number(nsim, "nsim")
-  assert_positive_whole_number(cores, "cores")
+  phase18_assert_bootstrap_count(nsim, "nsim")
+  phase18_assert_bootstrap_count(cores, "cores")
   if (
     !is.character(backend) ||
+      !is.null(dim(backend)) ||
       length(backend) != 1L ||
+      is.na(backend) ||
       !nzchar(backend)
   ) {
     stop("`backend` must be one non-empty character string.", call. = FALSE)
   }
+  backend <- unname(backend)
   if (!backend %in% c("none", "multicore")) {
     stop(
       "`backend` must be either \"none\" or \"multicore\".",
@@ -328,6 +394,17 @@ phase18_empty_bootstrap_intervals <- function(parameter) {
     interval_message = character(),
     stringsAsFactors = FALSE
   )
+}
+
+phase18_assert_bootstrap_count <- function(x, name, allow_zero = FALSE) {
+  minimum <- if (allow_zero) 0 else 1
+  if (!is.numeric(x) || !is.null(dim(x)) || length(x) != 1L ||
+      !is.finite(x) || x < minimum || x > .Machine$integer.max ||
+      x != floor(x)) {
+    description <- if (allow_zero) "a non-negative" else "a positive"
+    stop("`", name, "` must be ", description, " whole number.", call. = FALSE)
+  }
+  invisible(x)
 }
 
 phase18_assert_bootstrap_function <- function(x, name) {
