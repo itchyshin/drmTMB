@@ -230,6 +230,8 @@ drm_biv_partial_roundtrip <- function(family) {
         residuals_native = unname(as.matrix(stats::residuals(native))),
         residuals_julia = columns(stats::residuals(julia, type = "response")),
         pearson = refusal("pearson"), quantile = refusal("quantile"),
+        fitted_names = names(stats::fitted(julia)),
+        sigma_names = names(stats::sigma(julia)),
         bridge_shape = list(
           is_list = is.list(raw_residuals), is_matrix = is.matrix(raw_residuals),
           names = names(raw_residuals),
@@ -282,8 +284,17 @@ for (family in c("biv_lognormal", "biv_student")) {
     # The bridge returns a list of two numeric vectors, native R a matrix.
     expect_true(out$bridge_shape$is_list)
     expect_false(out$bridge_shape$is_matrix)
-    # The order of the two vectors depends on the Julia version, so go by name.
-    expect_setequal(out$bridge_shape$names, c("mu1", "mu2"))
+    # The order is the same on every Julia version: mu1, then mu2.
+    expect_identical(out$bridge_shape$names, c("mu1", "mu2"))
+    expect_identical(out$fitted_names, c("mu1", "mu2"))
+    expect_identical(
+      out$sigma_names,
+      if (family == "biv_student") {
+        c("sigma1", "sigma2", "nu", "rho12")
+      } else {
+        c("sigma1", "sigma2", "rho12")
+      }
+    )
     expect_true(all(out$bridge_shape$numeric))
     expect_identical(unname(out$bridge_shape$lengths), c(240L, 240L))
     expect_true(out$native_shape$is_matrix)
