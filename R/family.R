@@ -204,7 +204,7 @@ student <- function() {
 #' no fitted slant is above 100 in absolute value; a warning is given when a clearly better
 #' rerun is turned down for this. The choice does not depend on
 #' `se`. The three attempts are listed in `fit$slant_restart_attempts`. The reruns
-#' make a skew-normal fit take about two to four times as long. They are skipped
+#' make a skew-normal fit take about two to five times as long. They are skipped
 #' when [drm_control()] is given `start` or `multi_start` above 1. Two reruns do
 #' not prove that the best fit was found, in particular when `nu` has predictors.
 #' When the residual SD of the response is very small (about 0.001), the Hessian
