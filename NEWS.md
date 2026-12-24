@@ -43,30 +43,48 @@
   the standard errors of the mean coefficients were about 380 times too large.
   The cause was the `logsigma_clamp` band, `c(-12, 12)`, which is absolute:
   the true `log(sigma)` lay below its floor, and the rescaling that guards
-  maximum-likelihood fits left REML out. The band now moves by `log(sd(y))` when `sd(y)` is
-  outside about 0.01 to 100. For a response in very large units the mean
-  coefficients could also keep a small error (up to 0.2 standard errors at
-  1e9 with unequal known sampling variances), because the inner solver
-  stopped at an absolute gradient of 1e-8; that tolerance now scales with
-  `sd(y)` above 100. Checked for factors from 1e-9 to 1e9 against the fit at
-  ordinary units and against a dense restricted likelihood: random intercepts
-  and slopes, `sigma` predictors, random effects on `sigma`, weights,
-  offsets, `meta_V()` (with `V` multiplied by the factor squared),
-  phylogenetic terms, `sd()` on a phylogenetic term, bivariate fits (also with
-  different units for the two responses), a user-set band and `start` values.
-  Mean coefficients, random-effect standard deviations, `sigma()` and their
-  standard errors scale with the factor `k`, `sigma` slopes and correlations
-  do not change, and the restricted log-likelihood moves by
+  maximum-likelihood fits left REML out. For REML fits the band is now
+  widened when `sd(y)` is outside about 0.01 to 100: `log(sd(y))` is
+  added to its floor for small units and to its ceiling for large units. It is never narrowed, and a band you set is widened in the
+  same way, so no `sigma` that was inside the band before is outside it now.
+  For a response in very large units the mean coefficients could also keep a
+  small error (up to 0.2 standard errors at 1e9 with unequal known sampling
+  variances), because the inner solver stopped at an absolute gradient of
+  1e-8; when `sd(y)` is above 100 that tolerance is now set from the
+  curvature of the mean coefficients and is only ever lowered. Checked for
+  factors from 1e-9 to 1e9 against the fit at ordinary units and against a
+  dense restricted likelihood: random intercepts and slopes, `sigma`
+  predictors, random effects on `sigma`, weights, offsets, `meta_V()` (with
+  `V` multiplied by the factor squared), phylogenetic terms, `sd()` on a
+  phylogenetic term, bivariate fits (also with different units for the two
+  responses, each response treated on its own), a user-set band and `start`
+  values. Mean coefficients, random-effect standard deviations, `sigma()` and
+  their standard errors scale with the factor `k`, `sigma` slopes and
+  correlations do not change, and the restricted log-likelihood moves by
   `-(sum(w) - p) * log(k)`, where `p` is the number of mean coefficients (not
   by `-n * log(k)` as for maximum likelihood). REML fits with `sd(y)` between
   0.01 and 100 are computed exactly as before. Start values: the smallest
   standard deviation a Gaussian start may take was 1e-4 and is now
-  `0.01 * sd(y)` when `sd(y)` is below 0.01, for ML fits too. Still open:
-  maximum-likelihood fits with known sampling variances, structured terms,
-  `sd()` formulas, random effects on `sigma` or two responses in units as
-  small as 1e-9 remain wrong, and read `"not_converged"`; and for bivariate
-  and `sd()`-on-phylogeny REML fits in small units `convergence_status()` can
-  read `"boundary"` although the estimates are right (refs #1751).
+  `0.01 * sd(y)` when `sd(y)` is below 0.01, for ML fits too.
+  Standard errors of maximum-likelihood fits in small units: Gaussian,
+  Student-t, skew-normal and bivariate fits that are not refitted on
+  `y / sd(y)` (random effects on `sigma`, known sampling variances,
+  structured terms, two responses) could report mean-coefficient standard
+  errors that were too large and still read `"converged"`: with a random
+  effect on `sigma`, about 1.7 times at `sd(y)` near 1e-3 and 10 times near
+  1e-4. The finite-difference step
+  for the Hessian was 0.001 whatever the units; for identity-link location
+  coefficients it is now `0.001 * sd(y)` when `sd(y)` is below 0.1, each
+  response of a bivariate fit using its own. Estimates and log-likelihoods
+  are not changed by this; standard errors at `sd(y)` of 0.1 or more are
+  computed exactly as before, and between 0.01 and 0.1 they change by at
+  most about 2%. Still open: those maximum-likelihood fits in units as
+  small as 1e-9 still fail and read `"not_converged"`; a REML fit whose
+  residual standard deviation is below about 6e-6 times `sd(y)` (or below
+  6e-6 when `sd(y)` is above 1) still meets the floor, with a note from
+  `check_drm()` only; and for bivariate and `sd()`-on-phylogeny REML fits in
+  small units `convergence_status()` can read `"boundary"` although the
+  estimates are right (refs #1751).
 * `convergence_status()` now reads `"degenerate"` when every coefficient has
   a standard error of 50 or more on the scale that step uses. Complete
   separation makes all standard errors huge together, and the earlier rule

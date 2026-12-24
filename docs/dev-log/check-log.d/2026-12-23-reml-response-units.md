@@ -70,3 +70,76 @@ random-effect SD cut-off in `R/check.R`); `confint()` can label a
 random-effect SD row `wald_at_boundary` in small units (absolute cut-off in
 `R/profile.R`), with correct limits; binomial REML; the Julia engine.
 `R/drmTMB.R` and `R/control.R` changed, so the certificate must be renewed.
+
+## Review round (same day): what the first version got wrong, and the repair
+
+An independent check refused the first version (head `8b485a26b`). The
+sections above describe that version; where they differ, this section holds.
+
+1. A moved band narrowed the default band when `sd(y)` was above 100, and
+   `sd(y)` is not the residual scale. With a strong predictor, unequal group
+   variances or large known sampling variances a real small `sigma` was cut
+   off and the fit read "converged" or "degenerate". Repair: the band is the
+   union of the set band and the moved one (`drm_reml_clamp_band()`), for
+   every model and for a user-set band. It is never narrower than before.
+2. ML fits outside the rescaling reported mean-coefficient standard errors
+   that were too large in small units and read "converged". Cause, verified
+   by replacing the step by hand: the finite-difference Hessian step 0.001 is
+   absolute. Repair: `drm_hessian_response_scale()` multiplies the step of
+   identity-link location coefficients by `sd(y)` when `sd(y) < 0.1`.
+3. Random-intercept SD 3e4 with residual SD 0.5 went from "converged" to
+   "not_converged". Cause: the inner tolerance `1e-8 / sd(y)` (3e-13 there)
+   could not be met. Repair: the tolerance comes from the curvature of the
+   mean coefficients (4.3e-9 there, so the default is kept).
+4. A bivariate fit with one constant response got no repair for the other.
+   Repair: each response is treated on its own.
+5. `se-origin` (`50d0a48b9`) was merged first. The boundary cut-off in
+   `R/check.R` is untouched.
+
+Evidence at the code of the repair (Totoro, single thread; `src/` unchanged):
+
+| Check | before any change (`241dcbe11`) | first version (`8b485a26b`) | now |
+|---|---|---|---|
+| Checker's script, `sigma ~ x` with `y = 1 + exp(10 x) e` | converged, sigma 0.000886667 | degenerate, 0.0015 | as before the change |
+| same, smallest sigma, three groups (log-likelihood) | 4.20e-5 (-165.2947) | 6.16e-4 (-182.73) | 4.20e-5 (-165.2947) |
+| same, strong predictor: sigma coefficients (log-likelihood) | -0.654, 0.279 (-98.639) | -1.50, 0.617 (-99.07) | -0.654, 0.279 (-98.639) |
+| same, ML `sigma ~ 1 + (1 | g)`: mean SE / k at k = 1, 1e-3, 1e-4 | 0.0434; 0.0738; 0.440 (not_converged) | same as before | 0.04337 at all three, converged |
+| 78-fit grid: errors; silent wrong; worst relative error | 10; 11; 3.1e6 | 0; 0; 2.5e-8 | 0; 0; 1.3e-7 (72 converged, 6 boundary) |
+| Checker's second script (strong slope to 1e7, small units, RE SD to 1e6, outlier, huge mean, sd(y) near 0.01 and 100; 39 fits) | reference | 2 worse (slope 1e7 degenerate, RE SD 1e5 not_converged) | none worse than before; 6 small-unit fits and the 1e8 outlier repaired |
+
+New grid against a dense restricted likelihood: residual SD / `sd(y)` in
+1e-8, 1e-6, 1e-4, 1e-2, 1 by `sd(y)` in 1e-9, 1e-6, 1e-3, 1, 1e3, 1e6, 1e9,
+for a homoscedastic random-intercept model and a `sigma ~ x` model (70 cells).
+
+| 70 cells | before | first version | now |
+|---|---|---|---|
+| right | 31 | 48 | 54 |
+| wrong and flagged (status or warning) | 30 | 15 | 10 |
+| wrong with a `check_drm()` note only | 8 | 7 | 5 |
+| wrong and silent | 1 | 0 | 1 |
+
+No cell that was right before is wrong now. Every cell with a ratio of 1e-4
+or more is right. What is left: the `sigma ~ x` model with a residual SD
+below about `6e-6 * min(1, sd(y))`, where the lower arm of the band is active
+and only `check_drm()` says so (the same before the change at `sd(y)` of 1
+and 1e3); ratio 1e-8 at `sd(y) <= 1`, which reads "not_converged"; and one
+silent cell, `sd(y) = 1e9` with ratio 1e-8 (log-likelihood 2.5e-4 short,
+sigma 0.24% off), silent before as well, where eight of sixteen digits are
+used up by the ratio.
+
+Ordinary units (90 fits, 10 shapes, ML and REML, k = 0.02, 0.3, 1, 7, 50)
+against `241dcbe11`: 80 bit-identical. The 10 that differ are ML fits at
+k = 0.02 (`sd(y)` about 0.044, below 0.1, new Hessian step): coefficients and
+log-likelihoods identical, standard errors changed by at most 1e-10 for 8 and
+by 2.6e-4 and 1.6e-4 relative for the other two.
+
+Tests: `test-reml-response-units.R` has 209 expectations, 0 failures now; 25
+failures and 1 error on the first version (13 of them in "a large sd(y) does
+not cut off a small residual sigma"). 137 related test files: 10412 passed,
+9 skipped, 1 failed (`test-reml-phylo-location.R:172`, the same before any
+change).
+
+Claim boundary now: as above, plus the lower arm of the band for a residual
+SD below about `6e-6 * min(1, sd(y))` under REML; ML fits outside the
+rescaling at k near 1e-9 still read "not_converged". Not run: the full test
+suite, `R CMD check`.

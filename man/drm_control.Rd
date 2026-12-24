@@ -137,12 +137,13 @@ meet the band. For a very large response (\code{sd(y)} from about 1e5), a
 profile limit can be \code{NA} or differ slightly from the unscaled fit; use
 Wald intervals there.
 Gaussian fits with \code{REML = TRUE} are not refitted on \code{y / sd(y)}. There
-the band itself is moved by \code{log(sd(y))} when \code{sd(y)} is outside about
-0.01 to 100, whatever the random effects, known sampling variances or
-\code{start} values, so a band you set is read relative to \code{sd(y)} as well. A
-bivariate fit has one band for both responses; it then runs from the lower
-limit of the response with the smaller \code{sd(y)} to the upper limit of the
-other. With an \code{sd()} formula the band is widened and not moved.}
+the band itself is widened when \code{sd(y)} is outside about 0.01 to 100:
+\code{log(sd(y))} is added to the lower limit for a response in small units
+and to the upper limit for one in large units, whatever the
+random effects, known sampling variances or \code{start} values. The band is
+never narrowed, so it always contains the band you set (or the default),
+and a band you set is widened in the same way. A bivariate fit has one
+band for both responses, widened to cover each of them.}
 
 \item{logsigma_clamp_margin}{Positive number; the soft-clamp saturation
 margin beyond \code{logsigma_clamp} (default \code{3}, saturating to \verb{[-15, 15]} for
