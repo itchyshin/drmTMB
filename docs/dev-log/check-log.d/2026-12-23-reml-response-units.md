@@ -218,3 +218,52 @@ under a strong predictor", the rest in the unit tests of the two helpers).
 137 related test files: 10445 passed, 9 skipped, 1 failed
 (`test-reml-phylo-location.R:172`, the same before any change). Not run: the
 full test suite, `R CMD check`.
+
+## Third review round: the scale behind the Hessian step
+
+The third check (head `65dc42ac3`) asked for one change. The step factor is
+`m / 0.1` with `m = 1 / sqrt(mean(1 / sigma_i^2))` over the rows, a known
+sampling variance added to `sigma_i^2`, and no longer the median fitted
+`sigma`. Where the section above says "median", this holds.
+
+| Check | `65dc42ac3` | now |
+|---|---|---|
+| Checker's fifth script, `sigma ~ z + (1 | g)` with a `sigma` slope of 4, 4 seeds: intercept SE against weighted least squares at the fitted sigma | 1.05e-6 against 1.64e-7 (seed 1); 3 to 6 times too large in all four, "converged" | within 1% in all four (1.646e-7 against 1.636e-7); slopes within 2% |
+| same script, all 16 fits: SE against a Hessian with a step five times shorter | not equal | equal to three digits or more |
+| Checker's first to third scripts | reference | unchanged, apart from SEs in the fifth digit (0.04337173 to 0.04337308) |
+
+Step length (41 ML fits with known sampling variances, n = 200, 5000 and
+40000, log-likelihood up to 5e5, k = 1 to 1e-6, among them a `sigma` near
+zero beside ordinary known variances and a tenth of the rows with a known
+variance 1e-8 times the rest): a step five times shorter or longer changes a
+mean SE by at most 8.5e-7 relative, so rounding does not take over. With a
+tiny `sigma` and ordinary known variances the factor follows the known
+variances (0.048 at k = 0.01), not `sigma`. For `sigma ~ z + (1 | g)`
+(n = 320 and 6400) a step five times shorter changes the SE by at most 5e-4
+and one five times longer by at most 1.3%: there the step is as long as it
+should be, not shorter than needed.
+
+Grids: REML 70 cells 54 right, 78 fits 0 errors, 72 converged, 6 boundary,
+worst 1.3e-7 (as before). ML unit grid, 100 fits: 60 right, none wrong and
+"converged"; all 110 fits have the same estimates and status as at
+`65dc42ac3`. ML ratio grid: 31 right; the 25 right before any change differ
+in SE by at most 1.5e-7. Ordinary units, 90 fits against `241dcbe11`: 80
+bit-identical; the 10 at k = 0.02 differ in SE only, by at most 5e-14 for 8
+and by 2.6e-4 and 1.5e-4 for the two named above (against `65dc42ac3`: 1.3e-6
+and 8e-7).
+
+The phylogenetic fit with a predictor of standard deviation 100 at k = 1e-6
+(right and "converged" before any change, "not_converged" and wrong now):
+`nlminb` stops with "false convergence (8)" after 11 iterations with both log
+standard deviations still at their start values and a gradient of 4e5 in the
+slope, whose value is 1e-8. The slope and intercept are outer parameters in
+raw units beside log standard deviations of order 10. Before, the start was
+far away in the log standard deviations (floor 1e-4) and the optimizer got
+through; the start is now close and the first step is lost. This is the
+optimizer-scaling limit already listed, not the band. Not changed.
+
+Tests: `test-reml-response-units.R` has 247 expectations, 0 failures now; 4
+failures at `65dc42ac3` (1 in "ML standard errors hold when sigma varies over
+orders of magnitude", 3 in the unit tests of the helper). 137 related test
+files: 10450 passed, 9 skipped, 1 failed (`test-reml-phylo-location.R:172`,
+the same before any change). Not run: the full test suite, `R CMD check`.

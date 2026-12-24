@@ -314,11 +314,16 @@ optimum, of an ML fit of a response in small units.
 Hessian step (ML): `drm_hessian_step_scale()` multiplies the
 finite-difference step 0.001 of identity-link location coefficients
 (`beta_mu`; `beta_mu1` and `beta_mu2` each by their own response) by
-`m / 0.1` when `m < 0.1`, where `m` is the median fitted `sigma` at the
-optimum (`sigma1`, `sigma2` for two responses), for Gaussian, Student-t,
+`m / 0.1` when `m < 0.1`, where `m = 1 / sqrt(mean(1 / sigma_i^2))` over the
+rows at the optimum (`sigma1`, `sigma2` for two responses; a known sampling
+variance is added to `sigma_i^2`), for Gaussian, Student-t,
 skew-normal and bivariate Gaussian and Student-t fits
 (`drm_hessian_response_scale()`). So the step is 1% of the residual scale
-below 0.1 and 0.001 from there on; the factor is continuous at 0.1. The
+below 0.1 and 0.001 from there on; the factor is continuous at 0.1. `m` is
+the scale of the most precise rows: an intercept has a standard error of
+`m / sqrt(n)`, so the step is `0.01 sqrt(n)` standard errors or less. A
+median `sigma` was not enough when `sigma` varies over orders of magnitude
+(`sigma ~ z` with a slope of 4: intercept SE 1.05e-6 against 1.65e-7). The
 scale is the fitted `sigma` and not `sd(y)`: `y = 0.11 (z + 0.001 r)` has
 `sd(y) = 0.11` and a residual SD of 1e-4, and a rule on `sd(y)` left its
 intercept standard error at 0.428 against 0.0647 (in units of the residual
