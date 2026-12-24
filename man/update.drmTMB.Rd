@@ -27,7 +27,9 @@ Replays the stored \code{\link[=drmTMB]{drmTMB()}} call. A new \code{\link[=bf]{
 formula; further named arguments (for example \verb{data =}) override the
 original call. As in \code{\link[stats:update]{stats::update.default()}}, the call is evaluated in the
 environment \code{update()} is called from, so the objects it names (such as the
-data) are looked up there, and a changed object is used as it is now. When an
+data) are looked up there, and a changed object is used as it is now. A fit
+made with \code{weights = D$w} therefore keeps the weights of \code{D} when you give
+\code{data = new}; a column of the data (\code{weights = w}) follows the new data. When an
 argument names an object that cannot be seen from there, for example because
 the fit was made inside a function or \code{local()}, that argument gets the value
 the fit was made with, which the fit stores. The data are never looked up

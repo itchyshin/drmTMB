@@ -493,7 +493,8 @@ drm_abort_known_inputs <- function(fn, reason) {
     c(
       "{.fn {fn}}: the two fits do not use the same known inputs.",
       "x" = "{reason}",
-      "i" = "A likelihood ratio needs one set of observations with one set of known variances and matrices in both fits."
+      "i" = "A likelihood ratio needs one set of observations with one set of known variances and matrices in both fits.",
+      "i" = "If only one fit has {.fn meta_V}, use the same {.fn meta_V} term in both, or compare the two with {.fn AIC}."
     ),
     class = c("drmTMB_lrt_known_input_mismatch", "drmTMB_lrt_row_mismatch")
   )
@@ -1789,7 +1790,9 @@ drm_call_names <- function(arguments) {
 #' formula; further named arguments (for example `data =`) override the
 #' original call. As in [stats::update.default()], the call is evaluated in the
 #' environment `update()` is called from, so the objects it names (such as the
-#' data) are looked up there, and a changed object is used as it is now. When an
+#' data) are looked up there, and a changed object is used as it is now. A fit
+#' made with `weights = D$w` therefore keeps the weights of `D` when you give
+#' `data = new`; a column of the data (`weights = w`) follows the new data. When an
 #' argument names an object that cannot be seen from there, for example because
 #' the fit was made inside a function or `local()`, that argument gets the value
 #' the fit was made with, which the fit stores. The data are never looked up
