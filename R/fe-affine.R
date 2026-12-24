@@ -182,7 +182,7 @@ drm_condition_mu_prefit <- function(spec, control, REML, priors, rescaled) {
     covariance <- NULL
     pd_hessian <- NULL
     if (!identical(control$se, FALSE)) {
-      h_int <- tryCatch(stats::optimHess(opt$par, obj$fn, obj$gr), error = function(e) NULL)
+      h_int <- tryCatch(drm_outer_hessian(obj, opt$par), error = function(e) NULL)
       if (!is.null(h_int)) {
         hits <- which(names(opt$par) == "beta_mu")
         A <- diag(length(opt$par))

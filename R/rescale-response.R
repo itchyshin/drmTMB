@@ -157,7 +157,7 @@ drm_rescale_prefit <- function(spec, control, plan) {
     covariance <- NULL
     pd_hessian <- NULL
     if (!identical(control$se, FALSE)) {
-      h_int <- tryCatch(stats::optimHess(opt$par, obj$fn, obj$gr), error = function(e) NULL)
+      h_int <- tryCatch(drm_outer_hessian(obj, opt$par), error = function(e) NULL)
       if (!is.null(h_int)) {
         d <- ifelse(names(opt$par) == "beta_mu", 1 / s, 1)
         hessian <- structure(

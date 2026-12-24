@@ -1,5 +1,25 @@
 # drmTMB 0.9.0
 
+* Standard errors no longer depend on the units of a predictor. The Hessian
+  behind the standard errors was taken by finite differences with the same
+  absolute step, 0.001, for every coefficient. That step is far too long for
+  the coefficient of a predictor in large units, and a fit could read
+  `"converged"` with the right estimates and log-likelihood and a wrong
+  standard error: 3 to 4% for a day number (1 to 365) in the `sigma` formula,
+  1.5 to 5.6 times too large for a centred time stamp in seconds, up to 50
+  times for a centred year multiplied by 1e6. The step for a coefficient is
+  now 0.001 divided by the largest absolute value in its design column, when
+  that value is above 10 or below 0.1, and the Hessian is then inverted in the
+  same units. This holds for `mu`, `sigma`, `nu`, `zi`, `hu`, `zoi`, `coi`,
+  the bivariate parameters and `sd()` formulas, with and without random
+  effects, for ML and REML, and with `condition_mu_fe = TRUE`, which only
+  conditioned the `mu` design. A fit whose design columns all lie within 0.1
+  and 10 in absolute value is computed exactly as before. Not covered:
+  coefficients of an `mi()` predictor model, and `sd()` coefficients when two
+  `sd()` designs share one coefficient vector. The optimiser itself is not
+  changed, so a predictor such as a raw time stamp near 1.7e9 can still stop
+  short of the optimum; such a fit reads `"not_converged"`, and centring the
+  predictor remains the remedy (refs #1737).
 * On Linux, `engine = "julia"` now loads the `libunwind` that ships with Julia
   before it starts JuliaCall. With R from Ubuntu's packages and an official
   Julia 1.12 build, R could crash during the first setup (exit 139). This sets
