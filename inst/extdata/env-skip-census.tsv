@@ -885,6 +885,8 @@ test-reml-penalty-guard.R	suggests-package	environment	runs	1
 test-reml-phylo-location.R	cran-lane	environment	runs	4
 test-reml-phylo-location.R	env-var-optin	environment	skips	4
 test-reml-phylo-location.R	suggests-package	environment	runs	4
+test-reml-response-units.R	cran-lane	environment	runs	15
+test-reml-response-units.R	suggests-package	environment	runs	1
 test-reml-route-table.R	build-premise	build	skips	3
 test-reml-scale-structured.R	cran-lane	environment	runs	3
 test-reml-structured-location.R	cran-lane	environment	runs	3
