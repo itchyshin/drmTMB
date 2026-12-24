@@ -184,13 +184,33 @@ drm_likelihood_response <- function(object) {
       break
     }
   }
+  # Data from na.omit() record which rows it dropped. Count those rows too, so
+  # that a fit to `na.omit(data)` and a fit to `data` use one numbering.
+  n_input <- length(model$keep)
+  omitted <- drm_na_omitted_rows(model$input_data, n_input)
+  if (length(omitted) > 0L) {
+    n_input <- n_input + length(omitted)
+    rows <- setdiff(seq_len(n_input), omitted)[rows]
+  }
   list(
     response = out[keep, , drop = FALSE],
     columns = lapply(drm_likelihood_columns(model, nrow(out)), `[`, keep),
     rows = if (is.null(model$keep)) NULL else rows,
     row_names = row_names,
-    n_input = length(model$keep)
+    n_input = n_input
   )
+}
+
+# Rows that na.omit() dropped from `data`, or none when that cannot be trusted.
+# The attribute stays on the data when more rows are removed later, so it is
+# used only when the row names are the original numbers without those rows.
+drm_na_omitted_rows <- function(data, n) {
+  omitted <- as.integer(attr(data, "na.action", exact = TRUE))
+  if (!is.data.frame(data) || nrow(data) != n || length(omitted) == 0L) {
+    return(integer())
+  }
+  original <- setdiff(seq_len(n + length(omitted)), omitted)
+  if (identical(rownames(data), as.character(original))) omitted else integer()
 }
 
 # Plain model-frame columns by name, pooled over the distributional parameters.
@@ -216,6 +236,21 @@ drm_likelihood_columns <- function(model, n) {
   out
 }
 
+# Do two fits hold the same values at every row number that both kept?
+drm_same_row_order <- function(a, b, shared) {
+  # Aggregated rows have no row number of their own; take the order as equal.
+  if (
+    length(a$rows) != nrow(a$response) || length(b$rows) != nrow(b$response)
+  ) {
+    return(TRUE)
+  }
+  both <- intersect(a$rows, b$rows)
+  values <- function(x) {
+    lapply(c(x$response, x$columns[shared]), `[`, match(both, x$rows))
+  }
+  isTRUE(all.equal(values(a), values(b), check.attributes = FALSE))
+}
+
 # Different values prove different observations. The response is compared
 # together with every model-frame column that both fits hold, because responses
 # alone often match for binary or count data (#1661). Rows are sorted, so row
@@ -228,16 +263,20 @@ drm_likelihood_columns <- function(model, n) {
 # `keep_model_frame = FALSE`:
 #
 # * the row numbers that each fit kept from its input data (`model$keep`). They
-#   can be matched only when both inputs have the same number of rows. Different
-#   row numbers are then refused.
+#   can be matched only when both inputs have the same number of rows (rows
+#   dropped by na.omit() are counted) in the same order. Different row numbers
+#   are then refused. The order is known to differ when a row number that both
+#   fits kept holds different values.
 # * the row names of the kept rows. A data frame keeps its row names when rows
-#   are removed, so `data` and `na.omit(data)` give the same names. Names that
-#   are just 1..n (a tibble, or renumbered rows) say nothing.
+#   are removed or sorted, so equal names prove the same rows whatever the row
+#   numbers. Names that are just 1..n (a tibble, or renumbered rows) prove
+#   nothing, and numbers are not compared with other names (`mtcars` and
+#   `as_tibble(mtcars)`).
 #
 # When neither settles it, row identity cannot be established and the test goes
-# ahead with a warning: inputs of different sizes whose row names do not match,
-# or inputs of one size whose kept rows carry different row names (for example
-# `data[-3, ]` and `data[-4, ]`).
+# ahead with a warning: inputs of different sizes or in a different order whose
+# row names do not match, or inputs of one size whose kept rows carry different
+# row names (for example `data[-3, ]` and `data[-4, ]`).
 drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
   a <- drm_likelihood_response(a)
   b <- drm_likelihood_response(b)
@@ -264,10 +303,14 @@ drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
   }
   rows_known <- !is.null(a$rows) && !is.null(b$rows) &&
     identical(a$n_input, b$n_input)
-  names_known <- !is.null(a$row_names) && !is.null(b$row_names)
+  numbered <- function(x) all(grepl("^[0-9]+$", x$row_names))
+  names_known <- !is.null(a$row_names) && !is.null(b$row_names) &&
+    numbered(a) == numbered(b)
   names_match <- names_known && setequal(a$row_names, b$row_names)
   names_say_something <- names_known &&
     !identical(sort(a$row_names), sort(as.character(seq_along(a$row_names))))
+  names_settle <- names_match && names_say_something
+  rows_differ <- rows_known && !identical(sort(a$rows), sort(b$rows))
   unconfirmed <- NULL
   reason <- if (!same(a$response, b$response)) {
     "The response values that entered the two likelihoods differ."
@@ -275,7 +318,9 @@ drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
     !same(c(a$response, a$columns[shared]), c(b$response, b$columns[shared]))
   ) {
     "The response values match, but the predictor values that go with them differ."
-  } else if (rows_known && !identical(sort(a$rows), sort(b$rows))) {
+  } else if (names_settle) {
+    NULL
+  } else if (rows_differ && drm_same_row_order(a, b, shared)) {
     only_a <- setdiff(a$rows, b$rows)
     only_b <- setdiff(b$rows, a$rows)
     paste0(
@@ -286,22 +331,23 @@ drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
       if (length(only_b) > 5L) ", ...",
       " in the other only)."
     )
+  } else if (rows_differ) {
+    unconfirmed <- "The fits were given their rows in a different order and dropped some, and row names do not settle which rows they share."
+    NULL
   } else if (rows_known) {
     if (names_known && !names_match) {
       unconfirmed <- "The fits kept the same row numbers, but those rows have different row names, so the two data frames may hold different rows."
     }
     NULL
   } else {
-    if (!(names_match && names_say_something)) {
-      unconfirmed <- if (is.null(a$rows) || is.null(b$rows)) {
-        "At least one fit holds no row numbers of its input data."
-      } else {
-        paste0(
-          "The fits were given data with different numbers of rows (",
-          a$n_input, " and ", b$n_input,
-          "), and row names do not settle which rows they share."
-        )
-      }
+    unconfirmed <- if (is.null(a$rows) || is.null(b$rows)) {
+      "At least one fit holds no row numbers of its input data."
+    } else {
+      paste0(
+        "The fits were given data with different numbers of rows (",
+        a$n_input, " and ", b$n_input,
+        "), and row names do not settle which rows they share."
+      )
     }
     NULL
   }

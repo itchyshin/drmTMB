@@ -318,3 +318,56 @@ test_that("keep_model_frame = FALSE falls back to the response check", {
   m <- row_identity_pair(d[-1L, ], d[-2L, ], control = control)
   expect_error(anova(m$reduced, m$full), class = "drmTMB_lrt_row_mismatch")
 })
+
+test_that("the same rows in another order are compared", {
+  d <- row_identity_data()
+  d$y[c(3, 20)] <- NA_real_
+  sorted <- d[order(d$x), ]
+  m <- row_identity_pair(d, sorted)
+  reference <- row_identity_pair(d, d)
+  # The kept row names are equal, which settles it.
+  expect_no_warning(tab <- anova(m$reduced, m$full))
+  expect_equal(
+    tab$Chisq[[2L]], anova(reference$reduced, reference$full)$Chisq[[2L]],
+    tolerance = 1e-6
+  )
+  expect_no_warning(lrt_boundary(m$full, m$reduced))
+  # Without row names the row numbers belong to two orders: a warning.
+  control <- drm_control(keep_data = FALSE, keep_model_frame = FALSE)
+  m <- row_identity_pair(d, sorted, control = control)
+  expect_warning(
+    tab <- anova(m$reduced, m$full),
+    regexp = "different order",
+    class = "drmTMB_lrt_rows_unconfirmed"
+  )
+  expect_true(is.finite(tab$Chisq[[2L]]))
+})
+
+test_that("na.omit() of data whose last rows are incomplete is recognised", {
+  d <- row_identity_data()
+  d$y[36:40] <- NA_real_
+  # The kept row names are 1..35 in both fits, which alone proves nothing.
+  m <- row_identity_pair(stats::na.omit(d), d)
+  expect_no_warning(tab <- anova(m$reduced, m$full))
+  expect_true(is.finite(tab$Chisq[[2L]]))
+  # Rows removed after na.omit() make its record out of date: not used.
+  m <- row_identity_pair(stats::na.omit(d)[1:30, ], d[1:30, ])
+  expect_no_warning(anova(m$reduced, m$full))
+  expect_length(drm_na_omitted_rows(stats::na.omit(d)[1:30, ], 30L), 0L)
+  # Two na.omit() copies that lack different rows are still refused.
+  d <- row_identity_data()
+  d$y[4] <- d$y[3]
+  dA <- dB <- d
+  dA$x1[3] <- NA_real_
+  dB$x2[4] <- NA_real_
+  m <- tied_response_pair(stats::na.omit(dA), stats::na.omit(dB))
+  expect_error(anova(m$reduced, m$full), class = "drmTMB_lrt_row_mismatch")
+})
+
+test_that("named rows and a tibble of the same data are compared silently", {
+  skip_if_not_installed("tibble")
+  reduced <- drmTMB(bf(mpg ~ wt), data = mtcars)
+  full <- drmTMB(bf(mpg ~ wt + hp), data = tibble::as_tibble(mtcars))
+  expect_no_warning(tab <- anova(reduced, full))
+  expect_equal(tab$Chisq[[2L]], 11.37709, tolerance = 1e-5)
+})
