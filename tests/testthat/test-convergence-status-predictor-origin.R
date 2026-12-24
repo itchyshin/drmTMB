@@ -8,6 +8,15 @@ test_that("the coefficient map removes the origin and the units of a column", {
   A <- drm_predictor_free_map(X)
   expect_equal(A, rbind(c(1, 2023.5, 0.75), c(0, 1, 0), c(0, 0, 1)))
 
+  # A column with more than two values is scaled by its standard deviation
+  # (divisor n), a two-valued one by its range.
+  x <- c(1, 2, 3, 6)
+  A3 <- drm_predictor_free_map(cbind(1, x, c(5, 5, 9, 9)))
+  expect_equal(
+    A3,
+    rbind(c(1, 3, 7), c(0, sqrt(mean((x - 3)^2)), 0), c(0, 0, 4))
+  )
+
   # Shifting and rescaling the year column (year2 = a + b * year) changes the
   # coefficients by a known linear map B, and leaves the transformed
   # covariance as it was.
@@ -22,7 +31,10 @@ test_that("the coefficient map removes the origin and the units of a column", {
   expect_equal(A2 %*% V2 %*% t(A2), A %*% V %*% t(A), tolerance = 1e-8)
 
   # No intercept: units only.
-  expect_equal(drm_predictor_free_map(cbind(c(0, 5, 10))), matrix(10))
+  expect_equal(
+    drm_predictor_free_map(cbind(c(0, 5, 10))),
+    matrix(sqrt(50 / 3))
+  )
   # Intercept only: unchanged.
   expect_equal(drm_predictor_free_map(cbind(rep(1, 4))), matrix(1))
 })
@@ -108,4 +120,46 @@ test_that("the equilibrated inverse agrees with solve() and refuses a bad diagon
   m <- matrix(c(2, 0.3, 0.3, 1), 2)
   expect_equal(drm_solve_equilibrated(m), solve(m), tolerance = 1e-12)
   expect_null(drm_solve_equilibrated(matrix(c(1, 0, 0, 0), 2)))
+})
+
+# Complete separation leaves every standard error huge. The rule used to
+# compare them with the smallest one, so nothing stood out and the fit read
+# "converged"; on a raw year only the extrapolated intercept gave it away.
+test_that("complete separation is flagged, with a raw and with a centred year", {
+  year <- rep(2015:2024, each = 15)
+  succ <- 6L * (year >= 2020)
+  dat <- data.frame(
+    year = year,
+    year_c = year - 2019.5,
+    succ = succ,
+    fail = 6L - succ,
+    o = factor(1 + (year >= 2018) + (year >= 2021), ordered = TRUE)
+  )
+  fits <- suppressWarnings(list(
+    drmTMB(bf(cbind(succ, fail) ~ year), family = beta_binomial(), data = dat),
+    drmTMB(bf(cbind(succ, fail) ~ year_c), family = beta_binomial(), data = dat),
+    drmTMB(bf(o ~ year), family = cumulative_logit(), data = dat),
+    drmTMB(bf(o ~ year_c), family = cumulative_logit(), data = dat)
+  ))
+  for (fit in fits) {
+    expect_false(identical(convergence_status(fit), "converged"))
+    expect_false(is_converged(fit))
+  }
+})
+
+test_that("a factor level with only successes stays flagged in any predictor units", {
+  set.seed(5)
+  n <- 150
+  z <- stats::rnorm(n)
+  f <- factor(rep(letters[1:3], 50))
+  succ <- stats::rbinom(n, 6, stats::plogis(0.3 * z))
+  succ[f == "c"] <- 6L
+  for (scale in c(1, 1e4)) {
+    dat <- data.frame(succ = succ, fail = 6L - succ, x = scale * z, f = f)
+    fit <- suppressWarnings(drmTMB(
+      bf(cbind(succ, fail) ~ x + f, sigma ~ x),
+      family = beta_binomial(), data = dat
+    ))
+    expect_false(identical(convergence_status(fit), "converged"))
+  }
 })

@@ -27,9 +27,11 @@
 #' are finite but inflated relative to the others despite a positive-definite
 #' Hessian (a weakly identified, near-flat direction such as a boundary
 #' correlation; for this check a slope is read as the change in the linear
-#' predictor across the observed range of its design column and an intercept
-#' as the linear predictor at the column means, so the result does not depend
-#' on the origin or the units of a predictor), whether a finite binomial,
+#' predictor per standard deviation of its design column, or per switch of a
+#' column with two distinct values, and an intercept as the linear predictor
+#' at the column means, so the result does not depend on the origin or the
+#' units of a predictor; when no standard error is below 50 on that scale,
+#' all are reported as inflated), whether a finite binomial,
 #' Poisson, or NB2 MLE exists
 #' (screened on the fixed-effect design, including for fits with ordinary
 #' random effects) and whether a continuous location-scale likelihood is unbounded
@@ -2308,16 +2310,19 @@ drm_se_reference_scales <- function(object, labels) {
 
 # Map from the coefficients of one design block to coefficients that do not
 # depend on the origin or the units of any design column (twin rule 8,
-# docs/design/278-twin-convergence-status.md). With `lo_j`, `hi_j` and `m_j`
-# the smallest value, the largest value and the mean of column j:
-#   a varying column (hi_j > lo_j):      gamma_j = (hi_j - lo_j) * beta_j,
-#     the change in the linear predictor across the observed range;
+# docs/design/278-twin-convergence-status.md). With `lo_j`, `hi_j`, `m_j` and
+# `s_j` the smallest value, the largest value, the mean and the standard
+# deviation (divisor n) of column j:
+#   a varying column (hi_j > lo_j):      gamma_j = u_j * beta_j, with
+#     u_j = hi_j - lo_j when the column holds exactly two distinct values (an
+#     indicator, or a two-level predictor), and u_j = s_j otherwise;
 #   the first constant, non-zero column k (the intercept), if there is one:
 #     gamma_k = lo_k * beta_k + sum over varying j of m_j * beta_j,
 #     the linear predictor at the mean of every varying column;
 #   any other column: unchanged.
-# A 0/1 indicator column has range 1, so its coefficient is unchanged, and
-# without varying columns the intercept is unchanged.
+# A 0/1 indicator has u_j = 1 and a standardised predictor has u_j = 1 (up to
+# the n - 1 divisor), so their coefficients are unchanged, and without
+# varying columns the intercept is unchanged.
 drm_predictor_free_map <- function(X) {
   p <- ncol(X)
   A <- diag(p)
@@ -2328,11 +2333,20 @@ drm_predictor_free_map <- function(X) {
   }
   varying <- which(hi > lo)
   constant <- which(hi == lo & lo != 0)
-  diag(A)[varying] <- (hi - lo)[varying]
+  means <- colMeans(X)
+  for (j in varying) {
+    x <- X[, j]
+    two_valued <- all(x == lo[[j]] | x == hi[[j]])
+    A[j, j] <- if (two_valued) {
+      hi[[j]] - lo[[j]]
+    } else {
+      sqrt(mean((x - means[[j]])^2))
+    }
+  }
   if (length(constant) > 0L) {
     k <- constant[[1L]]
     A[k, k] <- lo[[k]]
-    A[k, varying] <- colMeans(X)[varying]
+    A[k, varying] <- means[varying]
   }
   A
 }
@@ -2390,14 +2404,19 @@ check_standard_errors_inflated <- function(object) {
   reference_se <- finite_standard_errors[
     finite_standard_errors < inflated_standard_error_floor
   ]
+  # With no SE below the floor there is nothing sound to compare with: every
+  # coefficient is flagged. (The earlier fallback compared with the smallest
+  # SE, which can never flag a lone coefficient and let complete separation
+  # read "converged".)
   if (length(reference_se) == 0L) {
     median_se <- min(finite_standard_errors)
+    inflated <- is.finite(standard_errors)
   } else {
     median_se <- stats::median(reference_se)
+    inflated <- is.finite(standard_errors) &
+      standard_errors >= inflated_standard_error_floor &
+      standard_errors >= inflated_standard_error_ratio * median_se
   }
-  inflated <- is.finite(standard_errors) &
-    standard_errors >= inflated_standard_error_floor &
-    standard_errors >= inflated_standard_error_ratio * median_se
   n_inflated <- sum(inflated)
   param_names <- rownames(vcov)
   if (is.null(param_names)) {
