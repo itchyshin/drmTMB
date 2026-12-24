@@ -5,6 +5,10 @@ drm_fixed_effect_matrix <- function(terms, data, sparse = FALSE, contrasts.arg =
   stats::model.matrix(terms, data, contrasts.arg = contrasts.arg)
 }
 
+drm_is_fixed_effect_matrix <- function(X) {
+  is.matrix(X) || inherits(X, "Matrix")
+}
+
 drm_fixed_effect_is_sparse <- function(object, dpar) {
   is.list(object$model$sparse_fixed) &&
     isTRUE(object$model$sparse_fixed[[dpar]])

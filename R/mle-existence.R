@@ -55,6 +55,10 @@ drm_fe_mle_screen_applicable <- function(spec) {
 }
 
 drm_sep_constraints <- function(X, successes, failures) {
+  # Use the same dense QR and constraint arithmetic for Matrix designs.
+  if (inherits(X, "Matrix")) {
+    X <- as.matrix(X)
+  }
   p <- ncol(X)
   pos <- which(successes > 0 & rowSums(abs(X)) > 0)
   neg <- which(failures > 0 & rowSums(abs(X)) > 0)
@@ -239,7 +243,7 @@ drm_glm_ray_screen <- function(fit) {
     return(NULL)
   }
   X <- spec$X$mu
-  if (is.null(X) || !is.matrix(X) || ncol(X) == 0L) {
+  if (!drm_is_fixed_effect_matrix(X) || ncol(X) == 0L) {
     return(NULL)
   }
   use <- drm_observed_design_rows(spec, nrow(X))
