@@ -141,6 +141,7 @@ test_that("update() works again on a refit whose data lived in a function", {
   # Was: object 'replacement' not found.
   expect_identical(nobs(update(refit)), 20L)
   expect_identical(nobs(update(update(refit), REML = TRUE)), 20L)
+  expect_identical(update(refit)$call, refit$call)
   # The stored call still names the data; it is not replaced by its value.
   expect_identical(refit$call$data, quote(replacement))
 
@@ -250,4 +251,82 @@ test_that("update() ignores an argument that was not supplied", {
   # The same when the caller of update() has such an argument.
   caller <- function(object, dat) nobs(update(object))
   expect_identical(caller(fit), 32L)
+})
+
+test_that("update() never takes data that changed after the fit", {
+  skip_on_cran()
+  set.seed(1)
+  d_all <- data.frame(g = rep(letters[1:4], each = 25), x = rnorm(100))
+  d_all$y <- rep(c(0, 5, 10, 20), each = 25) + d_all$x + rnorm(100)
+  by_group <- split(d_all, d_all$g)
+  # A loop: the name of the data ends up as the last group.
+  fit_groups <- function(groups) {
+    out <- list()
+    for (name in names(groups)) {
+      one_group <- groups[[name]]
+      out[[name]] <- drmTMB(bf(y ~ x), data = one_group)
+    }
+    out
+  }
+  fits <- fit_groups(by_group)
+  for (name in names(fits)) {
+    expect_equal(coef(update(fits[[name]])), coef(fits[[name]]), info = name)
+    expect_equal(
+      coef(update(update(fits[[name]], REML = TRUE), REML = FALSE)),
+      coef(fits[[name]]),
+      info = name
+    )
+  }
+  # The data are changed in the same function after the fit.
+  fit_then_change <- function(data_here) {
+    fit <- drmTMB(bf(y ~ x), data = data_here)
+    data_here <- data_here[1:30, ]
+    fit
+  }
+  expect_identical(nobs(update(fit_then_change(d_all))), 100L)
+  # The formula comes from a function that has other data of the same name.
+  make_formula <- function(d_one) {
+    force(d_one)
+    bf(y ~ x)
+  }
+  form <- make_formula(d_all)
+  fits <- lapply(by_group, function(d_one) drmTMB(form, data = d_one))
+  expect_equal(coef(update(fits$a)), coef(fits$a))
+  # Weights and a control object follow the same rule.
+  fit_weights <- function(data_here, w) {
+    ctl <- drm_control(se = FALSE)
+    fit <- drmTMB(bf(y ~ x), data = data_here, weights = w, control = ctl)
+    w <- rep(1, length(w))
+    ctl <- drm_control()
+    fit
+  }
+  fit <- fit_weights(by_group$a, rep(c(1, 3), length.out = 25))
+  refit <- update(fit)
+  expect_equal(logLik(refit), logLik(fit))
+  expect_null(refit$sdr)
+  # So does a matrix that the formula names.
+  fit_relmat <- function(data_here, K) {
+    dimnames(K) <- list(letters[1:4], letters[1:4])
+    fit <- drmTMB(bf(y ~ x + relmat(1 | g, K = K)), data = data_here)
+    K[] <- NA_real_
+    fit
+  }
+  fit <- suppressWarnings(fit_relmat(d_all, diag(4) + 0.3))
+  expect_equal(
+    suppressWarnings(as.numeric(logLik(update(fit)))),
+    suppressWarnings(as.numeric(logLik(fit))),
+    tolerance = 1e-6
+  )
+})
+
+test_that("update() stops when the fit does not store data it cannot see", {
+  skip_on_cran()
+  fit_slim <- function(data_here) {
+    drmTMB(
+      bf(mpg ~ wt), data = data_here, control = drm_control(keep_data = FALSE)
+    )
+  }
+  fit <- fit_slim(mtcars)
+  expect_error(update(fit), "data_here", class = "drmTMB_update_object_not_found")
+  expect_identical(nobs(update(fit, data = mtcars[1:20, ])), 20L)
 })

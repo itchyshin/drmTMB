@@ -522,6 +522,7 @@ drm_apply_storage_control <- function(fit, control) {
     fit$data <- NULL
     fit$model$data <- NULL
     fit$model$input_data <- NULL
+    fit$model$input_weights <- NULL
   }
   if (!isTRUE(control$keep_model_frame)) {
     fit <- drm_drop_model_frames(fit)

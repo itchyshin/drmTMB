@@ -9,22 +9,26 @@ object lived there.
 
 Fix. `update()` still evaluates the stored call where it is called
 (`stats::update.default()` rule), and an argument given to `update()` is looked
-up only there. A name in the rest of the stored call that cannot be seen from
-there is bound, in a child of the caller's environment, to its value where the
-fit was made: `fit$call_env` (set on a refit by `update()`), else the
-environment of the fit's `bf()` formula (`drm_update_eval_env()`). The stored
-call is unchanged; the data are not copied into it, unlike in PR 2046.
+up only there. `drmTMB()` records which objects each argument was built from
+(`model$call_record`, `drm_call_record()`). When one of them cannot be seen from
+where `update()` is called, the whole argument is replaced by the value the fit
+was made with (`drm_update_stored_arguments()`): the data from
+`model$input_data`, the weights from `model$input_weights`, the stored formula with
+the objects it names, and the evaluated control, family and other arguments.
+Nothing is looked up again in the environment of the fit. An earlier state of
+this branch did that and refitted other data without a message when a loop or a
+later assignment had changed the object.
+
+A function does not count as an object for a name used as a value, because `data`
+and `df` are functions on the search path. Arguments and formula objects are
+recorded only when they cannot be seen from the global environment, so that fits
+made at top level do not grow. With `keep_data = FALSE` the data and weights are not
+stored and `update()` stops (`drmTMB_update_object_not_found`).
 
 Not taken from PR 2046: its test expected `update(fit)` to use the data of the
 fit's environment when the caller holds another object of the same name. Under
 the documented rule the caller's object is used, and the tests say so.
 
-A function does not count as a match for a name used as a value, because `data`
-and `df` are functions on the search path. An argument that was not supplied,
-or whose value fails, counts as not found and is never forced into an error.
+Limit: Julia fits have no record; their stored call is evaluated as before.
 
-Limit: a fit made by `drmTMB()` directly inside `local()` with a formula
-object built elsewhere has no record of the `local()` environment.
-
-Tests: `tests/testthat/test-update-drmTMB-1882.R`; the 4 new tests error before
-the fix.
+Tests: `tests/testthat/test-update-drmTMB-1882.R`.

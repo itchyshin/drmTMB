@@ -1235,64 +1235,148 @@ drm_update_drmTMB_fit <- function(object, formula., extras, evaluate, envir) {
   if (!evaluate) {
     return(call)
   }
-  eval_env <- drm_update_eval_env(object, call, names(extras), envir)
-  fit <- eval(call, envir = eval_env)
-  if (inherits(fit, c("drmTMB", "drmTMB_julia"))) {
-    fit$call_env <- eval_env
+  given <- c(names(extras), if (!missing(formula.) && length(formula.)) "formula")
+  stored <- drm_update_stored_arguments(object, call, given, envir)
+  if (length(stored) == 0L) {
+    return(eval(call, envir = envir))
   }
+  symbols <- paste0(".drmTMB_update_", names(stored))
+  replay <- call
+  replay[names(stored)] <- lapply(symbols, as.name)
+  names(stored) <- symbols
+  fit <- eval(replay, envir = list2env(stored, parent = envir))
+  # The refit keeps the original call, not the names used to replay it.
+  replaced <- sub(".drmTMB_update_", "", symbols, fixed = TRUE)
+  fit$call[replaced] <- as.list(call)[replaced]
+  fit$model$call_record$needs[replaced] <-
+    object$model$call_record$needs[replaced]
   fit
 }
 
-# Where update() evaluates the stored call. That is the caller's environment,
-# as in stats::update.default(). A name in the stored call that the caller
-# cannot see (a control object made inside local(), or the data given to an
-# earlier update() inside a function) is taken from where the fit was made:
-# the environment of the earlier update(), kept as `call_env`, or else the
-# environment of the fit's bf() formula. Such names are bound in a child of the
-# caller's environment. Names in the arguments given to this update() are
-# never looked up there, so update() uses the data it is given.
-#
-# A name used as a value is not found by a function of that name: `data` and
-# `df` are functions on the search path, and data frames are often called that.
-drm_update_eval_env <- function(object, call, given, envir) {
-  fitted_envs <- Filter(
-    is.environment,
-    list(object$call_env, object$formula$env)
-  )
-  if (!is.environment(envir) || length(fitted_envs) == 0L) {
-    return(envir)
+# Arguments of the stored call that update() takes from the fit and not from the
+# call. As in stats::update.default(), the call is evaluated where update() is
+# called. When an argument names an object that cannot be seen from there (data
+# or a control object made inside a function), that argument gets the value the
+# fit was made with. It is not looked up again where the fit was made: a loop or
+# a later assignment there may have changed the object, and the refit would use
+# other data without saying so. Arguments given to this update() are never
+# replaced.
+drm_update_stored_arguments <- function(object, call, given, envir) {
+  record <- object$model$call_record
+  replace <- setdiff(names(record$needs), given)
+  replace <- replace[vapply(
+    record$needs[replace],
+    function(needs) !drm_sees_names(needs, envir),
+    logical(1L)
+  )]
+  replace <- intersect(replace, names(call))
+  stored <- list()
+  for (argument in replace) {
+    known <- switch(
+      argument,
+      data = ,
+      weights = is.data.frame(object$model$input_data),
+      formula = TRUE,
+      argument %in% names(record$values)
+    )
+    if (!known) {
+      cli::cli_abort(
+        c(
+          "{.fn update} cannot find what {.arg {argument}} was in the original call.",
+          "x" = "{.code {deparse1(call[[argument]])}} names an object that cannot be seen from here, and the fit does not store it.",
+          "i" = "Give it again, for example {.code update(fit, {argument} = ...)}. A fit made with {.code keep_data = FALSE} stores neither its data nor its weights."
+        ),
+        class = "drmTMB_update_object_not_found"
+      )
+    }
+    stored[argument] <- list(switch(
+      argument,
+      data = object$model$input_data,
+      weights = object$model$input_weights,
+      formula = drm_record_formula(object$formula, record$formula_objects),
+      record$values[[argument]]
+    ))
   }
+  stored
+}
+
+# The stored formula, with the objects it names (such as a relatedness matrix)
+# as they were when the fit was made.
+drm_record_formula <- function(formula, objects) {
+  if (length(objects) > 0L) {
+    formula$env <- list2env(objects, parent = drm_formula_env(formula, globalenv()))
+  }
+  formula
+}
+
+# What update() needs to know about the call that made a fit: per argument, the
+# names of the objects it was built from (`needs`), and the values of arguments
+# and formula objects that live in a function or `local()`. `values` holds the
+# evaluated arguments except the data, the weights and the formula, which the
+# fit stores elsewhere.
+drm_call_record <- function(call, env, formula, data, values) {
   arguments <- as.list(call)[-1L]
-  is_given <- names(arguments) %in% given
-  used <- drm_call_names(arguments[!is_given])
-  given_names <- unlist(drm_call_names(arguments[is_given]), use.names = FALSE)
-  eval_env <- new.env(parent = envir)
-  for (name in setdiff(used$values, given_names)) {
-    seen <- drm_lookup(name, envir)
-    if (!is.null(seen) && !is.function(seen$value)) {
-      next
-    }
-    for (fitted_env in fitted_envs) {
-      found <- drm_lookup(name, fitted_env)
-      if (!is.null(found) && (is.null(seen) || !is.function(found$value))) {
-        assign(name, found$value, envir = eval_env)
-        break
+  needs <- lapply(arguments, drm_needed_names, env = env, columns = names(data))
+  needs <- needs[lengths(needs) > 0L]
+  is_local <- !vapply(needs, drm_sees_names, logical(1L), env = globalenv(), like = env)
+  formula_env <- drm_formula_env(formula, env)
+  objects <- drm_needed_names(formula$calls, formula_env, names(data))
+  formula_objects <- list()
+  for (kind in names(objects)) {
+    for (name in objects[[kind]]) {
+      one <- stats::setNames(list(name), kind)
+      if (!drm_sees_names(one, globalenv(), like = formula_env)) {
+        mode <- if (identical(kind, "functions")) "function" else "any"
+        formula_objects[name] <- list(drm_lookup(name, formula_env, mode)$value)
       }
     }
   }
-  for (name in setdiff(used$functions, c(used$values, given_names))) {
-    if (!is.null(drm_lookup(name, envir, "function"))) {
-      next
+  list(
+    needs = needs,
+    values = values[intersect(names(values), names(needs)[is_local])],
+    formula_objects = formula_objects
+  )
+}
+
+# Objects that an unevaluated argument (or a list of them) is built from: names
+# used as values that stand for an object, and called functions. A name that is
+# a data column is not looked up. A function does not count as an object for a
+# name used as a value: `data` and `df` are functions on the search path. The
+# `..1` that match.call() leaves for a forwarded argument is always needed.
+drm_needed_names <- function(x, env, columns) {
+  used <- drm_call_names(if (is.list(x)) x else list(x))
+  values <- setdiff(used$values, columns)
+  dots <- grepl("^[.][.][0-9]+$", values)
+  found <- dots | vapply(values, function(name) {
+    object <- if (grepl("^[.][.]", name)) NULL else drm_lookup(name, env)
+    !is.null(object) && !is.function(object$value)
+  }, logical(1L))
+  functions <- used$functions[vapply(
+    used$functions,
+    function(name) !is.null(drm_lookup(name, env, "function")),
+    logical(1L)
+  )]
+  c(
+    if (any(found)) list(values = values[found]),
+    if (length(functions) > 0L) list(functions = functions)
+  )
+}
+
+# Can every object in `needs` (from drm_needed_names()) be seen from `env`? With
+# `like`, it must also be the same object that is seen from there.
+drm_sees_names <- function(needs, env, like = NULL) {
+  sees <- function(name, mode) {
+    if (grepl("^[.][.][0-9]+$", name)) {
+      return(FALSE)
     }
-    for (fitted_env in fitted_envs) {
-      found <- drm_lookup(name, fitted_env, "function")
-      if (!is.null(found)) {
-        assign(name, found$value, envir = eval_env)
-        break
-      }
+    object <- drm_lookup(name, env, mode)
+    if (is.null(object) || (mode == "any" && is.function(object$value))) {
+      return(FALSE)
     }
+    is.null(like) || identical(object, drm_lookup(name, like, mode))
   }
-  if (length(ls(eval_env, all.names = TRUE)) == 0L) envir else eval_env
+  all(vapply(needs$values, sees, logical(1L), mode = "any")) &&
+    all(vapply(needs$functions, sees, logical(1L), mode = "function"))
 }
 
 # The object that `name` stands for in `env`, in a list, or NULL when there is
@@ -1333,14 +1417,15 @@ drm_call_names <- function(arguments) {
 #' formula; further named arguments (for example `data =`) override the
 #' original call. As in [stats::update.default()], the call is evaluated in the
 #' environment `update()` is called from, so the objects it names (such as the
-#' data) are looked up there. An object that cannot be seen from there is taken
-#' from where the fit was made: the environment of the fit's `bf()` formula, or
-#' of the earlier `update()` that made the fit. A fit made inside a function or
-#' `local()` can therefore be updated after that code has returned, provided its
-#' `bf()` formula was written there too. A function of the same name, such as
-#' `data()` or `df()`, does not count as the object. Arguments
-#' given to `update()` itself, such as `data =`, are always looked up where
-#' `update()` is called.
+#' data) are looked up there, and a changed object is used as it is now. When an
+#' argument names an object that cannot be seen from there, for example because
+#' the fit was made inside a function or `local()`, that argument gets the value
+#' the fit was made with, which the fit stores. The data are never looked up
+#' again in that function, where they may have changed since. A function of the
+#' same name, such as `data()` or `df()`, does not count as the object. A fit made
+#' with `drm_control(keep_data = FALSE)` does not store its data or weights;
+#' `update()` then stops and asks for them. Arguments given to `update()` itself,
+#' such as `data =`, are always looked up where `update()` is called.
 #'
 #' Stats-style formula patches such as `. ~ . + x` are not supported; pass a
 #' full `bf()` specification instead.

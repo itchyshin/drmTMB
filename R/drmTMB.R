@@ -543,6 +543,7 @@ drmTMB <- function(
   )
   n_rows_before_mspl_filter <- nrow(data)
   input_data <- data
+  input_weights <- if (!is.null(weights_expr)) weights_full
   mspl_frequency_rows <- drm_mspl_filter_frequency_rows(
     data,
     weights_full,
@@ -796,6 +797,17 @@ drmTMB <- function(
     spec$keep <- keep_full
   }
   spec$input_data <- input_data
+  spec$input_weights <- input_weights
+  # For update(): what the call was built from (see drm_call_record()).
+  caller_env <- parent.frame()
+  spec$call_record <- drm_call_record(
+    fit_call, caller_env, formula, input_data,
+    values = list(
+      family = family, control = control, impute = impute, missing = missing,
+      engine = engine, REML = REML, penalty = penalty, estimator = estimator,
+      priors = priors
+    )
+  )
 
   drm_fit_spec(
     spec = spec,

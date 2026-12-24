@@ -27,14 +27,15 @@ Replays the stored \code{\link[=drmTMB]{drmTMB()}} call. A new \code{\link[=bf]{
 formula; further named arguments (for example \verb{data =}) override the
 original call. As in \code{\link[stats:update]{stats::update.default()}}, the call is evaluated in the
 environment \code{update()} is called from, so the objects it names (such as the
-data) are looked up there. An object that cannot be seen from there is taken
-from where the fit was made: the environment of the fit's \code{bf()} formula, or
-of the earlier \code{update()} that made the fit. A fit made inside a function or
-\code{local()} can therefore be updated after that code has returned, provided its
-\code{bf()} formula was written there too. A function of the same name, such as
-\code{data()} or \code{df()}, does not count as the object. Arguments
-given to \code{update()} itself, such as \verb{data =}, are always looked up where
-\code{update()} is called.
+data) are looked up there, and a changed object is used as it is now. When an
+argument names an object that cannot be seen from there, for example because
+the fit was made inside a function or \code{local()}, that argument gets the value
+the fit was made with, which the fit stores. The data are never looked up
+again in that function, where they may have changed since. A function of the
+same name, such as \code{data()} or \code{df()}, does not count as the object. A fit made
+with \code{drm_control(keep_data = FALSE)} does not store its data or weights;
+\code{update()} then stops and asks for them. Arguments given to \code{update()} itself,
+such as \verb{data =}, are always looked up where \code{update()} is called.
 }
 \details{
 Stats-style formula patches such as \code{. ~ . + x} are not supported; pass a
