@@ -14932,11 +14932,8 @@ vcov.drmTMB_julia_xfam <- function(object, ...) {
 
 #' @export
 logLik.drmTMB_julia_xfam <- function(object, ...) {
-  out <- object$logLik
-  attr(out, "nobs") <- object$nobs
-  attr(out, "df") <- object$df
-  class(out) <- "logLik"
-  out
+  drm_warn_ic_convergence_status(list(object), "logLik")
+  drm_loglik_object(object)
 }
 
 #' @export

@@ -2892,10 +2892,7 @@ drm_stored_loglik <- function(object) {
     drm_abort_mspl_inference(object, "logLik")
     return(drm_loglik_object(object))
   }
-  if (
-    inherits(object, "drmTMB_julia") &&
-      !inherits(object, "drmTMB_julia_xfam")
-  ) {
+  if (inherits(object, c("drmTMB_julia", "drmTMB_julia_xfam"))) {
     return(drm_loglik_object(object))
   }
   stats::logLik(object)
