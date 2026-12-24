@@ -7,6 +7,51 @@
   `sigma()` on such a fit had the same problem and now returns `sigma1`,
   `sigma2`, then `nu` (Student-t only), then `rho12`. The values do not change,
   and code that picks the vectors by name is unaffected.
+* Standard errors no longer depend on the units of a predictor. The Hessian
+  behind the standard errors was taken by finite differences with the same
+  absolute step, 0.001, for every coefficient. That step is far too long for
+  the coefficient of a predictor in large units, and a fit could read
+  `"converged"` with the right estimates and log-likelihood and a wrong
+  standard error: 3 to 4% for a day number (1 to 365) in the `sigma` formula,
+  1.5 to 5.6 times too large for a centred time stamp in seconds, up to 50
+  times for a centred year multiplied by 1e6. The step for a coefficient is
+  now 0.001 divided by the largest absolute value in its design column, when
+  that value is above 10 or below 0.1, and the Hessian is then inverted in the
+  same units. This holds for `mu`, `sigma`, `nu`, `zi`, `hu`, `zoi`, `coi`,
+  the bivariate parameters and `sd()` formulas, including `sd()` on a
+  phylogenetic term, with and without random effects, for ML and REML, and
+  with `condition_mu_fe = TRUE`, which only conditioned the `mu` design. A
+  fit whose design columns all lie within 0.1 and 10 in absolute value is
+  computed exactly as before. Not covered: coefficients of an `mi()`
+  predictor model. The optimiser itself is not
+  changed, so a predictor such as a raw time stamp near 1.7e9 can still stop
+  short of the optimum; such a fit reads `"not_converged"`, and centring the
+  predictor remains the remedy (refs #1737).
+* `convergence_status()` no longer reads `"degenerate"` only because a
+  predictor is not centred or is in very small units. The inflated standard
+  error step looked at the raw coefficients, so the intercept of a model with
+  a calendar year, which is the linear predictor extrapolated to year 0,
+  tripped it in every fit. The step now reads a slope as the change in the
+  linear predictor per standard deviation of its design column (across the
+  range for a column with two or three distinct values, such as a 0/1
+  indicator or a sum or polynomial contrast of a three-level factor), and an
+  intercept as the linear predictor at the column means. The coefficient of
+  an indicator and of a standardised predictor is judged as before. A
+  predictor whose standard deviation is above 1 in its own units is judged
+  more strictly than before, so nearly collinear predictors in such units are
+  flagged a little sooner; one below 1 is judged less strictly. Each column
+  is taken on its own: a polynomial or an interaction of an uncentred
+  predictor (`x` and `x^2` with `x` near 2000) is nearly collinear as it
+  stands and can still read `"degenerate"`; centre the predictor.
+* `convergence_status()` now reads `"degenerate"` when every coefficient has
+  a standard error of 50 or more on the scale that step uses. Complete
+  separation makes all standard errors huge together, and the earlier rule
+  compared them with the smallest one, so a `beta_binomial()` or
+  `cumulative_logit()` fit separated by a centred predictor read
+  `"converged"` with standard errors in the thousands. A separated level of
+  a factor with four or more levels under sum, Helmert or polynomial
+  contrasts can still be missed. `engine = "julia"`
+  fits and DRModels.jl still use the earlier rule for both changes.
 * On Linux, `engine = "julia"` now loads the `libunwind` that ships with Julia
   before it starts JuliaCall. With R from Ubuntu's packages and an official
   Julia 1.12 build, R could crash during the first setup (exit 139). This sets

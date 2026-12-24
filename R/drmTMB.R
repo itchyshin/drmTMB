@@ -272,7 +272,12 @@
 #'   Active priors produce
 #'   penalized/MAP point estimates. Covariance is local penalized-Hessian
 #'   curvature, not calibrated sampling covariance. Confidence intervals and
-#'   likelihood comparisons are not implemented. Cannot be combined with
+#'   likelihood comparisons are not implemented. On such a fit,
+#'   `pd_hessian_unpenalised = TRUE` says that the likelihood alone has
+#'   positive curvature at the penalized estimate; it does not say that a
+#'   finite estimate would exist without the prior (under complete separation
+#'   it can be `TRUE` although the unpenalized likelihood has no maximum).
+#'   Cannot be combined with
 #'   `REML`, `estimator = "mspl"`, or `penalty`.
 #' @param estimator Estimator for the native TMB route. The default `"ml"`
 #'   preserves ordinary maximum likelihood. Experimental `"mspl"` implements
@@ -891,6 +896,17 @@ drm_prior_penalty_hessian <- function(spec, opt) {
   hessian
 }
 
+# Inverse of a symmetric matrix with a positive diagonal, taken after scaling
+# it to unit diagonal. NULL when that is not possible.
+drm_solve_equilibrated <- function(m) {
+  d <- sqrt(diag(m))
+  if (!all(is.finite(d)) || any(d <= 0)) {
+    return(NULL)
+  }
+  scale <- outer(d, d)
+  tryCatch(solve(m / scale) / scale, error = function(e) NULL)
+}
+
 drm_fit_hessian_diagnostics <- function(obj, opt, sdr, spec, prior_active) {
   # Respect skipped uncertainty for ordinary and experimental MSPL fits.
   # Prior fits still need curvature for their convergence classification.
@@ -908,11 +924,16 @@ drm_fit_hessian_diagnostics <- function(obj, opt, sdr, spec, prior_active) {
     is.matrix(covariance) && nrow(covariance) == length(opt$par) &&
       ncol(covariance) == length(opt$par) && all(is.finite(covariance))
   ) {
-    tryCatch(solve(covariance), error = function(e) NULL)
+    # A covariance of coefficients in very different units fails plain
+    # solve() although it is sound; invert it as a correlation matrix then.
+    tryCatch(
+      solve(covariance),
+      error = function(e) drm_solve_equilibrated(covariance)
+    )
   } else if (prior_active) {
     # This is the same marginal fixed-effect Hessian used by TMB::sdreport,
     # without computing or reporting standard errors when they were skipped.
-    hessian <- tryCatch(stats::optimHess(opt$par, obj$fn, obj$gr),
+    hessian <- tryCatch(drm_outer_hessian(obj, opt$par),
       error = function(e) NULL)
     if (!is.null(hessian) && all(is.finite(hessian))) {
       pd_penalized <- !inherits(try(chol(hessian), silent = TRUE), "try-error")
@@ -930,8 +951,13 @@ drm_fit_hessian_diagnostics <- function(obj, opt, sdr, spec, prior_active) {
       hessian_unpenalized,
       names(opt$par)
     )
+    # Eigenvalues in the units of the penalised curvature, so the cut below
+    # does not depend on the units of a predictor.
+    unit <- diag(hessian_penalized)
+    unit <- if (all(is.finite(unit)) && all(unit > 0)) 1 / sqrt(unit) else 1
     values <- tryCatch(
-      eigen((hessian_unpenalized + t(hessian_unpenalized)) / 2,
+      eigen(
+        (hessian_unpenalized + t(hessian_unpenalized)) / 2 * (unit %o% unit),
         symmetric = TRUE, only.values = TRUE)$values,
       error = function(e) numeric()
     )
@@ -4639,6 +4665,141 @@ drm_fit_df <- function(spec, opt) {
   df
 }
 
+# Design matrices that each coefficient block multiplies in src/drmTMB.cpp.
+# A block is listed here only where the template uses it as one whole
+# `X %*% beta` product. `beta_sd_mu` holds up to three designs one after the
+# other and is handled by drm_hessian_sd_mu_column_max().
+drm_hessian_step_designs <- function() {
+  list(
+    beta_mu = c("X_mu", "X_mu_sparse", "X_mu_agg", "X_mi_state_mu"),
+    beta_sigma = c("X_sigma", "X_sigma_agg"),
+    beta_nu = "X_nu",
+    beta_zi = "X_zi",
+    beta_zoi = "X_zi",
+    beta_coi = "X_nu",
+    beta_mu1 = "X_mu1",
+    beta_mu2 = "X_mu2",
+    beta_sigma1 = "X_sigma1",
+    beta_sigma2 = "X_sigma2",
+    beta_rho12 = "X_rho12",
+    beta_sd_sigma = "X_sd_sigma",
+    beta_cor_mu = "X_cor_mu"
+  )
+}
+
+# Largest absolute value of the design column behind each entry of
+# `beta_sd_mu`, which the template reads as [X_sd_mu | X_sd_phylo |
+# X_sd_phylo2] with the offsets it is given as data. An entry whose design is
+# not known for certain is 0, which keeps the default step.
+drm_hessian_sd_mu_column_max <- function(data, n_coef) {
+  out <- rep(0, n_coef)
+  place <- function(out, x, offset) {
+    if (
+      is.matrix(x) && nrow(x) > 0L && length(offset) == 1L &&
+        is.finite(offset) && offset >= 0L && offset + ncol(x) <= n_coef
+    ) {
+      out[offset + seq_len(ncol(x))] <- apply(abs(x), 2L, max)
+    }
+    out
+  }
+  if (identical(as.integer(data$has_sd_mu_model), 1L)) {
+    out <- place(out, data$X_sd_mu, 0L)
+  }
+  if (identical(as.integer(data$has_sd_phylo_model), 1L)) {
+    out <- place(out, data$X_sd_phylo, data$sd_phylo_beta_offset)
+  }
+  if (identical(as.integer(data$has_sd_phylo2_model), 1L)) {
+    out <- place(out, data$X_sd_phylo2, data$sd_phylo2_beta_offset)
+  }
+  out
+}
+
+# Relative finite-difference step for every outer parameter.
+#
+# `stats::optimHess()` moves each parameter by an absolute 1e-3. For a
+# regression coefficient that moves the linear predictor by 1e-3 * max|x|, so
+# a predictor in large units (a day number, a time stamp in seconds) takes a
+# step far outside the range where the gradient is locally linear and the
+# Hessian, and every standard error from it, is wrong although the optimum is
+# right. A predictor in very small units has the opposite fault (a step lost
+# in rounding). The factor returned here is 1 / max|x| for the coefficient of
+# a design column whose largest absolute value is outside [0.1, 10], so that
+# the step moves the linear predictor by 1e-3 at most, and exactly 1 for
+# everything else: columns inside that band, parameters that are not
+# regression coefficients (they are on log or atanh scales), and any block
+# whose design cannot be matched with certainty.
+drm_hessian_step_scale <- function(obj) {
+  par_names <- names(obj$par)
+  out <- rep(1, length(par_names))
+  designs <- drm_hessian_step_designs()
+  data <- obj$env$data
+  for (block in intersect(c(names(designs), "beta_sd_mu"), unique(par_names))) {
+    hits <- which(par_names == block)
+    # `map` ties or fixes entries of the block: one free parameter per level.
+    map <- obj$env$map[[block]]
+    n_coef <- if (is.null(map)) length(hits) else length(map)
+    column_max <- if (identical(block, "beta_sd_mu")) {
+      drm_hessian_sd_mu_column_max(data, n_coef)
+    } else {
+      NULL
+    }
+    for (design in designs[[block]]) {
+      x <- data[[design]]
+      if (is.null(x) || length(dim(x)) != 2L || ncol(x) != n_coef) {
+        next
+      }
+      current <- if (methods::is(x, "sparseMatrix")) {
+        entries <- methods::as(x, "TsparseMatrix")
+        largest <- numeric(ncol(x))
+        if (length(entries@x) > 0L) {
+          by_column <- tapply(abs(entries@x), entries@j + 1L, max)
+          largest[as.integer(names(by_column))] <- by_column
+        }
+        largest
+      } else if (nrow(x) > 0L) {
+        apply(abs(x), 2L, max)
+      } else {
+        rep(0, ncol(x))
+      }
+      column_max <- if (is.null(column_max)) current else pmax(column_max, current)
+    }
+    if (is.null(column_max)) {
+      next
+    }
+    free_max <- if (is.null(map)) {
+      column_max
+    } else {
+      vapply(
+        seq_len(nlevels(map)),
+        function(level) max(c(0, column_max[which(as.integer(map) == level)])),
+        numeric(1L)
+      )
+    }
+    if (length(free_max) != length(hits) || !all(is.finite(free_max))) {
+      next
+    }
+    rescale <- free_max > 10 | (free_max > 0 & free_max < 0.1)
+    out[hits[rescale]] <- 1 / free_max[rescale]
+  }
+  out
+}
+
+# Finite-difference Hessian of the outer objective with the steps of
+# drm_hessian_step_scale(). With every factor equal to 1 this is exactly
+# `stats::optimHess(par, obj$fn, obj$gr)`.
+drm_outer_hessian <- function(obj, par, step_scale = NULL) {
+  if (is.null(step_scale)) {
+    step_scale <- tryCatch(
+      drm_hessian_step_scale(obj),
+      error = function(e) rep(1, length(par))
+    )
+  }
+  stats::optimHess(
+    par, obj$fn, obj$gr,
+    control = list(ndeps = 1e-3 * step_scale)
+  )
+}
+
 drm_compute_uncertainty <- function(obj, opt, control, estimator = "ML", hessian_fixed = NULL) {
   if (identical(estimator, "MSPL")) {
     return(list(
@@ -4679,6 +4840,32 @@ drm_compute_uncertainty <- function(obj, opt, control, estimator = "ML", hessian
     TRUE
   } else {
     isTRUE(control$se_report_covariance)
+  }
+  if (is.null(hessian_fixed) && length(opt$par) > 0L) {
+    # sdreport() would take its Hessian with an absolute step. When a
+    # coefficient needs another step, take the Hessian here and hand it over;
+    # otherwise leave sdreport() exactly as it was.
+    step_scale <- tryCatch(drm_hessian_step_scale(obj), error = function(e) NULL)
+    if (!is.null(step_scale) && any(step_scale != 1)) {
+      last_par <- obj$env$last.par
+      hessian_fixed <- tryCatch(
+        drm_outer_hessian(obj, opt$par, step_scale),
+        error = function(e) NULL
+      )
+      obj$env$last.par <- last_par
+      if (!is.null(hessian_fixed) && all(is.finite(hessian_fixed))) {
+        # Curvatures of coefficients in very different units differ by many
+        # orders of magnitude, and solve() then calls a sound Hessian
+        # singular. Invert it in the step units instead, through
+        # solve.drm_rescaled_hessian().
+        hessian_fixed <- structure(
+          hessian_fixed,
+          class = c("drm_rescaled_hessian", "matrix", "array"),
+          standardized = hessian_fixed * outer(step_scale, step_scale),
+          to_original = step_scale
+        )
+      }
+    }
   }
   sdr <- tryCatch(
     TMB::sdreport(
