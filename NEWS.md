@@ -81,7 +81,7 @@
   skew-normal) get the same widened band. Before, such a fit in small units
   met the floor: with a random effect on `sigma` and the response multiplied
   by 1e-6, the standard deviation of that random effect came out at 0.84
-  against 0.38. At 1e-6 these fits now usually agree with the fit at ordinary units.
+  against 0.38. At 1e-6 these fits now often agree with the fit at ordinary units.
   Standard errors of the same fits: the finite-difference step for the
   Hessian was 0.001 whatever the residual scale, so mean-coefficient
   standard errors were too large when the residual standard deviation was
@@ -99,11 +99,13 @@
   0.02 and grows as the residual scale shrinks.
   Still open. Maximum-likelihood fits that are not refitted on `y / sd(y)`
   can fail in the optimizer when `sd(y)` is about 1e-7 or less, or about 1e4
-  or more, and then read `"not_converged"` or `"degenerate"`. At 1e-6 some
-  already read `"not_converged"`, and their estimates can then be wrong,
-  mainly with a predictor in large units (a phylogenetic term with a
-  predictor of standard deviation 100: `sigma` 0.90e-6 against 0.59e-6);
-  such a fit could read `"converged"` and be right before. `check_drm()` can
+  or more, and then read `"not_converged"` or `"degenerate"`. At 1e-6 many
+  of these fits read `"not_converged"` and their estimates can be wrong: often
+  with a random effect on `sigma`, whatever the predictor, and with known
+  variances or a phylogenetic term mainly when a predictor has a standard
+  deviation of 100 or more (at 1000, sometimes already at 1e-5 or 1e-4). A
+  phylogenetic or known-variance fit of this kind could read `"converged"`
+  and be right before. `check_drm()` can
   warn about the gradient of a fit that is right, because that check is
   absolute. A REML fit whose residual standard deviation is below about
   6e-6, or below 6e-6 times `sd(y)` when `sd(y)` is below 0.01, still meets
