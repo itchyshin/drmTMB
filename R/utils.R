@@ -9,6 +9,9 @@
 # or if none, every case-insensitive `adist` tie within `cutoff`. Return NULL
 # when nothing is close so the caller omits a "Did you mean" line.
 drm_suggest_closest_name <- function(x, choices, cutoff = 2L) {
+  if (!is.null(dim(x)) || !is.null(dim(choices))) {
+    return(NULL)
+  }
   if (
     !is.character(x) ||
       length(x) != 1L ||
@@ -18,9 +21,17 @@ drm_suggest_closest_name <- function(x, choices, cutoff = 2L) {
   ) {
     return(NULL)
   }
+  choices <- choices[!is.na(choices) & nzchar(choices)]
+  if (!length(choices)) {
+    return(NULL)
+  }
   prefix <- choices[startsWith(choices, x)]
   if (length(prefix) > 0L) {
     return(prefix)
+  }
+  if (!is.numeric(cutoff) || !is.null(dim(cutoff)) || length(cutoff) != 1L ||
+      is.na(cutoff) || cutoff < 0) {
+    return(NULL)
   }
   distances <- as.integer(utils::adist(x, choices, ignore.case = TRUE))
   min_dist <- min(distances)

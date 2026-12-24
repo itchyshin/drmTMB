@@ -13,7 +13,14 @@
 sha256_file_portable <- function(
     path,
     backend = c("auto", "tools", "openssl", "digest", "sha256sum", "shasum")) {
+  if (!is.character(path) || !is.null(dim(path)) || length(path) != 1L ||
+      is.na(path) || !nzchar(path)) {
+    stop("path must be one non-empty, non-missing file path", call. = FALSE)
+  }
   path <- normalizePath(path, mustWork = TRUE)
+  if (dir.exists(path)) {
+    stop("path must be a file, not a directory: ", path, call. = FALSE)
+  }
   backend <- match.arg(backend)
   sha256_with_tools <- function() {
     if (!exists("sha256sum", envir = asNamespace("tools"), inherits = FALSE)) {
@@ -25,7 +32,10 @@ sha256_file_portable <- function(
     if (!requireNamespace("openssl", quietly = TRUE)) {
       stop("the openssl package is not installed", call. = FALSE)
     }
-    raw_digest <- openssl::sha256(file(path, "rb"))
+    # Hash the stored bytes, including compression headers, not decoded data.
+    con <- file(path, "rb", raw = TRUE)
+    on.exit(close(con), add = TRUE)
+    raw_digest <- openssl::sha256(con)
     paste0(sprintf("%02x", as.integer(raw_digest)), collapse = "")
   }
   sha256_with_digest <- function() {
@@ -41,14 +51,7 @@ sha256_file_portable <- function(
     }
     quoted <- shQuote(path)
     out <- suppressWarnings(system2(sha256sum, quoted, stdout = TRUE, stderr = TRUE))
-    # GNU checksum utilities prefix escaped filenames with a backslash.
-    if (length(out) && startsWith(out[[1L]], "\\")) {
-      out[[1L]] <- substring(out[[1L]], 2L)
-    }
-    if (!length(out) || !grepl("^[0-9a-fA-F]{64}", out[[1L]])) {
-      stop("sha256sum failed for ", path, call. = FALSE)
-    }
-    tolower(sub("[[:space:]].*$", "", out[[1L]]))
+    drm_sha256_command_digest(out, "sha256sum", path)
   }
   sha256_with_shasum <- function() {
     shasum <- Sys.which("shasum")
@@ -66,14 +69,7 @@ sha256_file_portable <- function(
       }
     }
     out <- suppressWarnings(system2(command, args, stdout = TRUE, stderr = TRUE))
-    # GNU checksum utilities prefix escaped filenames with a backslash.
-    if (length(out) && startsWith(out[[1L]], "\\")) {
-      out[[1L]] <- substring(out[[1L]], 2L)
-    }
-    if (!length(out) || !grepl("^[0-9a-fA-F]{64}", out[[1L]])) {
-      stop("shasum failed for ", path, call. = FALSE)
-    }
-    tolower(sub("[[:space:]].*$", "", out[[1L]]))
+    drm_sha256_command_digest(out, "shasum", path)
   }
   dispatch <- c(
     tools = sha256_with_tools,
@@ -82,13 +78,16 @@ sha256_file_portable <- function(
     sha256sum = sha256_with_sha256sum,
     shasum = sha256_with_shasum
   )
+  run_backend <- function(name) {
+    drm_sha256_validate_digest(dispatch[[name]](), name)
+  }
   if (!identical(backend, "auto")) {
-    return(dispatch[[backend]]())
+    return(run_backend(backend))
   }
   errors <- character()
   for (name in names(dispatch)) {
     got <- tryCatch(
-      dispatch[[name]](),
+      run_backend(name),
       error = function(e) {
         errors <<- c(errors, paste0(name, ": ", conditionMessage(e)))
         NULL
@@ -105,4 +104,39 @@ sha256_file_portable <- function(
     if (length(errors)) paste0("\n", paste(errors, collapse = "\n")) else "",
     call. = FALSE
   )
+}
+
+drm_sha256_validate_digest <- function(value, backend) {
+  if (!is.character(value) || !is.null(dim(value)) || length(value) != 1L ||
+      is.na(value) || nchar(value, type = "bytes") != 64L ||
+      !grepl("^[0-9a-fA-F]{64}$", value, useBytes = TRUE)) {
+    stop(backend, " returned an invalid SHA-256 digest", call. = FALSE)
+  }
+  tolower(value[[1L]])
+}
+
+drm_sha256_command_digest <- function(out, backend, path) {
+  status <- attr(out, "status", exact = TRUE)
+  if ((!is.null(status) &&
+       (!is.numeric(status) || !is.null(dim(status)) || !isTRUE(status == 0L))) ||
+      !is.character(out) || !is.null(dim(out)) || !length(out) || is.na(out[[1L]])) {
+    stop(backend, " failed for ", path, call. = FALSE)
+  }
+  # Only the digest and its separator are ASCII. A filename can contain
+  # arbitrary bytes that cannot be decoded in the current locale.
+  bytes <- charToRaw(out[[1L]])
+  # GNU checksum utilities prefix escaped filenames with a backslash.
+  if (length(bytes) && bytes[[1L]] == as.raw(0x5c)) {
+    bytes <- bytes[-1L]
+  }
+  if (length(bytes) < 64L ||
+      (length(bytes) > 64L &&
+       !as.integer(bytes[[65L]]) %in% c(9L:13L, 32L))) {
+    stop(backend, " failed for ", path, call. = FALSE)
+  }
+  token <- rawToChar(bytes[seq_len(64L)])
+  if (!grepl("^[0-9a-fA-F]{64}$", token, useBytes = TRUE)) {
+    stop(backend, " failed for ", path, call. = FALSE)
+  }
+  tolower(token)
 }

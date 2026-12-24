@@ -75,7 +75,13 @@ print.drm_formula <- function(x, ...) {
 }
 
 drm_formula_env <- function(formula, fallback) {
-  env <- formula$env
+  if (is.environment(formula)) {
+    env <- get0("env", envir = formula, inherits = FALSE, ifnotfound = NULL)
+  } else if (is.list(formula)) {
+    env <- formula[["env", exact = TRUE]]
+  } else {
+    return(fallback)
+  }
   if (is.environment(env)) {
     return(env)
   }

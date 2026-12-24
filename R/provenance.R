@@ -51,7 +51,9 @@ drm_provenance <- function() {
     system.file("build-provenance.dcf", package = "drmTMB"),
     error = function(e) ""
   )
-  if (is.null(baked_path) || !nzchar(baked_path) || !file.exists(baked_path)) {
+  if (!is.character(baked_path) || !is.null(dim(baked_path)) ||
+      length(baked_path) != 1L || is.na(baked_path) || !nzchar(baked_path) ||
+      !file.exists(baked_path) || dir.exists(baked_path)) {
     return(unavailable(paste(
       "no baked inst/build-provenance.dcf found;",
       "the installed build was not stamped by tools/drmtmb_provenance.R",
@@ -67,7 +69,11 @@ drm_provenance <- function() {
   get_field <- function(name) {
     if (name %in% names(fields)) {
       val <- as.character(fields[[name]][1L])
-      if (is.na(val) || identical(val, "NA") || !nzchar(val)) NA_character_ else val
+      if (length(val) != 1L || is.na(val)) {
+        return(NA_character_)
+      }
+      val <- trimws(val[[1L]])
+      if (identical(val, "NA") || !nzchar(val)) NA_character_ else val
     } else {
       NA_character_
     }
@@ -83,6 +89,9 @@ drm_provenance <- function() {
     NA
   }
   git_reason <- get_field("GitReason")
+  if (is.na(git_sha) && is.na(git_reason)) {
+    git_reason <- "git information was unavailable at build time; no reason was recorded"
+  }
   build_time <- get_field("BuildTimeUTC")
 
   list(
