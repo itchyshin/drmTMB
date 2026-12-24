@@ -395,6 +395,9 @@ convergence_status.drmTMB <- function(object, ...) {
       "{.arg ...} is reserved for future {.fn convergence_status} options."
     )
   }
+  if (!is.null(object[["fixed_gradient_error"]])) {
+    return("not_converged")
+  }
   drm_convergence_info(object)$convergence_status
 }
 
@@ -1729,6 +1732,15 @@ check_logsigma_clamp_active <- function(object) {
 }
 
 check_fixed_gradient <- function(object, gradient_tolerance) {
+  gradient_error <- object[["fixed_gradient_error"]]
+  if (!is.null(gradient_error)) {
+    return(check_row(
+      "fixed_gradient",
+      "warning",
+      NA_character_,
+      paste("Could not evaluate TMB gradient:", gradient_error)
+    ))
+  }
   if (is.null(object$obj)) {
     return(check_row(
       "fixed_gradient",

@@ -1332,6 +1332,7 @@ drm_fit_spec <- function(
     optimizer_attempts = optimizer$attempts,
     temporal_start_attempts = optimizer$start_attempts,
     gradient = fit_gradient$gradient,
+    fixed_gradient_error = fit_gradient$error,
     gradient_max_component = fit_gradient$max_component,
     provenance = drm_provenance()
   )
@@ -4487,8 +4488,15 @@ drm_sd_prior_check_score <- function(opt, gradient, target_index = NULL) {
 drm_fit_gradient <- function(obj, opt) {
   gradient <- tryCatch(
     as.numeric(obj$gr(opt$par)),
-    error = function(e) NULL
+    error = function(e) e
   )
+  if (inherits(gradient, "error")) {
+    return(list(
+      gradient = NULL,
+      max_component = NA_character_,
+      error = conditionMessage(gradient)
+    ))
+  }
   if (is.null(gradient) || !all(is.finite(gradient))) {
     return(list(gradient = gradient, max_component = NA_character_))
   }
