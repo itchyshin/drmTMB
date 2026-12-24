@@ -61,6 +61,9 @@ drm_pair_bernoulli_bernoulli_sandwich <- function(
   )) {
     return(drm_pair_sandwich_unavailable("frozen_margin_mismatch"))
   }
+  if (anyNA(a)) {
+    return(drm_pair_sandwich_unavailable("association_nonfinite"))
+  }
   if (any(a <= -8 + 0.01 | a >= 8 - 0.01)) {
     return(drm_pair_sandwich_unavailable("association_boundary"))
   }
@@ -69,11 +72,16 @@ drm_pair_bernoulli_bernoulli_sandwich <- function(
   marginal <- drm_pair_bernoulli_bernoulli_sandwich_margin_blocks(
     y_l = components$binary_1_y,
     y_r = components$binary_2_y,
-    p_l = p_l,
-    p_r = p_r,
+    p_l = drm_pair_bernoulli_sandwich_probability(lambda_l, p_l),
+    p_r = drm_pair_bernoulli_sandwich_probability(lambda_r, p_r),
     x_l = x_l,
-    x_r = x_r
+    x_r = x_r,
+    p0_l = drm_pair_bernoulli_sandwich_probability(-lambda_l),
+    p0_r = drm_pair_bernoulli_sandwich_probability(-lambda_r)
   )
+  if (!is.null(marginal$status)) {
+    return(marginal)
+  }
   association <- drm_pair_bernoulli_bernoulli_sandwich_association_blocks(
     y_l = components$binary_1_y,
     y_r = components$binary_2_y,
@@ -165,22 +173,62 @@ drm_pair_bernoulli_bernoulli_sandwich_frozen_matches <- function(
     same(x_a, expected_design)
 }
 
+# Some plogis implementations overflow exp(-lambda) before the lower
+# tail itself underflows. Recover those representable subnormal probabilities
+# for the analytic margins only, leaving frozen-fit comparisons unchanged.
+drm_pair_bernoulli_sandwich_probability <- function(
+  lambda,
+  p = stats::plogis(lambda)
+) {
+  lost <- is.finite(lambda) & p == 0
+  if (any(lost)) {
+    p[lost] <- exp(lambda[lost])
+  }
+  p
+}
+
+# Both Bernoulli sandwich adapters require one scalar per observation and
+# one design row per observation.  Do not let R recycle shorter inputs.
+drm_pair_bernoulli_sandwich_rows_match <- function(vectors, designs) {
+  n <- length(vectors[[1L]])
+  n > 0L &&
+    all(vapply(vectors, function(x) {
+      length(x) == n && NROW(x) == n
+    }, logical(1L))) &&
+    all(vapply(designs, function(x) {
+      length(dim(x)) == 2L && nrow(x) == n
+    }, logical(1L)))
+}
+
 drm_pair_bernoulli_bernoulli_sandwich_margin_blocks <- function(
   y_l,
   y_r,
   p_l,
   p_r,
   x_l,
-  x_r
+  x_r,
+  p0_l = 1 - p_l,
+  p0_r = 1 - p_r
 ) {
+  if (!drm_pair_bernoulli_sandwich_rows_match(
+    list(y_l, y_r, p_l, p_r, p0_l, p0_r), list(x_l, x_r)
+  )) {
+    return(drm_pair_sandwich_unavailable("design_row_mismatch"))
+  }
+  y_l <- as.vector(y_l)
+  y_r <- as.vector(y_r)
   p_l <- as.vector(p_l)
   p_r <- as.vector(p_r)
+  p0_l <- as.vector(p0_l)
+  p0_r <- as.vector(p0_r)
   n <- length(y_l)
+  # The caller can supply the complementary logit tails without subtracting
+  # a probability close to one from one.
   list(
-    score_l = x_l * (y_l - p_l),
-    score_r = x_r * (y_r - p_r),
-    bread_l = crossprod(x_l, x_l * (p_l * (1 - p_l))) / n,
-    bread_r = crossprod(x_r, x_r * (p_r * (1 - p_r))) / n
+    score_l = x_l * ifelse(y_l == 1, p0_l, y_l - p_l),
+    score_r = x_r * ifelse(y_r == 1, p0_r, y_r - p_r),
+    bread_l = crossprod(x_l, x_l * (p_l * p0_l)) / n,
+    bread_r = crossprod(x_r, x_r * (p_r * p0_r)) / n
   )
 }
 
@@ -195,6 +243,11 @@ drm_pair_bernoulli_bernoulli_sandwich_association_blocks <- function(
   x_a,
   control
 ) {
+  if (!drm_pair_bernoulli_sandwich_rows_match(
+    list(a, y_l, y_r, lambda_l, lambda_r), list(x_l, x_r, x_a)
+  )) {
+    return(drm_pair_sandwich_unavailable("design_row_mismatch"))
+  }
   n <- length(a)
   p_l <- ncol(x_l)
   p_r <- ncol(x_r)

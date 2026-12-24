@@ -79,6 +79,9 @@ drm_pair_gaussian_bernoulli_eta_sandwich <- function(
   ) {
     return(drm_pair_sandwich_unavailable("frozen_margin_mismatch"))
   }
+  if (anyNA(a)) {
+    return(drm_pair_sandwich_unavailable("association_nonfinite"))
+  }
   if (any(a <= -8 + 0.01 | a >= 8 - 0.01)) {
     return(drm_pair_sandwich_unavailable("association_boundary"))
   }
@@ -88,11 +91,15 @@ drm_pair_gaussian_bernoulli_eta_sandwich <- function(
     binary_y = components$binary_y,
     gaussian_mu = m,
     gaussian_sigma = sigma,
-    binary_p = p,
+    binary_p = drm_pair_bernoulli_sandwich_probability(lambda, p),
     x_g = x_g,
     z_g = z_g,
-    x_b = x_b
+    x_b = x_b,
+    binary_p0 = drm_pair_bernoulli_sandwich_probability(-lambda)
   )
+  if (!is.null(marginal$status)) {
+    return(marginal)
+  }
   association <- drm_pair_gaussian_bernoulli_sandwich_association_blocks(
     gaussian_y = components$gaussian_y,
     binary_y = components$binary_y,
@@ -212,25 +219,48 @@ drm_pair_gaussian_bernoulli_sandwich_margin_blocks <- function(
   binary_p,
   x_g,
   z_g,
-  x_b
+  x_b,
+  binary_p0 = 1 - binary_p
 ) {
+  if (!drm_pair_bernoulli_sandwich_rows_match(
+    list(gaussian_y, binary_y, gaussian_mu, gaussian_sigma, binary_p, binary_p0),
+    list(x_g, z_g, x_b)
+  )) {
+    return(drm_pair_sandwich_unavailable("design_row_mismatch"))
+  }
+  gaussian_sigma <- as.vector(gaussian_sigma)
+  binary_y <- as.vector(binary_y)
+  binary_p <- as.vector(binary_p)
+  binary_p0 <- as.vector(binary_p0)
+  n <- length(binary_p)
+  # Standardize before taking products: sigma^2 can overflow or underflow
+  # even when every element of the resulting score and bread is finite.
+  gaussian_y <- as.double(gaussian_y)
+  gaussian_mu <- as.double(gaussian_mu)
   residual <- gaussian_y - gaussian_mu
-  sigma2 <- gaussian_sigma^2
   z <- residual / gaussian_sigma
-  score_g_mu_scalar <- residual / sigma2
-  score_g_sigma_scalar <- z^2 - 1
-  h_g_mm <- 1 / sigma2
-  h_g_ms <- 2 * residual / sigma2
-  h_g_ss <- 2 * z^2
+  # Subtract first for accuracy, except when finite opposite-signed operands
+  # overflow before division by a large scale.
+  overflow <- is.infinite(residual) & is.finite(gaussian_y) &
+    is.finite(gaussian_mu)
+  if (any(overflow)) {
+    z[overflow] <- gaussian_y[overflow] / gaussian_sigma[overflow] -
+      gaussian_mu[overflow] / gaussian_sigma[overflow]
+  }
+  scaled_x_g <- x_g / gaussian_sigma
+  # Weight before squaring and normalize before summing. Neither z^2 nor
+  # the unnormalized sum of squares need be representable.
+  normalized_x <- scaled_x_g / sqrt(n)
+  normalized_z <- (z_g * z) / sqrt(n)
+  abs_z <- abs(z)
   list(
-    score_g_mu = x_g * score_g_mu_scalar,
-    score_g_sigma = z_g * score_g_sigma_scalar,
-    score_b = x_b * (binary_y - binary_p),
-    bread_g_mm = crossprod(x_g, x_g * h_g_mm) / length(binary_p),
-    bread_g_ms = crossprod(x_g, z_g * h_g_ms) / length(binary_p),
-    bread_g_ss = crossprod(z_g, z_g * h_g_ss) / length(binary_p),
-    bread_b = crossprod(x_b, x_b * (binary_p * (1 - binary_p))) /
-      length(binary_p)
+    score_g_mu = scaled_x_g * z,
+    score_g_sigma = (z_g * (abs_z - 1)) * (abs_z + 1),
+    score_b = x_b * ifelse(binary_y == 1, binary_p0, binary_y - binary_p),
+    bread_g_mm = crossprod(normalized_x),
+    bread_g_ms = 2 * crossprod(normalized_x, normalized_z),
+    bread_g_ss = 2 * crossprod(normalized_z),
+    bread_b = crossprod(x_b, x_b * (binary_p * binary_p0)) / n
   )
 }
 
@@ -250,6 +280,11 @@ drm_pair_gaussian_bernoulli_sandwich_association_blocks <- function(
   x_a,
   control
 ) {
+  if (!drm_pair_bernoulli_sandwich_rows_match(
+    list(a, gaussian_y, binary_y, m, tau, lambda), list(x_g, z_g, x_b, x_a)
+  )) {
+    return(drm_pair_sandwich_unavailable("design_row_mismatch"))
+  }
   n <- length(a)
   p_g <- ncol(x_g)
   p_s <- ncol(z_g)
