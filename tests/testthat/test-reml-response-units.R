@@ -5,8 +5,8 @@
 # sigma intercept moves by log(k), sigma slopes and correlations are unchanged,
 # and the restricted log-likelihood moves by -(sum(w) - p) * log(k), where p is
 # the number of mean coefficients (they are integrated out, each contributing a
-# factor k). The log(sigma) clamp band is absolute, so before the band followed
-# sd(y) a response in very small units was fitted against the band's floor: the
+# factor k). The log(sigma) clamp band is absolute, so before the band was widened
+# to sd(y) a response in very small units was fitted against the band's floor: the
 # fit read "converged" with sigma() hundreds of times too large.
 
 reml_units_data <- function() {
@@ -190,7 +190,8 @@ test_that("the mean coefficients of a large-unit REML fit are solved to the same
   X <- stats::model.matrix(~z, d)
   for (k in c(1e6, 1e9)) {
     fit <- fit_k(k)
-    expect_equal(fit$obj$env$inner.control$tol, 1e-8 / stats::sd(d$ym0 * k))
+    # Set from the curvature of the mean coefficients, below TMB's 1e-8.
+    expect_lt(fit$obj$env$inner.control$tol, 1e-8)
     expect_reml_units(fit, ref, k, n - 2, tolerance = 1e-7)
     V <- diag(d$vi0 * k^2 + exp(2 * drop(X %*% fit$coefficients$sigma)))
     at_fit <- reml_units_dense(d$ym0 * k, X, V)
@@ -290,11 +291,12 @@ test_that("a user-set band and start values in the response's units are honoured
   ref <- fit_k(1, drm_control(logsigma_clamp = c(-8, 9)))
   fit <- fit_k(1e-9, drm_control(logsigma_clamp = c(-8, 9)))
   expect_reml_units(fit, ref, 1e-9, n - 2)
-  # The user's band keeps its width and moves with sd(y).
-  expect_equal(diff(fit$model$tmb_data$logsigma_clamp[1:2]), 17)
+  # The user's band is widened to reach sd(y); neither limit is tightened.
+  expect_equal(fit$model$tmb_data$logsigma_clamp[1:2],
+               c(-8 + log(stats::sd(d$ys0 * 1e-9)), 9))
   expect_equal(fit$model$reml_clamp_band,
                fit$model$tmb_data$logsigma_clamp[1:2])
-  # No band at all: nothing to move.
+  # No band at all: nothing to widen.
   off <- fit_k(1e-9, drm_control(logsigma_clamp = NULL))
   expect_null(off$model$reml_clamp_band)
   expect_reml_units(off, ref, 1e-9, n - 2)
@@ -304,7 +306,7 @@ test_that("a user-set band and start values in the response's units are honoured
       "fixef:sigma:(Intercept)" = log(k) + 0.3, "sd:mu:(1 | g)" = 0.7 * k
     ))
   }
-  # A start in the response's units is inside the moved band: no warning.
+  # A start in the response's units is inside the widened band: no warning.
   expect_no_warning(
     started <- drmTMB(
       bf(y ~ z + (1 | g), sigma ~ z), data = transform(d, y = ys0 * 1e-9),
@@ -335,18 +337,156 @@ test_that("ordinary units and maximum-likelihood fits keep the band as set", {
   expect_null(drmTMB:::drm_reml_clamp_band(spec))
   spec$tmb_data$logsigma_clamp[1:2] <- c(-12, 12)
   spec$tmb_random_names <- c(spec$tmb_random_names, "beta_mu")
-  expect_equal(
-    drmTMB:::drm_reml_clamp_band(spec),
-    c(-12, 12) + log(stats::sd(d$ys0 * 1e-9))
-  )
-  # A direct-SD model shares the band, so the band is widened, not moved.
-  spec$random_scale$sigma$n_models <- 1L
+  # The band is widened, never moved: no limit is tighter than the one set.
   expect_equal(
     drmTMB:::drm_reml_clamp_band(spec),
     c(-12 + log(stats::sd(d$ys0 * 1e-9)), 12)
   )
+  large <- spec
+  large$tmb_data$y <- spec$tmb_data$y * 1e15
+  expect_equal(
+    drmTMB:::drm_reml_clamp_band(large),
+    c(-12, 12 + log(stats::sd(d$ys0 * 1e6)))
+  )
   spec$tmb_data$use_logsigma_clamp <- 0L
   expect_null(drmTMB:::drm_reml_clamp_band(spec))
+})
+
+test_that("each response of a bivariate REML fit is treated on its own", {
+  d <- reml_units_data()
+  spec <- list(
+    model_type = "biv_gaussian",
+    tmb_random_names = c("beta_mu1", "beta_mu2"),
+    tmb_data = list(
+      y1 = d$y0 * 1e-9, y2 = rep(3, nrow(d)),
+      observed_y1 = rep(1L, nrow(d)), observed_y2 = rep(1L, nrow(d)),
+      weights = rep(1, nrow(d)), use_logsigma_clamp = 1L,
+      logsigma_clamp = c(-12, 12, 3)
+    )
+  )
+  # A constant second response has no sd(y); the first is still treated.
+  scale <- drmTMB:::drm_reml_response_log_scale(spec)
+  expect_equal(scale, c(log(stats::sd(d$y0 * 1e-9)), NA))
+  expect_equal(drmTMB:::drm_reml_clamp_band(spec), c(-12 + scale[[1L]], 12))
+  # Fewer than three values, or mean coefficients not integrated.
+  spec$tmb_data$y2 <- d$y0 * 1e6
+  spec$tmb_data$observed_y2 <- c(1L, 1L, rep(0L, nrow(d) - 2L))
+  expect_equal(drmTMB:::drm_reml_response_log_scale(spec), scale)
+  spec$tmb_data$observed_y2 <- rep(1L, nrow(d))
+  spec$tmb_random_names <- "beta_mu1"
+  expect_equal(drmTMB:::drm_reml_response_log_scale(spec), scale)
+  spec$tmb_random_names <- "beta_mu2"
+  expect_equal(drmTMB:::drm_reml_clamp_band(spec),
+               c(-12, 12 + log(stats::sd(d$y0 * 1e6))))
+})
+
+# A large sd(y) does not mean a large residual scale. Each of these fits has
+# sd(y) above 100 and a true sigma far below it; a band moved up by log(sd(y))
+# cut the small sigma off and the fit still read "converged".
+test_that("a large sd(y) does not cut off a small residual sigma", {
+  skip_on_cran()
+  dense_fit <- function(y, X, Xs, start) {
+    nll <- function(par) {
+      -reml_units_dense(y, X, diag(exp(2 * drop(Xs %*% par))))$logLik
+    }
+    stats::nlminb(start, nll, control = list(rel.tol = 1e-14, iter.max = 500))
+  }
+  check <- function(fit, y, X, Xs, start) {
+    expect_identical(convergence_status(fit), "converged")
+    expect_identical(fit$model$tmb_data$logsigma_clamp[[1L]], -12)
+    dense <- dense_fit(y, X, Xs, start)
+    expect_equal(as.numeric(stats::logLik(fit)), -dense$objective,
+                 tolerance = 1e-6)
+    expect_equal(unname(fit$coefficients$sigma), dense$par, tolerance = 1e-3)
+    at_fit <- reml_units_dense(
+      y, X, diag(exp(2 * drop(Xs %*% fit$coefficients$sigma)))
+    )
+    expect_equal(unname(fit$coefficients$mu), at_fit$beta, tolerance = 1e-6)
+  }
+  # sigma from 4.5e-5 to 2.2e4 along a predictor.
+  set.seed(1)
+  x <- seq(-1, 1, length.out = 120)
+  d <- data.frame(x, y = 1 + exp(10 * x) * stats::rnorm(120))
+  expect_gt(stats::sd(d$y), 100)
+  fit <- reml_units_quiet(drmTMB(bf(y ~ 1, sigma ~ x), data = d, REML = TRUE))
+  check(fit, d$y, cbind(rep(1, 120)), stats::model.matrix(~x, d), c(0, 10))
+  expect_lt(min(sigma(fit)), 1e-4)
+  # Three groups with residual SDs 1e-3, 1 and 1e4.
+  set.seed(1)
+  f <- gl(3, 40)
+  d <- data.frame(f, y = c(1, 5, 50)[f] + c(1e-3, 1, 1e4)[f] * stats::rnorm(120))
+  fit <- reml_units_quiet(drmTMB(bf(y ~ f, sigma ~ f), data = d, REML = TRUE))
+  check(fit, d$y, stats::model.matrix(~f, d), stats::model.matrix(~f, d),
+        c(log(1e-3), log(1e3), log(1e7)))
+  expect_equal(sigma(fit)[[1L]], stats::sd(d$y[1:40]), tolerance = 1e-6)
+  # A strong predictor: sd(y) is 1e6, the residual SD about 0.5.
+  set.seed(1)
+  z <- stats::rnorm(120)
+  d <- data.frame(z, y = 1 + 1e6 * z + 0.5 * exp(0.3 * z) * stats::rnorm(120))
+  fit <- reml_units_quiet(drmTMB(bf(y ~ z, sigma ~ z), data = d, REML = TRUE))
+  check(fit, d$y, stats::model.matrix(~z, d), stats::model.matrix(~z, d),
+        c(log(0.5), 0.3))
+})
+
+test_that("a huge random-intercept SD beside a small residual keeps the inner tolerance", {
+  skip_on_cran()
+  set.seed(2)
+  g <- gl(20, 10)
+  z <- stats::rnorm(200)
+  d <- data.frame(
+    z, g, y = 5 + z + stats::rnorm(20, 0, 3e4)[g] + 0.5 * stats::rnorm(200)
+  )
+  expect_gt(stats::sd(d$y), 1e4)
+  fit <- reml_units_quiet(drmTMB(
+    bf(y ~ z + (1 | g), sigma ~ 1), data = d, REML = TRUE
+  ))
+  # The gradient in the mean coefficients is set by the residual SD (0.5), not
+  # by sd(y), so TMB's own tolerance is right and stays.
+  expect_null(fit$obj$env$inner.control$tol)
+  expect_identical(convergence_status(fit), "converged")
+  X <- stats::model.matrix(~z, d)
+  Z <- stats::model.matrix(~ 0 + g, d)
+  V <- exp(2 * fit$opt$par[["log_sd_mu"]]) * tcrossprod(Z) +
+    sigma(fit)[[1L]]^2 * diag(200)
+  expect_equal(as.numeric(stats::logLik(fit)),
+               reml_units_dense(d$y, X, V)$logLik, tolerance = 1e-7)
+})
+
+# Maximum likelihood, outside the fits that are made on y / sd(y): the
+# Hessian step of 0.001 was many standard errors long for a mean coefficient
+# of a response in small units, and the standard errors came out too large.
+test_that("ML standard errors of mean coefficients do not depend on small units", {
+  skip_on_cran()
+  set.seed(5)
+  g <- gl(16, 10)
+  z <- stats::rnorm(160)
+  y <- 3 + z + exp(-0.4 + stats::rnorm(16, 0, 0.4)[g]) * stats::rnorm(160)
+  se_k <- function(k) {
+    fit <- reml_units_quiet(drmTMB(
+      bf(y ~ z, sigma ~ 1 + (1 | g)), data = data.frame(z, g, y = k * y)
+    ))
+    expect_null(fit$model$rescale_y)
+    se <- sqrt(diag(stats::vcov(fit)))
+    c(se[1:2] / k, se[-(1:2)])
+  }
+  ref <- se_k(1)
+  for (k in c(0.05, 1e-3, 1e-4)) {
+    expect_equal(se_k(k), ref, tolerance = 1e-4)
+  }
+  # The step factor itself: below sd(y) = 0.1 only, each response its own.
+  scale <- drmTMB:::drm_hessian_response_scale
+  data <- list(model_type = 1L, y = y * 1e-3, observed_y = rep(1L, 160),
+               weights = rep(1, 160))
+  expect_equal(scale(data), list(beta_mu = stats::sd(y * 1e-3)))
+  data$y <- y
+  expect_identical(scale(data), list())
+  data$y <- y * 1e6
+  expect_identical(scale(data), list())
+  biv <- list(model_type = 2L, y1 = y * 1e-6, y2 = y,
+              observed_y1 = rep(1L, 160), observed_y2 = rep(1L, 160),
+              weights = rep(1, 160))
+  expect_equal(scale(biv), list(beta_mu1 = stats::sd(y * 1e-6)))
+  expect_identical(scale(list(model_type = 6L, y = y * 1e-6)), list())
 })
 
 test_that("methods read a small-unit REML fit in the response's own units", {
@@ -401,7 +541,7 @@ test_that("methods read a small-unit REML fit in the response's own units", {
     direct, data = transform(d, y = ys0 * 1e6)
   ))
   expect_equal(again$model$reml_clamp_band,
-               c(-12, 12) + log(stats::sd(d$ys0 * 1e6)))
+               c(-12, 12 + log(stats::sd(d$ys0 * 1e6))))
   expect_equal(unname(again$coefficients$mu / 1e6), unname(ref$coefficients$mu),
                tolerance = 1e-5)
   # Same mean model, two sigma models: the REML likelihood-ratio statistic is

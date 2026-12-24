@@ -59,7 +59,7 @@ drm_rescale_plan <- function(spec, control, REML, estimator, priors, penalty) {
   list(scale = s, sigma_shift = sigma_shift)
 }
 
-# REML fits: move the clamp band with the response instead of refitting.
+# REML fits: widen the clamp band with the response instead of refitting.
 #
 # Under REML the mean coefficients are integrated out with the random effects,
 # so every parameter the optimizer and the finite-difference Hessian see is a
@@ -67,8 +67,8 @@ drm_rescale_plan <- function(spec, control, REML, estimator, priors, penalty) {
 # by k then only adds log(k) to some of them, and the restricted likelihood is
 # the same function shifted by -(sum(w) - p) log(k), p being the number of
 # integrated mean coefficients. Two absolute quantities are left, and both are
-# set from sd(y) here, so no fit on y / s is needed and start values, known
-# sampling variances and priors stay in the units supplied:
+# handled here, so no fit on y / s is needed and start values, known sampling
+# variances and priors stay in the units supplied:
 #   * the clamp band on log(sigma) (`drm_reml_clamp_band()`);
 #   * the gradient tolerance of TMB's inner Newton solve, 1e-8, against a
 #     gradient in the mean coefficients that is proportional to 1 / k. For a
@@ -77,8 +77,10 @@ drm_rescale_plan <- function(spec, control, REML, estimator, priors, penalty) {
 # As for ML fits, nothing changes while sd(y) is inside `drm_rescale_window`.
 #
 # log(sd(y)) per response for a Gaussian fit whose mean coefficients are
-# integrated out, or NULL when the fit is not of that kind or every response is
-# inside the window.
+# integrated out. A response without a usable sd(y) (constant, fewer than
+# three values, mean coefficients not integrated) is NA and is left out, so the
+# other response of a bivariate fit is still treated. NULL when the fit is not
+# of that kind or no response is outside the window.
 drm_reml_response_log_scale <- function(spec) {
   td <- spec$tmb_data
   responses <- switch(
@@ -91,10 +93,10 @@ drm_reml_response_log_scale <- function(spec) {
     NULL
   )
   if (is.null(responses)) return(NULL)
-  log_scale <- numeric(length(responses))
+  log_scale <- rep(NA_real_, length(responses))
   for (j in seq_along(responses)) {
     y <- responses[[j]][[1L]]
-    if (!responses[[j]][[3L]] %in% spec$tmb_random_names) return(NULL)
+    if (!responses[[j]][[3L]] %in% spec$tmb_random_names) next
     keep <- is.finite(y)
     observed <- responses[[j]][[2L]]
     if (length(observed) == length(y)) keep <- keep & observed == 1L
@@ -102,40 +104,57 @@ drm_reml_response_log_scale <- function(spec) {
       keep <- keep & is.finite(td$weights) & td$weights > 0
     }
     s <- if (sum(keep) >= 3L) stats::sd(y[keep]) else NA_real_
-    if (!is.finite(s) || s <= 0) return(NULL)
-    log_scale[[j]] <- log(s)
+    if (is.finite(s) && s > 0) log_scale[[j]] <- log(s)
   }
   window <- log(drm_rescale_window)
-  if (all(log_scale >= window[[1L]] & log_scale <= window[[2L]])) return(NULL)
+  outside <- !is.na(log_scale) &
+    (log_scale < window[[1L]] | log_scale > window[[2L]])
+  if (!any(outside)) return(NULL)
   log_scale
 }
 
-# The new `c(lo, hi)`, or NULL (band unchanged). Bivariate fits share one band
-# between both responses, so it runs from the smaller scale's lower limit to
-# the larger scale's upper limit. A direct-SD model (`sd(g) ~ x`) shares the
-# band too and its SD need not carry the units of y, so then the band is only
-# widened, never moved away from the limits the user set.
+# The new `c(lo, hi)`, or NULL (band unchanged): the smallest band that holds
+# both the band as set and that band moved by log(sd(y)) of each response. So
+# the band is only ever widened. Moving it instead would follow the units
+# exactly, but the residual scale need not be near sd(y): with a strong
+# predictor, groups of very different spread or a few huge known sampling
+# variances, sd(y) is large while a true sigma is small, and a raised floor
+# cut that sigma off.
 drm_reml_clamp_band <- function(spec, log_scale = drm_reml_response_log_scale(spec)) {
   td <- spec$tmb_data
   if (is.null(log_scale)) return(NULL)
   if (!identical(as.integer(td$use_logsigma_clamp), 1L)) return(NULL)
   band <- td$logsigma_clamp[1:2]
-  out <- c(band[[1L]] + min(log_scale), band[[2L]] + max(log_scale))
-  shares_band <- is.list(spec$random_scale) && any(vapply(
-    spec$random_scale,
-    function(z) is.list(z) && isTRUE(z$n_models > 0L),
-    logical(1)
-  ))
-  if (shares_band) out <- c(min(out[[1L]], band[[1L]]), max(out[[2L]], band[[2L]]))
-  out
+  log_scale <- log_scale[!is.na(log_scale)]
+  c(
+    min(band[[1L]], band[[1L]] + min(log_scale)),
+    max(band[[2L]], band[[2L]] + max(log_scale))
+  )
 }
 
-# Tolerance for TMB's inner Newton solve (default 1e-8), or NULL to keep it.
-drm_reml_inner_tolerance <- function(log_scale) {
+# Tolerance for TMB's inner Newton solve, or NULL to keep its 1e-8.
+#
+# The solve stops when the largest gradient entry is below the tolerance. For
+# a mean coefficient with inner curvature h (its information, 1 / SE^2 given
+# the variance parameters), a gradient g leaves an error of g / h, that is
+# g / sqrt(h) standard errors. Asking for 1e-5 standard errors gives the
+# tolerance 1e-5 * sqrt(h); it replaces 1e-8 only when it is smaller, which
+# takes a residual scale above about 1e4. The curvature is read from the
+# inner Hessian at the start values, not from sd(y): a response with a huge
+# random-intercept SD and a small residual has a large sd(y) and an ordinary
+# gradient, and a tolerance cut by sd(y) could not be met there.
+drm_reml_inner_tolerance <- function(obj, log_scale) {
   if (is.null(log_scale)) return(NULL)
-  largest <- max(log_scale)
-  if (largest <= log(drm_rescale_window[[2L]])) return(NULL)
-  1e-8 / exp(largest)
+  if (!any(log_scale > log(drm_rescale_window[[2L]]), na.rm = TRUE)) return(NULL)
+  curvature <- tryCatch({
+    random <- obj$env$random
+    is_mean <- names(obj$env$par)[random] %in% c("beta_mu", "beta_mu1", "beta_mu2")
+    h <- diag(as.matrix(obj$env$spHess(obj$env$par, random = TRUE)))[is_mean]
+    h[is.finite(h) & h > 0]
+  }, error = function(e) numeric())
+  if (length(curvature) == 0L) return(NULL)
+  tolerance <- 1e-5 * sqrt(min(curvature))
+  if (tolerance < 1e-8) tolerance else NULL
 }
 
 # Coefficients `a` with X_sigma %*% a = 1, so that adding a * log(s) adds log(s)

@@ -1023,7 +1023,8 @@ drm_fit_spec <- function(
       control$logsigma_clamp_margin
     )
   }
-  # REML fits: the clamp band follows the response's units (R/rescale-response.R).
+  # REML fits: the clamp band is widened to the response's units
+  # (R/rescale-response.R).
   reml_log_scale <- drm_reml_response_log_scale(spec)
   reml_clamp_band <- drm_reml_clamp_band(spec, reml_log_scale)
   if (!is.null(reml_clamp_band)) {
@@ -1084,7 +1085,7 @@ drm_fit_spec <- function(
       stop(e)
     }
   )
-  reml_inner_tolerance <- drm_reml_inner_tolerance(reml_log_scale)
+  reml_inner_tolerance <- drm_reml_inner_tolerance(obj, reml_log_scale)
   if (!is.null(reml_inner_tolerance)) {
     # Read by every later inner solve on this object, the stored fit included.
     obj$env$inner.control$tol <- reml_inner_tolerance
@@ -4583,6 +4584,50 @@ drm_hessian_step_scale <- function(obj) {
     }
     rescale <- free_max > 10 | (free_max > 0 & free_max < 0.1)
     out[hits[rescale]] <- 1 / free_max[rescale]
+  }
+  response <- drm_hessian_response_scale(data)
+  for (block in intersect(names(response), unique(par_names))) {
+    hits <- which(par_names == block)
+    out[hits] <- out[hits] * response[[block]]
+  }
+  out
+}
+
+# Identity-link location coefficients carry the units of the response, so the
+# step 0.001 is many standard errors long when the response is in small units
+# and the Hessian then reads the likelihood far from its optimum (random
+# effects on `sigma`, known sampling variances, skew-normal and bivariate
+# fits gave standard errors up to ten times too large at sd(y) = 1e-4). Below
+# sd(y) = 0.1 the step of those coefficients is multiplied by sd(y), each
+# response of a bivariate fit by its own. A step that is too short did no
+# measurable harm, so large units keep the step. Named by parameter block;
+# empty when nothing applies. A fit made on y / sd(y) has sd(y) = 1 here.
+drm_hessian_response_scale <- function(data) {
+  code <- as.integer(data$model_type)
+  if (length(code) != 1L) return(list())
+  # 1 gaussian, 3 student, 17 skew_normal; 2 biv_gaussian, 20 biv_student.
+  responses <- if (code %in% c(1L, 3L, 17L)) {
+    list(beta_mu = list(data$y, data$observed_y))
+  } else if (code %in% c(2L, 20L)) {
+    list(
+      beta_mu1 = list(data$y1, data$observed_y1),
+      beta_mu2 = list(data$y2, data$observed_y2)
+    )
+  } else {
+    list()
+  }
+  out <- list()
+  for (block in names(responses)) {
+    y <- responses[[block]][[1L]]
+    observed <- responses[[block]][[2L]]
+    if (!is.numeric(y)) next
+    keep <- is.finite(y)
+    if (length(observed) == length(y)) keep <- keep & observed == 1L
+    if (length(data$weights) == length(y)) {
+      keep <- keep & is.finite(data$weights) & data$weights > 0
+    }
+    s <- if (sum(keep) >= 3L) stats::sd(y[keep]) else NA_real_
+    if (is.finite(s) && s > 0 && s < 0.1) out[[block]] <- s
   }
   out
 }
