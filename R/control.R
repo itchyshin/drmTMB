@@ -144,6 +144,19 @@
 #'   meet the band. For a very large response (`sd(y)` from about 1e5), a
 #'   profile limit can be `NA` or differ slightly from the unscaled fit; use
 #'   Wald intervals there.
+#'   Every other Gaussian, Student-t or skew-normal fit, with one response or
+#'   two, is not refitted on `y / sd(y)`: fits with `REML = TRUE`, and
+#'   maximum-likelihood fits with random effects on `sigma`, known sampling
+#'   variances, structured terms, `sd()` formulas, two responses, priors or
+#'   `start` values. There the band itself is widened when `sd(y)` is outside
+#'   about 0.01 to 100: `log(sd(y))` is added to the lower limit for a response
+#'   in small units and to the upper limit for one in large units. The band is
+#'   never narrowed, so it always contains the band you set (or the default),
+#'   and a band you set is widened in the same way. For those fits a limit you
+#'   set is therefore not a hard limit on `sigma` once `sd(y)` is outside that
+#'   range; set `logsigma_clamp` after putting the response in ordinary units
+#'   if you need one. A bivariate fit has one band for both responses, widened
+#'   to cover each of them.
 #' @param logsigma_clamp_margin Positive number; the soft-clamp saturation
 #'   margin beyond `logsigma_clamp` (default `3`, saturating to `[-15, 15]` for
 #'   the default band). Ignored when `logsigma_clamp = NULL`.

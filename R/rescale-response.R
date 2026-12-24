@@ -59,6 +59,112 @@ drm_rescale_plan <- function(spec, control, REML, estimator, priors, penalty) {
   list(scale = s, sigma_shift = sigma_shift)
 }
 
+# Fits that are not made on y / sd(y): widen the clamp band with the response.
+#
+# The band is widened (`drm_reml_response_log_scale()`,
+# `drm_reml_clamp_band()`) for every Gaussian, Student-t, skew-normal and
+# bivariate Gaussian or Student-t fit that `drm_rescale_plan()` leaves out,
+# REML or not: random effects on `sigma`, known sampling variances, structured
+# terms, `sd()` formulas, two responses, `start` values, priors. The `reml`
+# in the names is where this began. What follows explains why widening is the
+# whole repair under REML; the inner tolerance is for REML alone.
+#
+# Under REML the mean coefficients are integrated out with the random effects,
+# so every parameter the optimizer and the finite-difference Hessian see is a
+# log standard deviation, a correlation or a `sigma` coefficient. Multiplying y
+# by k then only adds log(k) to some of them, and the restricted likelihood is
+# the same function shifted by -(sum(w) - p) log(k), p being the number of
+# integrated mean coefficients. Two absolute quantities are left, and both are
+# handled here, so no fit on y / s is needed and start values, known sampling
+# variances and priors stay in the units supplied:
+#   * the clamp band on log(sigma) (`drm_reml_clamp_band()`);
+#   * the gradient tolerance of TMB's inner Newton solve, 1e-8, against a
+#     gradient in the mean coefficients that is proportional to 1 / k. For a
+#     large k the solve stopped at its start and the mean coefficients kept a
+#     small error (`drm_reml_inner_tolerance()`).
+# As for ML fits, nothing changes while sd(y) is inside `drm_rescale_window`.
+#
+# log(sd(y)) per response for a fit with an identity-link location and a
+# `sigma` in the units of the response. A response without a usable sd(y)
+# (constant, fewer than three values) is NA and is left out, so the other
+# response of a bivariate fit is still treated. NULL when the fit is not of
+# that kind or no response is outside the window.
+drm_reml_response_log_scale <- function(spec) {
+  td <- spec$tmb_data
+  responses <- switch(
+    spec$model_type,
+    gaussian = , student = , skew_normal = list(list(td$y, td$observed_y)),
+    biv_gaussian = , biv_student = list(
+      list(td$y1, td$observed_y1),
+      list(td$y2, td$observed_y2)
+    ),
+    NULL
+  )
+  if (is.null(responses)) return(NULL)
+  log_scale <- rep(NA_real_, length(responses))
+  for (j in seq_along(responses)) {
+    y <- responses[[j]][[1L]]
+    if (!is.numeric(y)) next
+    keep <- is.finite(y)
+    observed <- responses[[j]][[2L]]
+    if (length(observed) == length(y)) keep <- keep & observed == 1L
+    if (length(td$weights) == length(y)) {
+      keep <- keep & is.finite(td$weights) & td$weights > 0
+    }
+    s <- if (sum(keep) >= 3L) stats::sd(y[keep]) else NA_real_
+    if (is.finite(s) && s > 0) log_scale[[j]] <- log(s)
+  }
+  window <- log(drm_rescale_window)
+  outside <- !is.na(log_scale) &
+    (log_scale < window[[1L]] | log_scale > window[[2L]])
+  if (!any(outside)) return(NULL)
+  log_scale
+}
+
+# The new `c(lo, hi)`, or NULL (band unchanged): the smallest band that holds
+# both the band as set and that band moved by log(sd(y)) of each response. So
+# the band is only ever widened. Moving it instead would follow the units
+# exactly, but the residual scale need not be near sd(y): with a strong
+# predictor, groups of very different spread or a few huge known sampling
+# variances, sd(y) is large while a true sigma is small, and a raised floor
+# cut that sigma off.
+drm_reml_clamp_band <- function(spec, log_scale = drm_reml_response_log_scale(spec)) {
+  td <- spec$tmb_data
+  if (is.null(log_scale)) return(NULL)
+  if (!identical(as.integer(td$use_logsigma_clamp), 1L)) return(NULL)
+  band <- td$logsigma_clamp[1:2]
+  log_scale <- log_scale[!is.na(log_scale)]
+  c(
+    min(band[[1L]], band[[1L]] + min(log_scale)),
+    max(band[[2L]], band[[2L]] + max(log_scale))
+  )
+}
+
+# Tolerance for TMB's inner Newton solve, or NULL to keep its 1e-8.
+#
+# The solve stops when the largest gradient entry is below the tolerance. For
+# a mean coefficient with inner curvature h (its information, 1 / SE^2 given
+# the variance parameters), a gradient g leaves an error of g / h, that is
+# g / sqrt(h) standard errors. Asking for 1e-5 standard errors gives the
+# tolerance 1e-5 * sqrt(h); it replaces 1e-8 only when it is smaller, which
+# takes a residual scale above about 1e4. The curvature is read from the
+# inner Hessian at the start values, not from sd(y): a response with a huge
+# random-intercept SD and a small residual has a large sd(y) and an ordinary
+# gradient, and a tolerance cut by sd(y) could not be met there.
+drm_reml_inner_tolerance <- function(obj, log_scale) {
+  if (is.null(log_scale)) return(NULL)
+  if (!any(log_scale > log(drm_rescale_window[[2L]]), na.rm = TRUE)) return(NULL)
+  curvature <- tryCatch({
+    random <- obj$env$random
+    is_mean <- names(obj$env$par)[random] %in% c("beta_mu", "beta_mu1", "beta_mu2")
+    h <- diag(as.matrix(obj$env$spHess(obj$env$par, random = TRUE)))[is_mean]
+    h[is.finite(h) & h > 0]
+  }, error = function(e) numeric())
+  if (length(curvature) == 0L) return(NULL)
+  tolerance <- 1e-5 * sqrt(min(curvature))
+  if (tolerance < 1e-8) tolerance else NULL
+}
+
 # Coefficients `a` with X_sigma %*% a = 1, so that adding a * log(s) adds log(s)
 # to log(sigma) in every row. An intercept column gives a unit vector; without
 # one, the columns can still span the constant, as in `sigma ~ 0 + f`. NULL when

@@ -1210,6 +1210,16 @@ drm_fit_spec_once <- function(
       control$logsigma_clamp_margin
     )
   }
+  # The clamp band is widened to the response's units, REML or not
+  # (R/rescale-response.R). A fit made on y / sd(y) below takes the band as
+  # set instead.
+  clamp_band_set <- spec$tmb_data$logsigma_clamp[1:2]
+  reml_log_scale <- drm_reml_response_log_scale(spec)
+  reml_clamp_band <- drm_reml_clamp_band(spec, reml_log_scale)
+  if (!is.null(reml_clamp_band)) {
+    spec$tmb_data$logsigma_clamp[1:2] <- reml_clamp_band
+    spec$reml_clamp_band <- reml_clamp_band
+  }
   # Per-group direct-SD ADREPORT is opt-in: it makes the joint ADREPORT covariance
   # n_group x n_group, which `vcov()` reads under REML. See `drm_control()`.
   spec$tmb_data$report_group_sd <- as.integer(isTRUE(control$se_group_sd))
@@ -1229,11 +1239,16 @@ drm_fit_spec_once <- function(
   rescale_pre <- NULL
   rescale_plan <- drm_rescale_plan(spec, control, REML, estimator, priors, penalty)
   if (!is.null(rescale_plan)) {
+    spec$tmb_data$logsigma_clamp[1:2] <- clamp_band_set
+    spec$reml_clamp_band <- NULL
     rescale_pre <- drm_rescale_prefit(spec, control, rescale_plan)
     if (!is.null(rescale_pre)) {
       spec$tmb_data$logsigma_clamp[1:2] <-
         spec$tmb_data$logsigma_clamp[1:2] + log(rescale_plan$scale)
       spec$rescale_y <- list(scale = rescale_plan$scale)
+    } else if (!is.null(reml_clamp_band)) {
+      spec$tmb_data$logsigma_clamp[1:2] <- reml_clamp_band
+      spec$reml_clamp_band <- reml_clamp_band
     }
   }
   # Opt-in conditioning of the mu design (#1737): the optimizer and the
@@ -1264,6 +1279,11 @@ drm_fit_spec_once <- function(
       stop(e)
     }
   )
+  reml_inner_tolerance <- drm_reml_inner_tolerance(obj, reml_log_scale)
+  if (!is.null(reml_inner_tolerance)) {
+    # Read by every later inner solve on this object, the stored fit included.
+    obj$env$inner.control$tol <- reml_inner_tolerance
+  }
   if (isTRUE(mi_quad_abort)) {
     drm_probe_mi_quadrature_objective(obj, obj$par, "starting")
   }
@@ -4780,6 +4800,59 @@ drm_hessian_step_scale <- function(obj) {
     }
     rescale <- free_max > 10 | (free_max > 0 & free_max < 0.1)
     out[hits[rescale]] <- 1 / free_max[rescale]
+  }
+  response <- drm_hessian_response_scale(obj)
+  for (block in intersect(names(response), unique(par_names))) {
+    hits <- which(par_names == block)
+    out[hits] <- out[hits] * response[[block]]
+  }
+  out
+}
+
+# Identity-link location coefficients carry the units of the response, so the
+# step 0.001 is many standard errors long when the residual scale is small,
+# and the Hessian then reads the likelihood far from its optimum (random
+# effects on `sigma`, known sampling variances, skew-normal and bivariate
+# fits gave standard errors up to ten times too large at a residual SD of
+# 1e-4). The scale that matters is the fitted `sigma`, not sd(y): a strong
+# predictor leaves sd(y) ordinary and the residual small. The rows with the
+# smallest `sigma` set the precision of a mean coefficient, so the scale is
+# m = 1 / sqrt(mean(1 / sigma^2)) over the rows at the optimum, with a known
+# sampling variance added to sigma^2 row by row (an intercept then has a
+# standard error of m / sqrt(n), and the step is 0.01 sqrt(n) of it or
+# less). A median misses a `sigma` that varies over orders of magnitude. The
+# step of those coefficients is multiplied by m / 0.1 when m < 0.1, each
+# response of a bivariate fit by its own; the factor reaches 1 at m = 0.1, so
+# nothing jumps there and a fit with m >= 0.1 keeps the step. A step that is too short did no measurable harm, so a large
+# residual scale keeps the step too. Named by parameter block; empty when
+# nothing applies (other families, mean coefficients integrated out).
+drm_hessian_response_scale <- function(obj) {
+  code <- as.integer(obj$env$data$model_type)
+  if (length(code) != 1L) return(list())
+  # 1 gaussian, 3 student, 17 skew_normal; 2 biv_gaussian, 20 biv_student.
+  blocks <- if (code %in% c(1L, 3L, 17L)) {
+    c(beta_mu = "sigma")
+  } else if (code %in% c(2L, 20L)) {
+    c(beta_mu1 = "sigma1", beta_mu2 = "sigma2")
+  } else {
+    character()
+  }
+  blocks <- blocks[names(blocks) %in% names(obj$par)]
+  if (length(blocks) == 0L) return(list())
+  last_par <- obj$env$last.par
+  report <- tryCatch(obj$report(obj$env$last.par.best), error = function(e) NULL)
+  obj$env$last.par <- last_par
+  out <- list()
+  for (block in names(blocks)) {
+    variance <- as.numeric(report[[blocks[[block]]]])^2
+    known <- obj$env$data$V_known
+    if (identical(block, "beta_mu") && length(known) == length(variance)) {
+      variance <- variance + known
+    }
+    variance <- variance[is.finite(variance) & variance > 0]
+    if (length(variance) == 0L) next
+    m <- 1 / sqrt(mean(1 / variance))
+    if (m < 0.1) out[[block]] <- m / 0.1
   }
   out
 }
@@ -23436,7 +23509,7 @@ gaussian_ls_start <- function(
   if (!is.finite(y_scale) || y_scale <= 0) {
     y_scale <- 1
   }
-  sigma_floor <- max(1e-4, 0.05 * y_scale)
+  sigma_floor <- max(drm_start_sd_floor(y_scale), 0.05 * y_scale)
   # For a pure meta-analysis (positive known V, no location random effects) use a
   # variance-weighted DerSimonian-Laird moment start for the between-study
   # variance (issue #710.3); otherwise keep the median(V) moment start.
@@ -23522,6 +23595,20 @@ drm_start_first <- function(beta, value) {
     beta[[1L]] <- value
   }
   beta
+}
+
+# Smallest standard deviation a Gaussian start value may take. A fixed 1e-4 is
+# far above the truth for a response in very small units (and can sit outside a
+# clamp band that follows the response), so below sd(y) = 0.01 the floor shrinks
+# in proportion. At sd(y) >= 0.01 it is 1e-4 exactly, as before.
+drm_start_sd_floor <- function(y_scale) {
+  if (
+    length(y_scale) != 1L || !is.finite(y_scale) || y_scale <= 0 ||
+      y_scale >= 1e-2
+  ) {
+    return(1e-4)
+  }
+  1e-2 * y_scale
 }
 
 gaussian_sigma_fixed_start <- function(
@@ -25210,7 +25297,7 @@ gaussian_phylo_start <- function(y, phylo_mu) {
   )
   list(
     u_phylo = rep(0, q * phylo_mu$n_re),
-    log_sd_phylo = log(pmax(endpoint_scale, 1e-4))
+    log_sd_phylo = log(pmax(endpoint_scale, drm_start_sd_floor(y_scale)))
   )
 }
 
@@ -25236,7 +25323,8 @@ gaussian_sd_phylo_start <- function(y_scale, sd_phylo) {
       nomatch = 0L
     )
     if (intercept > 0L) {
-      out[[coef_index[[intercept]]]] <- log(max(0.25 * scale, 1e-4))
+      out[[coef_index[[intercept]]]] <-
+        log(max(0.25 * scale, drm_start_sd_floor(scale)))
     }
   }
   names(out) <- colnames(sd_phylo$X)
@@ -25271,7 +25359,10 @@ biv_gaussian_phylo_start <- function(phylo_mu, y_scale) {
   )
   list(
     u_phylo = rep(0, q * phylo_mu$n_re),
-    log_sd_phylo = log(pmax(0.25 * endpoint_scale, 1e-4)),
+    log_sd_phylo = log(pmax(
+      0.25 * endpoint_scale,
+      vapply(endpoint_scale, drm_start_sd_floor, numeric(1L))
+    )),
     eta_cor_phylo = 0,
     theta_phylo = if (q > 2L) {
       rep(0, phylo_mu_theta_count(phylo_mu))
@@ -25323,7 +25414,7 @@ gaussian_mu_re_start <- function(
     if (!is.finite(sd0) || sd0 <= 0) {
       sd0 <- 0.25
     }
-    log_sd_mu[[k]] <- log(max(sd0, 1e-4))
+    log_sd_mu[[k]] <- log(max(sd0, drm_start_sd_floor(y_scale)))
   }
 
   list(
@@ -25422,7 +25513,8 @@ biv_gaussian_start <- function(
   resid2[!observed_y2] <- 0
   V1 <- V_known_diag[seq.int(1L, by = 2L, length.out = length(y1))]
   V2 <- V_known_diag[seq.int(2L, by = 2L, length.out = length(y1))]
-  sigma_floor <- 1e-4
+  sigma_floor1 <- drm_start_sd_floor(stats::sd(y1[observed_y1]))
+  sigma_floor2 <- drm_start_sd_floor(stats::sd(y2[observed_y2]))
   # Between-study variance start per endpoint: use variance-weighted DL when this
   # is a meta-analysis (positive known V, no location random effects) and fall
   # back to the median(V) moment start otherwise (issue #710.3).
@@ -25430,12 +25522,12 @@ biv_gaussian_start <- function(
   tau2_1_fallback <- max(
     stats::var(resid1[observed_y1]) -
       stats::median(V1[observed_y1], na.rm = TRUE),
-    sigma_floor^2
+    sigma_floor1^2
   )
   tau2_2_fallback <- max(
     stats::var(resid2[observed_y2]) -
       stats::median(V2[observed_y2], na.rm = TRUE),
-    sigma_floor^2
+    sigma_floor2^2
   )
   sigma1 <- sqrt(
     if (no_location_re && any(V1[observed_y1] > 0)) {
@@ -25445,7 +25537,7 @@ biv_gaussian_start <- function(
           V1[observed_y1],
           tau2_1_fallback
         ),
-        sigma_floor^2
+        sigma_floor1^2
       )
     } else {
       tau2_1_fallback
@@ -25459,7 +25551,7 @@ biv_gaussian_start <- function(
           V2[observed_y2],
           tau2_2_fallback
         ),
-        sigma_floor^2
+        sigma_floor2^2
       )
     } else {
       tau2_2_fallback
@@ -25499,14 +25591,14 @@ biv_gaussian_start <- function(
     resid = resid1,
     X_sigma = X_sigma1,
     sigma0 = sigma1,
-    sigma_floor = sigma_floor,
+    sigma_floor = sigma_floor1,
     observed_y = observed_y1
   )
   beta_sigma2 <- gaussian_sigma_fixed_start(
     resid = resid2,
     X_sigma = X_sigma2,
     sigma0 = sigma2,
-    sigma_floor = sigma_floor,
+    sigma_floor = sigma_floor2,
     observed_y = observed_y2
   )
   beta_rho12 <- drm_start_first(beta_rho12, atanh(rho))
@@ -25586,7 +25678,10 @@ biv_gaussian_mu_re_start <- function(re_mu, y_scale) {
     return(list(u_mu = 0, log_sd_mu = 0, eta_cor_mu = 0))
   }
   dpar_index <- match(re_mu$dpars, c("mu1", "mu2"))
-  log_sd_mu <- log(pmax(0.25 * y_scale[dpar_index], 1e-4))
+  log_sd_mu <- log(pmax(
+    0.25 * y_scale[dpar_index],
+    vapply(y_scale[dpar_index], drm_start_sd_floor, numeric(1L))
+  ))
   list(
     u_mu = rep(0, re_mu$n_re),
     log_sd_mu = log_sd_mu,
@@ -25718,7 +25813,10 @@ covariance_block_re_start <- function(registry, y_scale = c(1, 1)) {
         if (is.na(response)) {
           response <- 1L
         }
-        return(pmax(0.25 * y_scale[[response]], 1e-4))
+        return(pmax(
+          0.25 * y_scale[[response]],
+          drm_start_sd_floor(y_scale[[response]])
+        ))
       }
       0.2
     },

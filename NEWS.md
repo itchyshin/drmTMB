@@ -43,6 +43,73 @@
   is taken on its own: a polynomial or an interaction of an uncentred
   predictor (`x` and `x^2` with `x` near 2000) is nearly collinear as it
   stands and can still read `"degenerate"`; centre the predictor.
+* REML fits no longer depend on the units of the response. A Gaussian fit
+  with `REML = TRUE` of a response in very small units could read
+  `"converged"`, with no warning from `check_drm()`, and be wrong: for a
+  random-intercept model with the response multiplied by 1e-9, `sigma()` and
+  the standard errors of the mean coefficients were about 380 times too large.
+  The cause was the `logsigma_clamp` band, `c(-12, 12)`, which is absolute:
+  the true `log(sigma)` lay below its floor, and the rescaling that guards
+  maximum-likelihood fits left REML out. For REML fits the band is now
+  widened when `sd(y)` is outside about 0.01 to 100: `log(sd(y))` is
+  added to its floor for small units and to its ceiling for large units. It
+  is never narrowed, and a band you set is widened in the same way, so no
+  `sigma` that was inside the band before is outside it now, and a limit you
+  set is not a hard limit on `sigma` for such a response.
+  For a response in very large units the mean coefficients could also keep a
+  small error (up to 0.2 standard errors at 1e9 with unequal known sampling
+  variances), because the inner solver stopped at an absolute gradient of
+  1e-8; when `sd(y)` is above 100 that tolerance is now set from the
+  curvature of the mean coefficients and is only ever lowered. Checked for
+  factors from 1e-9 to 1e9 against the fit at ordinary units and against a
+  dense restricted likelihood: random intercepts and slopes, `sigma`
+  predictors, random effects on `sigma`, weights, offsets, `meta_V()` (with
+  `V` multiplied by the factor squared), phylogenetic terms, `sd()` on a
+  phylogenetic term, bivariate fits (also with different units for the two
+  responses, each response treated on its own), a user-set band and `start`
+  values. Mean coefficients, random-effect standard deviations, `sigma()` and
+  their standard errors scale with the factor `k`, `sigma` slopes and
+  correlations do not change, and the restricted log-likelihood moves by
+  `-(sum(w) - p) * log(k)`, where `p` is the number of mean coefficients (not
+  by `-n * log(k)` as for maximum likelihood). REML fits with `sd(y)` between
+  0.01 and 100 are computed exactly as before. Start values: the smallest
+  standard deviation a Gaussian start may take was 1e-4 and is now
+  `0.01 * sd(y)` when `sd(y)` is below 0.01, for ML fits too.
+  Maximum-likelihood fits that are not refitted on `y / sd(y)` (random
+  effects on `sigma`, known sampling variances, structured terms, `sd()`
+  formulas, two responses, priors, `start` values; Gaussian, Student-t and
+  skew-normal) get the same widened band. Before, such a fit in small units
+  met the floor: with a random effect on `sigma` and the response multiplied
+  by 1e-6, the standard deviation of that random effect came out at 0.84
+  against 0.38. At 1e-6 these fits now usually agree with the fit at ordinary units.
+  Standard errors of the same fits: the finite-difference step for the
+  Hessian was 0.001 whatever the residual scale, so mean-coefficient
+  standard errors were too large when the residual standard deviation was
+  small, and the fit still read `"converged"`: with a random effect on
+  `sigma`, 1.6% at a residual standard deviation of 0.01, about 1.7 times at
+  1e-3 and 10 times at 1e-4, also when a strong predictor kept `sd(y)`
+  ordinary. For identity-link location coefficients the step is now
+  multiplied by `m / 0.1` when `m` is below 0.1, where `m` is
+  `1 / sqrt(mean(1 / sigma^2))` over the rows at the fitted `sigma` (the most
+  precise rows count most; a known sampling variance is added to `sigma^2`),
+  each response of a bivariate fit using its own. Estimates and
+  log-likelihoods are not changed by this. Standard errors of a fit with
+  `m` of 0.1 or more are computed exactly as before; below
+  0.1 they change by as much as the old ones were wrong, which is 0.03% at
+  0.02 and grows as the residual scale shrinks.
+  Still open. Maximum-likelihood fits that are not refitted on `y / sd(y)`
+  can fail in the optimizer when `sd(y)` is about 1e-7 or less, or about 1e4
+  or more, and then read `"not_converged"` or `"degenerate"`. At 1e-6 some
+  already read `"not_converged"`, and their estimates can then be wrong,
+  mainly with a predictor in large units (a phylogenetic term with a
+  predictor of standard deviation 100: `sigma` 0.90e-6 against 0.59e-6);
+  such a fit could read `"converged"` and be right before. `check_drm()` can
+  warn about the gradient of a fit that is right, because that check is
+  absolute. A REML fit whose residual standard deviation is below about
+  6e-6, or below 6e-6 times `sd(y)` when `sd(y)` is below 0.01, still meets
+  the floor, with a note from `check_drm()` only. For bivariate and
+  `sd()`-on-phylogeny fits in small units `convergence_status()` can read
+  `"boundary"` although the estimates are right (refs #1751).
 * `convergence_status()` now reads `"degenerate"` when every coefficient has
   a standard error of 50 or more on the scale that step uses. Complete
   separation makes all standard errors huge together, and the earlier rule
