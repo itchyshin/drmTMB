@@ -494,6 +494,15 @@ test_that("ML standard errors of mean coefficients do not depend on small units"
   expect_identical(scale(fake(1L, par[3], list(sigma = rep(1e-6, 5)))), list())
   expect_identical(scale(fake(6L, par, list(sigma = rep(1e-6, 5)))), list())
   expect_identical(scale(fake(1L, par, list())), list())
+  # The most precise rows set the scale (harmonic mean of the variances), and
+  # a known sampling variance counts with sigma^2.
+  expect_equal(scale(fake(1L, par, list(sigma = c(1e-4, 1, 1, 1)))),
+               list(beta_mu = 10 / sqrt(mean(1 / c(1e-4, 1, 1, 1)^2))))
+  known <- fake(1L, par, list(sigma = rep(1e-6, 4)))
+  known$env$data$V_known <- rep(4e-4, 4)
+  expect_equal(scale(known), list(beta_mu = sqrt(4e-4 + 1e-12) / 0.1))
+  known$env$data$V_known <- rep(1, 4)
+  expect_identical(scale(known), list())
   biv <- c(beta_mu1 = 0, beta_mu2 = 0)
   expect_equal(
     scale(fake(2L, biv, list(sigma1 = rep(1e-6, 5), sigma2 = rep(3, 5)))),
@@ -523,6 +532,28 @@ test_that("ML standard errors follow the residual scale under a strong predictor
       expect_equal(se_of(sy, q), ref, tolerance = 1e-3)
     }
   }
+})
+
+# A sigma that varies over orders of magnitude: the rows with the smallest
+# sigma set the standard error of the mean, and a step from the median sigma
+# was still far too long (intercept SE 1.05e-6 against 1.65e-7).
+test_that("ML standard errors hold when sigma varies over orders of magnitude", {
+  skip_on_cran()
+  set.seed(1)
+  g <- gl(16, 20)
+  z <- as.numeric(scale(stats::rnorm(320)))
+  x <- stats::rnorm(320)
+  y <- 1 + exp(-6 + 4 * z + stats::rnorm(16, 0, 0.3)[g]) * stats::rnorm(320)
+  fit <- reml_units_quiet(drmTMB(
+    bf(y ~ x, sigma ~ z + (1 | g)), data = data.frame(z, x, g, y)
+  ))
+  expect_identical(convergence_status(fit), "converged")
+  # Weighted least squares at the fitted sigma.
+  X <- cbind(1, x)
+  gls <- unname(sqrt(diag(solve(crossprod(X / sigma(fit))))))
+  # As a ratio: numbers this small are otherwise compared absolutely.
+  expect_equal(unname(sqrt(diag(stats::vcov(fit)))[1:2]) / gls, c(1, 1),
+               tolerance = 0.05)
 })
 
 # Maximum-likelihood fits that are not made on y / sd(y) (here a random

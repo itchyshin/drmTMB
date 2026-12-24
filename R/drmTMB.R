@@ -4606,11 +4606,15 @@ drm_hessian_step_scale <- function(obj) {
 # effects on `sigma`, known sampling variances, skew-normal and bivariate
 # fits gave standard errors up to ten times too large at a residual SD of
 # 1e-4). The scale that matters is the fitted `sigma`, not sd(y): a strong
-# predictor leaves sd(y) ordinary and the residual small. With m the median
-# fitted `sigma` at the optimum, the step of those coefficients is multiplied
-# by m / 0.1 when m < 0.1, each response of a bivariate fit by its own; the
-# factor reaches 1 at m = 0.1, so nothing jumps there and a fit with m >= 0.1
-# keeps the step. A step that is too short did no measurable harm, so a large
+# predictor leaves sd(y) ordinary and the residual small. The rows with the
+# smallest `sigma` set the precision of a mean coefficient, so the scale is
+# m = 1 / sqrt(mean(1 / sigma^2)) over the rows at the optimum, with a known
+# sampling variance added to sigma^2 row by row (an intercept then has a
+# standard error of m / sqrt(n), and the step is 0.01 sqrt(n) of it or
+# less). A median misses a `sigma` that varies over orders of magnitude. The
+# step of those coefficients is multiplied by m / 0.1 when m < 0.1, each
+# response of a bivariate fit by its own; the factor reaches 1 at m = 0.1, so
+# nothing jumps there and a fit with m >= 0.1 keeps the step. A step that is too short did no measurable harm, so a large
 # residual scale keeps the step too. Named by parameter block; empty when
 # nothing applies (other families, mean coefficients integrated out).
 drm_hessian_response_scale <- function(obj) {
@@ -4631,10 +4635,14 @@ drm_hessian_response_scale <- function(obj) {
   obj$env$last.par <- last_par
   out <- list()
   for (block in names(blocks)) {
-    fitted <- report[[blocks[[block]]]]
-    fitted <- fitted[is.finite(fitted) & fitted > 0]
-    if (length(fitted) == 0L) next
-    m <- stats::median(fitted)
+    variance <- as.numeric(report[[blocks[[block]]]])^2
+    known <- obj$env$data$V_known
+    if (identical(block, "beta_mu") && length(known) == length(variance)) {
+      variance <- variance + known
+    }
+    variance <- variance[is.finite(variance) & variance > 0]
+    if (length(variance) == 0L) next
+    m <- 1 / sqrt(mean(1 / variance))
     if (m < 0.1) out[[block]] <- m / 0.1
   }
   out
