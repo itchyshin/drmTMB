@@ -236,7 +236,7 @@ test-drmjl-parity-fixtures.R	suggests-package	environment	runs	3
 test-emmeans-methods.R	suggests-package	environment	runs	19
 test-emmeans-preflight-contract.R	cran-lane	environment	runs	6
 test-emmeans-preflight-contract.R	suggests-package	environment	runs	6
-test-empty-scale-formula.R	cran-lane	environment	runs	2
+test-empty-scale-formula.R	cran-lane	environment	runs	3
 test-env-skip-census.R	build-premise	build	skips	1
 test-env-skip-census.R	runtime-conditional	runtime	depends	1
 test-estimator-surface-conformance.R	build-premise	build	skips	1
@@ -247,7 +247,7 @@ test-family-dpq-batchC.R	suggests-package	environment	runs	2
 test-family-dpq-batchD.R	cran-lane	environment	runs	2
 test-family-dpq-batchD.R	suggests-package	environment	runs	3
 test-fix-1540-skew-nu-wald-threshold.R	cran-lane	environment	runs	4
-test-fix-1661-lrt-row-identity.R	suggests-package	environment	runs	1
+test-fix-1661-lrt-row-identity.R	suggests-package	environment	runs	2
 test-fix-1702-sha256-portable.R	external-tool	environment	runs	3
 test-fix-1702-sha256-portable.R	runtime-conditional	runtime	depends	3
 test-fix-1702-sha256-portable.R	suggests-package	environment	runs	2
@@ -901,7 +901,7 @@ test-sd-regression-g4-semantics.R	suggests-package	environment	runs	5
 test-shard-selection.R	runtime-conditional	runtime	depends	1
 test-sigma-slope-sd-oracle-b29b.R	cran-lane	environment	runs	3
 test-simulate-re-form-phylo-interaction.R	cran-lane	environment	runs	1
-test-skew-normal-slant-restarts.R	cran-lane	environment	runs	3
+test-skew-normal-slant-restarts.R	cran-lane	environment	runs	4
 test-spatial-gaussian.R	cran-lane	environment	runs	1
 test-structured-plain-fits-no-sd-oracle.R	cran-lane	environment	runs	8
 test-structured-plain-fits-no-sd-oracle.R	suggests-package	environment	runs	3
@@ -926,6 +926,6 @@ test-tweedie-dpq-power-snap-1994.R	suggests-package	environment	runs	2
 test-tweedie-location-scale.R	suggests-package	environment	runs	1
 test-two-ri-sd-priors.R	env-var-optin	environment	skips	1
 test-two-ri-sd-priors.R	suggests-package	environment	runs	7
-test-update-drmTMB-1882.R	cran-lane	environment	runs	5
+test-update-drmTMB-1882.R	cran-lane	environment	runs	7
 test-xfam-bridge.R	engine-drm-jl	environment	skips	8
 test-xfam-bridge.R	suggests-package	environment	runs	15
