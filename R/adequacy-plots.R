@@ -103,7 +103,15 @@ worm_plot <- function(object, seed = NULL, nsim = 1L, response = NULL, ...) {
     ) +
     ggplot2::geom_smooth(
       method = "lm",
-      formula = y ~ poly(x, 3),
+      # Each retained rank has a distinct theoretical quantile. poly() needs
+      # strictly more distinct x values than its degree, even after masking.
+      formula = if (nrow(primary) >= 4L) {
+        y ~ poly(x, 3)
+      } else if (nrow(primary) == 3L) {
+        y ~ poly(x, 2)
+      } else {
+        y ~ x
+      },
       se = FALSE,
       colour = "#D55E00",
       linewidth = 0.6,

@@ -58,7 +58,9 @@ drm_predict_quantile <- function(object, newdata, dpar, prob) {
   drm_warn_adequacy_spike(fd$status, object$model$model_type)
 
   n <- nrow(fd$params)
-  cols <- lapply(prob, function(p) fd$q(rep(p, n)))
+  # Probability names must not become arguments to cbind (in particular,
+  # deparse.level). Preserve the original request in attr(out, "prob") below.
+  cols <- lapply(as.numeric(prob), function(p) fd$q(rep(p, n)))
   out <- do.call(cbind, cols)
   colnames(out) <- drm_quantile_prob_labels(prob)
   rownames(out) <- NULL
@@ -71,7 +73,28 @@ drm_predict_quantile <- function(object, newdata, dpar, prob) {
 # Column labels matching stats::quantile()'s percentage convention (e.g.
 # "2.5%", "50%", "97.5%").
 drm_quantile_prob_labels <- function(prob) {
-  paste0(format(100 * prob, trim = TRUE, drop0trailing = TRUE), "%")
+  prob <- as.numeric(prob)
+  if (!length(prob)) {
+    return(character())
+  }
+  distinct <- unique(prob)
+  labels <- paste0(format(100 * distinct, trim = TRUE, drop0trailing = TRUE), "%")
+  # Refine only collisions: unrelated percentage labels may be used to
+  # select prediction columns by name.
+  if (anyDuplicated(labels)) {
+    tied <- duplicated(labels) | duplicated(labels, fromLast = TRUE)
+    labels[tied] <- paste0(
+      format(100 * distinct[tied], digits = 15L, trim = TRUE, drop0trailing = TRUE),
+      "%"
+    )
+  }
+  # Even multiplication by 100 can round distinct doubles to the same value.
+  # In that case identify the original probability at round-trip precision.
+  if (anyDuplicated(labels)) {
+    tied <- duplicated(labels) | duplicated(labels, fromLast = TRUE)
+    labels[tied] <- paste0(labels[tied], " (p=", sprintf("%.17g", distinct[tied]), ")")
+  }
+  labels[match(prob, distinct)]
 }
 
 # Resolves the fitted_distribution() for the response `dpar` identifies.
@@ -281,6 +304,13 @@ centile_chart.drmTMB <- function(
   grid <- prediction_grid(object, focal = covariate, margin = "mean_reference", n = n)
   qmat <- predict(object, newdata = grid, dpar = dpar, type = "quantile", prob = prob)
 
+  # Repeated probabilities are valid prediction requests but represent just
+  # one curve. Compare individual requests in prediction-column order, not
+  # rows of a dimensioned numeric input.
+  prob <- as.numeric(prob)
+  keep <- !duplicated(prob)
+  prob <- prob[keep]
+  qmat <- qmat[, keep, drop = FALSE]
   ordered_prob <- sort(prob)
   long <- data.frame(
     x = rep(grid[[covariate]], times = length(prob)),
@@ -288,8 +318,9 @@ centile_chart.drmTMB <- function(
     value = as.numeric(qmat)
   )
   long$centile <- factor(
-    drm_quantile_prob_labels(long$prob),
-    levels = drm_quantile_prob_labels(ordered_prob)
+    match(long$prob, ordered_prob),
+    levels = seq_along(ordered_prob),
+    labels = drm_quantile_prob_labels(ordered_prob)
   )
 
   ggplot2::ggplot(
