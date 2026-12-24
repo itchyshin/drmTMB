@@ -90,6 +90,11 @@ objective_at.drmTMB <- function(object, at, ...) {
   }
 
   drm_pin_tmb_object_to_optimum(object$obj, object$opt, object$tmb_state)
+  # Both fn() and report() can fail after changing the retained TMB state.
+  on.exit(
+    drm_pin_tmb_object_to_optimum(object$obj, object$opt, object$tmb_state),
+    add = TRUE
+  )
   raw <- unname(as.numeric(object$obj$fn(full)))
   # Re-evaluate the penalty AT `full`, not the frozen optimum value cached on
   # `object$phylo_penalty` -- the queried point is generally not the optimum,
@@ -106,9 +111,7 @@ objective_at.drmTMB <- function(object, at, ...) {
   if (!is.null(residual_sd_prior)) penalty <- penalty + as.numeric(residual_sd_prior)
   correlation_prior <- report$correlation_prior_penalty
   if (!is.null(correlation_prior)) penalty <- penalty + as.numeric(correlation_prior)
-  value <- raw - penalty
-  drm_pin_tmb_object_to_optimum(object$obj, object$opt, object$tmb_state)
-  value
+  raw - penalty
 }
 
 drm_objective_at_validate_at <- function(at) {
@@ -124,6 +127,12 @@ drm_objective_at_validate_at <- function(at) {
   ) {
     cli::cli_abort(
       "{.arg at} must name every element with a public start label, e.g. {.val fixef:mu:(Intercept)}."
+    )
+  }
+  duplicate <- anyDuplicated(labels)
+  if (duplicate > 0L) {
+    cli::cli_abort(
+      "{.arg at} contains duplicate public start label {.val {labels[[duplicate]]}}."
     )
   }
   for (i in seq_along(at)) {
