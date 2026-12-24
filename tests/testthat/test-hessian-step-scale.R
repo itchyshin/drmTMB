@@ -44,6 +44,35 @@ test_that("step factors follow the design columns and leave ordinary columns alo
   expect_equal(drm_hessian_step_scale(obj), rep(1, 4))
 })
 
+test_that("sd() coefficients take the step of their own design, also after an offset", {
+  x_sd <- cbind(1, c(100, 300))
+  x_phylo <- cbind(1, c(2000, 2500), c(0.5, 1))
+  obj <- list(
+    par = stats::setNames(rep(0, 5), rep("beta_sd_mu", 5)),
+    env = list(
+      data = list(
+        X_sd_mu = x_sd, has_sd_mu_model = 1L,
+        X_sd_phylo = x_phylo, has_sd_phylo_model = 1L, sd_phylo_beta_offset = 2L,
+        X_sd_phylo2 = matrix(0, 1, 1), has_sd_phylo2_model = 0L,
+        sd_phylo2_beta_offset = 0L
+      ),
+      map = list()
+    )
+  )
+  expect_equal(drm_hessian_step_scale(obj), c(1, 1 / 300, 1, 1 / 2500, 1))
+
+  # A phylogenetic sd() design alone: X_sd_mu is a placeholder.
+  obj$par <- stats::setNames(rep(0, 3), rep("beta_sd_mu", 3))
+  obj$env$data$X_sd_mu <- matrix(0, 1, 1)
+  obj$env$data$has_sd_mu_model <- 0L
+  obj$env$data$sd_phylo_beta_offset <- 0L
+  expect_equal(drm_hessian_step_scale(obj), c(1, 1 / 2500, 1))
+
+  # A design that does not fit in the vector is left alone.
+  obj$par <- stats::setNames(rep(0, 2), rep("beta_sd_mu", 2))
+  expect_equal(drm_hessian_step_scale(obj), c(1, 1))
+})
+
 test_that("a count model with a centred time stamp has the SE of the standardised fit", {
   set.seed(4101)
   n <- 300

@@ -934,8 +934,13 @@ drm_fit_hessian_diagnostics <- function(obj, opt, sdr, spec, prior_active) {
       hessian_unpenalized,
       names(opt$par)
     )
+    # Eigenvalues in the units of the penalised curvature, so the cut below
+    # does not depend on the units of a predictor.
+    unit <- diag(hessian_penalized)
+    unit <- if (all(is.finite(unit)) && all(unit > 0)) 1 / sqrt(unit) else 1
     values <- tryCatch(
-      eigen((hessian_unpenalized + t(hessian_unpenalized)) / 2,
+      eigen(
+        (hessian_unpenalized + t(hessian_unpenalized)) / 2 * (unit %o% unit),
         symmetric = TRUE, only.values = TRUE)$values,
       error = function(e) numeric()
     )
@@ -4447,9 +4452,9 @@ drm_fit_df <- function(spec, opt) {
 }
 
 # Design matrices that each coefficient block multiplies in src/drmTMB.cpp.
-# A block is listed only where the template uses it as one whole
-# `X %*% beta` product; a block that is a concatenation of several designs
-# has no entry and keeps the default step.
+# A block is listed here only where the template uses it as one whole
+# `X %*% beta` product. `beta_sd_mu` holds up to three designs one after the
+# other and is handled by drm_hessian_sd_mu_column_max().
 drm_hessian_step_designs <- function() {
   list(
     beta_mu = c("X_mu", "X_mu_sparse", "X_mu_agg", "X_mi_state_mu"),
@@ -4463,10 +4468,36 @@ drm_hessian_step_designs <- function() {
     beta_sigma1 = "X_sigma1",
     beta_sigma2 = "X_sigma2",
     beta_rho12 = "X_rho12",
-    beta_sd_mu = "X_sd_mu",
     beta_sd_sigma = "X_sd_sigma",
     beta_cor_mu = "X_cor_mu"
   )
+}
+
+# Largest absolute value of the design column behind each entry of
+# `beta_sd_mu`, which the template reads as [X_sd_mu | X_sd_phylo |
+# X_sd_phylo2] with the offsets it is given as data. An entry whose design is
+# not known for certain is 0, which keeps the default step.
+drm_hessian_sd_mu_column_max <- function(data, n_coef) {
+  out <- rep(0, n_coef)
+  place <- function(out, x, offset) {
+    if (
+      is.matrix(x) && nrow(x) > 0L && length(offset) == 1L &&
+        is.finite(offset) && offset >= 0L && offset + ncol(x) <= n_coef
+    ) {
+      out[offset + seq_len(ncol(x))] <- apply(abs(x), 2L, max)
+    }
+    out
+  }
+  if (identical(as.integer(data$has_sd_mu_model), 1L)) {
+    out <- place(out, data$X_sd_mu, 0L)
+  }
+  if (identical(as.integer(data$has_sd_phylo_model), 1L)) {
+    out <- place(out, data$X_sd_phylo, data$sd_phylo_beta_offset)
+  }
+  if (identical(as.integer(data$has_sd_phylo2_model), 1L)) {
+    out <- place(out, data$X_sd_phylo2, data$sd_phylo2_beta_offset)
+  }
+  out
 }
 
 # Relative finite-difference step for every outer parameter.
@@ -4488,12 +4519,16 @@ drm_hessian_step_scale <- function(obj) {
   out <- rep(1, length(par_names))
   designs <- drm_hessian_step_designs()
   data <- obj$env$data
-  for (block in intersect(names(designs), unique(par_names))) {
+  for (block in intersect(c(names(designs), "beta_sd_mu"), unique(par_names))) {
     hits <- which(par_names == block)
     # `map` ties or fixes entries of the block: one free parameter per level.
     map <- obj$env$map[[block]]
     n_coef <- if (is.null(map)) length(hits) else length(map)
-    column_max <- NULL
+    column_max <- if (identical(block, "beta_sd_mu")) {
+      drm_hessian_sd_mu_column_max(data, n_coef)
+    } else {
+      NULL
+    }
     for (design in designs[[block]]) {
       x <- data[[design]]
       if (is.null(x) || length(dim(x)) != 2L || ncol(x) != n_coef) {
