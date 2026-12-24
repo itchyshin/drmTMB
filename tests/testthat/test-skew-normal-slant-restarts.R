@@ -1,4 +1,4 @@
-# skew_normal() with random effects: the score in the slant `nu` is zero at
+# skew_normal() fits: the score in the slant `nu` is zero at
 # nu = 0, so a fit could stop at the Gaussian fit with optimiser code 0 and
 # status "converged" although a better optimum exists. Seed 27 is one of the
 # 19 of 120 simulated data sets where that happened.
@@ -12,6 +12,12 @@ slant_restart_data <- function() {
   e <- delta * abs(rnorm(n)) + sqrt(1 - delta^2) * rnorm(n)
   e <- (e - delta * sqrt(2 / pi)) / sqrt(1 - 2 * delta^2 / pi)
   data.frame(y = 0.5 + 0.3 * x + e + 0.7 * rnorm(20)[g], x = x, g = g)
+}
+
+# Skew-normal draws with slant 0, in the order of the simulation that found
+# seed 7016.
+rnorm_pair <- function(n) {
+  0 * abs(rnorm(n)) + rnorm(n)
 }
 
 test_that("a skew-normal (1 | g) fit does not stop at slant 0", {
@@ -89,7 +95,31 @@ test_that("slant reruns cover nu ~ x and random slopes, and keep storage setting
   )
 })
 
-test_that("a start, multi_start or a fixed-effect fit skips the slant reruns", {
+test_that("a fixed-effect fit with sigma ~ x does not stop at slant 0", {
+  skip_on_cran()
+  # Seed 7016 is one of 8 of 98 simulated data sets where the fit stopped at
+  # nu = 0.0002 with log-likelihood -305.0588 and status "converged".
+  set.seed(7016)
+  n <- 200
+  x <- rnorm(n)
+  y <- 3 - 0.4 * x + exp(0.8 * x) * rnorm_pair(n)
+  dat <- data.frame(y = y, x = x)
+  fit <- drmTMB(bf(y ~ x, sigma ~ x), family = skew_normal(), data = dat)
+  attempts <- fit$slant_restart_attempts
+  expect_equal(attempts$logLik[[1L]], -305.0588, tolerance = 1e-6)
+  expect_equal(as.numeric(logLik(fit)), -304.5305, tolerance = 1e-6)
+  expect_equal(unname(coef(fit)$nu), -1.12, tolerance = 0.01)
+  expect_identical(as.character(convergence_status(fit)), "converged")
+  # The answer does not depend on the units of the response.
+  dat$y <- dat$y * 1e3
+  scaled <- drmTMB(bf(y ~ x, sigma ~ x), family = skew_normal(), data = dat)
+  expect_equal(
+    as.numeric(logLik(scaled)) + n * log(1e3), as.numeric(logLik(fit)),
+    tolerance = 1e-6
+  )
+})
+
+test_that("a start, multi_start or an empty nu formula skips the slant reruns", {
   skip_on_cran()
   dat <- slant_restart_data()
   started <- drmTMB(
@@ -106,8 +136,8 @@ test_that("a start, multi_start or a fixed-effect fit skips the slant reruns", {
     control = drm_control(multi_start = 2)
   )
   expect_null(multi$slant_restart_attempts)
-  fixed <- drmTMB(bf(y ~ x), family = skew_normal(), data = dat)
-  expect_null(fixed$slant_restart_attempts)
+  no_slant <- drmTMB(bf(y ~ x, nu ~ 0), family = skew_normal(), data = dat)
+  expect_null(no_slant$slant_restart_attempts)
 })
 
 test_that("a rerun is kept only when it is better and acceptable", {

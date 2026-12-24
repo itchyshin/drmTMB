@@ -968,17 +968,18 @@ drm_fit_spec <- function(
   drm_skew_normal_slant_restarts(spec, control, fit_once)
 }
 
-# Slant restarts for a skew-normal fit with random effects.
+# Slant restarts for a skew-normal fit.
 #
 # In the mean-and-SD parameterisation that `skew_normal()` uses, the score in
 # the slant `nu` is exactly zero at `nu = 0`, so the Gaussian fit is always a
 # stationary point. The start takes the sign of the slant from the sample
-# skewness of the fixed-effect residuals (`skew_normal_nu_start()`). Without
-# random effects that sign is the sign of the likelihood's own preference, so
-# the optimiser moves away from zero. With random effects those residuals
-# still contain the group effects, the sign can be wrong, and the optimiser
-# then walks down to `nu = 0` and stops there with code 0 (19 of 120 simulated
-# `(1 | g)` data sets; which ones depended on the units of the response).
+# skewness of the fixed-effect residuals (`skew_normal_nu_start()`). That sign
+# can be wrong when the residuals still contain group effects (`(1 | g)`) or
+# when `sigma` has predictors, because the start is not yet the best fit. The
+# optimiser then walks down to `nu = 0` and stops there with code 0 (19 of 120
+# simulated `(1 | g)` data sets and 8 of 98 with `sigma ~ x`; which ones
+# depended on the units of the response). No such case was seen with a constant
+# `sigma` and `nu` and no random effect, but every fit follows one rule.
 #
 # The fit is therefore rerun from its own estimates with the slant intercept
 # at +2 and at -2 (other `nu` coefficients at 0). A rerun replaces the fit only
@@ -988,7 +989,6 @@ drm_fit_spec <- function(
 # switches the reruns off. Same rule as DRModels.jl `_skew_re_slant_restarts`.
 drm_skew_normal_slant_restarts_wanted <- function(spec, control) {
   identical(spec$model_type, "skew_normal") &&
-    length(spec$random_names) > 0L &&
     isTRUE(NCOL(spec$X$nu) > 0L) &&
     length(control$start) == 0L &&
     is.null(spec[["start_override"]]) &&

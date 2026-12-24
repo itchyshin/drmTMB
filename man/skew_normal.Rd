@@ -41,17 +41,20 @@ effects, known sampling covariance, bivariate skew-normal models, residual
 \code{vignette("julia-engine", package = "drmTMB")}.
 
 The score in \code{nu} is zero at \code{nu = 0}, so the Gaussian fit is always a
-stationary point of the skew-normal likelihood. A fit with random effects
-could stop there although a better fit exists, because the starting sign of
-the slant is taken from residuals that still contain the group effects. Such
-a fit is therefore rerun twice from its own estimates, with the \code{nu}
+stationary point of the skew-normal likelihood. A fit could stop there
+although a better fit exists, because the starting sign of the slant is taken
+from the skewness of preliminary residuals, which can have the wrong sign when
+the model has random effects or predictors for \code{sigma}. Every fit that
+estimates \code{nu} is therefore rerun twice from its own estimates, with the \code{nu}
 intercept at 2 and at -2. A rerun replaces the first fit only when its
 log-likelihood is higher by more than \code{1e-5} and \code{\link[=convergence_status]{convergence_status()}} is
 \code{"converged"} or \code{"boundary"}. The three attempts are listed in
-\code{fit$slant_restart_attempts}. The reruns make a skew-normal fit with random
-effects take about two to three times as long. They are skipped when
-\code{\link[=drm_control]{drm_control()}} is given \code{start} or \code{multi_start} above 1, and for fits
-without random effects, whose start already has the right sign.
+\code{fit$slant_restart_attempts}. The reruns make a skew-normal fit take about two
+to three times as long. They are skipped when \code{\link[=drm_control]{drm_control()}} is given \code{start}
+or \code{multi_start} above 1. Two reruns do not prove that the best fit was found,
+in particular when \code{nu} has predictors. When the residual SD of the response
+is very small (about 0.001), the Hessian of a better rerun can fail, and the
+first fit is then kept; express such a response in a smaller unit.
 }
 \examples{
 skew_normal()
