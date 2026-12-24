@@ -202,9 +202,31 @@ drm_likelihood_columns <- function(model, n) {
 # alone often match for binary or count data (#1661). Rows are sorted, so row
 # order, row names and input class (tibbles renumber rows 1..n) do not matter.
 # A column held as a number in one fit and as a factor in the other is skipped.
-# Equal values do not prove the same rows; such a pair is let through rather
-# than refusing a valid comparison.
+# Equal values can hide different dropped rows when responses are tied.
+# Compare original row filters only when both cover the same input row count
+# and at least one fit dropped rows.
 drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
+  abort_mismatch <- function(reason) {
+    cli::cli_abort(
+      c(
+        "{.fn {fn}}: the two fits do not use the same rows.",
+        "x" = reason,
+        "i" = "A likelihood ratio needs one set of observations. Missing values must drop the same rows in both fits."
+      ),
+      class = "drmTMB_lrt_row_mismatch"
+    )
+  }
+  keep_a <- a$model$keep
+  keep_b <- b$model$keep
+  if (
+    is.logical(keep_a) &&
+      is.logical(keep_b) &&
+      length(keep_a) == length(keep_b) &&
+      (any(!keep_a, na.rm = TRUE) || any(!keep_b, na.rm = TRUE)) &&
+      !identical(unname(keep_a), unname(keep_b))
+  ) {
+    abort_mismatch("The two fits dropped different input rows.")
+  }
   a <- drm_likelihood_response(a)
   b <- drm_likelihood_response(b)
   if (
@@ -237,14 +259,7 @@ drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
   } else {
     return(invisible(NULL))
   }
-  cli::cli_abort(
-    c(
-      "{.fn {fn}}: the two fits do not use the same rows.",
-      "x" = reason,
-      "i" = "A likelihood ratio needs one set of observations. Missing values must drop the same rows in both fits."
-    ),
-    class = "drmTMB_lrt_row_mismatch"
-  )
+  abort_mismatch(reason)
 }
 
 # Nested likelihood-ratio test for two ML fits on the same data.
