@@ -40,17 +40,17 @@ drm_bootstrap_shard <- function(
     ))
   }
   if (
-    !is.numeric(indices) || !length(indices) || anyNA(indices) ||
-      any(indices < 1) || any(indices != as.integer(indices)) ||
-      anyDuplicated(indices)
+    !is.numeric(indices) || !length(indices) || any(!is.finite(indices)) ||
+      any(indices < 1 | indices > .Machine$integer.max) ||
+      any(indices != trunc(indices)) || anyDuplicated(as.integer(indices))
   ) {
     cli::cli_abort(
       "{.arg indices} must be distinct positive whole numbers."
     )
   }
   if (
-    !is.numeric(seed) || length(seed) != 1L || is.na(seed) ||
-      seed != as.integer(seed)
+    !is.numeric(seed) || length(seed) != 1L || !is.finite(seed) ||
+      abs(seed) > .Machine$integer.max || seed != trunc(seed)
   ) {
     cli::cli_abort("{.arg seed} must be a single whole number.")
   }
