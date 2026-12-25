@@ -1,5 +1,17 @@
 # drmTMB 0.9.0
 
+* `predict(newdata = ...)` on an `engine = "julia"` fit now stops when the
+  grouping column of a random effect on the requested `dpar` holds a missing
+  value or a level that is not in the fit, as `engine = "tmb"` already does. It
+  used to return the population-level value silently. Leave the column out of
+  `newdata` to get that value, which has not changed. The rule covers ordinary
+  random effects and `phylo()`, `phylo_interaction()`, `spatial()`, `animal()`
+  and `relmat()` terms, and also `predict_parameters()` and
+  `type = "quantile"`. A grouping column that is also a predictor, as in
+  `y ~ year + (1 | year)`, may still take new values. One difference between the
+  engines remains: an `animal()` or `relmat()` level that is in the matrix but
+  has no data is refused on a Julia fit, because the bridge fits only the levels
+  in the data (DRModels.jl#1564).
 * `fitted()` and `residuals()` on an `engine = "julia"` fit of a two-response
   model (`biv_gaussian()`, `biv_lognormal()`, `biv_student()`) now always return
   the two vectors in the order `mu1`, `mu2`. Before, the order followed the
@@ -570,7 +582,8 @@
   contribution set to zero; a fitted level returns that same value. The
   exception for grouping columns that are also predictors, described for
   ordinary random effects under #1898, applies here too.
-  `engine = "julia"` is unchanged (#1991).
+  `engine = "julia"` fits follow the same rule, see DRModels.jl#1564 above
+  (#1991).
 
 * Gaussian and Student-t location-scale fits no longer depend on the units of
   the response when the default `logsigma_clamp` is on (#1751). First slice: for
@@ -764,8 +777,8 @@
   year that `prediction_grid()` supplies, gives the population-level value as
   before. The same holds for a numeric or date column that another `dpar` uses
   as a number, because one grid serves all parameters.
-  `predict_parameters()` follows the same rule. `engine = "julia"` fits are
-  unchanged (#1898).
+  `predict_parameters()` follows the same rule. So do `engine = "julia"` fits,
+  see DRModels.jl#1564 above (#1898).
 
 * `coef()`, `fixef()` and `vcov()` now need the exact `dpar` name, as
   `predict()` already did. A shortened name such as `dpar = "s"` used to return
