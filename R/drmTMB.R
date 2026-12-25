@@ -1422,6 +1422,9 @@ drm_complete_shared_tmb_parameters <- function(spec) {
   has_coi_re <- identical(spec$model_type, "zero_one_beta") &&
     is.list(spec$random) && is.list(spec$random$coi) &&
     isTRUE(spec$random$coi$n_re > 0L)
+  has_nu_re <- identical(spec$model_type, "skew_normal") &&
+    is.list(spec$random) && is.list(spec$random$nu) &&
+    isTRUE(spec$random$nu$n_re > 0L)
   if (is.null(spec$start$beta_sd_sigma)) spec$start$beta_sd_sigma <- 0
   if (is.null(spec$map$beta_sd_sigma)) spec$map$beta_sd_sigma <- factor(NA)
   if (is.null(spec$start$u_zoi)) spec$start$u_zoi <- 0
@@ -1432,6 +1435,10 @@ drm_complete_shared_tmb_parameters <- function(spec) {
   if (is.null(spec$start$log_sd_coi)) spec$start$log_sd_coi <- 0
   if (is.null(spec$map$u_coi) && !has_coi_re) spec$map$u_coi <- factor(NA)
   if (is.null(spec$map$log_sd_coi) && !has_coi_re) spec$map$log_sd_coi <- factor(NA)
+  if (is.null(spec$start$u_nu)) spec$start$u_nu <- 0
+  if (is.null(spec$start$log_sd_nu)) spec$start$log_sd_nu <- 0
+  if (is.null(spec$map$u_nu) && !has_nu_re) spec$map$u_nu <- factor(NA)
+  if (is.null(spec$map$log_sd_nu) && !has_nu_re) spec$map$log_sd_nu <- factor(NA)
   spec
 }
 
@@ -6710,12 +6717,11 @@ drm_build_skew_normal_ls_spec <- function(
     target <- parse_sd_lhs(entry$lhs)$target_dpar
     if (is.null(target) || length(target) != 1L || is.na(target)) "mu" else target
   }, character(1L))
-  unsupported_sd_dpar <- setdiff(unique(sd_target_dpar), c("mu", "sigma"))
+  unsupported_sd_dpar <- setdiff(unique(sd_target_dpar), "mu")
   if (length(unsupported_sd_dpar) > 0L) {
-    cli::cli_abort("Beta-binomial SD formulas can target {.code mu} or {.code sigma}.")
+    cli::cli_abort("Skew-normal SD formulas currently target {.code mu} only.")
   }
-  sd_mu_entries <- sd_entries[sd_target_dpar == "mu"]
-  sd_sigma_entries <- sd_entries[sd_target_dpar == "sigma"]
+  sd_mu_entries <- sd_entries
   sd_phylo_entries <- entries[is_sd_phylo_dpar]
   drm_reject_unimplemented_structured_sd_entries(
     sd_phylo_entries,
@@ -6841,7 +6847,9 @@ drm_build_skew_normal_ls_spec <- function(
     unlist(lapply(f_sd_mu, all.vars), use.names = FALSE),
     vapply(sd_mu_entries, function(entry) parse_sd_lhs(entry$lhs)$group,
            character(1)),
-    random_effect_vars(mu_re$terms)
+    random_effect_vars(mu_re$terms),
+    random_effect_vars(sigma_re$terms),
+    random_effect_vars(nu_re$terms)
   ))
   if (include_missing_response) {
     vars <- setdiff(vars, all.vars(f_mu[[2L]]))
@@ -6940,6 +6948,8 @@ drm_build_skew_normal_ls_spec <- function(
   }
 
   re_mu <- build_random_mu_structure(mu_re$terms, data_model)
+  re_sigma <- build_random_sigma_structure(sigma_re$terms, data_model)
+  re_nu <- build_random_nu_structure(nu_re$terms, data_model)
   sd_mu_targets <- drm_scalar_sd_mu_targets(
     sd_mu_entries,
     mu_re$terms,
@@ -6968,7 +6978,8 @@ drm_build_skew_normal_ls_spec <- function(
                     sd_mu$model_frame_list),
     random = list(
       mu = re_mu,
-      sigma = empty_random_sigma_structure(nrow(data_model))
+      sigma = re_sigma,
+      nu = re_nu
     ),
     random_scale = list(
       mu = sd_mu,
@@ -6985,11 +6996,25 @@ drm_build_skew_normal_ls_spec <- function(
       X_sigma,
       X_nu,
       re_mu = re_mu,
+      re_sigma = re_sigma,
+      re_nu = re_nu,
       observed_y = observed_y,
       sd_mu = sd_mu
     ),
-    map = skew_normal_ls_map(re_mu, sd_mu = sd_mu),
-    random_names = if (re_mu$n_re > 0L) "u_mu" else NULL
+    map = skew_normal_ls_map(
+      re_mu = re_mu,
+      re_sigma = re_sigma,
+      re_nu = re_nu,
+      sd_mu = sd_mu
+    ),
+    random_names = {
+      rn <- c(
+        if (re_mu$n_re > 0L) "u_mu",
+        if (re_sigma$n_re > 0L) "u_sigma",
+        if (re_nu$n_re > 0L) "u_nu"
+      )
+      if (length(rn) > 0L) rn else NULL
+    }
   )
   spec$missing_data <- if (include_missing_response) {
     new_drm_missing_data(
@@ -15139,13 +15164,24 @@ validate_skew_normal_random_terms <- function(terms, dpar) {
   if (length(terms) == 0L) {
     return(invisible(terms))
   }
-  labels <- vapply(terms, `[[`, character(1L), "label")
-  cli::cli_abort(c(
-    "{.fn skew_normal} random effects are not implemented in this first fixed-effect slice.",
-    "x" = "The {.code {dpar}} formula contains unsupported random-effect term{?s}: {.code {labels}}.",
-    "i" = "Use fixed-effect formulas such as {.code bf(y ~ x, sigma ~ z, nu ~ w)}.",
-    "i" = "Residual-shape random effects, residual-scale random effects, ordinary grouped skew-normal random effects, and latent {.code skew(id)} syntax need separate likelihood, extractor, interval, and simulation-recovery evidence."
-  ))
+  unsupported <- vapply(
+    terms,
+    function(term) {
+      !(term$type %in% c("intercept", "slope")) ||
+        !is.null(term$covariance_label)
+    },
+    logical(1L)
+  )
+  if (any(unsupported)) {
+    labels <- vapply(terms[unsupported], `[[`, character(1L), "label")
+    cli::cli_abort(c(
+      "Only independent {.fn skew_normal} {.code {dpar}} random intercepts and slopes are implemented.",
+      "x" = "The {.code {dpar}} formula contains unsupported random-effect term{?s}: {.code {labels}}.",
+      "i" = "Use independent terms such as {.code {dpar} ~ (1 | id)} or {.code {dpar} ~ (0 + x | id)}.",
+      "i" = "Correlated {.fn skew_normal} random-effect blocks, labelled covariance blocks, and latent {.code skew(id)} syntax are not implemented."
+    ))
+  }
+  invisible(terms)
 }
 
 validate_zero_one_beta_mu_random_terms <- function(terms) {
@@ -19597,6 +19633,10 @@ empty_random_zoi_structure <- function(n) {
   empty_random_mu_structure(n)
 }
 
+empty_random_nu_structure <- function(n) {
+  empty_random_mu_structure(n)
+}
+
 empty_corpair_model <- function() {
   list(
     n_models = 0L,
@@ -19834,6 +19874,12 @@ build_random_coi_structure <- function(terms, data) {
   re_coi <- build_random_mu_structure(terms, data)
   re_coi$dpars <- rep("coi", re_coi$n_terms)
   re_coi
+}
+
+build_random_nu_structure <- function(terms, data) {
+  re_nu <- build_random_mu_structure(terms, data)
+  re_nu$dpars <- rep("nu", re_nu$n_terms)
+  re_nu
 }
 
 empty_mu_sigma_random_covariance <- function(n_sigma_re = 1L) {
@@ -23279,6 +23325,8 @@ skew_normal_ls_start <- function(
   X_sigma,
   X_nu,
   re_mu = empty_random_mu_structure(length(y)),
+  re_sigma = empty_random_sigma_structure(length(y)),
+  re_nu = empty_random_nu_structure(length(y)),
   observed_y = rep(TRUE, length(y)),
   sd_mu = empty_sd_mu_structure(re_mu$n_re)
 ) {
@@ -23291,6 +23339,8 @@ skew_normal_ls_start <- function(
     sd_mu = sd_mu,
     observed_y = observed_y
   )
+  sigma_re_start <- gaussian_sigma_re_start(re_sigma)
+  nu_re_start <- gaussian_sigma_re_start(re_nu)
   c(
     list(
       beta_mu = gaussian_start$beta_mu,
@@ -23313,9 +23363,11 @@ skew_normal_ls_start <- function(
       log_sd_mu = gaussian_start$log_sd_mu,
       eta_cor_mu = gaussian_start$eta_cor_mu,
       eta_cor_mu_sigma = 0,
-      eta_cor_sigma = 0,
-      u_sigma = 0,
-      log_sd_sigma = 0,
+      eta_cor_sigma = sigma_re_start$eta_cor_sigma,
+      u_sigma = sigma_re_start$u_sigma,
+      log_sd_sigma = sigma_re_start$log_sd_sigma,
+      u_nu = nu_re_start$u_sigma,
+      log_sd_nu = nu_re_start$log_sd_sigma,
       beta_mu1 = 0,
       beta_mu2 = 0,
       beta_sigma1 = 0,
@@ -25280,10 +25332,19 @@ student_ls_map <- function(
 
 skew_normal_ls_map <- function(
   re_mu = empty_random_mu_structure(1L),
+  re_sigma = empty_random_sigma_structure(1L),
+  re_nu = empty_random_nu_structure(1L),
   sd_mu = empty_sd_mu_structure(re_mu$n_re)
 ) {
-  out <- gaussian_ls_map(re_mu = re_mu, sd_mu = sd_mu)
+  out <- gaussian_ls_map(re_mu = re_mu, re_sigma = re_sigma, sd_mu = sd_mu)
   out$beta_nu <- NULL
+  if (re_nu$n_re == 0L) {
+    out$u_nu <- factor(NA)
+    out$log_sd_nu <- factor(NA)
+  } else {
+    out$u_nu <- factor(seq_len(re_nu$n_re))
+    out$log_sd_nu <- factor(seq_len(re_nu$n_terms))
+  }
   out
 }
 
@@ -25416,6 +25477,7 @@ add_covariance_block_tmb_data <- function(tmb_data, spec) {
     drm_gaussian_aggregation_tmb_data(spec),
     drm_tmb_missing_predictor_data(spec),
     zero_one_beta_atom_tmb_data(spec),
+    nu_random_tmb_data(spec),
     cov_tmb_data,
     list(
       has_phylo_mu_q2_covariance = as.integer(
@@ -25479,6 +25541,28 @@ zero_one_beta_atom_tmb_data <- function(spec) {
     coi_re_index = re_coi$index0,
     coi_re_value = re_coi$value,
     coi_re_term = re_coi$term_id0
+  )
+}
+
+# Supplied for every model so the shared TMB signature remains stable. Only
+# skew_normal models with independent nu random effects populate these fields
+# live; all other model types receive inert placeholders.
+nu_random_tmb_data <- function(spec) {
+  re_nu <- if (
+    identical(spec$model_type, "skew_normal") &&
+      is.list(spec$random) &&
+      is.list(spec$random$nu) &&
+      isTRUE(spec$random$nu$n_re > 0L)
+  ) {
+    spec$random$nu
+  } else {
+    empty_random_nu_structure(max(1L, length(spec$y)))
+  }
+  list(
+    n_nu_re_terms = re_nu$n_terms,
+    nu_re_index = re_nu$index0,
+    nu_re_value = re_nu$value,
+    nu_re_term = re_nu$term_id0
   )
 }
 
@@ -26052,6 +26136,19 @@ make_tmb_data_core <- function(spec) {
     ))
   }
   if (identical(spec$model_type, "skew_normal")) {
+    if (is.list(spec$random$sigma) && isTRUE(spec$random$sigma$n_re > 0L)) {
+      return(tmb_data_assemble(
+        defaults,
+        mu_re_block,
+        sigma_re_block,
+        model_type = 17L,
+        X_nu = spec$X$nu,
+        has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+        n_sigma_re_cors = spec$random$sigma$n_cors,
+        sigma_re_cross_cor = rep.int(-1L, max(1L, spec$random$sigma$n_re)),
+        sigma_re_cross_mu = rep.int(-1L, max(1L, spec$random$sigma$n_re))
+      ))
+    }
     return(tmb_data_assemble(
       defaults,
       mu_re_block,
@@ -27054,6 +27151,16 @@ split_tmb_sdpars <- function(par, spec) {
     names(sd_coi) <- spec$random$coi$labels
     out$coi <- sd_coi
   }
+  if (
+    identical(spec$model_type, "skew_normal") &&
+      is.list(spec$random$nu) && spec$random$nu$n_re > 0L
+  ) {
+    sd_nu <- exp(unname(par$log_sd_nu[seq_len(
+      spec$random$nu$n_terms
+    )]))
+    names(sd_nu) <- spec$random$nu$labels
+    out$nu <- sd_nu
+  }
   if (is.list(spec$random$covariance_blocks)) {
     qgt2_members <- qgt2_covariance_members(spec$random$covariance_blocks)
     if (nrow(qgt2_members) > 0L) {
@@ -27585,6 +27692,16 @@ split_tmb_random_effects <- function(par, spec) {
       latent, par$log_sd_coi, spec$random$coi
     )
     out$coi <- format_random_effect_values(latent, values, spec$random$coi)
+  }
+  if (
+    identical(spec$model_type, "skew_normal") &&
+      is.list(spec$random$nu) && spec$random$nu$n_re > 0L
+  ) {
+    latent <- unname(par$u_nu[seq_len(spec$random$nu$n_re)])
+    values <- transform_independent_random_effects(
+      latent, par$log_sd_nu, spec$random$nu
+    )
+    out$nu <- format_random_effect_values(latent, values, spec$random$nu)
   }
   if (is.list(spec$random$covariance_blocks)) {
     qgt2_re <- transform_covariance_block_random_effects(

@@ -243,6 +243,9 @@ drm_emmeans_blocked_features <- function(object) {
   if (has_sigma_random_effects(object)) {
     blocked <- c(blocked, "sigma random effects")
   }
+  if (has_nu_random_effects(object)) {
+    blocked <- c(blocked, "nu random effects")
+  }
   if (has_structured_mu_effect(object)) {
     blocked <- c(blocked, "structured mu effects")
   }
