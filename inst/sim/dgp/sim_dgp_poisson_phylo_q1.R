@@ -1,3 +1,37 @@
+phase18_poisson_phylo_q1_validate_numeric <- function(
+  x,
+  name,
+  scalar = FALSE,
+  whole = FALSE,
+  minimum = -Inf,
+  positive = FALSE
+) {
+  if (
+    !is.numeric(x) || !is.null(dim(x)) || !length(x) ||
+      (scalar && length(x) != 1L) || any(!is.finite(x))
+  ) {
+    stop(
+      "`", name, "` must contain ",
+      if (scalar) "one finite number." else "finite numeric values.",
+      call. = FALSE
+    )
+  }
+  if (whole && any(x != floor(x) | x > .Machine$integer.max)) {
+    stop("`", name, "` must contain whole numbers in integer range.", call. = FALSE)
+  }
+  if (positive && any(x <= 0)) {
+    stop("`", name, "` must be positive.", call. = FALSE)
+  }
+  if (any(x < minimum)) {
+    stop(
+      "`", name, "` must be ",
+      if (minimum == 0) "non-negative." else paste0("at least ", minimum, "."),
+      call. = FALSE
+    )
+  }
+  invisible(x)
+}
+
 phase18_poisson_phylo_q1_conditions <- function(
   n_species = c(20L, 40L),
   n_per_species = c(4L, 8L),
@@ -6,6 +40,22 @@ phase18_poisson_phylo_q1_conditions <- function(
   beta_mu_x = -0.20,
   tree_shape = c("balanced", "mildly_uneven")
 ) {
+  number <- phase18_poisson_phylo_q1_validate_numeric
+  number(n_species, "n_species", whole = TRUE, minimum = 2)
+  number(n_per_species, "n_per_species", whole = TRUE, positive = TRUE)
+  number(sd_phylo, "sd_phylo", minimum = 0)
+  number(mean_count, "mean_count", positive = TRUE)
+  number(beta_mu_x, "beta_mu_x")
+  if (
+    !is.character(tree_shape) || !is.null(dim(tree_shape)) ||
+      !length(tree_shape) || anyNA(tree_shape) ||
+      any(!tree_shape %in% c("balanced", "mildly_uneven"))
+  ) {
+    stop(
+      "`tree_shape` must contain only \"balanced\" or \"mildly_uneven\".",
+      call. = FALSE
+    )
+  }
   conditions <- expand.grid(
     n_species = as.integer(n_species),
     n_per_species = as.integer(n_per_species),
@@ -29,11 +79,45 @@ phase18_dgp_poisson_phylo_q1 <- function(
   cell_id = NA_character_,
   replicate = NA_integer_
 ) {
-  assert_positive_whole_number(n_species, "n_species")
-  assert_positive_whole_number(n_per_species, "n_per_species")
+  if (missing(n_species)) {
+    stop("`n_species` is required.", call. = FALSE)
+  }
+  if (missing(n_per_species)) {
+    stop("`n_per_species` is required.", call. = FALSE)
+  }
+  number <- phase18_poisson_phylo_q1_validate_numeric
+  number(n_species, "n_species", scalar = TRUE, whole = TRUE, minimum = 2)
+  number(
+    n_per_species, "n_per_species",
+    scalar = TRUE, whole = TRUE, positive = TRUE
+  )
+  if (as.double(n_species) * n_per_species > .Machine$integer.max) {
+    stop("`n_species` times `n_per_species` exceeds integer range.", call. = FALSE)
+  }
+  number(beta_mu, "beta_mu")
+  if (
+    length(beta_mu) != 2L ||
+      (!is.null(names(beta_mu)) &&
+        !setequal(names(beta_mu), c("(Intercept)", "x")))
+  ) {
+    stop("`beta_mu` must contain two coefficients for (Intercept) and x.",
+      call. = FALSE)
+  }
   beta_mu <- phase18_named_pair(beta_mu, c("(Intercept)", "x"), "beta_mu")
   phase18_assert_nonnegative_number(sd_phylo, "sd_phylo")
   tree_shape <- phase18_poisson_phylo_q1_tree_shape(tree_shape)
+  if (!is.null(seed)) {
+    number(seed, "seed", scalar = TRUE, whole = TRUE, minimum = 0)
+  }
+  if (
+    !is.character(cell_id) || !is.null(dim(cell_id)) ||
+      length(cell_id) != 1L || (!is.na(cell_id) && !nzchar(trimws(cell_id)))
+  ) {
+    stop("`cell_id` must be one non-empty string or NA_character_.", call. = FALSE)
+  }
+  if (!identical(replicate, NA_integer_) && !identical(replicate, NA_real_)) {
+    number(replicate, "replicate", scalar = TRUE, whole = TRUE, positive = TRUE)
+  }
 
   draw <- function() {
     tree <- phase18_poisson_phylo_q1_tree(n_species, tree_shape)
@@ -54,7 +138,13 @@ phase18_dgp_poisson_phylo_q1 <- function(
         phylo_effect[as.character(species)]
     )
     mu <- exp(eta)
+    if (any(!is.finite(mu) | mu <= 0)) {
+      stop("`beta_mu` and `sd_phylo` imply invalid means.", call. = FALSE)
+    }
     count <- stats::rpois(length(mu), lambda = mu)
+    if (any(!is.finite(count))) {
+      stop("Generated counts are outside the supported range.", call. = FALSE)
+    }
 
     dat <- data.frame(
       count = count,
@@ -86,9 +176,14 @@ phase18_dgp_poisson_phylo_q1 <- function(
 }
 
 phase18_poisson_phylo_q1_tree <- function(n_species, tree_shape = "balanced") {
-  assert_positive_whole_number(n_species, "n_species")
-  if (n_species < 2L) {
-    stop("`n_species` must be at least 2.", call. = FALSE)
+  if (missing(n_species)) {
+    stop("`n_species` is required.", call. = FALSE)
+  }
+  phase18_poisson_phylo_q1_validate_numeric(
+    n_species, "n_species", scalar = TRUE, whole = TRUE, minimum = 2
+  )
+  if (n_species > floor(.Machine$integer.max / 2)) {
+    stop("`n_species` exceeds the supported tree node range.", call. = FALSE)
   }
   tree_shape <- phase18_poisson_phylo_q1_tree_shape(tree_shape)
 
@@ -135,17 +230,75 @@ phase18_poisson_phylo_q1_tree <- function(n_species, tree_shape = "balanced") {
 }
 
 phase18_poisson_phylo_q1_tip_correlation <- function(tree) {
-  covariance <- drmTMB:::drm_phylo_tip_covariance(tree)
+  if (missing(tree) || !is.list(tree) || !inherits(tree, "phylo")) {
+    stop("`tree` must be a phylo object.", call. = FALSE)
+  }
+  tips <- tree[["tip.label"]]
+  edges <- tree[["edge"]]
+  lengths <- tree[["edge.length"]]
+  nodes <- tree[["Nnode"]]
+  if (
+    !is.character(tips) || !is.null(dim(tips)) || length(tips) < 2L ||
+      anyNA(tips) || any(!nzchar(trimws(tips))) || anyDuplicated(tips) > 0L ||
+      !is.matrix(edges) || !is.numeric(edges) || ncol(edges) != 2L ||
+      nrow(edges) == 0L || any(!is.finite(edges)) ||
+      any(edges < 1 | edges != floor(edges)) ||
+      !is.numeric(lengths) || !is.null(dim(lengths)) ||
+      length(lengths) != nrow(edges) || any(!is.finite(lengths)) ||
+      any(lengths < 0) || !is.numeric(nodes) || !is.null(dim(nodes)) ||
+      length(nodes) != 1L || !is.finite(nodes) ||
+      nodes < 1 || nodes != floor(nodes) ||
+      nrow(edges) != length(tips) + nodes - 1 ||
+      any(edges > length(tips) + nodes) ||
+      any(edges[, 1L] <= length(tips)) ||
+      anyDuplicated(edges[, 2L]) > 0L ||
+      !all(seq_along(tips) %in% edges[, 2L])
+  ) {
+    stop("`tree` has invalid tips, nodes, edges or branch lengths.", call. = FALSE)
+  }
+  root <- setdiff(unique(edges[, 1L]), edges[, 2L])
+  if (length(root) != 1L) {
+    stop("`tree` must have one root.", call. = FALSE)
+  }
+  reached <- root
+  repeat {
+    children <- edges[edges[, 1L] %in% reached, 2L]
+    expanded <- unique(c(reached, children))
+    if (length(expanded) == length(reached)) {
+      break
+    }
+    reached <- expanded
+  }
+  if (length(reached) != length(tips) + nodes) {
+    stop("`tree` must be connected and acyclic.", call. = FALSE)
+  }
+  covariance <- tryCatch(
+    drmTMB:::drm_phylo_tip_covariance(tree),
+    error = function(e) {
+      stop("Invalid `tree`: ", conditionMessage(e), call. = FALSE)
+    }
+  )
+  if (
+    !is.matrix(covariance) || !is.numeric(covariance) ||
+      !all(dim(covariance) == length(tips)) ||
+      any(!is.finite(covariance)) || any(diag(covariance) <= 0)
+  ) {
+    stop("`tree` must imply finite, positive tip variances.", call. = FALSE)
+  }
   diag_sd <- sqrt(diag(covariance))
-  covariance / outer(diag_sd, diag_sd)
+  correlation <- covariance / outer(diag_sd, diag_sd)
+  if (any(!is.finite(correlation))) {
+    stop("`tree` implies non-finite tip correlations.", call. = FALSE)
+  }
+  correlation
 }
 
 phase18_poisson_phylo_q1_tree_shape <- function(tree_shape) {
   ok <- c("balanced", "mildly_uneven")
   if (
-    !is.character(tree_shape) ||
-      length(tree_shape) != 1L ||
-      !tree_shape %in% ok
+    missing(tree_shape) || !is.character(tree_shape) ||
+      !is.null(dim(tree_shape)) || length(tree_shape) != 1L ||
+      is.na(tree_shape) || !tree_shape %in% ok
   ) {
     stop(
       "`tree_shape` must be \"balanced\" or \"mildly_uneven\".",
@@ -157,6 +310,7 @@ phase18_poisson_phylo_q1_tree_shape <- function(tree_shape) {
 
 phase18_assert_nonnegative_number <- function(x, name) {
   ok <- is.numeric(x) &&
+    is.null(dim(x)) &&
     length(x) == 1L &&
     is.finite(x) &&
     x >= 0
