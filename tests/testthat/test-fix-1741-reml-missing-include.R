@@ -217,6 +217,9 @@ test_that("a mean design that loses rank among the observed rows is named (#1741
   )
   expect_match(conditionMessage(err), "levelb", fixed = TRUE)
   expect_match(conditionMessage(err), "mu1", fixed = TRUE)
+  expect_match(
+    gsub("\\s+", " ", conditionMessage(err)), "do not determine", fixed = TRUE
+  )
 
   # The same level is observed, but only in rows with weight 0.
   d <- reml_1741_data()

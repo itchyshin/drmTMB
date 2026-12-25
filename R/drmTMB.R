@@ -4414,7 +4414,7 @@ drm_abort_if_reml_observed_design_deficient <- function(spec, dpar) {
   n_column <- ncol(X)
   cli::cli_abort(c(
     "{.arg REML} needs a full-rank {.code {dpar}} fixed-effect design among the rows where its response is observed.",
-    "x" = "{cli::qty(n_used)}The {n_used} observed row{?s} of response {.code {response}} {?does/do} not determine {cli::qty(aliased)}coefficient{?s} {.val {aliased}} of the {n_column} in {.code {dpar}}.",
+    "x" = "{cli::qty(n_used)}The {n_used} observed row{?s} of response {.code {response}} {cli::qty(n_used)}{?does/do} not determine {cli::qty(aliased)}coefficient{?s} {.val {aliased}} of the {n_column} in {.code {dpar}}.",
     "i" = "A factor level or a predictor value may occur only in rows whose response is missing (or has weight 0).",
     "i" = "Drop the term, set {.code REML = FALSE}, or remove the incomplete rows and refit."
   ), class = "drmTMB_reml_observed_design_rank_deficient")
