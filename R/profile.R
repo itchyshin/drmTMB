@@ -2643,7 +2643,7 @@ drm_wald_confint <- function(
     cli::cli_warn(
       c(
         "{cli::qty(n_boundary)}No Wald interval{?s} for {.val {targets$parm[at_dispersion_limit]}}: the {.code sigma} coefficient{?s} {?is/are} at the Poisson limit of {.fn nbinom2}.",
-        "i" = "{cli::qty(n_boundary)}The data do not determine {?this coefficient/these coefficients}, so the limits are {.code NA}; read {.field conf.status} and {.code convergence_info(fit)$boundary_params}."
+        "i" = "{cli::qty(n_boundary)}The data do not determine {?this coefficient/these coefficients}, so the limits are {.code NA}; read {.field conf.status} on the returned table and see {.code ?convergence_status}."
       ),
       class = "drmTMB_wald_boundary_warning"
     )

@@ -68,6 +68,36 @@ test_that("sigma ~ 1 at the Poisson limit has no SE and no Wald limits (#1535)",
   expect_true(is.finite(pred$std.error[pred$dpar == "mu"]))
 })
 
+test_that("a fit that stopped early at the limit is not sent to an empty table (#1535)", {
+  # Unlimited, this fit takes 34 iterations; log sigma passes -8 after 24.
+  dat <- nb2_limit_intercept_fit()$data
+  fit <- suppressWarnings(
+    drmTMB(
+      bf(y ~ x, sigma ~ 1), family = nbinom2(), data = dat,
+      control = drm_control(optimizer = list(iter.max = 28), newton_polish = FALSE)
+    )
+  )
+  expect_identical(convergence_status(fit), "not_converged")
+  expect_lt(coef(fit)$sigma[[1L]], -8)
+  expect_identical(nrow(convergence_info(fit)$boundary_params), 0L)
+  expect_true(is.na(vcov(fit, dpar = "sigma")))
+
+  expect_warning(
+    ci <- stats::confint(fit, method = "wald"),
+    class = "drmTMB_wald_boundary_warning"
+  )
+  row <- ci[ci$parm == "fixef:sigma:(Intercept)", ]
+  expect_true(is.na(row$lower) && is.na(row$upper))
+  wrn <- tryCatch(
+    stats::confint(fit, method = "wald"),
+    drmTMB_wald_boundary_warning = function(w) {
+      gsub("\\s+", " ", conditionMessage(w))
+    }
+  )
+  expect_match(wrn, "?convergence_status", fixed = TRUE)
+  expect_no_match(wrn, "boundary_params", fixed = TRUE)
+})
+
 test_that("only the sigma coefficients at the limit lose their SE (#1535)", {
   d <- datasets::InsectSprays
   fit <- suppressWarnings(
