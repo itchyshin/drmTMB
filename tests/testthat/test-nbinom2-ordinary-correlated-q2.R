@@ -155,7 +155,7 @@ test_that("NB2 q2 rejection matrix stays closed", {
 
   expect_error(
     drmTMB(
-      q2,
+      bf(count ~ x + (1 + x | p | id), sigma ~ 1),
       family = stats::Gamma(link = "log"),
       data = transform(sim$data, count = pmax(count, 1))
     ),

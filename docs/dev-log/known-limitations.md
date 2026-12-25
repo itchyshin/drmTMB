@@ -578,10 +578,13 @@ revisit condition.
   plus ordinary unlabelled `mu` random intercepts and independent numeric
   slopes. One row-specific Q-Series v1.0 local fit-only gate also fits
   `nu ~ phylo(1 | id, tree = tree)` and exposes extractors, but it has no
-  interval, coverage, or broad shape-support claim. Student-t `nu` otherwise
-  remains a fixed-effect tail-shape parameter; random effects in `sigma` or
-  `nu`, skew-t shape random effects, correlated Student-t slopes, and latent
-  ID-level skewness syntax such as `skew(id) ~ x` are not yet implemented.
+  interval, coverage, or broad shape-support claim. One complete-data
+  unlabelled ordinary correlated `(1 + x | id)` block is fitted as an
+  ML-Laplace point fit. Student-t `nu` otherwise remains a fixed-effect
+  tail-shape parameter; random effects in `sigma` or `nu`, skew-t shape
+  random effects, labelled or mixed Student-t correlated neighbours, and
+  latent ID-level skewness syntax such as `skew(id) ~ x` are not yet
+  implemented.
 - Univariate skew-normal location-scale-shape models are implemented for
   residual asymmetry with `family = skew_normal()`.
   Public `mu` is the response mean, public `sigma` is the response standard
@@ -599,7 +602,10 @@ revisit condition.
   with `family = Gamma(link = "log")`. `mu` is the response mean and `sigma` is
   the coefficient of variation, and ordinary unlabelled `mu` random intercepts
   and independent numeric slopes such as `(1 | id) + (0 + x | id)` are fitted.
-  One ordinary log-`sigma` random intercept is fitted at point-recovery grade.
+  One complete-data ordinary unlabelled correlated intercept-slope block
+  `(1 + x | id)` is also fitted as an ML-Laplace point fit under the design-17
+  map. One ordinary log-`sigma` random intercept is fitted at point-recovery
+  grade.
   The `mu` and `sigma` random-effect routes must be fitted separately;
   combining them is rejected.
   The existing `relmat()` intercept/one-slope route remains recovery grade.
@@ -916,13 +922,12 @@ revisit condition.
   and matching same-response bivariate `mu`/`sigma` random-slope covariance,
   labelled or cross-formula residual-scale random-slope blocks, slope-specific
   random-effect scale targets, labelled-block random-effect
-  scale targets, bivariate random-effect scale targets, correlated Student-t
-  random slopes, Student-t `sigma` or `nu` random effects beyond the exact
+  scale targets, bivariate random-effect scale targets, Student-t `sigma` or `nu` random effects beyond the exact
   row-specific phylo `nu` gate, Student-t known-covariance
   models, broad Student-t phylogenetic models, richer bivariate Student-t
   models beyond the exact fixed-effect shared-`nu` source slice,
-  correlated Gamma/beta/beta-binomial random slopes and labelled or mixed
-  lognormal correlated neighbours beyond the exact `mc-0720` unlabelled
+  correlated beta/beta-binomial random slopes and labelled or mixed
+  lognormal/Gamma/Student-t correlated neighbours beyond the exact unlabelled
   `(1 + x | id)` wedge,
   lognormal/Gamma `sigma` slopes, labelled or combined `sigma` random effects,
   beta/beta-binomial `sigma` random effects beyond the exact beta q1
