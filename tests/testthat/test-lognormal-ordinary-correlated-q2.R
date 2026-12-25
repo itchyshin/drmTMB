@@ -146,7 +146,7 @@ test_that("Lognormal q2 rejection matrix stays closed", {
 
   expect_error(
     drmTMB(
-      q2,
+      bf(y ~ x + (1 + x | p | id), sigma ~ 1),
       family = stats::Gamma(link = "log"),
       data = sim$data
     ),

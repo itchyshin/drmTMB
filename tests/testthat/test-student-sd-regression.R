@@ -130,7 +130,7 @@ test_that("Student SD regression rejects unsupported scale designs", {
          sd(id) ~ w),
       dat
     ),
-    "Only independent.*random intercepts and slopes"
+    "not implemented with"
   )
 })
 

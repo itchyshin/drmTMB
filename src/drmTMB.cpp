@@ -3079,6 +3079,10 @@ Type objective_function<Type>::operator()()
     }
     }
   } else if (model_type == 3) {
+    // Student-t identity location. Ordinary correlated (1 + x | g) reuses the
+    // design-17 map already used by lognormal/Poisson/NB2 (rho = 0.99999999
+    // tanh(eta); u_cond,slope = rho u_int + sqrt(1-rho^2) u_slope). Report
+    // symbols are eta_cor_mu / rho_mu_re; do not inherit binomial log-sech.
     vector<Type> mu = offset_mu + X_mu * beta_mu;
     vector<Type> log_sigma = X_sigma * beta_sigma;
     vector<Type> eta_nu = X_nu * beta_nu;
@@ -3097,13 +3101,25 @@ Type objective_function<Type>::operator()()
             drm_softclamp_log_sd(eta_sd, use_logsigma_clamp, logsigma_clamp), sd_logscale_overflow_guard_hit);
         }
       }
+      vector<Type> rho_mu_re(n_mu_re_cors);
+      for (int j = 0; j < n_mu_re_cors; ++j) {
+        rho_mu_re(j) = Type(0.99999999) * tanh(eta_cor_mu(j));
+      }
       for (int i = 0; i < y.size(); ++i) {
         for (int j = 0; j < n_mu_re_terms; ++j) {
           int idx = mu_re_index(i, j);
+          int cor_id = mu_re_cor_id(idx);
           int sd_row = mu_re_sd_row(idx);
           Type sd_current = sd_mu_re(mu_re_term(idx));
           if (sd_row >= 0) sd_current = sd_mu_group(sd_row);
-          mu(i) += mu_re_value(i, j) * sd_current * u_mu(idx);
+          Type u_cond = u_mu(idx);
+          if (cor_id >= 0 && mu_re_pos(idx) == 1) {
+            Type rho = rho_mu_re(cor_id);
+            int pair_idx = mu_re_pair_index(idx);
+            u_cond = rho * u_mu(pair_idx) +
+              sqrt(Type(1.0) - rho * rho) * u_mu(idx);
+          }
+          mu(i) += mu_re_value(i, j) * sd_current * u_cond;
         }
       }
       for (int j = 0; j < u_mu.size(); ++j) {
@@ -3122,8 +3138,16 @@ Type objective_function<Type>::operator()()
           ADREPORT(sd_mu_group);
         }
       }
+      if (n_mu_re_cors > 0) {
+        REPORT(eta_cor_mu);
+        REPORT(rho_mu_re);
+      }
       ADREPORT(log_sd_mu);
       ADREPORT(sd_mu_re);
+      if (n_mu_re_cors > 0) {
+        ADREPORT(eta_cor_mu);
+        ADREPORT(rho_mu_re);
+      }
     }
     if (has_phylo_mu == 1) {
       int n_phylo = Q_phylo.rows();
@@ -3559,6 +3583,10 @@ Type objective_function<Type>::operator()()
     ADREPORT(beta_mu);
     ADREPORT(beta_sigma);
   } else if (model_type == 5) {
+    // Gamma log-mean. Ordinary correlated (1 + x | g) reuses the design-17
+    // map already used by lognormal/Poisson/NB2 (rho = 0.99999999 tanh(eta);
+    // u_cond,slope = rho u_int + sqrt(1-rho^2) u_slope). Report symbols are
+    // eta_cor_mu / rho_mu_re; do not inherit the binomial log-sech factorisation.
     vector<Type> eta_mu = offset_mu + X_mu * beta_mu;
     vector<Type> log_sigma = X_sigma * beta_sigma;
     if (n_mu_re_terms > 0) {
@@ -3576,16 +3604,28 @@ Type objective_function<Type>::operator()()
             drm_softclamp_log_sd(eta_sd, use_logsigma_clamp, logsigma_clamp), sd_logscale_overflow_guard_hit);
         }
       }
+      vector<Type> rho_mu_re(n_mu_re_cors);
+      for (int j = 0; j < n_mu_re_cors; ++j) {
+        rho_mu_re(j) = Type(0.99999999) * tanh(eta_cor_mu(j));
+      }
       for (int i = 0; i < y.size(); ++i) {
         for (int j = 0; j < n_mu_re_terms; ++j) {
           int idx = mu_re_index(i, j);
+          int cor_id = mu_re_cor_id(idx);
           int sd_row = mu_re_sd_row(idx);
           Type sd_current = sd_mu_re(mu_re_term(idx));
           if (sd_row >= 0) {
             sd_current = sd_mu_group(sd_row);
           }
+          Type u_cond = u_mu(idx);
+          if (cor_id >= 0 && mu_re_pos(idx) == 1) {
+            Type rho = rho_mu_re(cor_id);
+            int pair_idx = mu_re_pair_index(idx);
+            u_cond = rho * u_mu(pair_idx) +
+              sqrt(Type(1.0) - rho * rho) * u_mu(idx);
+          }
           eta_mu(i) +=
-            mu_re_value(i, j) * sd_current * u_mu(idx);
+            mu_re_value(i, j) * sd_current * u_cond;
         }
       }
       for (int j = 0; j < u_mu.size(); ++j) {
@@ -3603,6 +3643,12 @@ Type objective_function<Type>::operator()()
         ADREPORT(beta_sd_mu);
         ADREPORT(log_sd_mu_group);
         ADREPORT(sd_mu_group);
+      }
+      if (n_mu_re_cors > 0) {
+        REPORT(eta_cor_mu);
+        REPORT(rho_mu_re);
+        ADREPORT(eta_cor_mu);
+        ADREPORT(rho_mu_re);
       }
     }
     if (has_phylo_mu == 1) {

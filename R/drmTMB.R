@@ -6383,6 +6383,20 @@ drm_build_student_ls_spec <- function(
   mu_re <- extract_random_mu_terms(mu_entry$rhs, mu_entry$dpar)
   mu_entry$rhs <- mu_re$rhs
   validate_student_mu_random_terms(mu_re$terms)
+  if (include_missing_response) {
+    has_ordinary_correlated <- any(vapply(
+      mu_re$terms,
+      function(term) term$type %in% c("correlated_slope", "correlated_block"),
+      logical(1L)
+    ))
+    if (isTRUE(has_ordinary_correlated)) {
+      cli::cli_abort(c(
+        "Ordinary Student-t correlated {.code (1 + x | g)} blocks are not implemented with missing-response integration.",
+        "i" = "Use complete data, or the independent form {.code (1 | g) + (0 + x | g)}.",
+        ">" = "Refit with complete responses, or replace {.code (1 + x | g)} with {.code (1 | g) + (0 + x | g)}."
+      ))
+    }
+  }
   if (length(sd_mu_entries) > 0L) {
     if (include_missing_response || !is.null(impute)) {
       cli::cli_abort(
@@ -6393,6 +6407,18 @@ drm_build_student_ls_spec <- function(
       cli::cli_abort(
         "Student-t SD regression currently supports ordinary location intercepts or independent slopes; remove structured effects."
       )
+    }
+    has_ordinary_correlated <- any(vapply(
+      mu_re$terms,
+      function(term) term$type %in% c("correlated_slope", "correlated_block"),
+      logical(1L)
+    ))
+    if (isTRUE(has_ordinary_correlated)) {
+      cli::cli_abort(c(
+        "Student-t correlated {.code (1 + x | g)} blocks are not implemented with {.code sd()} formulas in this slice.",
+        "i" = "Fit the correlated block with a constant SD, or use an independent intercept or slope with {.code sd(id) ~ w}.",
+        ">" = "Drop the {.code sd()} formula for the correlated block, or rewrite the random effect as {.code (1 | id)} or {.code (0 + x | id)}."
+      ))
     }
   }
   sigma_re <- extract_random_sigma_terms(sigma_entry$rhs, "sigma")
@@ -7592,6 +7618,20 @@ drm_build_gamma_ls_spec <- function(
   mu_re <- extract_random_mu_terms(mu_entry$rhs, mu_entry$dpar)
   mu_entry$rhs <- mu_re$rhs
   validate_positive_continuous_mu_random_terms(mu_re$terms, "{.fn Gamma}")
+  if (include_missing_response) {
+    has_ordinary_correlated <- any(vapply(
+      mu_re$terms,
+      function(term) term$type %in% c("correlated_slope", "correlated_block"),
+      logical(1L)
+    ))
+    if (isTRUE(has_ordinary_correlated)) {
+      cli::cli_abort(c(
+        "Ordinary Gamma correlated {.code (1 + x | g)} blocks are not implemented with missing-response integration.",
+        "i" = "Use complete data, or the independent form {.code (1 | g) + (0 + x | g)}.",
+        ">" = "Refit with complete responses, or replace {.code (1 + x | g)} with {.code (1 | g) + (0 + x | g)}."
+      ))
+    }
+  }
   sigma_re <- extract_random_sigma_terms(sigma_entry$rhs, "sigma")
   sigma_entry$rhs <- sigma_re$rhs
   # Joint ordinary mu + sigma random intercepts are admitted only when BOTH
@@ -7650,6 +7690,18 @@ drm_build_gamma_ls_spec <- function(
       cli::cli_abort(c(
         "Gamma random-effect SD regression currently requires complete responses.",
         "i" = "Remove {.code miss_control(response = \"include\")} for this model; only ordinary {.code mu} intercept or independent-slope SD regression, or one structured intercept with its own SD formula, accepts missing responses."
+      ))
+    }
+    has_ordinary_correlated <- any(vapply(
+      mu_re$terms,
+      function(term) term$type %in% c("correlated_slope", "correlated_block"),
+      logical(1L)
+    ))
+    if (isTRUE(has_ordinary_correlated)) {
+      cli::cli_abort(c(
+        "Gamma correlated {.code (1 + x | g)} blocks are not implemented with {.code sd()} formulas in this slice.",
+        "i" = "Fit the correlated block with a constant SD, or use an independent intercept or slope with {.code sd(id) ~ w}.",
+        ">" = "Drop the {.code sd()} formula for the correlated block, or rewrite the random effect as {.code (1 | id)} or {.code (0 + x | id)}."
       ))
     }
     gamma_scalar_terms <- length(mu_re$terms) > 1L &&
@@ -14989,6 +15041,27 @@ validate_student_mu_random_terms <- function(terms) {
   if (length(terms) == 0L) {
     return(invisible(terms))
   }
+  has_correlated_block <- vapply(
+    terms,
+    function(term) term$type %in% c("correlated_slope", "correlated_block"),
+    logical(1L)
+  )
+  if (any(has_correlated_block)) {
+    student_wedge <-
+      length(terms) == 1L &&
+      identical(terms[[1L]]$type, "correlated_slope") &&
+      is.null(terms[[1L]]$covariance_label)
+    if (!student_wedge) {
+      labels <- vapply(terms, `[[`, character(1L), "label")
+      cli::cli_abort(c(
+        "Only independent {.fn student} {.code mu} random intercepts and slopes, or one unlabelled correlated intercept-slope block, are implemented in this slice.",
+        "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
+        "i" = "Use syntax like {.code bf(y ~ x + (1 | id) + (0 + x | id), sigma ~ z, nu ~ 1)} or one complete-data {.code (1 + x | id)} block.",
+        ">" = "Fit one unlabelled {.code (1 + x | id)} block with complete responses, or keep the independent form {.code (1 | id) + (0 + x | id)}."
+      ))
+    }
+    return(invisible(terms))
+  }
   unsupported <- vapply(
     terms,
     function(term) {
@@ -15003,7 +15076,7 @@ validate_student_mu_random_terms <- function(terms) {
       "Only independent {.fn student} {.code mu} random intercepts and slopes are implemented in this slice.",
       "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
       "i" = "Use syntax like {.code bf(y ~ x + (1 | id) + (0 + x | id), sigma ~ z, nu ~ 1)}.",
-      "i" = "The only structured Student-t gate is the row-specific {.code spatial(1 | id, coords = coords)} {.code mu} route; correlated Student-t slopes, labelled covariance blocks, other structured effects, scale random effects, and shape random effects remain planned until separate recovery tests exist."
+      "i" = "Ordinary {.fn student} also admits one complete-data unlabelled {.code (1 + x | id)} block; labelled covariance blocks, other structured effects, scale random effects, and shape random effects remain planned until separate recovery tests exist."
     ))
   }
   invisible(terms)
@@ -15576,20 +15649,20 @@ validate_positive_continuous_mu_random_terms <- function(terms, family_label) {
     logical(1L)
   )
   if (any(has_correlated_block)) {
-    # Wave 3 admits exactly one complete-data unlabelled lognormal (1 + x | g)
-    # block. Gamma and every other positive-continuous neighbour stay rejected.
-    lognormal_wedge <-
-      identical(family_label, "{.fn lognormal}") &&
+    # Admit exactly one complete-data unlabelled (1 + x | g) block for
+    # lognormal and Gamma. Other positive-continuous neighbours stay rejected.
+    positive_continuous_wedge <-
+      family_label %in% c("{.fn lognormal}", "{.fn Gamma}") &&
       length(terms) == 1L &&
       identical(terms[[1L]]$type, "correlated_slope") &&
       is.null(terms[[1L]]$covariance_label)
-    if (!lognormal_wedge) {
+    if (!positive_continuous_wedge) {
       labels <- vapply(terms, `[[`, character(1L), "label")
       cli::cli_abort(c(
         "Only independent {family_label} {.code mu} random intercepts and slopes are implemented in this slice.",
         "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
         "i" = "Use syntax like {.code bf(y ~ x + (1 | id) + (0 + x | id), sigma ~ z)}.",
-        "i" = "Ordinary {.fn lognormal} also admits one complete-data unlabelled {.code (1 + x | id)} block; Gamma and labelled covariance blocks remain rejected."
+        ">" = "Fit one unlabelled {.code (1 + x | id)} block for {.fn lognormal} or {.fn Gamma}, or keep the independent form {.code (1 | id) + (0 + x | id)}."
       ))
     }
     return(invisible(terms))
@@ -15608,7 +15681,7 @@ validate_positive_continuous_mu_random_terms <- function(terms, family_label) {
       "Only independent {family_label} {.code mu} random intercepts and slopes are implemented in this slice.",
       "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
       "i" = "Use syntax like {.code bf(y ~ x + (1 | id) + (0 + x | id), sigma ~ z)}.",
-      "i" = "Ordinary {.fn lognormal} also admits one complete-data unlabelled {.code (1 + x | id)} block; correlated Gamma slopes, labelled covariance blocks, structured effects, and scale random effects remain planned until separate recovery tests exist."
+      "i" = "Ordinary {.fn lognormal} and {.fn Gamma} also admit one complete-data unlabelled {.code (1 + x | id)} block; labelled covariance blocks, structured effects, and scale random effects remain planned until separate recovery tests exist."
     ))
   }
   invisible(terms)
@@ -26048,7 +26121,8 @@ make_tmb_data_core <- function(spec) {
       phylo_block,
       model_type = 3L,
       X_nu = spec$X$nu,
-      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L)
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+      n_mu_re_cors = spec$random$mu$n_cors
     ))
   }
   if (identical(spec$model_type, "skew_normal")) {
@@ -26088,6 +26162,7 @@ make_tmb_data_core <- function(spec) {
       X_sd_phylo = sd_phylo$X,
       has_sd_phylo_model = as.integer(sd_phylo$n_models > 0L),
       sd_phylo_beta_offset = sd_phylo_beta_offset(spec),
+      n_mu_re_cors = spec$random$mu$n_cors,
       n_sigma_re_cors = spec$random$sigma$n_cors,
       n_mu_sigma_re_cors = spec$random$mu_sigma$n_cors,
       sigma_re_cross_cor = spec$random$mu_sigma$sigma_cross_cor_id0,
@@ -27186,7 +27261,9 @@ split_tmb_corpars <- function(par, spec) {
       "binomial",
       "poisson",
       "nbinom2",
-      "lognormal"
+      "lognormal",
+      "gamma",
+      "student"
     ) &&
       !count_phylo_q2
   ) {

@@ -220,11 +220,11 @@ test_that("binomial q2 rejection matrix stays closed", {
     fixed = TRUE
   )
 
-  # Wave 3 admits ordinary lognormal `(1 + x | g)` as mc-0720. Gamma stays
-  # the next red positive-continuous neighbour.
+  # Ordinary unlabelled Gamma `(1 + x | g)` is now admitted. Labelled Gamma
+  # covariance stays the next red positive-continuous neighbour.
   expect_error(
     drmTMB(
-      bf(y ~ x + (1 + x | id)),
+      bf(y ~ x + (1 + x | p | id)),
       family = stats::Gamma(link = "log"),
       data = transform(sim$data, y = pmax(success, 1))
     ),

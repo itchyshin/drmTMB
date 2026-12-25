@@ -292,7 +292,7 @@ test_that("Gamma ordinary plus structured SD keeps neighbouring gates closed", {
     drmTMB(bf(y ~ x + (1 + x | g) + animal(1 | p, A = A), sigma ~ 1,
               sd(p, level = "animal") ~ zp),
            family = fam, data = dat, control = ctl),
-    "Only independent"
+    "cannot be combined"
   )
   # Ordinary random effect on sigma beside the structured mu term.
   expect_error(
