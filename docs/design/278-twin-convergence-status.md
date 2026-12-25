@@ -139,9 +139,10 @@ short of -8, `sigma` random effects and every
 8). `vcov()`, `summary()` and Wald `confint()` return `NA` for the `sigma`
 coefficients that `boundary_params` names, and `predict_parameters()` returns
 `NA` standard errors and limits for `sigma` on rows that use them (#1535). The
-other coefficients keep their values. DRModels.jl warns about this limit when
-it fits the model, but does not give the fit the status `boundary` or name the
-`sigma` coefficient (DRModels.jl #1072).
+other coefficients keep their values. DRModels.jl warns when it fits a model in
+which every row is at this limit. It gives no warning when only some rows are,
+as for one `sigma` group, and in neither case gives the status `boundary` or
+names the `sigma` coefficient (DRModels.jl #1072).
 
 A second case on the R engine is the Gaussian limit of a `student` or
 `biv_student` fit. The fit is `"boundary"` when every fitted `nu` is above
