@@ -138,9 +138,10 @@ NULL
 coevolution_cor <- function(object) {
   state <- drm_coevolution_sigma_a(object)
   sd <- sqrt(diag(state$cov))
-  d_inv <- diag(1 / sd, nrow = 4L)
-  R <- d_inv %*% state$cov %*% d_inv
-  R <- (R + t(R)) / 2 # exact symmetry (kill round-off)
+  # Divide by the smaller SD first so a tiny covariance is not lost
+  # before division by the other SD brings it back into range. Both
+  # triangles use the same operation order, preserving exact symmetry.
+  R <- state$cov / outer(sd, sd, pmin) / outer(sd, sd, pmax)
   diag(R) <- 1 # exact unit diagonal
   dimnames(R) <- list(state$axes, state$axes)
   list(cor = R, axes = state$axes)
@@ -247,10 +248,28 @@ drm_coevolution_sigma_a <- function(object) {
   R <- diag(4L)
   R[cbind(pair_table$from_index, pair_table$to_index)] <- unname(rho)
   R[cbind(pair_table$to_index, pair_table$from_index)] <- unname(rho)
-  # Sigma_a = D R D, exactly the C++ `phylo_q4_covariance` construction
-  # (src/drmTMB.cpp, `sd_phylo(a) * phylo_q4_corr(a, b) * sd_phylo(b)`).
-  cov <- diag(sd, nrow = 4L) %*% R %*% diag(sd, nrow = 4L)
-  cov <- (cov + t(cov)) / 2
+  # Sigma_a = D R D, as in the C++ `phylo_q4_covariance` construction.
+  # Multiply by the larger SD first in both triangles: a tiny correlation
+  # times the smaller SD can underflow even when the covariance is normal.
+  cov <- (R * outer(sd, sd, pmax)) * outer(sd, sd, pmin)
+  drm_coevolution_cov_state(cov)
+}
+
+# Finish both reconstruction paths before any inverse SDs are computed.
+drm_coevolution_cov_state <- function(cov) {
+  if (any(!is.finite(cov)) || any(diag(cov) <= 0)) {
+    cli::cli_abort(
+      "The reconstructed structured covariance must have finite entries and strictly positive axis variances."
+    )
+  }
+
+  # Halve before adding only where the sum could overflow. Halving all
+  # entries first would lose representable subnormal covariance entries.
+  other <- t(cov)
+  large <- abs(cov) > .Machine$double.xmax / 2
+  large <- large | t(large)
+  cov[large] <- cov[large] / 2 + other[large] / 2
+  cov[!large] <- (cov[!large] + other[!large]) / 2
   dimnames(cov) <- list(drm_coevolution_axes, drm_coevolution_axes)
   list(cov = cov, axes = drm_coevolution_axes)
 }
@@ -291,10 +310,10 @@ drm_coevolution_sigma_a_julia <- function(object) {
       sd_scale <- finite_scale[[1L]]
     }
   }
-  cov <- cov * sd_scale^2
-  cov <- (cov + t(cov)) / 2
-  dimnames(cov) <- list(drm_coevolution_axes, drm_coevolution_axes)
-  list(cov = cov, axes = drm_coevolution_axes)
+  # Squaring the scale first can overflow or underflow even when the
+  # rescaled covariance is representable. Apply one SD factor per axis.
+  cov <- (cov * sd_scale) * sd_scale
+  drm_coevolution_cov_state(cov)
 }
 
 drm_coevolution_refuse <- function(detail = NULL) {

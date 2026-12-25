@@ -149,14 +149,15 @@ NULL
 warn_sd_phylo_legacy_deprecated <- function(fun) {
   replacement <- switch(
     fun,
-    sd_phylo = 'sd(level = "phylogenetic")',
-    sd_phylo1 = 'sd1(level = "phylogenetic")',
-    sd_phylo2 = 'sd2(level = "phylogenetic")'
+    sd_phylo = 'sd(group, level = "phylogenetic")',
+    sd_phylo1 = 'sd1(group, level = "phylogenetic")',
+    sd_phylo2 = 'sd2(group, level = "phylogenetic")'
   )
+  # This is a complete formula call, not a lifecycle argument specification.
   lifecycle::deprecate_warn(
     "0.3.0",
     paste0(fun, "()"),
-    replacement
+    I(paste0("`", replacement, "`"))
   )
   invisible(NULL)
 }
