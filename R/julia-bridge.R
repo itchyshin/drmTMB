@@ -8934,40 +8934,134 @@ drm_julia_setup <- function(path = drm_julia_path()) {
       "drmTMB_backend.drm_bridge_inference(formula = formula, family = family, data = data, tree = tree, options = options, method = method, level = level, B = B, seed = seed, threads = threads, parm = parm)"
     )
   )
-  # Ordinary fixed-effect profile / bootstrap intervals (#460). DRM.jl has no
-  # dedicated bridge entry point for this -- `drm_bridge_inference` is scoped
-  # to the phylogenetic SD row and its picker explicitly refuses fixed-effect
-  # rows (`_bridge_pick_sd_row`) -- so this refits via the SAME private
-  # marshalling helpers `drm_bridge_inference` itself uses internally
-  # (`DRM._bridge_data` / `_bridge_formula` / `_bridge_family` / `_bridge_fit`,
-  # reached by qualified name since Julia does not restrict access to
-  # underscore-prefixed functions) and then calls the exported
-  # `DRM.profile_result` / `DRM.bootstrap_result` on the requested coefficient
-  # block, picking out the one (dpar, coef) row asked for. No DRM.jl source
-  # changes; every number is produced by DRM.jl's own existing, tested
-  # profile_result / bootstrap_result.
+  # Ordinary fixed-effect profile / bootstrap intervals (#460, #1148).
+  # DRM.jl has no dedicated bridge entry point for this -- `drm_bridge_inference`
+  # is scoped to the phylogenetic SD row and its picker explicitly refuses
+  # fixed-effect rows (`_bridge_pick_sd_row`) -- and `drm_bridge` returns only
+  # the flattened fit, not the `DrmFit`. The first interval for a payload
+  # therefore still refits via the same private marshalling helpers
+  # (`_bridge_data` / `_bridge_formula` / `_bridge_family` / `_bridge_fit`).
+  # That fitted object is kept in this Julia session, keyed by the raw
+  # payload. A later profile or bootstrap of another coefficient on the same
+  # payload reuses it and does not call `_bridge_fit` again. The exported
+  # `profile_result` / `bootstrap_result` calls are unchanged: same `parm`,
+  # level, threads, seed, and bootstrap keywords. Two fits are retained; an
+  # unsupported payload component disables the cache and refits, rather than
+  # hashing by object identity. A cache hit also requires payload equality, so
+  # a hash collision cannot reuse the wrong fit. No DRM.jl source changes.
+  drm_julia_setup_command(
+    paste(
+      sep = "\n",
+      "begin",
+      "if !isdefined(Main, :drmTMB_fixef_fit_cache)",
+      "    global drmTMB_fixef_fit_cache = Dict{UInt64,Any}()",
+      "    global drmTMB_fixef_fit_cache_order = UInt64[]",
+      "    global drmTMB_fixef_fit_cache_misses = Ref(0)",
+      "    global drmTMB_fixef_fit_cache_hits = Ref(0)",
+      "end",
+      "function drmTMB_fixef_cache_supported(x)",
+      "    x === nothing && return true",
+      "    x isa Missing && return true",
+      "    x isa Number && return true",
+      "    x isa AbstractString && return true",
+      "    x isa Symbol && return true",
+      "    if x isa AbstractArray",
+      "        return all(drmTMB_fixef_cache_supported, x)",
+      "    end",
+      "    if x isa AbstractDict",
+      "        return all(drmTMB_fixef_cache_supported, keys(x)) && all(drmTMB_fixef_cache_supported, values(x))",
+      "    end",
+      "    if x isa NamedTuple",
+      "        return all(drmTMB_fixef_cache_supported, values(x))",
+      "    end",
+      "    if x isa Tuple",
+      "        return all(drmTMB_fixef_cache_supported, x)",
+      "    end",
+      "    if x isa Pair",
+      "        return drmTMB_fixef_cache_supported(first(x)) && drmTMB_fixef_cache_supported(last(x))",
+      "    end",
+      "    return false",
+      "end",
+      "function drmTMB_fixef_cache_key(formula, family, data, tree, K, A, coords, options)",
+      "    parts = (formula, family, data, tree, K, A, coords, options)",
+      "    all(drmTMB_fixef_cache_supported, parts) || return nothing",
+      "    try",
+      "        return hash(parts)",
+      "    catch",
+      "        return nothing",
+      "    end",
+      "end",
+      "function drmTMB_fixef_cache_lookup(key, payload)",
+      "    key === nothing && return nothing",
+      "    haskey(drmTMB_fixef_fit_cache, key) || return nothing",
+      "    cached = drmTMB_fixef_fit_cache[key]",
+      "    try",
+      "        cached.payload == payload || return nothing",
+      "    catch",
+      "        return nothing",
+      "    end",
+      "    return cached",
+      "end",
+      "function drmTMB_fixef_cache_store!(key, value)",
+      "    order = drmTMB_fixef_fit_cache_order",
+      "    i = findfirst(isequal(key), order)",
+      "    if i !== nothing",
+      "        deleteat!(order, i)",
+      "    end",
+      "    push!(order, key)",
+      "    while length(order) > 2",
+      "        delete!(drmTMB_fixef_fit_cache, popfirst!(order))",
+      "    end",
+      "    drmTMB_fixef_fit_cache[key] = value",
+      "    return value",
+      "end",
+      "function drmTMB_fixef_cache_clear!()",
+      "    empty!(drmTMB_fixef_fit_cache)",
+      "    empty!(drmTMB_fixef_fit_cache_order)",
+      "    drmTMB_fixef_fit_cache_misses[] = 0",
+      "    drmTMB_fixef_fit_cache_hits[] = 0",
+      "    return nothing",
+      "end",
+      "end"
+    )
+  )
   drm_julia_setup_command(
     paste(
       sep = "\n",
       "function drmTMB_drm_bridge_fixef_inference(formula, family, data, tree, K, A, coords, options, method, level, B, seed, threads, dpar, coefname)",
-      "    dat = drmTMB_backend._bridge_data(data)",
-      "    opts = drmTMB_backend._bridge_options(options)",
-      "    if any(k -> haskey(opts, k), (:priors, :prior_expected, :prior_contract, :priors_v2, :prior_expected_v2, :priors_v3, :prior_expected_v3))",
-      "        bundle, dat, labels = drmTMB_backend._bridge_formula(formula, family, dat; labels = true)",
-      "        fam = drmTMB_backend._bridge_family(family)",
-      '        any(k -> haskey(opts, k), (:prior_contract, :priors_v2, :prior_expected_v2, :priors_v3, :prior_expected_v3)) && throw(ArgumentError("drm_bridge: SD-prior inference is unsupported"))',
-      "        if haskey(opts, :priors)",
-      '            haskey(opts, :prior_expected) || throw(ArgumentError("drm_bridge: priors require prior_expected"))',
-      "            opts[:priors] = drmTMB_backend._bridge_prepare_fixed_priors(bundle, fam, labels, opts[:priors], opts[:prior_expected])",
-      "        elseif haskey(opts, :prior_expected)",
-      '            throw(ArgumentError("drm_bridge: prior_expected requires priors"))',
+      "    payload = (formula, family, data, tree, K, A, coords, options)",
+      "    key = drmTMB_fixef_cache_key(formula, family, data, tree, K, A, coords, options)",
+      "    cached = drmTMB_fixef_cache_lookup(key, payload)",
+      "    if cached === nothing",
+      "        drmTMB_fixef_fit_cache_misses[] += 1",
+      "        dat = drmTMB_backend._bridge_data(data)",
+      "        opts = drmTMB_backend._bridge_options(options)",
+      "        if any(k -> haskey(opts, k), (:priors, :prior_expected, :prior_contract, :priors_v2, :prior_expected_v2, :priors_v3, :prior_expected_v3))",
+      "            bundle, dat, labels = drmTMB_backend._bridge_formula(formula, family, dat; labels = true)",
+      "            fam = drmTMB_backend._bridge_family(family)",
+      '            any(k -> haskey(opts, k), (:prior_contract, :priors_v2, :prior_expected_v2, :priors_v3, :prior_expected_v3)) && throw(ArgumentError("drm_bridge: SD-prior inference is unsupported"))',
+      "            if haskey(opts, :priors)",
+      '                haskey(opts, :prior_expected) || throw(ArgumentError("drm_bridge: priors require prior_expected"))',
+      "                opts[:priors] = drmTMB_backend._bridge_prepare_fixed_priors(bundle, fam, labels, opts[:priors], opts[:prior_expected])",
+      "            elseif haskey(opts, :prior_expected)",
+      '                throw(ArgumentError("drm_bridge: prior_expected requires priors"))',
+      "            end",
+      "        else",
+      "            bundle, dat = drmTMB_backend._bridge_formula(formula, family, dat)",
+      "            fam = drmTMB_backend._bridge_family(family)",
+      "        end",
+      "        tree_obj = tree === nothing ? nothing : drmTMB_backend._bridge_tree(tree)",
+      "        fit = drmTMB_backend._bridge_fit(bundle, fam, dat; tree = tree_obj, K = K, A = A, coords = coords, options = opts)",
+      "        if key !== nothing",
+      "            drmTMB_fixef_cache_store!(key, (payload = payload, fit = fit, dat = dat, tree_obj = tree_obj, opts = opts))",
       "        end",
       "    else",
-      "        bundle, dat = drmTMB_backend._bridge_formula(formula, family, dat)",
-      "        fam = drmTMB_backend._bridge_family(family)",
+      "        drmTMB_fixef_fit_cache_hits[] += 1",
+      "        fit = cached.fit",
+      "        dat = cached.dat",
+      "        tree_obj = cached.tree_obj",
+      "        opts = cached.opts",
       "    end",
-      "    tree_obj = tree === nothing ? nothing : drmTMB_backend._bridge_tree(tree)",
-      "    fit = drmTMB_backend._bridge_fit(bundle, fam, dat; tree = tree_obj, K = K, A = A, coords = coords, options = opts)",
       "    blockparm = Symbol(dpar)",
       "    function drmTMB_pick_fixef_row(rows)",
       "        hit = filter(r -> r.param === blockparm && r.coef == coefname, rows)",
