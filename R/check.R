@@ -1047,7 +1047,11 @@ drm_nb2_poisson_limit_undetermined_rows <- function(object, X) {
 # Which rows of a profile-target table are read from a sigma coefficient at the
 # limit: the coefficient itself and, for `sigma ~ 1`, the response-scale sigma.
 drm_nb2_poisson_limit_targets <- function(object, targets) {
-  at_limit <- which(drm_nb2_poisson_limit_design(object)$undetermined)
+  limit <- drm_nb2_poisson_limit_design(object)
+  if (is.null(limit)) {
+    return(rep(FALSE, nrow(targets)))
+  }
+  at_limit <- which(limit$undetermined)
   targets$tmb_parameter %in% "beta_sigma" & targets$index %in% at_limit
 }
 
