@@ -173,6 +173,12 @@ phase18_power_output_tables <- function(result) {
   tables
 }
 
+phase18_power_output_entry_exists <- function(paths) {
+  # file.exists() follows symlinks and misses dangling directory entries.
+  links <- Sys.readlink(paths)
+  (!is.na(links) & nzchar(links)) | file.exists(paths) | dir.exists(paths)
+}
+
 phase18_power_output_plan <- function(output_dir, prefix, overwrite,
                                       create = FALSE) {
   phase18_power_output_string(output_dir, "output_dir")
@@ -213,7 +219,7 @@ phase18_power_output_plan <- function(output_dir, prefix, overwrite,
          paste(destinations[dir.exists(destinations)], collapse = ", "),
          call. = FALSE)
   }
-  existing <- destinations[file.exists(destinations)]
+  existing <- destinations[phase18_power_output_entry_exists(destinations)]
   if (!overwrite && length(existing)) {
     stop("Power grid output already exists: ", paste(existing, collapse = ", "),
          call. = FALSE)
@@ -244,11 +250,19 @@ phase18_power_output_publish <- function(staged, destinations, stage,
   on.exit({
     if (!committed) {
       failed <- character()
+      # Remove newly installed files, starting with the manifest.
       for (i in rev(seq_along(destinations))) {
-        if (installed[[i]] && file.exists(destinations[[i]])) {
+        if (installed[[i]] &&
+            phase18_power_output_entry_exists(destinations[[i]])) {
           if (unlink(destinations[[i]], expand = FALSE) != 0L) {
             failed <- c(failed, destinations[[i]])
           }
+        }
+      }
+      # Restore artifacts first. Never advertise an incompletely restored batch.
+      for (i in seq_along(destinations)) {
+        if (i == length(destinations) && length(failed)) {
+          break
         }
         if (saved[[i]]) {
           if (!phase18_power_output_move(backups[[i]], destinations[[i]])) {
@@ -268,7 +282,7 @@ phase18_power_output_publish <- function(staged, destinations, stage,
     if (dir.exists(dest)) {
       stop("Power grid output path is a directory: ", dest, call. = FALSE)
     }
-    if (file.exists(dest)) {
+    if (phase18_power_output_entry_exists(dest)) {
       if (!overwrite) {
         stop("Power grid output already exists: ", dest, call. = FALSE)
       }
@@ -280,7 +294,8 @@ phase18_power_output_publish <- function(staged, destinations, stage,
   }
   for (i in seq_along(destinations)) {
     dest <- destinations[[i]]
-    if (file.exists(dest) || !phase18_power_output_move(staged[[i]], dest)) {
+    if (phase18_power_output_entry_exists(dest) ||
+        !phase18_power_output_move(staged[[i]], dest)) {
       stop("Cannot publish power grid output: ", dest, call. = FALSE)
     }
     installed[[i]] <- TRUE
@@ -314,8 +329,9 @@ phase18_write_power_grid_tables <- function(
   }
   completed <- FALSE
   on.exit({
-    # Retain backups if rollback itself failed.
-    if (completed || !length(list.files(stage, pattern = "^backup-"))) {
+    # Only the publisher's exact backup paths indicate retained backups.
+    backups <- file.path(stage, paste0("backup-", seq_along(plan$destinations)))
+    if (completed || !any(phase18_power_output_entry_exists(backups))) {
       unlink(stage, recursive = TRUE, expand = FALSE)
     }
   }, add = TRUE)
