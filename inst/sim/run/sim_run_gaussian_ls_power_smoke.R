@@ -33,6 +33,15 @@ phase18_run_gaussian_ls_power <- function(
   cores = 1L,
   backend = "none"
 ) {
+  phase18_power_grid_frame(base_conditions, "base_conditions", "n")
+  phase18_power_grid_counts(base_conditions[["n"]], "n")
+  for (adapter in c("phase18_dgp_gaussian_ls_cell", "phase18_fit_gaussian_ls",
+                    "phase18_summarise_gaussian_ls_fit")) {
+    if (!is.function(get0(adapter, envir = environment(), inherits = TRUE))) {
+      stop("Gaussian power adapter `", adapter,
+           "` must be sourced and must be a function.", call. = FALSE)
+    }
+  }
   phase18_run_power_grid(
     surface = "gaussian_ls_power",
     base_conditions = base_conditions,
