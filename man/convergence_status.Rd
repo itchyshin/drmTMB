@@ -66,6 +66,16 @@ Its likelihood has no finite maximum. This case is not applied to
 \code{engine = "julia"} fits, prior fits or fits with \code{meta_V()}.}
 }
 
+A fit whose optimizer reported success but whose Newton step is above the
+limit, or whose gradient is not finite or could not be evaluated, also warns
+when it is fitted, with class \code{drmTMB_gradient_not_small_warning}. The warning
+names the largest gradient component.
+
+At the \code{nbinom2()} Poisson limit the likelihood is flat in the \code{sigma}
+coefficients named in \code{boundary_params}, so \code{\link[=vcov.drmTMB]{vcov.drmTMB()}},
+\code{\link[=summary.drmTMB]{summary.drmTMB()}} and Wald \code{\link[=confint.drmTMB]{confint.drmTMB()}} return \code{NA} for them. The
+estimates are kept.
+
 \code{\link[=is_converged]{is_converged()}} and \code{\link[=converged]{converged()}} are \code{TRUE} only for \code{"converged"}.
 Boundary fits are valid estimates: summaries that compare engines or
 recover variances should filter on the status rather than drop them.

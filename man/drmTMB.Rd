@@ -164,6 +164,15 @@ location intercepts for \code{spatial(1 | p | site, coords = coords)} and
 known \code{\link[=meta_V]{meta_V()}} covariance, and no additional ordinary random effect,
 direct-SD formula, or \code{corpair()} regression. Only point-estimate recovery
 has been checked for both; bivariate \code{relmat(..., Q = Q)} REML is unsupported.
+A bivariate Gaussian model keeps rows with one missing response under
+\code{missing = miss_control(response = "include")} when the location formulas
+have fixed effects only, or the same \code{(1 | p | g)} term in \code{mu1} and \code{mu2},
+and \code{sigma1}, \code{sigma2} and \code{rho12} are constant. The restricted likelihood
+then uses every observed response value. It assumes that responses are
+missing at random given the observed data and the predictors. The fit stops
+when a location design loses rank among the rows whose response is observed.
+Univariate, structured and missing-predictor models with an explicit
+missing-data option need \code{REML = FALSE}.
 Aggregation and ordinary direct \code{sd()} scale formulae also remain
 unsupported under REML. For \code{binomial()} models, the bounded native route
 requires exactly one ordinary unlabelled \code{mu} random intercept or exactly
@@ -195,6 +204,12 @@ are also refused before Julia starts. These are route-specific point-fit
 or same-target checks, not blanket interval or coverage permissions.
 Requests outside the admitted shapes may be refused by the bridge or
 DRModels.jl; do not infer bridge REML support from a family name alone.
+
+Restricted log-likelihoods, and AIC or BIC values made from them, can be
+compared only between fits that use the same response values and the same
+fixed-effect mean design. A \code{"drop"} fit and an \code{"include"} fit use
+different rows, so their REML log-likelihoods are not comparable. Use
+\code{REML = FALSE} to compare fixed-effect mean models.
 
 Under native \code{REML = TRUE}, admitted mean fixed-effect coefficients are
 marginalised in the TMB objective rather than estimated as ordinary fixed
