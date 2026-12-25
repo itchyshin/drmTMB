@@ -6,16 +6,23 @@ Admit one unlabelled q1 `phylo()` or `relmat()` intercept on `beta_binomial()` `
 
 ## Implemented
 
-`drm_build_beta_binomial_spec()` now extracts `phylo()` and `relmat()` before the phase-1 structured-marker gate. The family validator admits only an unlabelled intercept-only term, one provider at a time, and refuses combination with ordinary `mu` random effects. The C++ `model_type == 14` field and `make_tmb_data()` phylo block were already wired for animal intercepts, so the R extractor was the missing gate. The TMB report now also emits `sd_phylo`, matching the other structured families.
+`drm_build_beta_binomial_spec()` now extracts `phylo()` and `relmat()` before the phase-1 structured-marker gate. The family validator admits only an unlabelled intercept-only term and one provider at a time. As in `binomial()`, `phylo()` combines with ordinary `mu` terms and `relmat()` with one ordinary intercept and complete responses. The C++ `model_type == 14` field and `make_tmb_data()` phylo block were already wired for animal intercepts, so the R extractor was the missing gate. The TMB report now also emits `sd_phylo`, matching the other structured families.
+
+A follow-up commit on the same branch corrected two faults that the first version shared with the older `animal()` route:
+
+- The C++ block multiplied the field by the constant SD although the prior already gave it that SD. The reported SD was therefore the square root of the fitted one. The likelihood maximum was unaffected.
+- `has_structured_mu_effect()` did not list `beta_binomial`, so `fitted()`, `predict()` and residuals left the structured effect out. `emmeans` support, which refuses structured `mu` effects, now refuses these fits too, as it does for the other families.
 
 ## Mathematical Contract
 
 The structured contribution is the same q1 Gaussian field already used by beta-binomial `animal()`:
 
 ```text
-logit(mu_i) = X_mu[i, ] beta_mu + sd_struct * u[g(i)]
-u ~ N(0, Q^{-1})
+logit(mu_i) = X_mu[i, ] beta_mu + u[g(i)]
+u ~ N(0, sd_struct^2 Q^{-1})
 ```
+
+With `sd(id, level = "animal") ~ z` the field has unit scale and is multiplied by the group's SD instead.
 
 `Q` comes from the phylogenetic tree or the supplied relatedness matrix. Public `sigma` remains extra-binomial variation.
 
@@ -23,6 +30,9 @@ u ~ N(0, Q^{-1})
 
 - `R/drmTMB.R`
 - `R/family.R`
+- `R/methods.R`
+- `NEWS.md`
+- `inst/extdata/env-skip-census.tsv`
 - `src/drmTMB.cpp`
 - `man/beta_binomial.Rd`
 - `tests/testthat/test-betabinom-phylo-relmat-1282.R`
@@ -40,16 +50,23 @@ u ~ N(0, Q^{-1})
 
 Reproduction on `origin/main` (`99bb72f65`): both `phylo(1 | sp, tree = tree)` and `relmat(1 | sp, K = K)` aborted with `Structured-effect syntax is planned, not implemented` and named drmTMB issue 1282.
 
-After the change, the same intercept formulas fit. Targeted tests used `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`, and `TMB::openmp(1)`:
+After the first version, the same intercept formulas fit. Its targeted tests used `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`, and `TMB::openmp(1)`:
 
 - `test-betabinom-phylo-relmat-1282.R`: 33 pass
 - `test-beta-binomial-structured-refusal.R`: 7 pass
 - remaining `test-beta-binomial*.R` plus missing-predictor beta-binomial files, `test-binomial-phylo.R`, and `test-beta-relmat.R`: all pass
 - total: 296 pass, 0 fail, 0 skip, 0 error
 
+After the follow-up (R 4.6.1, Linux server, one thread per process):
+
+- On main, an `animal()` fit with a true SD of 0.4 reported 0.602; the equivalent `sd(id, level = "animal") ~ 1` fit had the same log-likelihood and SD 0.362, which is 0.602 squared.
+- DRModels.jl on Julia 1.10, `phylo()` with constant `sigma`, same 64 rows and tree: log-likelihood -144.883262 in both; coefficients, log `sigma` and log SD agree to about 1e-9. The values are stored in the test file.
+- 20 simulated data sets per provider (150 groups, 8 rows of 20 trials, true SD 0.4): mean estimated SD 0.373 for `phylo()` and 0.396 for `relmat()`; all 40 fits converged.
+- 99 test files (every file naming `beta_binomial`, the binomial structured files, `test-beta-relmat.R` and the skip census) ran with 0 failures and 0 errors; 31 tests skipped, mostly because they need Julia.
+
 ## Tests Of The Tests
 
-The new tests failed on `origin/main` because the intercept formulas aborted. Fence tests still refuse slopes, ordinary random effects, and two providers at once. A plain beta-binomial fit keeps `has_phylo_mu = FALSE`.
+The new tests failed on `origin/main` because the intercept formulas aborted. Against the first version, the extended test file gives 14 failures and 1 error, and against main 3 failures and 9 errors. Fence tests still refuse slopes, labels, unsupported ordinary random effects with `relmat()`, and two providers at once. With an identity matrix, `relmat()`, `animal()` and `phylo()` must reproduce the ordinary `(1 | id)` fit. A plain beta-binomial fit keeps `has_phylo_mu = FALSE`.
 
 ## Consistency Audit
 
@@ -60,7 +77,7 @@ rg -n "meta_gaussian|tau ~|rho ~|meta_known_V\\([^V]|meta_known_V\\(V = V\\).*(c
 rg -n "beta-binomial phylo|phylo\\(\\) and relmat\\(\\) are deferred|other structured effects remain open" README.md docs/dev-log/internal-roadmap.md docs/dev-log/known-limitations.md docs/design/01-formula-grammar.md vignettes/formula-grammar.Rmd R/family.R man/beta_binomial.Rd
 ```
 
-`NEWS.md` was left unchanged by task rule. The generated capability ledger still under-claims several already-fitted structured routes, including binomial phylo; it was not regenerated in this slice.
+The generated capability ledger still under-claims several already-fitted structured routes, including binomial phylo; it was not regenerated in this slice.
 
 ## GitHub Issue Maintenance
 
@@ -72,11 +89,13 @@ The original refusal fixture used `ape::rtree()`, which is not ultrametric. That
 
 ## Team Learning
 
-When a family already has one structured provider, check whether later providers are blocked only by extraction. A refusal pin that never reaches tree validation can hide an ultrametric requirement.
+When a family already has one structured provider, check whether later providers are blocked only by extraction. A recovery test that checks only the fixed effects cannot see a wrong random-effect SD; compare with the ordinary `(1 | id)` fit under an identity matrix. A refusal pin that never reaches tree validation can hide an ultrametric requirement.
 
 ## Known Limitations
 
-This slice is point-fit only. Structured slopes, labels, q2/q4 fields, spatial terms, simultaneous providers, ordinary-plus-structured combinations, phylogenetic or relmat direct-SD formulas, Julia bridge parity, intervals, and coverage remain deferred.
+This slice is point-fit only. Structured slopes, labels, q2/q4 fields, spatial terms, simultaneous providers, phylogenetic or relmat direct-SD formulas, Julia bridge parity, intervals, and coverage remain deferred.
+
+Not fixed here, seen on main: `tweedie()` with `phylo()` and zero-inflated `poisson()` with `spatial()` also leave the structured effect out of `predict()`; and `beta_binomial()` with `animal(1 + x | id)` stops with an internal error although the refusal message lists one-slope terms.
 
 ## Next Actions
 

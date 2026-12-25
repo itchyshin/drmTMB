@@ -3015,6 +3015,11 @@ or mixed beta-binomial models, and a possible successes/trials response alias
 are later phases. The structured animal exception described below is limited
 to one q1 `mu` intercept with pedigree, `A`, or `Ainv` input. One unlabelled
 q1 `phylo()` or `relmat()` intercept is also admitted on `mu` (#1282).
+The field has prior covariance `sd^2 Q^{-1}` when its SD is constant, so it
+enters `eta_mu` without a second multiplication by the SD. With
+`sd(id, level = "animal") ~ z` the field has unit scale and is multiplied by
+the group's SD. `phylo()` combines with the ordinary `mu` terms, and `relmat()`
+with one ordinary intercept and complete responses, as in `binomial()`.
 Structured slopes, labels, simultaneous providers, and spatial terms remain
 deferred.
 

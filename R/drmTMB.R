@@ -9761,9 +9761,18 @@ drm_build_beta_binomial_spec <- function(
   mu_re <- extract_random_mu_terms(mu_entry$rhs, mu_entry$dpar)
   mu_entry$rhs <- mu_re$rhs
   validate_beta_binomial_mu_random_terms(mu_re$terms)
-  if (!is.null(beta_binomial_mu_structured_term) && length(mu_re$terms) > 0L) {
+  # Same limits as binomial(): phylo() combines with ordinary mu terms, and
+  # relmat() with exactly one ordinary intercept and complete responses.
+  allow_ordinary_with_structured <- identical(structured_marker, "phylo") ||
+    (identical(structured_marker, "relmat") &&
+       length(mu_re$terms) == 1L &&
+       identical(mu_re$terms[[1L]]$type, "intercept") &&
+       !include_missing_response)
+  if (!is.null(beta_binomial_mu_structured_term) && length(mu_re$terms) > 0L &&
+      !allow_ordinary_with_structured) {
     cli::cli_abort(c(
-      "Beta-binomial structured {.code mu} effects cannot yet be combined with ordinary {.code mu} random effects.",
+      "A beta-binomial {.fn {structured_marker}} effect cannot be combined with these ordinary {.code mu} random effects.",
+      "i" = "{.fn phylo} combines with ordinary intercepts and independent slopes; {.fn relmat} combines with one ordinary intercept and complete responses.",
       ">" = "Fit the structured intercept on its own, or drop the structured term and keep the ordinary random effect."
     ))
   }

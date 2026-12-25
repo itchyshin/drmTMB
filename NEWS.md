@@ -1,5 +1,19 @@
 # drmTMB 0.9.0
 
+* `beta_binomial()` now fits one `phylo(1 | species, tree = tree)` or
+  `relmat(1 | id, K = K)` random intercept on `mu`, with the same limits as
+  `binomial()`: no structured slopes, labels or second structured term.
+  `phylo()` can be combined with ordinary random intercepts and independent
+  slopes, and `relmat()` with one ordinary random intercept when no response is
+  missing. These are point fits; interval coverage has not been studied, and
+  `engine = "julia"` does not fit them (#1282).
+* `beta_binomial()` with a constant-SD `animal()` effect reported the wrong
+  random-effect SD: the square root of the SD that the model had fitted, so 0.60
+  where the SD was 0.36. The log-likelihood and the fixed effects were right.
+  In all `beta_binomial()` fits with `animal()`, `fitted()`, `predict()` and
+  the residuals also left the animal effect out. Both are fixed. Refit such
+  models to get the right SD. `emmeans()` now refuses these fits, as it does
+  for structured `mu` effects in the other families (#1282).
 * `fitted()` and `residuals()` on an `engine = "julia"` fit of a two-response
   model (`biv_gaussian()`, `biv_lognormal()`, `biv_student()`) now always return
   the two vectors in the order `mu1`, `mu2`. Before, the order followed the
@@ -370,10 +384,6 @@
   the known sampling variances it uses are zero, because such a row is fitted
   as having no sampling error. The estimates do not change. Bivariate fits and
   `engine = "julia"` do not give this warning yet (refs #1918).
-* The refusal of `phylo()` or `relmat()` on `beta_binomial()` now says that
-  these two are deferred, that this is not a statistical limit, and that
-  `animal()` intercepts and single slopes are available. Nothing new is fitted
-  (#1282).
 * `engine = "julia"` now treats a supplied `weights = NULL` (the formal
   default) as no weights instead of refusing it, also when a random-effect or
   residual SD has a prior. Fits without an SD prior still refuse any other

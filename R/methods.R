@@ -7853,8 +7853,8 @@ has_spatial_mu_effect <- function(object) {
 has_structured_mu_effect <- function(object) {
   object$model$model_type %in%
     c(
-      "gaussian", "biv_gaussian", "binomial", "poisson", "nbinom2", "lognormal",
-      "gamma", "beta", "zero_one_beta"
+      "gaussian", "biv_gaussian", "binomial", "beta_binomial", "poisson",
+      "nbinom2", "lognormal", "gamma", "beta", "zero_one_beta"
     ) &&
     (isTRUE(object$model$structured$phylo_mu$has) ||
       isTRUE(object$model$structured$phylo_mu2$has))

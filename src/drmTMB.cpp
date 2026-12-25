@@ -4577,12 +4577,12 @@ Type objective_function<Type>::operator()()
       }
       for (int i = 0; i < y.size(); ++i) {
         int node = phylo_mu_node_index(i);
+        // With one constant SD the prior below already gives u_phylo variance
+        // sd^2 * Q^{-1}, so only the unit-scale direct-SD field is multiplied.
         Type field = u_phylo(node);
         if (has_sd_phylo_model == 1) {
           int sd_row = phylo_mu_sd_row(i);
           if (sd_row >= 0) field *= sd_phylo_group(sd_row);
-        } else {
-          field *= exp(log_sd_phylo(0));
         }
         eta_mu(i) += phylo_mu_value(i, 0) * field;
       }

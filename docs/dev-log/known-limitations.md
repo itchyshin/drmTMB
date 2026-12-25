@@ -696,7 +696,9 @@ revisit condition.
   supports `cbind(successes, failures)` responses, fixed-effect `sigma`
   formulas, known trial totals from row sums, and ordinary unlabelled `mu`
   random intercepts and independent numeric slopes. One unlabelled q1
-  `phylo()` or `relmat()` intercept is admitted on `mu`. There are no
+  `phylo()` or `relmat()` intercept is admitted on `mu`; `phylo()` combines with
+  ordinary `mu` terms and `relmat()` with one ordinary intercept and complete
+  responses. There are no
   structured slopes, labelled structured blocks, spatial terms, correlated
   beta-binomial slopes, known sampling covariance, bivariate or mixed
   beta-binomial models, or successes/trials response alias. Native TMB also
