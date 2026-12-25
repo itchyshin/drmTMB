@@ -197,14 +197,117 @@ drm_likelihood_columns <- function(model, n) {
   out
 }
 
+# Only complete, unique labels can identify individual input rows.
+drm_likelihood_row_labels <- function(labels) {
+  !is.null(labels) && !anyNA(labels) && all(nzchar(labels)) &&
+    !anyDuplicated(labels)
+}
+
+drm_likelihood_kept_rownames <- function(fit, keep) {
+  frames <- fit$model$model_frame
+  row_level <- grepl("^(mu|sigma|nu|zi|hu|zoi|coi|rho)[0-9]*$", names(frames))
+  for (frame in frames[row_level]) {
+    if (is.data.frame(frame) && nrow(frame) == sum(keep)) {
+      rn <- rownames(frame)
+      if (drm_likelihood_row_labels(rn) &&
+          !identical(rn, as.character(seq_len(nrow(frame))))) {
+        return(rn)
+      }
+    }
+  }
+  NULL
+}
+
+# Default input row names are positions, not identities. Compare the full
+# columns (including missing values) without data-frame class or row names.
+drm_likelihood_same_input_order <- function(a, b) {
+  length(a) > 0L && setequal(names(a), names(b)) &&
+    all(vapply(names(a), function(name) {
+      identical(a[[name]], b[[name]])
+    }, logical(1L)))
+}
+
 # Different values prove different observations. The response is compared
 # together with every model-frame column that both fits hold, because responses
 # alone often match for binary or count data (#1661). Rows are sorted, so row
 # order, row names and input class (tibbles renumber rows 1..n) do not matter.
 # A column held as a number in one fit and as a factor in the other is skipped.
-# Equal values do not prove the same rows; such a pair is let through rather
-# than refusing a valid comparison.
+# Equal values can hide different dropped rows when responses are tied.
+# Align named filters by identity. For unnamed filters, establish a shared
+# input row basis before treating different positions as different observations.
 drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
+  abort_mismatch <- function(reason) {
+    cli::cli_abort(
+      c(
+        "{.fn {fn}}: the two fits do not use the same rows.",
+        "x" = reason,
+        "i" = "A likelihood ratio needs one set of observations. Missing values must drop the same rows in both fits."
+      ),
+      class = "drmTMB_lrt_row_mismatch"
+    )
+  }
+  keep_a <- a$model$keep
+  keep_b <- b$model$keep
+  both_pos <- integer()
+  if (
+    is.logical(keep_a) &&
+      is.logical(keep_b) &&
+      length(keep_a) == length(keep_b) &&
+      (any(!keep_a, na.rm = TRUE) || any(!keep_b, na.rm = TRUE))
+  ) {
+    if (drm_likelihood_row_labels(names(keep_a)) &&
+        drm_likelihood_row_labels(names(keep_b))) {
+      if (setequal(names(keep_a), names(keep_b)) &&
+          !identical(unname(keep_a), unname(keep_b[names(keep_a)]))) {
+        abort_mismatch("The two fits dropped different input rows.")
+      }
+    } else if (!anyNA(keep_a) && !anyNA(keep_b)) {
+      input_a <- a$model$input_data
+      input_b <- b$model$input_data
+      if (is.data.frame(input_a) && is.data.frame(input_b) &&
+          nrow(input_a) == length(keep_a) && nrow(input_b) == length(keep_b)) {
+        rn_a <- rownames(input_a)
+        rn_b <- rownames(input_b)
+        default <- as.character(seq_along(keep_a))
+        # NULL, zero-length or otherwise non-label row names carry no
+        # identity either; treat them as the default positions.
+        positional_a <- is.null(rn_a) || length(rn_a) != length(default) ||
+          !drm_likelihood_row_labels(rn_a)
+        positional_b <- is.null(rn_b) || length(rn_b) != length(default) ||
+          !drm_likelihood_row_labels(rn_b)
+        if (positional_a && positional_b) {
+          if (!identical(unname(keep_a), unname(keep_b)) &&
+              drm_likelihood_same_input_order(input_a, input_b)) {
+            abort_mismatch("The two fits dropped different input rows.")
+          }
+        } else if (drm_likelihood_row_labels(rn_a) &&
+            drm_likelihood_row_labels(rn_b) && setequal(rn_a, rn_b)) {
+          if (!identical(rn_a, default) || !identical(rn_b, default)) {
+            if (!setequal(rn_a[keep_a], rn_b[keep_b])) {
+              abort_mismatch("The two fits dropped different input rows.")
+            }
+          } else if (!identical(unname(keep_a), unname(keep_b)) &&
+                     drm_likelihood_same_input_order(input_a, input_b)) {
+            abort_mismatch("The two fits dropped different input rows.")
+          }
+        }
+      } else {
+        rn_a <- drm_likelihood_kept_rownames(a, keep_a)
+        rn_b <- drm_likelihood_kept_rownames(b, keep_b)
+        # Subsetting a renumbered data frame also produces non-default row
+        # names. Those are positions, not independent evidence of identity.
+        if (!is.null(rn_a) && !is.null(rn_b) &&
+            (!identical(rn_a, as.character(which(keep_a))) ||
+             !identical(rn_b, as.character(which(keep_b))))) {
+          if (!setequal(rn_a, rn_b)) {
+            abort_mismatch("The two fits dropped different input rows.")
+          }
+        } else if (!identical(unname(keep_a), unname(keep_b))) {
+          both_pos <- which(keep_a & keep_b)
+        }
+      }
+    }
+  }
   a <- drm_likelihood_response(a)
   b <- drm_likelihood_response(b)
   if (
@@ -220,6 +323,21 @@ drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
     function(name) mode(a$columns[[name]]) == mode(b$columns[[name]]),
     logical(1L)
   )]
+  values_a <- c(a$response, a$columns[shared])
+  values_b <- c(b$response, b$columns[shared])
+  # Compare without sorting: disagreement at common positions indicates
+  # reordering. Disjoint masks alone cannot establish a shared row basis.
+  if (length(both_pos)) {
+    idx_a <- match(both_pos, which(keep_a))
+    idx_b <- match(both_pos, which(keep_b))
+    if (isTRUE(all.equal(
+      lapply(values_a, `[`, idx_a),
+      lapply(values_b, `[`, idx_b),
+      check.attributes = FALSE
+    ))) {
+      abort_mismatch("The two fits dropped different input rows.")
+    }
+  }
   same <- function(x, y) {
     sorted <- function(values) {
       values <- unname(as.list(values))
@@ -230,21 +348,12 @@ drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
   }
   reason <- if (!same(a$response, b$response)) {
     "The response values that entered the two likelihoods differ."
-  } else if (
-    !same(c(a$response, a$columns[shared]), c(b$response, b$columns[shared]))
-  ) {
+  } else if (!same(values_a, values_b)) {
     "The response values match, but the predictor values that go with them differ."
   } else {
     return(invisible(NULL))
   }
-  cli::cli_abort(
-    c(
-      "{.fn {fn}}: the two fits do not use the same rows.",
-      "x" = reason,
-      "i" = "A likelihood ratio needs one set of observations. Missing values must drop the same rows in both fits."
-    ),
-    class = "drmTMB_lrt_row_mismatch"
-  )
+  abort_mismatch(reason)
 }
 
 # Nested likelihood-ratio test for two ML fits on the same data.
