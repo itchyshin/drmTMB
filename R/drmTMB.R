@@ -272,7 +272,12 @@
 #'   Active priors produce
 #'   penalized/MAP point estimates. Covariance is local penalized-Hessian
 #'   curvature, not calibrated sampling covariance. Confidence intervals and
-#'   likelihood comparisons are not implemented. Cannot be combined with
+#'   likelihood comparisons are not implemented. On such a fit,
+#'   `pd_hessian_unpenalised = TRUE` says that the likelihood alone has
+#'   positive curvature at the penalized estimate; it does not say that a
+#'   finite estimate would exist without the prior (under complete separation
+#'   it can be `TRUE` although the unpenalized likelihood has no maximum).
+#'   Cannot be combined with
 #'   `REML`, `estimator = "mspl"`, or `penalty`.
 #' @param estimator Estimator for the native TMB route. The default `"ml"`
 #'   preserves ordinary maximum likelihood. Experimental `"mspl"` implements
@@ -543,6 +548,7 @@ drmTMB <- function(
   )
   n_rows_before_mspl_filter <- nrow(data)
   input_data <- data
+  input_weights <- if (!is.null(weights_expr)) weights_full
   mspl_frequency_rows <- drm_mspl_filter_frequency_rows(
     data,
     weights_full,
@@ -796,6 +802,17 @@ drmTMB <- function(
     spec$keep <- keep_full
   }
   spec$input_data <- input_data
+  spec$input_weights <- input_weights
+  # For update(): what the call was built from (see drm_call_record()).
+  caller_env <- parent.frame()
+  spec$call_record <- drm_call_record(
+    fit_call, caller_env, formula, input_data,
+    values = list(
+      family = family, control = control, impute = impute, missing = missing,
+      engine = engine, REML = REML, penalty = penalty, estimator = estimator,
+      priors = priors
+    )
+  )
 
   drm_fit_spec(
     spec = spec,
@@ -879,6 +896,17 @@ drm_prior_penalty_hessian <- function(spec, opt) {
   hessian
 }
 
+# Inverse of a symmetric matrix with a positive diagonal, taken after scaling
+# it to unit diagonal. NULL when that is not possible.
+drm_solve_equilibrated <- function(m) {
+  d <- sqrt(diag(m))
+  if (!all(is.finite(d)) || any(d <= 0)) {
+    return(NULL)
+  }
+  scale <- outer(d, d)
+  tryCatch(solve(m / scale) / scale, error = function(e) NULL)
+}
+
 drm_fit_hessian_diagnostics <- function(obj, opt, sdr, spec, prior_active) {
   # Respect skipped uncertainty for ordinary and experimental MSPL fits.
   # Prior fits still need curvature for their convergence classification.
@@ -896,11 +924,16 @@ drm_fit_hessian_diagnostics <- function(obj, opt, sdr, spec, prior_active) {
     is.matrix(covariance) && nrow(covariance) == length(opt$par) &&
       ncol(covariance) == length(opt$par) && all(is.finite(covariance))
   ) {
-    tryCatch(solve(covariance), error = function(e) NULL)
+    # A covariance of coefficients in very different units fails plain
+    # solve() although it is sound; invert it as a correlation matrix then.
+    tryCatch(
+      solve(covariance),
+      error = function(e) drm_solve_equilibrated(covariance)
+    )
   } else if (prior_active) {
     # This is the same marginal fixed-effect Hessian used by TMB::sdreport,
     # without computing or reporting standard errors when they were skipped.
-    hessian <- tryCatch(stats::optimHess(opt$par, obj$fn, obj$gr),
+    hessian <- tryCatch(drm_outer_hessian(obj, opt$par),
       error = function(e) NULL)
     if (!is.null(hessian) && all(is.finite(hessian))) {
       pd_penalized <- !inherits(try(chol(hessian), silent = TRUE), "try-error")
@@ -918,8 +951,13 @@ drm_fit_hessian_diagnostics <- function(obj, opt, sdr, spec, prior_active) {
       hessian_unpenalized,
       names(opt$par)
     )
+    # Eigenvalues in the units of the penalised curvature, so the cut below
+    # does not depend on the units of a predictor.
+    unit <- diag(hessian_penalized)
+    unit <- if (all(is.finite(unit)) && all(unit > 0)) 1 / sqrt(unit) else 1
     values <- tryCatch(
-      eigen((hessian_unpenalized + t(hessian_unpenalized)) / 2,
+      eigen(
+        (hessian_unpenalized + t(hessian_unpenalized)) / 2 * (unit %o% unit),
         symmetric = TRUE, only.values = TRUE)$values,
       error = function(e) numeric()
     )
@@ -942,6 +980,181 @@ drm_fit_hessian_diagnostics <- function(obj, opt, sdr, spec, prior_active) {
 }
 
 drm_fit_spec <- function(
+  spec,
+  formula,
+  family,
+  control,
+  REML = FALSE,
+  penalty = NULL,
+  estimator = "ml",
+  fit_call = NULL,
+  priors = NULL
+) {
+  if (is.null(fit_call)) {
+    fit_call <- match.call()
+  }
+  fit_once <- function(spec, control) {
+    drm_fit_spec_once(
+      spec = spec, formula = formula, family = family, control = control,
+      REML = REML, penalty = penalty, estimator = estimator,
+      fit_call = fit_call, priors = priors
+    )
+  }
+  if (!drm_skew_normal_slant_restarts_wanted(spec, control)) {
+    return(fit_once(spec, control))
+  }
+  drm_skew_normal_slant_restarts(spec, control, fit_once)
+}
+
+# Slant restarts for a skew-normal fit.
+#
+# In the mean-and-SD parameterisation that `skew_normal()` uses, the score in
+# the slant `nu` is exactly zero at `nu = 0`, so the Gaussian fit is always a
+# stationary point. The start takes the sign of the slant from the sample
+# skewness of the fixed-effect residuals (`skew_normal_nu_start()`). That sign
+# can be wrong when the residuals still contain group effects (`(1 | g)`) or
+# when `sigma` has predictors, because the start is not yet the best fit. The
+# optimiser then walks down to `nu = 0` and stops there with code 0 (19 of 120
+# simulated `(1 | g)` data sets and 8 of 98 with `sigma ~ x`; which ones
+# depended on the units of the response). No such case was seen with a constant
+# `sigma` and `nu` and no random effect, but every fit follows one rule.
+#
+# The fit is therefore rerun from its own estimates with the slant intercept
+# at +2 and at -2 (other `nu` coefficients at 0). Without an intercept, `nu ~ 0 +
+# f` starts from the same constant slant in every row; when the columns cannot
+# give a constant (`nu ~ 0 + x`), the first coefficient is set to +2 or -2. A
+# rerun replaces the fit only when its log-likelihood is higher by more than
+# `gain`, its optimiser converged and no fitted slant exceeds `max_slant`, so a
+# slant that runs away is never preferred. `convergence_status()` is not used:
+# it reads the standard errors, and the chosen fit must not depend on `se`. A
+# user-supplied `start` or `multi_start > 1` switches the reruns off.
+drm_skew_normal_slant_restarts_wanted <- function(spec, control) {
+  identical(spec$model_type, "skew_normal") &&
+    isTRUE(NCOL(spec$X$nu) > 0L) &&
+    length(control$start) == 0L &&
+    is.null(spec[["start_override"]]) &&
+    !isTRUE(control$multi_start > 1L)
+}
+
+drm_skew_normal_slant_restarts <- function(
+  spec,
+  control,
+  fit_once,
+  slants = c(2, -2),
+  gain = 1e-5,
+  max_slant = 100
+) {
+  # The reruns read the estimates from the TMB object, so every run keeps the
+  # whole fit; the user's storage settings are applied once, to the chosen fit.
+  control_run <- control
+  control_run$keep_tmb_object <- TRUE
+  control_run$keep_data <- TRUE
+  control_run$keep_model_frame <- TRUE
+  run <- function(spec) {
+    conditions <- list()
+    fit <- withCallingHandlers(
+      fit_once(spec, control_run),
+      warning = function(w) {
+        conditions[[length(conditions) + 1L]] <<- w
+        invokeRestart("muffleWarning")
+      },
+      message = function(m) {
+        conditions[[length(conditions) + 1L]] <<- m
+        invokeRestart("muffleMessage")
+      }
+    )
+    list(fit = fit, conditions = conditions)
+  }
+  best <- run(spec)
+  estimates <- tryCatch(
+    best$fit$obj$env$parList(
+      best$fit$opt$par,
+      par = best$fit$tmb_state$last.par.best
+    ),
+    error = function(e) NULL
+  )
+  attempts <- data.frame(
+    slant_start = NA_real_,
+    logLik = as.numeric(best$fit$logLik),
+    convergence_status = as.character(convergence_status(best$fit))[[1L]],
+    selected = TRUE,
+    stringsAsFactors = FALSE
+  )
+  usable <- !is.null(estimates) &&
+    all(is.finite(unlist(estimates[names(spec$start)], use.names = FALSE)))
+  if (usable) {
+    restart_spec <- spec
+    for (name in intersect(names(spec$start), names(estimates))) {
+      if (length(spec$start[[name]]) == length(estimates[[name]])) {
+        restart_spec$start[[name]][] <- estimates[[name]]
+      }
+    }
+    unit_slant <- drm_constant_slant(as.matrix(spec$X$nu))
+    for (slant in slants) {
+      restart_spec$start$beta_nu[] <- slant * unit_slant
+      candidate <- tryCatch(run(restart_spec), error = function(e) NULL)
+      row <- data.frame(
+        slant_start = slant,
+        logLik = NA_real_,
+        convergence_status = "error",
+        selected = FALSE,
+        stringsAsFactors = FALSE
+      )
+      if (!is.null(candidate)) {
+        row$logLik <- as.numeric(candidate$fit$logLik)
+        row$convergence_status <-
+          as.character(convergence_status(candidate$fit))[[1L]]
+        best_loglik <- as.numeric(best$fit$logLik)
+        fitted_slant <- as.vector(spec$X$nu %*% candidate$fit$coefficients$nu)
+        if (
+          drm_optimizer_converged(candidate$fit) &&
+            isTRUE(max(abs(fitted_slant)) <= max_slant) &&
+            (!is.finite(best_loglik) || row$logLik > best_loglik + gain)
+        ) {
+          best <- candidate
+          attempts$selected <- FALSE
+          row$selected <- TRUE
+        }
+      }
+      attempts <- rbind(attempts, row)
+    }
+  }
+  for (condition in best$conditions) {
+    if (inherits(condition, "warning")) warning(condition) else message(condition)
+  }
+  # A rerun that was turned down although it is clearly higher means that the
+  # returned fit is not the best one; its own status may still read "converged".
+  missed <- max(c(attempts$logLik, -Inf), na.rm = TRUE) -
+    as.numeric(best$fit$logLik)
+  if (is.finite(missed) && missed > 0.01) {
+    cli::cli_warn(
+      c(
+        "{.fn drmTMB}: a rerun of this {.fn skew_normal} fit from another slant reached a log-likelihood {signif(missed, 3)} higher, but it was not kept.",
+        "x" = "In that rerun the slant {.code nu} ran away or the optimiser did not converge, so the best slant may be infinite.",
+        "i" = "Do not use the reported fit for inference or model comparison. See {.code fit$slant_restart_attempts}, and consider a simpler {.code nu} formula."
+      ),
+      class = "drmTMB_slant_restart_rejected"
+    )
+  }
+  fit <- best$fit
+  fit$slant_restart_attempts <- attempts
+  drm_apply_storage_control(fit, control)
+}
+
+# Coefficients of `X` that give the value 1 in every row, or, when there are
+# none, 1 for the first column and 0 for the others.
+drm_constant_slant <- function(X) {
+  first <- as.numeric(seq_len(ncol(X)) == 1L)
+  intercept <- match("(Intercept)", colnames(X))
+  if (!is.na(intercept)) {
+    return(as.numeric(seq_len(ncol(X)) == intercept))
+  }
+  beta <- qr.coef(qr(X), rep(1, nrow(X)))
+  beta[is.na(beta)] <- 0
+  if (max(abs(X %*% beta - 1)) < 1e-8) as.numeric(beta) else first
+}
+
+drm_fit_spec_once <- function(
   spec,
   formula,
   family,
@@ -997,6 +1210,16 @@ drm_fit_spec <- function(
       control$logsigma_clamp_margin
     )
   }
+  # The clamp band is widened to the response's units, REML or not
+  # (R/rescale-response.R). A fit made on y / sd(y) below takes the band as
+  # set instead.
+  clamp_band_set <- spec$tmb_data$logsigma_clamp[1:2]
+  reml_log_scale <- drm_reml_response_log_scale(spec)
+  reml_clamp_band <- drm_reml_clamp_band(spec, reml_log_scale)
+  if (!is.null(reml_clamp_band)) {
+    spec$tmb_data$logsigma_clamp[1:2] <- reml_clamp_band
+    spec$reml_clamp_band <- reml_clamp_band
+  }
   # Per-group direct-SD ADREPORT is opt-in: it makes the joint ADREPORT covariance
   # n_group x n_group, which `vcov()` reads under REML. See `drm_control()`.
   spec$tmb_data$report_group_sd <- as.integer(isTRUE(control$se_group_sd))
@@ -1007,7 +1230,7 @@ drm_fit_spec <- function(
   }
   spec <- drm_apply_start_override(spec)
   spec <- drm_complete_shared_tmb_parameters(spec)
-  drm_abort_if_nothing_to_estimate(spec, family)
+  drm_abort_if_nothing_to_estimate(spec, family, REML)
 
   # First-slice response rescaling (#1751): fit simple Gaussian / Student-t
   # location-scale models on y / sd(y), then evaluate on the original data with
@@ -1016,11 +1239,16 @@ drm_fit_spec <- function(
   rescale_pre <- NULL
   rescale_plan <- drm_rescale_plan(spec, control, REML, estimator, priors, penalty)
   if (!is.null(rescale_plan)) {
+    spec$tmb_data$logsigma_clamp[1:2] <- clamp_band_set
+    spec$reml_clamp_band <- NULL
     rescale_pre <- drm_rescale_prefit(spec, control, rescale_plan)
     if (!is.null(rescale_pre)) {
       spec$tmb_data$logsigma_clamp[1:2] <-
         spec$tmb_data$logsigma_clamp[1:2] + log(rescale_plan$scale)
       spec$rescale_y <- list(scale = rescale_plan$scale)
+    } else if (!is.null(reml_clamp_band)) {
+      spec$tmb_data$logsigma_clamp[1:2] <- reml_clamp_band
+      spec$reml_clamp_band <- reml_clamp_band
     }
   }
   # Opt-in conditioning of the mu design (#1737): the optimizer and the
@@ -1051,6 +1279,11 @@ drm_fit_spec <- function(
       stop(e)
     }
   )
+  reml_inner_tolerance <- drm_reml_inner_tolerance(obj, reml_log_scale)
+  if (!is.null(reml_inner_tolerance)) {
+    # Read by every later inner solve on this object, the stored fit included.
+    obj$env$inner.control$tol <- reml_inner_tolerance
+  }
   if (isTRUE(mi_quad_abort)) {
     drm_probe_mi_quadrature_objective(obj, obj$par, "starting")
   }
@@ -1496,11 +1729,33 @@ drm_starts_with_design_columns <- function(start, tmb_data) {
 # `gaussian()` with `y ~ 0` and `sigma ~ 0`, TMB returns a fit that reports
 # one parameter the data do not inform. A model with only random effects, or
 # only a scale parameter that has a design column, still has something to
-# estimate and passes.
-drm_abort_if_nothing_to_estimate <- function(spec, family = NULL) {
+# estimate and passes. The optimiser also needs a parameter outside the block
+# that TMB integrates out: `REML = TRUE` with `sigma ~ 0` and no random effect
+# leaves none.
+drm_abort_if_nothing_to_estimate <- function(spec, family = NULL, REML = FALSE) {
   start <- drm_starts_with_design_columns(spec$start, spec$tmb_data)
   if (drm_count_free_tmb_parameters(start, spec$map) > 0L) {
-    return(invisible(spec))
+    outer <- start[!names(start) %in% spec$tmb_random_names]
+    if (drm_count_free_tmb_parameters(outer, spec$map) > 0L) {
+      return(invisible(spec))
+    }
+    cli::cli_abort(
+      c(
+        "This model has nothing left to optimise.",
+        "x" = if (isTRUE(REML)) {
+          "{.code REML = TRUE} integrates the mean coefficients out, and no scale or variance parameter is estimated."
+        } else {
+          "Every parameter is a random effect, and no fixed coefficient or variance parameter is estimated."
+        },
+        "i" = if (isTRUE(REML)) {
+          "Use {.code REML = FALSE}, or give the scale formula a column, for example {.code sigma ~ 1}."
+        } else {
+          "Give at least one formula a column, for example {.code sigma ~ 1}."
+        }
+      ),
+      class = "drmTMB_nothing_to_estimate_error",
+      call = NULL
+    )
   }
   family_name <- if (is.list(family) && is.character(family$family)) {
     family$family[[1L]]
@@ -4430,6 +4685,194 @@ drm_fit_df <- function(spec, opt) {
   df
 }
 
+# Design matrices that each coefficient block multiplies in src/drmTMB.cpp.
+# A block is listed here only where the template uses it as one whole
+# `X %*% beta` product. `beta_sd_mu` holds up to three designs one after the
+# other and is handled by drm_hessian_sd_mu_column_max().
+drm_hessian_step_designs <- function() {
+  list(
+    beta_mu = c("X_mu", "X_mu_sparse", "X_mu_agg", "X_mi_state_mu"),
+    beta_sigma = c("X_sigma", "X_sigma_agg"),
+    beta_nu = "X_nu",
+    beta_zi = "X_zi",
+    beta_zoi = "X_zi",
+    beta_coi = "X_nu",
+    beta_mu1 = "X_mu1",
+    beta_mu2 = "X_mu2",
+    beta_sigma1 = "X_sigma1",
+    beta_sigma2 = "X_sigma2",
+    beta_rho12 = "X_rho12",
+    beta_sd_sigma = "X_sd_sigma",
+    beta_cor_mu = "X_cor_mu"
+  )
+}
+
+# Largest absolute value of the design column behind each entry of
+# `beta_sd_mu`, which the template reads as [X_sd_mu | X_sd_phylo |
+# X_sd_phylo2] with the offsets it is given as data. An entry whose design is
+# not known for certain is 0, which keeps the default step.
+drm_hessian_sd_mu_column_max <- function(data, n_coef) {
+  out <- rep(0, n_coef)
+  place <- function(out, x, offset) {
+    if (
+      is.matrix(x) && nrow(x) > 0L && length(offset) == 1L &&
+        is.finite(offset) && offset >= 0L && offset + ncol(x) <= n_coef
+    ) {
+      out[offset + seq_len(ncol(x))] <- apply(abs(x), 2L, max)
+    }
+    out
+  }
+  if (identical(as.integer(data$has_sd_mu_model), 1L)) {
+    out <- place(out, data$X_sd_mu, 0L)
+  }
+  if (identical(as.integer(data$has_sd_phylo_model), 1L)) {
+    out <- place(out, data$X_sd_phylo, data$sd_phylo_beta_offset)
+  }
+  if (identical(as.integer(data$has_sd_phylo2_model), 1L)) {
+    out <- place(out, data$X_sd_phylo2, data$sd_phylo2_beta_offset)
+  }
+  out
+}
+
+# Relative finite-difference step for every outer parameter.
+#
+# `stats::optimHess()` moves each parameter by an absolute 1e-3. For a
+# regression coefficient that moves the linear predictor by 1e-3 * max|x|, so
+# a predictor in large units (a day number, a time stamp in seconds) takes a
+# step far outside the range where the gradient is locally linear and the
+# Hessian, and every standard error from it, is wrong although the optimum is
+# right. A predictor in very small units has the opposite fault (a step lost
+# in rounding). The factor returned here is 1 / max|x| for the coefficient of
+# a design column whose largest absolute value is outside [0.1, 10], so that
+# the step moves the linear predictor by 1e-3 at most, and exactly 1 for
+# everything else: columns inside that band, parameters that are not
+# regression coefficients (they are on log or atanh scales), and any block
+# whose design cannot be matched with certainty.
+drm_hessian_step_scale <- function(obj) {
+  par_names <- names(obj$par)
+  out <- rep(1, length(par_names))
+  designs <- drm_hessian_step_designs()
+  data <- obj$env$data
+  for (block in intersect(c(names(designs), "beta_sd_mu"), unique(par_names))) {
+    hits <- which(par_names == block)
+    # `map` ties or fixes entries of the block: one free parameter per level.
+    map <- obj$env$map[[block]]
+    n_coef <- if (is.null(map)) length(hits) else length(map)
+    column_max <- if (identical(block, "beta_sd_mu")) {
+      drm_hessian_sd_mu_column_max(data, n_coef)
+    } else {
+      NULL
+    }
+    for (design in designs[[block]]) {
+      x <- data[[design]]
+      if (is.null(x) || length(dim(x)) != 2L || ncol(x) != n_coef) {
+        next
+      }
+      current <- if (methods::is(x, "sparseMatrix")) {
+        entries <- methods::as(x, "TsparseMatrix")
+        largest <- numeric(ncol(x))
+        if (length(entries@x) > 0L) {
+          by_column <- tapply(abs(entries@x), entries@j + 1L, max)
+          largest[as.integer(names(by_column))] <- by_column
+        }
+        largest
+      } else if (nrow(x) > 0L) {
+        apply(abs(x), 2L, max)
+      } else {
+        rep(0, ncol(x))
+      }
+      column_max <- if (is.null(column_max)) current else pmax(column_max, current)
+    }
+    if (is.null(column_max)) {
+      next
+    }
+    free_max <- if (is.null(map)) {
+      column_max
+    } else {
+      vapply(
+        seq_len(nlevels(map)),
+        function(level) max(c(0, column_max[which(as.integer(map) == level)])),
+        numeric(1L)
+      )
+    }
+    if (length(free_max) != length(hits) || !all(is.finite(free_max))) {
+      next
+    }
+    rescale <- free_max > 10 | (free_max > 0 & free_max < 0.1)
+    out[hits[rescale]] <- 1 / free_max[rescale]
+  }
+  response <- drm_hessian_response_scale(obj)
+  for (block in intersect(names(response), unique(par_names))) {
+    hits <- which(par_names == block)
+    out[hits] <- out[hits] * response[[block]]
+  }
+  out
+}
+
+# Identity-link location coefficients carry the units of the response, so the
+# step 0.001 is many standard errors long when the residual scale is small,
+# and the Hessian then reads the likelihood far from its optimum (random
+# effects on `sigma`, known sampling variances, skew-normal and bivariate
+# fits gave standard errors up to ten times too large at a residual SD of
+# 1e-4). The scale that matters is the fitted `sigma`, not sd(y): a strong
+# predictor leaves sd(y) ordinary and the residual small. The rows with the
+# smallest `sigma` set the precision of a mean coefficient, so the scale is
+# m = 1 / sqrt(mean(1 / sigma^2)) over the rows at the optimum, with a known
+# sampling variance added to sigma^2 row by row (an intercept then has a
+# standard error of m / sqrt(n), and the step is 0.01 sqrt(n) of it or
+# less). A median misses a `sigma` that varies over orders of magnitude. The
+# step of those coefficients is multiplied by m / 0.1 when m < 0.1, each
+# response of a bivariate fit by its own; the factor reaches 1 at m = 0.1, so
+# nothing jumps there and a fit with m >= 0.1 keeps the step. A step that is too short did no measurable harm, so a large
+# residual scale keeps the step too. Named by parameter block; empty when
+# nothing applies (other families, mean coefficients integrated out).
+drm_hessian_response_scale <- function(obj) {
+  code <- as.integer(obj$env$data$model_type)
+  if (length(code) != 1L) return(list())
+  # 1 gaussian, 3 student, 17 skew_normal; 2 biv_gaussian, 20 biv_student.
+  blocks <- if (code %in% c(1L, 3L, 17L)) {
+    c(beta_mu = "sigma")
+  } else if (code %in% c(2L, 20L)) {
+    c(beta_mu1 = "sigma1", beta_mu2 = "sigma2")
+  } else {
+    character()
+  }
+  blocks <- blocks[names(blocks) %in% names(obj$par)]
+  if (length(blocks) == 0L) return(list())
+  last_par <- obj$env$last.par
+  report <- tryCatch(obj$report(obj$env$last.par.best), error = function(e) NULL)
+  obj$env$last.par <- last_par
+  out <- list()
+  for (block in names(blocks)) {
+    variance <- as.numeric(report[[blocks[[block]]]])^2
+    known <- obj$env$data$V_known
+    if (identical(block, "beta_mu") && length(known) == length(variance)) {
+      variance <- variance + known
+    }
+    variance <- variance[is.finite(variance) & variance > 0]
+    if (length(variance) == 0L) next
+    m <- 1 / sqrt(mean(1 / variance))
+    if (m < 0.1) out[[block]] <- m / 0.1
+  }
+  out
+}
+
+# Finite-difference Hessian of the outer objective with the steps of
+# drm_hessian_step_scale(). With every factor equal to 1 this is exactly
+# `stats::optimHess(par, obj$fn, obj$gr)`.
+drm_outer_hessian <- function(obj, par, step_scale = NULL) {
+  if (is.null(step_scale)) {
+    step_scale <- tryCatch(
+      drm_hessian_step_scale(obj),
+      error = function(e) rep(1, length(par))
+    )
+  }
+  stats::optimHess(
+    par, obj$fn, obj$gr,
+    control = list(ndeps = 1e-3 * step_scale)
+  )
+}
+
 drm_compute_uncertainty <- function(obj, opt, control, estimator = "ML", hessian_fixed = NULL) {
   if (identical(estimator, "MSPL")) {
     return(list(
@@ -4470,6 +4913,32 @@ drm_compute_uncertainty <- function(obj, opt, control, estimator = "ML", hessian
     TRUE
   } else {
     isTRUE(control$se_report_covariance)
+  }
+  if (is.null(hessian_fixed) && length(opt$par) > 0L) {
+    # sdreport() would take its Hessian with an absolute step. When a
+    # coefficient needs another step, take the Hessian here and hand it over;
+    # otherwise leave sdreport() exactly as it was.
+    step_scale <- tryCatch(drm_hessian_step_scale(obj), error = function(e) NULL)
+    if (!is.null(step_scale) && any(step_scale != 1)) {
+      last_par <- obj$env$last.par
+      hessian_fixed <- tryCatch(
+        drm_outer_hessian(obj, opt$par, step_scale),
+        error = function(e) NULL
+      )
+      obj$env$last.par <- last_par
+      if (!is.null(hessian_fixed) && all(is.finite(hessian_fixed))) {
+        # Curvatures of coefficients in very different units differ by many
+        # orders of magnitude, and solve() then calls a sound Hessian
+        # singular. Invert it in the step units instead, through
+        # solve.drm_rescaled_hessian().
+        hessian_fixed <- structure(
+          hessian_fixed,
+          class = c("drm_rescaled_hessian", "matrix", "array"),
+          standardized = hessian_fixed * outer(step_scale, step_scale),
+          to_original = step_scale
+        )
+      }
+    }
   }
   sdr <- tryCatch(
     TMB::sdreport(
@@ -18797,7 +19266,11 @@ build_mesh_spatial_mu_structure <- function(term, data, env) {
     ),
     kappa_fixed = kappa,
     mesh = mesh,
-    observation_ids = as.character(model_ids)
+    observation_ids = as.character(model_ids),
+    # Fitted labels of the grouping column, kept so predict(newdata=) can say
+    # when it is given a label the fit did not see, also after the data are
+    # dropped.
+    group_levels = unique(drm_id_labels(data[[term$group]]))
   )
 }
 
@@ -23036,7 +23509,7 @@ gaussian_ls_start <- function(
   if (!is.finite(y_scale) || y_scale <= 0) {
     y_scale <- 1
   }
-  sigma_floor <- max(1e-4, 0.05 * y_scale)
+  sigma_floor <- max(drm_start_sd_floor(y_scale), 0.05 * y_scale)
   # For a pure meta-analysis (positive known V, no location random effects) use a
   # variance-weighted DerSimonian-Laird moment start for the between-study
   # variance (issue #710.3); otherwise keep the median(V) moment start.
@@ -23114,6 +23587,30 @@ gaussian_ls_start <- function(
   )
 }
 
+# Put `value` in the first coefficient of a start vector. A formula without
+# columns, such as `sigma ~ 0`, has no coefficient: the start then stays empty,
+# so no parameter is estimated or counted for it.
+drm_start_first <- function(beta, value) {
+  if (length(beta) > 0L) {
+    beta[[1L]] <- value
+  }
+  beta
+}
+
+# Smallest standard deviation a Gaussian start value may take. A fixed 1e-4 is
+# far above the truth for a response in very small units (and can sit outside a
+# clamp band that follows the response), so below sd(y) = 0.01 the floor shrinks
+# in proportion. At sd(y) >= 0.01 it is 1e-4 exactly, as before.
+drm_start_sd_floor <- function(y_scale) {
+  if (
+    length(y_scale) != 1L || !is.finite(y_scale) || y_scale <= 0 ||
+      y_scale >= 1e-2
+  ) {
+    return(1e-4)
+  }
+  1e-2 * y_scale
+}
+
 gaussian_sigma_fixed_start <- function(
   resid,
   X_sigma,
@@ -23123,7 +23620,7 @@ gaussian_sigma_fixed_start <- function(
 ) {
   beta_sigma <- numeric(ncol(X_sigma))
   names(beta_sigma) <- colnames(X_sigma)
-  beta_sigma[[1L]] <- log(sigma0)
+  beta_sigma <- drm_start_first(beta_sigma, log(sigma0))
   if (ncol(X_sigma) <= 1L || sum(observed_y) <= ncol(X_sigma)) {
     return(beta_sigma)
   }
@@ -23269,7 +23766,7 @@ student_nu_start <- function(
   }
   nu0 <- max(min(nu0, 30), 3)
   beta_nu <- numeric(ncol(X_nu))
-  beta_nu[[1L]] <- log(nu0 - 2)
+  beta_nu <- drm_start_first(beta_nu, log(nu0 - 2))
   beta_nu
 }
 
@@ -23511,7 +24008,7 @@ beta_ls_start <- function(
   ratio <- min(max(ratio, 1e-4), 0.95)
   sigma0 <- sqrt(ratio / (1 - ratio))
   beta_sigma <- rep(0, ncol(X_sigma))
-  beta_sigma[[1L]] <- log(max(sigma0, 1e-4))
+  beta_sigma <- drm_start_first(beta_sigma, log(max(sigma0, 1e-4)))
   link_y <- stats::qlogis(pmin(pmax(y, 1e-4), 1 - 1e-4))
   resid <- link_y - eta_mu
   resid[!observed_y] <- 0
@@ -23658,7 +24155,7 @@ beta_binomial_start <- function(
   beta_sigma <- rep(0, ncol(X_sigma))
   names(beta_mu) <- colnames(X_mu)
   names(beta_sigma) <- colnames(X_sigma)
-  beta_sigma[[1L]] <- log(0.35)
+  beta_sigma <- drm_start_first(beta_sigma, log(0.35))
   eta_mu <- as.vector(X_mu %*% beta_mu)
   link_y <- stats::qlogis((successes + 0.5) / (trials + 1))
   resid <- link_y - eta_mu
@@ -23917,7 +24414,7 @@ zero_one_beta_start <- function(
     beta_mu[[1L]] <- stats::qlogis(
       min(max(mean(y_obs[interior]), 1e-4), 1 - 1e-4)
     )
-    beta_sigma[[1L]] <- log(0.5)
+    beta_sigma <- drm_start_first(beta_sigma, log(0.5))
   }
   names(beta_mu) <- colnames(X_mu)
   names(beta_sigma) <- colnames(X_sigma)
@@ -23933,8 +24430,8 @@ zero_one_beta_start <- function(
   beta_coi <- numeric(ncol(X_coi))
   names(beta_zoi) <- colnames(X_zoi)
   names(beta_coi) <- colnames(X_coi)
-  beta_zoi[[1L]] <- stats::qlogis(zoi0)
-  beta_coi[[1L]] <- stats::qlogis(coi0)
+  beta_zoi <- drm_start_first(beta_zoi, stats::qlogis(zoi0))
+  beta_coi <- drm_start_first(beta_coi, stats::qlogis(coi0))
 
   eta_mu <- as.vector(X_mu %*% beta_mu)
   link_y <- stats::qlogis(pmin(pmax(y, 1e-4), 1 - 1e-4))
@@ -24227,8 +24724,7 @@ nbinom2_start <- function(
     0.3
   }
   sigma0 <- min(max(sigma0, 0.05), 2)
-  beta_sigma <- numeric(ncol(X_sigma))
-  beta_sigma[[1L]] <- log(sigma0)
+  beta_sigma <- drm_start_first(numeric(ncol(X_sigma)), log(sigma0))
   sigma_re_start <- gaussian_sigma_re_start(re_sigma)
   beta_sd_sigma <- numeric(ncol(sd_sigma$X))
   if (sd_sigma$n_models > 0L) {
@@ -24359,7 +24855,7 @@ hurdle_nbinom2_start <- function(
   phylo_start <- gaussian_phylo_start(as.numeric(y == 0), phylo_mu)
   hu0 <- min(max(mean(y == 0), 0.02), 0.8)
   beta_hu <- numeric(ncol(X_hu))
-  beta_hu[[1L]] <- stats::qlogis(hu0)
+  beta_hu <- drm_start_first(beta_hu, stats::qlogis(hu0))
   nb$beta_zi <- beta_hu
   nb$u_phylo <- phylo_start$u_phylo
   nb$log_sd_phylo <- phylo_start$log_sd_phylo
@@ -24506,7 +25002,7 @@ gamma_ls_start <- function(
     beta_sd_mu <- 0
   }
   beta_sigma <- rep(0, ncol(X_sigma))
-  beta_sigma[[1L]] <- log(max(cv0, 1e-3))
+  beta_sigma <- drm_start_first(beta_sigma, log(max(cv0, 1e-3)))
   c(
     list(
       beta_mu = beta_mu,
@@ -24578,7 +25074,7 @@ tweedie_ls_start <- function(
   }
   sigma0 <- sqrt(min(max(phi0, 1e-4), 9))
   beta_sigma <- numeric(ncol(X_sigma))
-  beta_sigma[[1L]] <- log(max(sigma0, 1e-4))
+  beta_sigma <- drm_start_first(beta_sigma, log(max(sigma0, 1e-4)))
   beta_nu <- numeric(ncol(X_nu))
   beta_nu[[1L]] <- stats::qlogis(nu0 - 1)
   y_scale <- stats::sd(log_y_start)
@@ -24801,7 +25297,7 @@ gaussian_phylo_start <- function(y, phylo_mu) {
   )
   list(
     u_phylo = rep(0, q * phylo_mu$n_re),
-    log_sd_phylo = log(pmax(endpoint_scale, 1e-4))
+    log_sd_phylo = log(pmax(endpoint_scale, drm_start_sd_floor(y_scale)))
   )
 }
 
@@ -24827,7 +25323,8 @@ gaussian_sd_phylo_start <- function(y_scale, sd_phylo) {
       nomatch = 0L
     )
     if (intercept > 0L) {
-      out[[coef_index[[intercept]]]] <- log(max(0.25 * scale, 1e-4))
+      out[[coef_index[[intercept]]]] <-
+        log(max(0.25 * scale, drm_start_sd_floor(scale)))
     }
   }
   names(out) <- colnames(sd_phylo$X)
@@ -24862,7 +25359,10 @@ biv_gaussian_phylo_start <- function(phylo_mu, y_scale) {
   )
   list(
     u_phylo = rep(0, q * phylo_mu$n_re),
-    log_sd_phylo = log(pmax(0.25 * endpoint_scale, 1e-4)),
+    log_sd_phylo = log(pmax(
+      0.25 * endpoint_scale,
+      vapply(endpoint_scale, drm_start_sd_floor, numeric(1L))
+    )),
     eta_cor_phylo = 0,
     theta_phylo = if (q > 2L) {
       rep(0, phylo_mu_theta_count(phylo_mu))
@@ -24914,7 +25414,7 @@ gaussian_mu_re_start <- function(
     if (!is.finite(sd0) || sd0 <= 0) {
       sd0 <- 0.25
     }
-    log_sd_mu[[k]] <- log(max(sd0, 1e-4))
+    log_sd_mu[[k]] <- log(max(sd0, drm_start_sd_floor(y_scale)))
   }
 
   list(
@@ -25013,7 +25513,8 @@ biv_gaussian_start <- function(
   resid2[!observed_y2] <- 0
   V1 <- V_known_diag[seq.int(1L, by = 2L, length.out = length(y1))]
   V2 <- V_known_diag[seq.int(2L, by = 2L, length.out = length(y1))]
-  sigma_floor <- 1e-4
+  sigma_floor1 <- drm_start_sd_floor(stats::sd(y1[observed_y1]))
+  sigma_floor2 <- drm_start_sd_floor(stats::sd(y2[observed_y2]))
   # Between-study variance start per endpoint: use variance-weighted DL when this
   # is a meta-analysis (positive known V, no location random effects) and fall
   # back to the median(V) moment start otherwise (issue #710.3).
@@ -25021,12 +25522,12 @@ biv_gaussian_start <- function(
   tau2_1_fallback <- max(
     stats::var(resid1[observed_y1]) -
       stats::median(V1[observed_y1], na.rm = TRUE),
-    sigma_floor^2
+    sigma_floor1^2
   )
   tau2_2_fallback <- max(
     stats::var(resid2[observed_y2]) -
       stats::median(V2[observed_y2], na.rm = TRUE),
-    sigma_floor^2
+    sigma_floor2^2
   )
   sigma1 <- sqrt(
     if (no_location_re && any(V1[observed_y1] > 0)) {
@@ -25036,7 +25537,7 @@ biv_gaussian_start <- function(
           V1[observed_y1],
           tau2_1_fallback
         ),
-        sigma_floor^2
+        sigma_floor1^2
       )
     } else {
       tau2_1_fallback
@@ -25050,7 +25551,7 @@ biv_gaussian_start <- function(
           V2[observed_y2],
           tau2_2_fallback
         ),
-        sigma_floor^2
+        sigma_floor2^2
       )
     } else {
       tau2_2_fallback
@@ -25090,17 +25591,17 @@ biv_gaussian_start <- function(
     resid = resid1,
     X_sigma = X_sigma1,
     sigma0 = sigma1,
-    sigma_floor = sigma_floor,
+    sigma_floor = sigma_floor1,
     observed_y = observed_y1
   )
   beta_sigma2 <- gaussian_sigma_fixed_start(
     resid = resid2,
     X_sigma = X_sigma2,
     sigma0 = sigma2,
-    sigma_floor = sigma_floor,
+    sigma_floor = sigma_floor2,
     observed_y = observed_y2
   )
-  beta_rho12[1L] <- atanh(rho)
+  beta_rho12 <- drm_start_first(beta_rho12, atanh(rho))
 
   y1_scale <- stats::sd(resid1[observed_y1])
   y2_scale <- stats::sd(resid2[observed_y2])
@@ -25177,7 +25678,10 @@ biv_gaussian_mu_re_start <- function(re_mu, y_scale) {
     return(list(u_mu = 0, log_sd_mu = 0, eta_cor_mu = 0))
   }
   dpar_index <- match(re_mu$dpars, c("mu1", "mu2"))
-  log_sd_mu <- log(pmax(0.25 * y_scale[dpar_index], 1e-4))
+  log_sd_mu <- log(pmax(
+    0.25 * y_scale[dpar_index],
+    vapply(y_scale[dpar_index], drm_start_sd_floor, numeric(1L))
+  ))
   list(
     u_mu = rep(0, re_mu$n_re),
     log_sd_mu = log_sd_mu,
@@ -25309,7 +25813,10 @@ covariance_block_re_start <- function(registry, y_scale = c(1, 1)) {
         if (is.na(response)) {
           response <- 1L
         }
-        return(pmax(0.25 * y_scale[[response]], 1e-4))
+        return(pmax(
+          0.25 * y_scale[[response]],
+          drm_start_sd_floor(y_scale[[response]])
+        ))
       }
       0.2
     },
