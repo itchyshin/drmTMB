@@ -11850,7 +11850,7 @@ drm_julia_fitted_recomputed <- function(object) {
         }
         cli::cli_abort(
           c(
-            "Conditional random effects are unavailable for this Student-t fit from {.code engine = \"julia\"}.",
+            "Conditional random effects are unavailable for this Student-t fit: the Julia bridge did not retain its random-effect payload in a usable form.",
             "i" = "Refit with {.code engine = \"tmb\"} to obtain conditional fitted values and residuals."
           ),
           class = "drmTMB_julia_missing_conditional_re"
