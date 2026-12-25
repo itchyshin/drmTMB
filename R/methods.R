@@ -5787,21 +5787,11 @@ drm_constant_residual_sigma <- function(object) {
   # hybrid, matching e86359fe2's conf.status = "clamp_limited" treatment of
   # the same defect in predict_parameters().
   if (isTRUE(object$model$model_type %in% drm_clamped_scale_families())) {
-    report <- tryCatch(
-      object$obj$report(object$tmb_state$last.par.best),
-      error = function(e) NULL
-    )
-    if (is.null(report)) {
-      # A missing report cannot establish that the assembled predictor is
-      # inside the clamp band. Probe the band's configuration through the
-      # same diagnostic, rather than duplicating its disabled-band rules.
-      probe <- list(log_sigma = c(-.Machine$double.xmax, .Machine$double.xmax))
-      if (!is.null(drm_logsigma_clamp_active(
-        probe, object$model$tmb_data, fields = "log_sigma"
-      ))) {
-        return(structure(NA_real_, reason = "clamp_check_unavailable"))
-      }
-    } else if (!is.null(drm_logsigma_clamp_active(report, object$model$tmb_data))) {
+    clamp_active <- drm_sigma_clamp_active_at_optimum(object)
+    if (is.na(clamp_active)) {
+      return(structure(NA_real_, reason = "clamp_check_unavailable"))
+    }
+    if (clamp_active) {
       return(structure(NA_real_, reason = "clamp_limited"))
     }
   }
@@ -5810,6 +5800,30 @@ drm_constant_residual_sigma <- function(object) {
     return(structure(NA_real_, reason = attr(omega2_sum, "reason")))
   }
   exp(b0 + omega2_sum)
+}
+
+# Is the log(sigma) clamp active at the optimum? TRUE or FALSE from the TMB
+# report; without a report, the answer drm_apply_storage_control() recorded
+# before it removed the TMB object; NA when there is neither.
+drm_sigma_clamp_active_at_optimum <- function(object) {
+  report <- tryCatch(
+    object$obj$report(object$tmb_state$last.par.best),
+    error = function(e) NULL
+  )
+  if (!is.null(report)) {
+    return(!is.null(drm_logsigma_clamp_active(report, object$model$tmb_data)))
+  }
+  # A missing report cannot establish that the assembled predictor is
+  # inside the clamp band. Probe the band's configuration through the
+  # same diagnostic, rather than duplicating its disabled-band rules.
+  probe <- list(log_sigma = c(-.Machine$double.xmax, .Machine$double.xmax))
+  if (is.null(drm_logsigma_clamp_active(
+    probe, object$model$tmb_data, fields = "log_sigma"
+  ))) {
+    return(FALSE)
+  }
+  recorded <- object[["sigma_clamp_active"]]
+  if (is.null(recorded)) NA else recorded
 }
 
 # Sum of squared working-scale SDs (omega_k^2) across every random effect
