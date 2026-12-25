@@ -2978,7 +2978,7 @@ drm_ordinary_sd_rows <- function(targets) {
     targets$target_type == "direct" &
     !is.na(targets$tmb_parameter) &
     targets$tmb_parameter %in%
-      c("log_sd_mu", "log_sd_sigma", "log_sd_zoi", "log_sd_coi") &
+      c("log_sd_mu", "log_sd_sigma", "log_sd_nu", "log_sd_zoi", "log_sd_coi") &
     !is.na(targets$term) &
     grepl("^\\(1 \\| [^|()]+\\)$", targets$term)
 }
@@ -5884,7 +5884,7 @@ profile_sd_internal <- function(object, dpar, term) {
   ) {
     return("log_sd_phylo")
   }
-  if (dpar %in% c("mu", "sigma", "zoi", "coi")) {
+  if (dpar %in% c("mu", "sigma", "nu", "zoi", "coi")) {
     return(paste0("log_sd_", dpar))
   }
   NA_character_

@@ -51,6 +51,9 @@ print.drmTMB <- function(x, ...) {
   if (has_sigma_random_effects(x)) {
     cli::cli_text("  sigma random-effect terms: {length(x$sdpars$sigma)}")
   }
+  if (has_nu_random_effects(x)) {
+    cli::cli_text("  nu random-effect terms: {length(x$sdpars$nu)}")
+  }
   if (drm_is_mspl(x)) {
     if (isTRUE(x$mspl$wald$spd)) {
       cli::cli_text(
@@ -3620,6 +3623,13 @@ predict.drmTMB <- function(
   }
   if (
     is.null(newdata) &&
+      identical(dpar, "nu") &&
+      has_nu_random_effects(object)
+  ) {
+    eta <- eta + nu_random_effect_contribution(object)
+  }
+  if (
+    is.null(newdata) &&
       dpar %in% c("sigma", "sigma1", "sigma2") &&
       has_covariance_block_random_effects(object)
   ) {
@@ -3880,16 +3890,18 @@ simulate.drmTMB <- function(
   }
 
   if (identical(object$model$model_type, "skew_normal")) {
-    sigma <- predict(object, dpar = "sigma")
-    nu <- predict(object, dpar = "nu")
     if (marginal) {
       sims <- replicate(nsim, {
         re_draws <- drm_ordinary_random_effect_draws(object)
         mu <- drm_marginal_predict(object, "mu", re_draws)
+        sigma <- drm_marginal_predict(object, "sigma", re_draws)
+        nu <- drm_marginal_predict(object, "nu", re_draws)
         rskew_normal_public(length(mu), mu = mu, sigma = sigma, nu = nu)
       })
     } else {
       mu <- predict(object, dpar = "mu")
+      sigma <- predict(object, dpar = "sigma")
+      nu <- predict(object, dpar = "nu")
       sims <- replicate(
         nsim,
         rskew_normal_public(length(mu), mu = mu, sigma = sigma, nu = nu)
@@ -7876,12 +7888,21 @@ n_mu_random_effect_terms <- function(object) {
 
 has_sigma_random_effects <- function(object) {
   object$model$model_type %in%
-    c("gaussian", "biv_gaussian", "nbinom2", "zi_nbinom2", "lognormal", "gamma", "beta_binomial") &&
+    c(
+      "gaussian", "biv_gaussian", "nbinom2", "zi_nbinom2",
+      "lognormal", "gamma", "beta_binomial", "skew_normal"
+    ) &&
     (length(object$random_effects$sigma$values) > 0L ||
       (isTRUE(object$model$structured$phylo_mu$has) &&
         any(sub("[0-9]+$", "", phylo_mu_endpoint_dpars(
           object$model$structured$phylo_mu
         )) == "sigma")))
+}
+
+has_nu_random_effects <- function(object) {
+  identical(object$model$model_type, "skew_normal") &&
+    is.list(object$random_effects$nu) &&
+    length(object$random_effects$nu$values) > 0L
 }
 
 has_covariance_block_random_effects <- function(object) {
@@ -8152,6 +8173,14 @@ atom_probability_random_effect_contribution <- function(object, dpar) {
   )
 }
 
+nu_random_effect_contribution <- function(object) {
+  values <- object$random_effects$nu$values
+  re <- object$model$random$nu
+  rowSums(
+    matrix(values[re$index], nrow = nrow(re$index)) * re$value
+  )
+}
+
 covariance_block_random_effect_contribution <- function(object, dpar) {
   block_re <- object$random_effects$covariance_blocks
   members <- block_re$members
@@ -8224,6 +8253,7 @@ drm_predict_omits_conditional_random_effects <- function(object) {
     has_covariance_block_random_effects(object) ||
     has_structured_mu_effect(object) ||
     has_sigma_random_effects(object) ||
+    has_nu_random_effects(object) ||
     (identical(object$model$model_type, "zero_one_beta") &&
       ((is.list(object$random_effects$zoi) &&
           length(object$random_effects$zoi$values) > 0L) ||
@@ -8848,12 +8878,13 @@ drm_ordinary_random_effect_draws <- function(object) {
   out <- list()
   has_mu <- has_ordinary_mu_random_effects(object)
   has_sig <- has_sigma_random_effects(object)
+  has_nu <- has_nu_random_effects(object)
   has_structured <- isTRUE(object$model$structured$phylo_mu$has) ||
     isTRUE(object$model$structured$phylo_mu2$has) ||
     isTRUE(object$model$structured$mesh_spatial_mu$has)
   has_temporal <- drm_has_temporal_mu(object)
   has_q34_block <- drm_gaussian_q34_block_sd_marginal_ok(object)
-  if (!has_mu && !has_sig && !has_structured && !has_temporal &&
+  if (!has_mu && !has_sig && !has_nu && !has_structured && !has_temporal &&
       !has_q34_block) {
     return(out)
   }
@@ -8915,6 +8946,20 @@ drm_ordinary_random_effect_draws <- function(object) {
         out[[dpar]] + contrib
       }
     }
+  }
+  if (has_nu) {
+    re_nu <- object$model$random$nu
+    draw <- drm_fresh_ordinary_random_effect_values(
+      re_nu,
+      object$sdpars$nu,
+      NULL
+    )
+    contrib <- drm_random_effect_contribution_from_values(
+      draw$values,
+      re_nu,
+      "nu"
+    )
+    out$nu <- if (is.null(out$nu)) contrib else out$nu + contrib
   }
   if (has_structured) {
     structured_draws <- drm_structured_mu_random_effect_draws(object)

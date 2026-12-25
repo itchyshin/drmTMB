@@ -1279,8 +1279,10 @@ check_drm.drmTMB <- function(
     check_gaussian_aggregation(object),
     check_random_effect_replication(object, "mu"),
     check_random_effect_replication(object, "sigma"),
+    check_random_effect_replication(object, "nu"),
     check_random_effect_design(object, "mu"),
     check_random_effect_design(object, "sigma"),
+    check_random_effect_design(object, "nu"),
     check_mu_sigma_random_effect_covariance(
       object,
       rho_boundary = rho_boundary
