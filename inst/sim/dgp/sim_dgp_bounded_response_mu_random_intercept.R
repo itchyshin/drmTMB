@@ -1,3 +1,49 @@
+.phase18_bounded_ri_numeric <- function(x, name, size = NULL, count = FALSE) {
+  if (
+    !is.numeric(x) || !is.null(dim(x)) || !length(x) ||
+      (!is.null(size) && length(x) != size) || any(!is.finite(x))
+  ) {
+    stop(
+      "`", name, "` must be ",
+      if (is.null(size)) "a non-empty finite numeric vector" else
+        paste0("a finite numeric vector of length ", size),
+      ".", call. = FALSE
+    )
+  }
+  if (count && any(x < 1 | x != floor(x) | x > .Machine$integer.max)) {
+    stop("`", name, "` must contain positive whole numbers.", call. = FALSE)
+  }
+  invisible(NULL)
+}
+
+.phase18_bounded_ri_design <- function(n_group, n_per_group, rho_xz, grid) {
+  size <- if (grid) NULL else 1L
+  .phase18_bounded_ri_numeric(n_group, "n_group", size, TRUE)
+  .phase18_bounded_ri_numeric(n_per_group, "n_per_group", size, TRUE)
+  if (as.double(max(n_group)) * max(n_per_group) > .Machine$integer.max) {
+    stop("`n_group` times `n_per_group` is too large.", call. = FALSE)
+  }
+  .phase18_bounded_ri_numeric(rho_xz, "rho_xz", size)
+  if (any(abs(rho_xz) >= 1)) {
+    stop("`rho_xz` must be strictly between -1 and 1.", call. = FALSE)
+  }
+}
+
+.phase18_bounded_ri_trials <- function(trial_min, trial_max, grid = FALSE) {
+  size <- if (grid) NULL else 1L
+  .phase18_bounded_ri_numeric(trial_min, "trial_min", size, TRUE)
+  .phase18_bounded_ri_numeric(trial_max, "trial_max", size, TRUE)
+  if (length(trial_min) != length(trial_max)) {
+    stop("`trial_min` and `trial_max` must have the same length.", call. = FALSE)
+  }
+  if (any(trial_max < trial_min)) {
+    stop(
+      "`trial_min` and `trial_max` must define positive integer ranges.",
+      call. = FALSE
+    )
+  }
+}
+
 phase18_bounded_response_mu_ri_conditions <- function(
   family = c("beta", "beta_binomial"),
   n_group = c(32L, 48L),
@@ -11,28 +57,19 @@ phase18_bounded_response_mu_ri_conditions <- function(
   sd_intercept = c(0.35, 0.55),
   rho_xz = c(0, 0.40)
 ) {
-  family <- phase18_bounded_response_mu_ri_family(
-    family,
-    several.ok = TRUE
-  )
-  if (length(trial_min) != length(trial_max)) {
-    stop(
-      "`trial_min` and `trial_max` must have the same length.",
-      call. = FALSE
-    )
+  family <- phase18_bounded_response_mu_ri_family(family, several.ok = TRUE)
+  .phase18_bounded_ri_design(n_group, n_per_group, rho_xz, TRUE)
+  .phase18_bounded_ri_trials(trial_min, trial_max, TRUE)
+  .phase18_bounded_ri_numeric(beta_mu_intercept, "beta_mu_intercept", 1L)
+  .phase18_bounded_ri_numeric(beta_mu_x, "beta_mu_x", 1L)
+  .phase18_bounded_ri_numeric(beta_sigma_intercept, "beta_sigma_intercept")
+  .phase18_bounded_ri_numeric(beta_sigma_z, "beta_sigma_z")
+  .phase18_bounded_ri_numeric(sd_intercept, "sd_intercept")
+  if (any(sd_intercept <= 0)) {
+    stop("`sd_intercept` must contain positive finite numbers.", call. = FALSE)
   }
   trial_min <- as.integer(trial_min)
   trial_max <- as.integer(trial_max)
-  bad_trials <- is.na(trial_min) |
-    is.na(trial_max) |
-    trial_min < 1L |
-    trial_max < trial_min
-  if (any(bad_trials)) {
-    stop(
-      "`trial_min` and `trial_max` must define positive integer ranges.",
-      call. = FALSE
-    )
-  }
 
   base <- expand.grid(
     n_group = as.integer(n_group),
@@ -101,9 +138,16 @@ phase18_dgp_bounded_response_mu_ri <- function(
   cell_id = NA_character_,
   replicate = NA_integer_
 ) {
-  assert_positive_whole_number(n_group, "n_group")
-  assert_positive_whole_number(n_per_group, "n_per_group")
+  if (missing(n_group) || missing(n_per_group)) {
+    stop("`n_group` and `n_per_group` are required.", call. = FALSE)
+  }
+  .phase18_bounded_ri_design(n_group, n_per_group, rho_xz, FALSE)
+  if (missing(family)) {
+    family <- family[[1L]]
+  }
   family <- phase18_bounded_response_mu_ri_family(family)
+  .phase18_bounded_ri_numeric(beta_mu, "beta_mu", 2L)
+  .phase18_bounded_ri_numeric(beta_sigma, "beta_sigma", 2L)
   beta_mu <- phase18_named_pair(beta_mu, c("(Intercept)", "x"), "beta_mu")
   beta_sigma <- phase18_named_pair(
     beta_sigma,
@@ -112,8 +156,31 @@ phase18_dgp_bounded_response_mu_ri <- function(
   )
   sd <- phase18_bounded_response_mu_ri_sd(sd)
   assert_phase18_correlation(rho_xz, "rho_xz")
+
+  # Beta rows in the conditions grid carry missing trial-count placeholders.
+  unused_trials <- identical(family, "beta") &&
+    (identical(trial_min, NA_integer_) || identical(trial_min, NA_real_)) &&
+    (identical(trial_max, NA_integer_) || identical(trial_max, NA_real_))
+  if (!unused_trials) {
+    .phase18_bounded_ri_trials(trial_min, trial_max)
+  }
   if (identical(family, "beta_binomial")) {
     phase18_assert_trial_range(trial_min, trial_max)
+  }
+  if (!is.null(seed)) {
+    .phase18_bounded_ri_numeric(seed, "seed", 1L)
+    if (seed != floor(seed) || seed < 0 || seed > .Machine$integer.max) {
+      stop("`seed` must be a non-negative integer or NULL.", call. = FALSE)
+    }
+  }
+  if (
+    !is.character(cell_id) || !is.null(dim(cell_id)) ||
+      length(cell_id) != 1L || (!is.na(cell_id) && !nzchar(cell_id))
+  ) {
+    stop("`cell_id` must be one non-empty string or NA_character_.", call. = FALSE)
+  }
+  if (!identical(replicate, NA_integer_) && !identical(replicate, NA_real_)) {
+    .phase18_bounded_ri_numeric(replicate, "replicate", 1L, TRUE)
   }
 
   draw <- function() {
@@ -140,6 +207,15 @@ phase18_dgp_bounded_response_mu_ri <- function(
     phi <- 1 / sigma^2
     alpha <- mu * phi
     beta_shape <- (1 - mu) * phi
+    if (
+      any(!is.finite(alpha) | alpha <= 0) ||
+        any(!is.finite(beta_shape) | beta_shape <= 0)
+    ) {
+      stop(
+        "`beta_mu`, `beta_sigma` and `sd` must produce positive finite beta shapes.",
+        call. = FALSE
+      )
+    }
 
     if (identical(family, "beta")) {
       dat <- data.frame(
@@ -220,25 +296,21 @@ phase18_bounded_response_mu_ri_family <- function(
   family,
   several.ok = FALSE
 ) {
+  if (
+    !is.logical(several.ok) || !is.null(dim(several.ok)) ||
+      length(several.ok) != 1L || is.na(several.ok)
+  ) {
+    stop("`several.ok` must be TRUE or FALSE.", call. = FALSE)
+  }
   choices <- c("beta", "beta_binomial")
   if (
-    !is.character(family) ||
-      length(family) == 0L ||
-      anyNA(family) ||
-      any(!nzchar(family)) ||
-      any(!family %in% choices)
+    !is.character(family) || !is.null(dim(family)) ||
+      length(family) == 0L || anyNA(family) ||
+      any(!family %in% choices) || (!several.ok && length(family) != 1L)
   ) {
     stop(
       "`family` must be ",
       if (several.ok) "one or more of " else "one of ",
-      paste(choices, collapse = ", "),
-      ".",
-      call. = FALSE
-    )
-  }
-  if (!several.ok && length(family) != 1L) {
-    stop(
-      "`family` must be one of ",
       paste(choices, collapse = ", "),
       ".",
       call. = FALSE
@@ -250,15 +322,13 @@ phase18_bounded_response_mu_ri_family <- function(
 phase18_bounded_response_mu_ri_sd <- function(sd) {
   expected <- "(1 | id)"
   if (
-    !is.numeric(sd) ||
-      length(sd) != 1L ||
-      !is.finite(sd) ||
-      sd <= 0
+    !is.numeric(sd) || !is.null(dim(sd)) ||
+      length(sd) != 1L || !is.finite(sd) || sd <= 0
   ) {
     stop("`sd` must be one positive finite number.", call. = FALSE)
   }
   current <- names(sd)
-  if (is.null(current) || !nzchar(current)) {
+  if (is.null(current) || identical(current, "")) {
     names(sd) <- expected
     return(sd)
   }
