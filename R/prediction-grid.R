@@ -316,6 +316,10 @@ prediction_grid_cast_values <- function(values, template, term) {
   if (inherits(template, "POSIXt")) {
     return(as.POSIXct(values, tz = prediction_grid_tz(template)))
   }
+  if (is.numeric(template) && is.factor(values)) {
+    # Numeric coercion of a factor otherwise uses its internal level codes.
+    values <- as.character(values)
+  }
   if (is.integer(template)) {
     # Keep whole-number requests integer, but never truncate a fractional
     # value such as 1.5 to 1 (W10D-06-F1).
