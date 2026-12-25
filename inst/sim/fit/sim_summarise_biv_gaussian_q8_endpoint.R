@@ -7,13 +7,11 @@ phase18_q8_summary_truth <- function(truth) {
   fixed <- c('(Intercept)', 'x')
   dpar <- rep(c('mu1', 'mu2', 'sigma1', 'sigma2'), each = 2L)
   term <- rep(fixed, 4L)
-  members <- paste0(dpar, ':', term)
   sd_names <- paste0(dpar, ':(1 + x | p | id):', term)
-  pairs <- which(lower.tri(matrix(0, 8L, 8L)), arr.ind = TRUE)
   expected <- list(
     beta_mu1 = fixed, beta_mu2 = fixed, beta_sigma1 = fixed, beta_sigma2 = fixed,
     sd_mu = sd_names[1:4], sd_sigma = sd_names[5:8],
-    cor_re_cov = paste0('cor(', members[pairs[, 2L]], ',', members[pairs[, 1L]], ' | p | id)'),
+    cor_re_cov = phase18_biv_gaussian_q8_endpoint_cor_names(),
     residual_rho = 'rho12'
   )
   for (field in names(expected)) {

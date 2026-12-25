@@ -162,9 +162,19 @@ phase18_biv_gaussian_q8_endpoint_cor_label <- function(
 phase18_biv_gaussian_q8_endpoint_cor_names <- function() {
   dpar <- phase18_biv_gaussian_q8_endpoint_member_dpars()
   coef <- phase18_biv_gaussian_q8_endpoint_member_coefs()
-  pairs <- which(lower.tri(matrix(0, 8L, 8L)), arr.ind = TRUE)
-  phase18_biv_gaussian_q8_endpoint_cor_label(
-    dpar[pairs[, 2L]], coef[pairs[, 2L]], dpar[pairs[, 1L]], coef[pairs[, 1L]]
+  pairs <- utils::combn(seq_along(dpar), 2L)
+  vapply(
+    seq_len(ncol(pairs)),
+    function(j) {
+      pair <- pairs[, j]
+      phase18_biv_gaussian_q8_endpoint_cor_label(
+        dpar[[pair[[1L]]]],
+        coef[[pair[[1L]]]],
+        dpar[[pair[[2L]]]],
+        coef[[pair[[2L]]]]
+      )
+    },
+    character(1L)
   )
 }
 
@@ -215,8 +225,12 @@ phase18_biv_gaussian_q8_endpoint_cor_matrix <- function(cor_re_cov) {
   )
   phase18_q8_check_correlation(cor_re_cov, 'cor_re_cov')
   corr <- diag(8L)
-  corr[lower.tri(corr)] <- unname(cor_re_cov)
-  corr <- corr + t(corr) - diag(8L)
+  pairs <- utils::combn(seq_len(8L), 2L)
+  for (j in seq_len(ncol(pairs))) {
+    pair <- pairs[, j]
+    corr[pair[[1L]], pair[[2L]]] <- cor_re_cov[[j]]
+    corr[pair[[2L]], pair[[1L]]] <- cor_re_cov[[j]]
+  }
   phase18_q8_check_pd(corr, 'cor_re_cov')
   corr
 }
