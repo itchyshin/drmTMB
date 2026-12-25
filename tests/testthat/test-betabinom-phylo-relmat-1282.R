@@ -4,9 +4,10 @@
 # the same structured markers at the phase-1 gate even though the C++
 # model_type 14 block and TMB data assembly already carried a q1 field for
 # animal() intercepts. This slice admits one unlabelled q1 phylo() or
-# relmat() intercept on mu, with the same term limits as binomial(): no slopes,
-# no labels, no second structured provider; phylo() combines with ordinary mu
-# terms and relmat() with one ordinary intercept.
+# relmat() intercept on mu. Structured slopes, labels, a second structured
+# provider and phylo()/relmat() SD formulas are refused. phylo() combines with
+# ordinary intercepts and independent slopes, relmat() with one ordinary
+# intercept and complete responses.
 
 beta_binomial_phylo_fixture_1282 <- function(
   seed = 20323905L,
@@ -240,6 +241,69 @@ test_that("beta_binomial phylo/relmat fences refuse slopes, labels, unsupported 
   expect_match(conditionMessage(err_relmat_slope), "intercept-only", fixed = TRUE)
 })
 
+test_that("beta_binomial refusals do not call the fitted structured intercepts planned (#1282)", {
+  skip_on_cran()
+  fx <- beta_binomial_phylo_fixture_1282()
+  tree <- fx$tree
+  dat <- fx$data
+  dat$site <- factor(rep(1:8, length.out = nrow(dat)))
+  refusal <- function(formula) {
+    err <- expect_error(drmTMB(formula, family = beta_binomial(), data = dat))
+    gsub("[[:space:]]+", " ", cli::ansi_strip(conditionMessage(err)))
+  }
+
+  msg <- refusal(bf(cbind(success, failure) ~ x +
+                      phylo(1 | species, tree = tree) + (1 + x | site)))
+  expect_match(msg, "(1 + x | site)", fixed = TRUE)
+  expect_match(msg, "structured slopes", fixed = TRUE)
+  expect_no_match(msg, "structured effects", fixed = TRUE)
+
+  coords <- matrix(stats::rnorm(32), 16, dimnames = list(tree$tip.label, NULL))
+  msg <- refusal(bf(cbind(success, failure) ~ x +
+                      spatial(1 | species, coords = coords)))
+  expect_match(msg, "Beta-binomial structured `mu` effects", fixed = TRUE)
+  expect_no_match(
+    sub(".*(Beta-binomial structured)", "\\1", msg), "one-slope", fixed = TRUE
+  )
+
+  for (formula in list(
+    bf(cbind(success, failure) ~ x + phylo(1 | species, tree = tree),
+       sd(species, level = "phylogenetic") ~ z),
+    bf(cbind(success, failure) ~ x + phylo(1 | species, tree = tree),
+       sd(species) ~ z)
+  )) {
+    expect_match(refusal(formula), "SD target|Unsupported parameter")
+  }
+})
+
+test_that("check_drm() reports phylogenetic diagnostics for beta_binomial (#1282)", {
+  skip_on_cran()
+  fx <- beta_binomial_phylo_fixture_1282()
+  tree <- fx$tree
+  rows <- function(data) {
+    fit <- drmTMB(
+      bf(cbind(success, failure) ~ x + phylo(1 | species, tree = tree), sigma ~ 1),
+      family = beta_binomial(), data = data
+    )
+    chk <- check_drm(fit)
+    chk[chk$check %in% c("phylo_mu_replication", "phylo_mu_diagnostics"), ]
+  }
+
+  full <- rows(fx$data)
+  expect_setequal(full$check, c("phylo_mu_replication", "phylo_mu_diagnostics"))
+  expect_true(all(full$status == "ok"))
+
+  # One row for each of six species.
+  thin <- fx$data[!(duplicated(fx$data$species) &
+                      fx$data$species %in% tree$tip.label[1:6]), ]
+  single <- rows(thin)
+  expect_setequal(single$check, c("phylo_mu_replication", "phylo_mu_diagnostics"))
+  expect_true(all(single$status == "note"))
+  expect_match(
+    single$value[single$check == "phylo_mu_replication"], "min_species_n=1"
+  )
+})
+
 test_that("plain beta_binomial fits keep has_phylo_mu FALSE", {
   skip_on_cran()
   fx <- beta_binomial_phylo_fixture_1282()
@@ -359,7 +423,7 @@ test_that("a beta_binomial structured effect with K = I is the ordinary intercep
   }
 })
 
-test_that("beta_binomial structured intercepts combine with ordinary terms as in binomial() (#1282)", {
+test_that("beta_binomial structured intercepts combine with ordinary terms (#1282)", {
   skip_on_cran()
   skip_if_not_installed("ape")
   set.seed(12824)

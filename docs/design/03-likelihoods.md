@@ -3019,7 +3019,7 @@ The field has prior covariance `sd^2 Q^{-1}` when its SD is constant, so it
 enters `eta_mu` without a second multiplication by the SD. With
 `sd(id, level = "animal") ~ z` the field has unit scale and is multiplied by
 the group's SD. `phylo()` combines with the ordinary `mu` terms, and `relmat()`
-with one ordinary intercept and complete responses, as in `binomial()`.
+with one ordinary intercept and complete responses.
 Structured slopes, labels, simultaneous providers, and spatial terms remain
 deferred.
 

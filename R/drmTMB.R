@@ -9761,7 +9761,7 @@ drm_build_beta_binomial_spec <- function(
   mu_re <- extract_random_mu_terms(mu_entry$rhs, mu_entry$dpar)
   mu_entry$rhs <- mu_re$rhs
   validate_beta_binomial_mu_random_terms(mu_re$terms)
-  # Same limits as binomial(): phylo() combines with ordinary mu terms, and
+  # phylo() combines with ordinary intercepts and independent slopes, and
   # relmat() with exactly one ordinary intercept and complete responses.
   allow_ordinary_with_structured <- identical(structured_marker, "phylo") ||
     (identical(structured_marker, "relmat") &&
@@ -14357,7 +14357,7 @@ drm_reject_phase1_terms <- function(rhs, dpar, allow_offset = FALSE) {
       "x" = "The {.code {dpar}} formula contains structured marker{?s}: {.val {structured}}.",
       "i" = "Implemented structured paths cover the fitted Gaussian {.fn phylo}, {.fn spatial}, {.fn animal}, and {.fn relmat} slices, ordinary Poisson/NB2 q=1 {.code mu} intercept slices for {.fn phylo}, {.fn phylo_interaction}, {.fn spatial}, {.fn animal}, and {.fn relmat}, ordinary Poisson/NB2 q=1 {.code mu} unlabelled one-slope slices for {.fn phylo}, {.fn spatial}, {.fn animal}, and {.fn relmat}, ordinary NB2 q=1 {.code sigma} unlabelled one-slope slices for {.fn phylo}, {.fn spatial}, {.fn animal}, and {.fn relmat}, zero-one-beta q=1 unlabelled intercept slices on exactly one of {.code mu}, {.code sigma}, {.code zoi}, or {.code coi} for {.fn phylo}, {.fn animal}, {.fn relmat}, and {.fn phylo_interaction} (the {.fn spatial} provider is deferred for the {.code zoi}/{.code coi} atoms pending the mesh/SPDE lane), one strict-Beta q=1 unlabelled {.code mu} intercept slice for {.fn relmat}, and binomial q=1 unlabelled {.code mu} intercept slices for {.fn phylo} or {.fn relmat}.",
       "i" = "Structured non-Gaussian paths beyond those gates, including ordinal, shape, hurdle, labelled count covariance, structured count slope-only routes outside the admitted Poisson animal direct-SD and fixed-covariance spatial gates, multiple structured count slopes, structured count scale routes outside the NB2 one-slope gate, and zero-one-beta structured slopes, labels, q>=2 fields, or simultaneous endpoints, remain deferred until family-specific recovery evidence is stable.",
-      "i" = "Beta-binomial structured {.code mu} effects admit {.fn animal} intercept and one-slope terms, plus one unlabelled q1 {.fn phylo} or {.fn relmat} intercept (drmTMB issue 1282)."
+      "i" = "Beta-binomial structured {.code mu} effects admit one unlabelled q1 {.fn animal}, {.fn phylo}, or {.fn relmat} intercept (drmTMB issue 1282)."
     )
     cli::cli_abort(message)
   }
@@ -16304,7 +16304,7 @@ validate_beta_binomial_mu_random_terms <- function(terms) {
       "Only independent {.fn beta_binomial} {.code mu} random intercepts and slopes are implemented in this slice.",
       "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
       "i" = "Use syntax like {.code bf(cbind(success, failure) ~ x + (1 | id) + (0 + x | id), sigma ~ z)} for counted successes out of known trials.",
-      "i" = "Correlated beta-binomial slopes, labelled covariance blocks, structured effects, scale random effects, zero-one inflation, and mixed bounded-response models remain planned until separate recovery tests exist."
+      "i" = "Correlated beta-binomial slopes, labelled covariance blocks, structured slopes, scale random effects, zero-one inflation, and mixed bounded-response models remain planned until separate recovery tests exist."
     ))
   }
   invisible(terms)

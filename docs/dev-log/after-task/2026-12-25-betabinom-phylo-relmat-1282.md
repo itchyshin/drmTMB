@@ -6,7 +6,7 @@ Admit one unlabelled q1 `phylo()` or `relmat()` intercept on `beta_binomial()` `
 
 ## Implemented
 
-`drm_build_beta_binomial_spec()` now extracts `phylo()` and `relmat()` before the phase-1 structured-marker gate. The family validator admits only an unlabelled intercept-only term and one provider at a time. As in `binomial()`, `phylo()` combines with ordinary `mu` terms and `relmat()` with one ordinary intercept and complete responses. The C++ `model_type == 14` field and `make_tmb_data()` phylo block were already wired for animal intercepts, so the R extractor was the missing gate. The TMB report now also emits `sd_phylo`, matching the other structured families.
+`drm_build_beta_binomial_spec()` now extracts `phylo()` and `relmat()` before the phase-1 structured-marker gate. The family validator admits only an unlabelled intercept-only term and one provider at a time. `phylo()` combines with ordinary `mu` terms and `relmat()` with one ordinary intercept and complete responses. The C++ `model_type == 14` field and `make_tmb_data()` phylo block were already wired for animal intercepts, so the R extractor was the missing gate. The TMB report now also emits `sd_phylo`, matching the other structured families.
 
 A follow-up commit on the same branch corrected two faults that the first version shared with the older `animal()` route:
 
