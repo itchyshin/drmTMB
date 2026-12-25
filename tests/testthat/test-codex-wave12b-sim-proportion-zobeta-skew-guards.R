@@ -298,6 +298,84 @@ test_that('wave12b summaries preserve parameter ordering and valid failure diagn
   expect_identical(unique(e$phase18_summarise_proportion_fe_fit(wave12b_fit(binomial), binomial)$family), 'beta_binomial')
 })
 
+test_that('wave12b failed-fit summaries distinguish unavailable and malformed Hessian metadata', {
+  for (case in wave12b_cases()) {
+    dat <- case$dgp(20L, seed = 3L)
+    fit <- wave12b_fit(dat)
+    fit$opt$convergence <- 1L
+    fit$summary_error <- TRUE
+    for (sdr in list(NULL, list(), list(pdHess = NULL), list(pdHess = NA))) {
+      failed <- fit
+      failed['sdr'] <- list(sdr)
+      out <- case$summarise(failed, dat)
+      expect_identical(out$pdHess, rep(FALSE, case$rows))
+      expect_identical(out$converged, rep(FALSE, case$rows))
+      expect_equal(out$estimate, out$truth + 0.125)
+      expect_true(all(is.na(out$std.error)))
+    }
+    failed <- fit
+    failed$sdr <- NULL
+    expect_identical(case$summarise(failed, dat)$pdHess, rep(FALSE, case$rows))
+    for (bad in list(1, 'invalid', data.frame(pdHess = TRUE))) {
+      broken <- fit
+      broken$sdr <- bad
+      expect_error(case$summarise(broken, dat), 'sdr')
+    }
+    broken <- fit
+    broken$extra <- list(pdHess = FALSE)
+    names(broken)[names(broken) == 'extra'] <- 'sdr'
+    expect_error(case$summarise(broken, dat), 'sdr')
+    broken <- fit
+    broken$sdr <- list(pdHess = NULL, pdHess = TRUE)
+    expect_error(case$summarise(broken, dat), 'pdHess')
+    for (bad in list(1, NA_real_, 'TRUE', logical(), c(TRUE, FALSE), matrix(TRUE))) {
+      broken <- fit
+      broken$sdr <- list(pdHess = bad)
+      expect_error(case$summarise(broken, dat), 'pdHess')
+    }
+  }
+})
+
+test_that('wave12b failed-fit summaries retain finite coefficients in every distributional block', {
+  for (case in wave12b_cases()) {
+    dat <- case$dgp(20L, seed = 3L)
+    fit <- wave12b_fit(dat)
+    baseline <- case$summarise(fit, dat)
+    fit$opt$convergence <- 1L
+    fit['sdr'] <- list(NULL)
+    for (dpar in names(fit$blocks)) {
+      for (term in names(fit$blocks[[dpar]])) {
+        affected <- baseline$parameter == paste0(dpar, ':', term)
+        expect_equal(sum(affected), 1L)
+        for (value in c(NA_real_, NaN, Inf, -Inf)) {
+          failed <- fit
+          failed$blocks[[dpar]][term] <- value
+          out <- case$summarise(failed, dat)
+          expect_identical(out$parameter, baseline$parameter)
+          expect_identical(out$pdHess, rep(FALSE, case$rows))
+          expect_identical(out$estimate[affected], NA_real_)
+          expect_identical(out$error[affected], NA_real_)
+          expect_identical(out$estimate[!affected], baseline$estimate[!affected])
+          expect_identical(out$error[!affected], baseline$error[!affected])
+        }
+      }
+      b <- fit$blocks[[dpar]]
+      for (bad in list(NULL, unname(b), b[-1L], c(b, b[1L]),
+                       structure(b, class = 'invalid'), matrix(b), as.character(b))) {
+        broken <- fit
+        broken$blocks[[dpar]] <- bad
+        expect_error(case$summarise(broken, dat), dpar)
+      }
+    }
+    truth <- attr(dat, 'truth')
+    truth$beta_mu['x'] <- -.Machine$double.xmax
+    fit$blocks$mu['x'] <- .Machine$double.xmax
+    out <- case$summarise(fit, truth)
+    expect_identical(out$estimate[out$parameter == 'mu:x'], .Machine$double.xmax)
+    expect_identical(out$error[out$parameter == 'mu:x'], NA_real_)
+  }
+})
+
 test_that('wave12b summaries reject bad truth, fit records and non-scalar metadata', {
   for (case in wave12b_cases()) {
     dat <- case$dgp(20L, seed = 3L)
@@ -344,7 +422,7 @@ test_that('wave12b summaries reject bad truth, fit records and non-scalar metada
       broken$opt$convergence <- bad
       expect_error(summarise(broken, truth), 'convergence')
     }
-    for (bad in list(NULL, NA, 1, 'TRUE', c(TRUE, TRUE), matrix(TRUE))) {
+    for (bad in list(1, 'TRUE', c(TRUE, TRUE), matrix(TRUE))) {
       broken <- fit
       broken$sdr$pdHess <- bad
       expect_error(summarise(broken, truth), 'pdHess')
@@ -354,8 +432,7 @@ test_that('wave12b summaries reject bad truth, fit records and non-scalar metada
       broken$size <- bad
       expect_error(summarise(broken, truth), 'nobs')
     }
-    for (bad in list(NULL, c(1, 2), c('(Intercept)' = 1, x = Inf),
-                     c('(Intercept)' = 1, x = NA_real_), c(x = 1, x = 2),
+    for (bad in list(NULL, c(1, 2), c(a = 1, x = 2), c(x = 1, x = 2),
                      matrix(1:2), c('(Intercept)' = '1', x = '2'))) {
       broken <- fit
       broken$blocks$mu <- bad

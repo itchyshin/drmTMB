@@ -58,9 +58,10 @@ phase18_skew_fe_coef <- function(fit, dpar) {
   term <- c(mu = 'x', sigma = 'z', nu = 'w')[[dpar]]
   if (!is.numeric(b) || is.object(b) || !is.null(dim(b)) || anyNA(names(b)) ||
       anyDuplicated(names(b)) || any(!nzchar(names(b))) ||
-      !all(c('(Intercept)', term) %in% names(b)) || any(!is.finite(b))) {
-    stop('`fit` must provide finite named ', dpar, ' coefficient estimates.', call. = FALSE)
+      !all(c('(Intercept)', term) %in% names(b))) {
+    stop('`fit` must provide named ', dpar, ' coefficient estimates.', call. = FALSE)
   }
+  b[!is.finite(b)] <- NA_real_
   b
 }
 
@@ -132,13 +133,14 @@ phase18_summarise_skew_normal_fe_fit <- function(
   if (bootstrap_nsim > 0L) {
     phase18_skew_fe_columns(data, c('y', 'x', 'z', 'w'), 'data')
   }
+  sdr <- fit[['sdr']]
   if (sum(names(fit) == 'opt', na.rm = TRUE) != 1L ||
-      sum(names(fit) == 'sdr', na.rm = TRUE) != 1L ||
-      !is.list(fit[['opt']]) || !is.list(fit[['sdr']])) {
+      sum(names(fit) == 'sdr', na.rm = TRUE) > 1L ||
+      !is.list(fit[['opt']]) ||
+      (!is.null(sdr) && (!is.list(sdr) || is.data.frame(sdr)))) {
     stop('`fit` must contain valid opt and sdr metadata.', call. = FALSE)
   }
   opt <- fit[['opt']]
-  sdr <- fit[['sdr']]
   convergence <- if (sum(names(opt) == 'convergence', na.rm = TRUE) == 1L) {
     opt[['convergence']]
   } else {
@@ -146,13 +148,10 @@ phase18_summarise_skew_normal_fe_fit <- function(
   }
   phase18_skew_fe_numeric(convergence, 'fit$opt$convergence', TRUE)
   if (convergence != floor(convergence)) stop('`fit$opt$convergence` must be a whole number.', call. = FALSE)
-  pd <- if (sum(names(sdr) == 'pdHess', na.rm = TRUE) == 1L) {
-    sdr[['pdHess']]
-  } else {
-    NULL
-  }
-  if (!is.logical(pd) || length(pd) != 1L || !is.null(dim(pd)) || is.na(pd)) {
-    stop('`fit$sdr$pdHess` must be a non-missing logical scalar.', call. = FALSE)
+  pd <- sdr[['pdHess']]
+  if (sum(names(sdr) == 'pdHess', na.rm = TRUE) > 1L ||
+      (!is.null(pd) && (!is.logical(pd) || length(pd) != 1L || !is.null(dim(pd))))) {
+    stop('`fit$sdr$pdHess` must be a logical scalar or NULL.', call. = FALSE)
   }
   n_used <- tryCatch(stats::nobs(fit), error = function(e) NULL)
   phase18_skew_fe_count(n_used, 'fit nobs')
@@ -162,7 +161,8 @@ phase18_summarise_skew_normal_fe_fit <- function(
     phase18_skew_fe_coef(fit, 'nu')[names(truth$beta_nu)]
   )
   names(estimate) <- names(truth_value)
-  if (any(!is.finite(estimate - truth_value))) stop('Coefficient errors must be finite.', call. = FALSE)
+  error <- estimate - truth_value
+  error[!is.finite(error)] <- NA_real_
   std_error <- phase18_skew_normal_fe_fixed_effect_se(fit, names(estimate))
   dpar <- sub(':.*', '', names(estimate))
   term <- sub('^[^:]+:', '', names(estimate))
@@ -172,7 +172,7 @@ phase18_summarise_skew_normal_fe_fit <- function(
     sigma_baseline = truth$sigma_baseline, nu_baseline = truth$nu_baseline,
     parameter = names(estimate), dpar = dpar, term = term,
     truth = unname(truth_value), estimate = unname(estimate),
-    std.error = unname(std_error), error = unname(estimate - truth_value),
+    std.error = unname(std_error), error = unname(error),
     converged = isTRUE(convergence == 0), pdHess = isTRUE(pd), nobs = n_used,
     elapsed = elapsed, warning_count = length(warnings),
     warnings = paste(warnings, collapse = ' | '), stringsAsFactors = FALSE
@@ -203,6 +203,9 @@ phase18_skew_normal_fe_bootstrap_statistic <- function(fit) {
   phase18_skew_fe_fit_check(fit)
   parts <- lapply(c('mu', 'sigma', 'nu'), function(dpar) {
     b <- phase18_skew_fe_coef(fit, dpar)
+    if (any(!is.finite(b))) {
+      stop('`fit` must provide finite named ', dpar, ' coefficient estimates.', call. = FALSE)
+    }
     names(b) <- paste0(dpar, ':', names(b))
     b
   })

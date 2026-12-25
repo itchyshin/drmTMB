@@ -46,13 +46,14 @@ phase18_summarise_zero_one_beta_fe_fit <- function(
   if (!is.character(warnings) || !is.null(dim(warnings)) || anyNA(warnings)) {
     stop('`warnings` must be a character vector without missing values.', call. = FALSE)
   }
+  sdr <- fit[['sdr']]
   if (sum(names(fit) == 'opt', na.rm = TRUE) != 1L ||
-      sum(names(fit) == 'sdr', na.rm = TRUE) != 1L ||
-      !is.list(fit[['opt']]) || !is.list(fit[['sdr']])) {
+      sum(names(fit) == 'sdr', na.rm = TRUE) > 1L ||
+      !is.list(fit[['opt']]) ||
+      (!is.null(sdr) && (!is.list(sdr) || is.data.frame(sdr)))) {
     stop('`fit` must contain valid opt and sdr metadata.', call. = FALSE)
   }
   opt <- fit[['opt']]
-  sdr <- fit[['sdr']]
   convergence <- if (sum(names(opt) == 'convergence', na.rm = TRUE) == 1L) {
     opt[['convergence']]
   } else {
@@ -60,13 +61,10 @@ phase18_summarise_zero_one_beta_fe_fit <- function(
   }
   phase18_zob_fe_numeric(convergence, 'fit$opt$convergence', TRUE)
   if (convergence != floor(convergence)) stop('`fit$opt$convergence` must be a whole number.', call. = FALSE)
-  pd <- if (sum(names(sdr) == 'pdHess', na.rm = TRUE) == 1L) {
-    sdr[['pdHess']]
-  } else {
-    NULL
-  }
-  if (!is.logical(pd) || length(pd) != 1L || !is.null(dim(pd)) || is.na(pd)) {
-    stop('`fit$sdr$pdHess` must be a non-missing logical scalar.', call. = FALSE)
+  pd <- sdr[['pdHess']]
+  if (sum(names(sdr) == 'pdHess', na.rm = TRUE) > 1L ||
+      (!is.null(pd) && (!is.logical(pd) || length(pd) != 1L || !is.null(dim(pd))))) {
+    stop('`fit$sdr$pdHess` must be a logical scalar or NULL.', call. = FALSE)
   }
   n_used <- tryCatch(stats::nobs(fit), error = function(e) NULL)
   phase18_zob_fe_count(n_used, 'fit nobs')
@@ -78,19 +76,22 @@ phase18_summarise_zero_one_beta_fe_fit <- function(
     b <- tryCatch(stats::coef(fit, dpar = dpar), error = function(e) NULL)
     required <- names(truth[[paste0('beta_', dpar)]])
     if (!is.numeric(b) || is.object(b) || !is.null(dim(b)) || anyNA(names(b)) ||
-        anyDuplicated(names(b)) || !all(required %in% names(b)) || any(!is.finite(b[required]))) {
-      stop('`fit` must provide finite named ', dpar, ' coefficient estimates.', call. = FALSE)
+        anyDuplicated(names(b)) || any(!nzchar(names(b))) || !all(required %in% names(b))) {
+      stop('`fit` must provide named ', dpar, ' coefficient estimates.', call. = FALSE)
     }
-    b[required]
+    vals <- b[required]
+    vals[!is.finite(vals)] <- NA_real_
+    vals
   }
   estimate <- c(get_coef('mu'), get_coef('sigma'), get_coef('zoi'), get_coef('coi'))
   names(estimate) <- names(truth_value)
   std_error <- phase18_zero_one_beta_fe_fixed_effect_se(fit, names(estimate))
-  if (any(!is.finite(estimate - truth_value))) stop('Coefficient errors must be finite.', call. = FALSE)
+  error <- estimate - truth_value
+  error[!is.finite(error)] <- NA_real_
   data.frame(
     surface = 'zero_one_beta_fixed_effect', cell_id = cell_id, replicate = replicate,
     parameter = names(estimate), truth = unname(truth_value), estimate = unname(estimate),
-    std.error = unname(std_error), error = unname(estimate - truth_value),
+    std.error = unname(std_error), error = unname(error),
     converged = isTRUE(convergence == 0), pdHess = isTRUE(pd), nobs = n_used,
     elapsed = elapsed, warning_count = length(warnings),
     warnings = paste(warnings, collapse = ' | '), stringsAsFactors = FALSE
