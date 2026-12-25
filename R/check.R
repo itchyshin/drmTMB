@@ -352,7 +352,9 @@ is_converged.drmTMB <- function(object, include_hessian = FALSE, ...) {
 #' At the `nbinom2()` Poisson limit the likelihood is flat in the `sigma`
 #' coefficients named in `boundary_params`, so [vcov.drmTMB()],
 #' [summary.drmTMB()] and Wald [confint.drmTMB()] return `NA` for them. The
-#' estimates are kept.
+#' estimates are kept. The same holds when the optimizer stopped early with
+#' `sigma` already at that limit; the status is then `"not_converged"` and
+#' `boundary_params` is empty.
 #'
 #' [is_converged()] and [converged()] are `TRUE` only for `"converged"`.
 #' Boundary fits are valid estimates: summaries that compare engines or
@@ -2332,7 +2334,7 @@ check_standard_errors_finite <- function(object) {
     if (ok) {
       "All fixed-effect standard errors are finite."
     } else if (only_limit) {
-      "A `sigma` coefficient at the Poisson limit of `nbinom2()` has no standard error, because the likelihood is flat there; see convergence_info()$boundary_params. All other fixed-effect standard errors are finite."
+      "A `sigma` coefficient at the Poisson limit of `nbinom2()` has no standard error, because the likelihood is flat there; see ?convergence_status. All other fixed-effect standard errors are finite."
     } else {
       "At least one fixed-effect standard error is non-finite; inspect Hessian status, identifiability, and model scaling."
     }

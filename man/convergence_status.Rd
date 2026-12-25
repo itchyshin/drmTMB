@@ -74,7 +74,9 @@ names the largest gradient component.
 At the \code{nbinom2()} Poisson limit the likelihood is flat in the \code{sigma}
 coefficients named in \code{boundary_params}, so \code{\link[=vcov.drmTMB]{vcov.drmTMB()}},
 \code{\link[=summary.drmTMB]{summary.drmTMB()}} and Wald \code{\link[=confint.drmTMB]{confint.drmTMB()}} return \code{NA} for them. The
-estimates are kept.
+estimates are kept. The same holds when the optimizer stopped early with
+\code{sigma} already at that limit; the status is then \code{"not_converged"} and
+\code{boundary_params} is empty.
 
 \code{\link[=is_converged]{is_converged()}} and \code{\link[=converged]{converged()}} are \code{TRUE} only for \code{"converged"}.
 Boundary fits are valid estimates: summaries that compare engines or
