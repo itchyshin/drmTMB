@@ -168,10 +168,189 @@ drm_likelihood_response <- function(object) {
   } else {
     return(NULL)
   }
+  # Row numbers in the data given to drmTMB(). `model$keep` marks the rows that
+  # were not dropped; it survives `keep_data = FALSE` and
+  # `keep_model_frame = FALSE`.
+  rows <- which(as.logical(model$keep))
+  # One kept input row per likelihood row lets a masked response be left out.
+  # Otherwise (aggregated rows) all kept input rows stand for the fit.
+  rows <- if (length(rows) == nrow(out)) rows[keep] else rows
+  # Row names of the kept rows, from the stored data or else a model frame.
+  # A data frame keeps its row names when rows are removed; a tibble does not.
+  row_names <- NULL
+  for (frame in c(list(object$data), unname(model$model_frame))) {
+    if (is.data.frame(frame) && nrow(frame) == nrow(out)) {
+      row_names <- rownames(frame)[keep]
+      break
+    }
+  }
+  columns <- lapply(drm_likelihood_columns(model, nrow(out)), `[`, keep)
   list(
     response = out[keep, , drop = FALSE],
-    columns = lapply(drm_likelihood_columns(model, nrow(out)), `[`, keep)
+    known = lapply(drm_known_row_values(model, nrow(out)), `[`, keep),
+    known_matrix = drm_known_v_matrix(model, keep),
+    columns = columns,
+    # Every input column at the likelihood rows, or the model-frame columns when
+    # the data were not kept.
+    recorded = drm_input_columns(model$input_data, rows) %||% columns,
+    used = drm_likelihood_variables(object),
+    rows = if (is.null(model$keep)) NULL else rows,
+    row_names = row_names,
+    n_input = length(model$keep)
   )
+}
+
+# Known inputs of the likelihood with one value per row that need not be data
+# columns: the sampling variances of `meta_V()` (zero without it, two per row
+# for a bivariate fit) and the place of each row in a mesh. The place is given
+# by one number, a fixed combination of the row's projection weights.
+drm_known_row_values <- function(model, n) {
+  v <- model$V_known_diag
+  out <- list()
+  if (length(v) == n) {
+    out$V <- as.numeric(v)
+  } else if (length(v) == 2L * n) {
+    out$V1 <- as.numeric(v[seq(1L, by = 2L, length.out = n)])
+    out$V2 <- as.numeric(v[seq(2L, by = 2L, length.out = n)])
+  }
+  projection <- model$structured$mesh_spatial_mu$projection
+  if (!is.null(projection) && nrow(projection) == n) {
+    out$mesh <- as.numeric(projection %*% cos(seq_len(ncol(projection))))
+  }
+  out
+}
+
+# The full `meta_V()` matrix at the rows in `keep`, NULL when it is diagonal.
+drm_known_v_matrix <- function(model, keep) {
+  if (!identical(model$V_known_type, "matrix")) {
+    return(NULL)
+  }
+  per_row <- nrow(model$V_known) / length(keep)
+  model$V_known[rep(keep, each = per_row), rep(keep, each = per_row), drop = FALSE]
+}
+
+# Are the known sampling covariance matrices of two fits the same once the rows
+# are put in one order? `values` are the compared columns of each fit. NA when
+# rows with equal values leave the order open.
+drm_same_known_matrix <- function(a, b, values_a, values_b) {
+  if (is.null(a$known_matrix) && is.null(b$known_matrix)) {
+    return(TRUE)
+  }
+  if (is.null(a$known_matrix) || is.null(b$known_matrix)) {
+    return(FALSE)
+  }
+  ordered <- function(x, values) {
+    rows <- do.call(order, unname(as.list(values)))
+    per_row <- nrow(x$known_matrix) / length(rows)
+    index <- as.vector(outer(seq_len(per_row), (rows - 1L) * per_row, `+`))
+    unname(x$known_matrix[index, index])
+  }
+  if (
+    isTRUE(all.equal(unname(a$known_matrix), unname(b$known_matrix))) ||
+      isTRUE(all.equal(ordered(a, values_a), ordered(b, values_b)))
+  ) {
+    return(TRUE)
+  }
+  if (anyDuplicated(as.data.frame(unname(values_a))) > 0L) NA else FALSE
+}
+
+# Do two structured terms use the same known matrix, tree or coordinates? The
+# precision matrices are compared by label. When they differ, the covariances of
+# the levels in the data decide, because one matrix may hold more levels or
+# number the nodes of a tree in another way. NA when that is too large to do.
+drm_same_known_structure <- function(s, t) {
+  q_s <- s$precision$precision
+  q_t <- t$precision$precision
+  order_t <- match(s$node_labels, t$node_labels)
+  if (identical(dim(q_s), dim(q_t)) && !anyNA(order_t) && !anyDuplicated(order_t)) {
+    gap <- max(abs(q_s - q_t[order_t, order_t]))
+    if (gap <= 1e-8 * max(abs(q_s))) {
+      return(TRUE)
+    }
+  }
+  if (identical(s$structure, "mesh")) {
+    return(FALSE)
+  }
+  levels <- intersect(
+    unique(s$node_labels[s$observation_node_index]),
+    unique(t$node_labels[t$observation_node_index])
+  )
+  if (length(levels) * max(nrow(q_s), nrow(q_t)) > 2e7) {
+    return(NA)
+  }
+  covariance <- function(q, labels) {
+    at <- match(levels, labels)
+    unit <- matrix(0, nrow(q), length(at))
+    unit[cbind(at, seq_along(at))] <- 1
+    unname(as.matrix(Matrix::solve(q, unit))[at, , drop = FALSE])
+  }
+  isTRUE(all.equal(
+    covariance(q_s, s$node_labels), covariance(q_t, t$node_labels),
+    tolerance = 1e-6
+  ))
+}
+
+# Labels of the structured terms that both models hold but with another known
+# matrix, tree, mesh or set of coordinates. Attribute `unknown` holds the terms
+# that could not be compared.
+drm_different_known_structures <- function(a, b, types = NULL) {
+  different <- unknown <- character()
+  for (slot in intersect(names(a$structured), names(b$structured))) {
+    s <- a$structured[[slot]]
+    t <- b$structured[[slot]]
+    if (
+      !is.list(s) || !is.list(t) || !isTRUE(s$has) || !isTRUE(t$has) ||
+        is.null(s$precision$precision) || is.null(t$precision$precision) ||
+        !identical(s$type, t$type) || !identical(s$group, t$group) ||
+        !(is.null(types) || s$type %in% types)
+    ) {
+      next
+    }
+    same <- drm_same_known_structure(s, t)
+    if (is.na(same)) {
+      unknown <- c(unknown, s$label[[1L]])
+    } else if (!same) {
+      different <- c(different, s$label[[1L]])
+    }
+  }
+  structure(unique(different), unknown = unique(unknown))
+}
+
+# Columns of the input data at `rows`, as plain vectors. A matrix column gives
+# one vector per matrix column; a list column cannot be compared and is left out.
+drm_input_columns <- function(data, rows) {
+  if (!is.data.frame(data) || length(rows) == 0L) {
+    return(NULL)
+  }
+  out <- list()
+  for (name in names(data)) {
+    x <- data[[name]]
+    if (is.factor(x)) x <- as.character(x)
+    if (is.matrix(x) && is.atomic(x)) {
+      parts <- lapply(seq_len(ncol(x)), function(j) as.vector(x[rows, j]))
+      names(parts) <- paste0(name, "[", seq_along(parts), "]")
+      out <- c(out, parts)
+    } else if (is.atomic(x) && is.null(dim(x))) {
+      out[[name]] <- as.vector(x)[rows]
+    }
+  }
+  out
+}
+
+# Data columns that the likelihood of a fit reads: the names in its formulas and
+# in `impute`. Without the input data the names that are not columns cannot be
+# told from objects such as a relatedness matrix, so all names are returned.
+drm_likelihood_variables <- function(object) {
+  used <- drm_call_names(c(object$formula$calls, list(object$call$impute)))$values
+  data <- object$model$input_data
+  if (!is.data.frame(data)) {
+    # The left-hand side of `sigma ~ x` names a parameter, not a variable.
+    return(setdiff(used, names(object$coefficients)))
+  }
+  unlist(lapply(intersect(used, names(data)), function(name) {
+    x <- data[[name]]
+    if (is.matrix(x)) paste0(name, "[", seq_len(ncol(x)), "]") else name
+  }))
 }
 
 # Plain model-frame columns by name, pooled over the distributional parameters.
@@ -197,14 +376,131 @@ drm_likelihood_columns <- function(model, n) {
   out
 }
 
+# Do two fits hold the same values at every row number that both kept?
+drm_same_row_order <- function(a, b, shared) {
+  # Aggregated rows have no row number of their own; take the order as equal.
+  if (
+    length(a$rows) != nrow(a$response) || length(b$rows) != nrow(b$response)
+  ) {
+    return(TRUE)
+  }
+  both <- intersect(a$rows, b$rows)
+  values <- function(x) {
+    lapply(c(x$response, x$columns[shared]), `[`, match(both, x$rows))
+  }
+  isTRUE(all.equal(values(a), values(b), check.attributes = FALSE))
+}
+
+# Are the values of `x` and `y`, two lists of equally named columns, the same
+# set of rows? The rows are sorted, so their order does not matter.
+drm_same_row_values <- function(x, y) {
+  sorted <- function(values) {
+    values <- unname(as.list(values))
+    rows <- do.call(order, values)
+    lapply(values, `[`, rows)
+  }
+  isTRUE(all.equal(sorted(x), sorted(y), check.attributes = FALSE))
+}
+
+# Columns that both lists hold in the same mode. A column held as a number in
+# one fit and as a factor in the other is not compared.
+drm_comparable_columns <- function(x, y) {
+  shared <- intersect(names(x), names(y))
+  shared[vapply(
+    shared,
+    function(name) mode(x[[name]]) == mode(y[[name]]),
+    logical(1L)
+  )]
+}
+
+# Would fit `a` be the same fit on the rows of `b`? TRUE when the rows of `b`
+# hold the same values of the response and of every variable that `a` reads,
+# FALSE when they do not, NA when `b` does not hold all those variables.
+drm_fit_holds_on_rows <- function(a, b) {
+  shared <- intersect(a$used, drm_comparable_columns(a$recorded, b$recorded))
+  # Aggregated rows are not input rows; the response is then compared through
+  # its input columns only.
+  with_response <- all(
+    length(a$rows) == nrow(a$response), length(b$rows) == nrow(b$response)
+  )
+  if (length(shared) == 0L && !with_response) {
+    return(NA)
+  }
+  values <- function(x) {
+    c(if (with_response) c(x$response, x$known), x$recorded[shared])
+  }
+  if (!drm_same_row_values(values(a), values(b))) {
+    return(FALSE)
+  }
+  if (all(a$used %in% shared)) TRUE else NA
+}
+
 # Different values prove different observations. The response is compared
 # together with every model-frame column that both fits hold, because responses
-# alone often match for binary or count data (#1661). Rows are sorted, so row
-# order, row names and input class (tibbles renumber rows 1..n) do not matter.
-# A column held as a number in one fit and as a factor in the other is skipped.
-# Equal values do not prove the same rows; such a pair is let through rather
-# than refusing a valid comparison.
+# alone often match for binary or count data (#1661).
+#
+# Equal values there do not prove the same rows: responses tie, a model may hold
+# a predictor only as a matrix (`poly(x, 2)`), and the model frames may have been
+# dropped. The input data settle it. The comparison is valid when one of the two
+# models would be the same fit on the rows of the other: those rows then hold the
+# same response and the same values of every variable that model reads. Row
+# order, row names, renumbering and the class of the data do not matter for this,
+# and nor do ties. When neither model would be, or when a variable that both
+# read differs, the pair is refused.
+#
+# Known sampling variances from `meta_V()` and the places of the rows in a mesh
+# are compared with the response, because they need not be data columns. The
+# known matrix, tree or coordinates of a structured term that both models hold
+# are compared at the end.
+#
+# With `keep_data = FALSE`, or when a variable is not in the other data frame,
+# less is known, and the row names and numbers are used:
+#
+# * equal row names that are not just 1..n (a tibble, or renumbered rows) are the
+#   same rows, because a data frame keeps its row names when rows are removed or
+#   sorted;
+# * different numbers of the kept rows are refused when both inputs have the
+#   same number of rows in the same order. The order is known to differ when a
+#   row number that both fits kept holds different values.
+#
+# When this does not settle it, the test goes ahead with a warning. It is left
+# out only when nothing speaks against the same rows and no compared row occurs
+# twice.
 drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
+  drm_abort_unless_same_rows(a, b, fn)
+  different <- drm_different_known_structures(a$model, b$model)
+  if (length(different) > 0L) {
+    drm_abort_known_inputs(fn, paste0(
+      "The term `", different[[1L]],
+      "` has another known matrix, tree, mesh or set of coordinates in the two fits."
+    ))
+  }
+  unknown <- attr(different, "unknown")
+  if (length(unknown) > 0L) {
+    cli::cli_warn(
+      c(
+        "{.fn {fn}}: could not confirm that the two fits use the same known matrix or tree.",
+        "x" = "The matrices of {.code {unknown}} differ in size or labels and are too large to compare."
+      ),
+      class = "drmTMB_lrt_rows_unconfirmed"
+    )
+  }
+  invisible(NULL)
+}
+
+drm_abort_known_inputs <- function(fn, reason) {
+  cli::cli_abort(
+    c(
+      "{.fn {fn}}: the two fits do not use the same known inputs.",
+      "x" = "{reason}",
+      "i" = "A likelihood ratio needs one set of observations with one set of known variances and matrices in both fits.",
+      "i" = "If only one fit has {.fn meta_V}, use the same {.fn meta_V} term in both, or compare the two with {.fn AIC}."
+    ),
+    class = c("drmTMB_lrt_known_input_mismatch", "drmTMB_lrt_row_mismatch")
+  )
+}
+
+drm_abort_unless_same_rows <- function(a, b, fn) {
   a <- drm_likelihood_response(a)
   b <- drm_likelihood_response(b)
   if (
@@ -214,34 +510,98 @@ drm_abort_unless_same_likelihood_rows <- function(a, b, fn) {
   ) {
     return(invisible(NULL))
   }
-  shared <- intersect(names(a$columns), names(b$columns))
-  shared <- shared[vapply(
-    shared,
-    function(name) mode(a$columns[[name]]) == mode(b$columns[[name]]),
-    logical(1L)
-  )]
-  same <- function(x, y) {
-    sorted <- function(values) {
-      values <- unname(as.list(values))
-      rows <- do.call(order, values)
-      lapply(values, `[`, rows)
-    }
-    isTRUE(all.equal(sorted(x), sorted(y), check.attributes = FALSE))
-  }
-  reason <- if (!same(a$response, b$response)) {
+  shared <- drm_comparable_columns(a$columns, b$columns)
+  known <- intersect(names(a$known), names(b$known))
+  a$known <- a$known[known]
+  b$known <- b$known[known]
+  compared <- function(x) c(x$response, x$known, x$columns[shared])
+  same_known_matrix <- TRUE
+  reason <- if (!drm_same_row_values(a$response, b$response)) {
     "The response values that entered the two likelihoods differ."
-  } else if (
-    !same(c(a$response, a$columns[shared]), c(b$response, b$columns[shared]))
-  ) {
+  } else if (!drm_same_row_values(c(a$response, a$known), c(b$response, b$known))) {
+    drm_abort_known_inputs(fn, paste(
+      "The response values match, but the known sampling variances from",
+      "`meta_V()` or the mesh locations that go with them differ."
+    ))
+  } else if (!drm_same_row_values(compared(a), compared(b))) {
     "The response values match, but the predictor values that go with them differ."
-  } else {
+  }
+  if (is.null(reason)) {
+    same_known_matrix <- drm_same_known_matrix(a, b, compared(a), compared(b))
+    if (isFALSE(same_known_matrix)) {
+      drm_abort_known_inputs(
+        fn, "The known sampling covariances from `meta_V()` differ."
+      )
+    }
+  }
+  if (is.null(reason) && isTRUE(same_known_matrix)) {
+    a_holds <- drm_fit_holds_on_rows(a, b)
+    b_holds <- drm_fit_holds_on_rows(b, a)
+    if (isTRUE(a_holds) || isTRUE(b_holds)) {
+      return(invisible(NULL))
+    }
+    both <- a
+    both$used <- intersect(a$used, b$used)
+    values_differ <- (isFALSE(a_holds) && isFALSE(b_holds)) ||
+      isFALSE(drm_fit_holds_on_rows(both, b))
+
+    numbered <- function(x) all(grepl("^[0-9]+$", x$row_names))
+    names_known <- !is.null(a$row_names) && !is.null(b$row_names) &&
+      numbered(a) == numbered(b)
+    names_match <- names_known && setequal(a$row_names, b$row_names)
+    if (
+      names_match && !values_differ &&
+        !setequal(a$row_names, as.character(seq_along(a$row_names)))
+    ) {
+      return(invisible(NULL))
+    }
+    rows_known <- !is.null(a$rows) && !is.null(b$rows) &&
+      identical(a$n_input, b$n_input)
+    rows_differ <- rows_known && !setequal(a$rows, b$rows)
+    if (rows_differ && drm_same_row_order(a, b, shared)) {
+      only_a <- setdiff(a$rows, b$rows)
+      only_b <- setdiff(b$rows, a$rows)
+      reason <- paste0(
+        "The compared values match, but the fits kept different row numbers of ",
+        "their input data (row ", paste(utils::head(only_a, 5L), collapse = ", "),
+        if (length(only_a) > 5L) ", ...",
+        " in one fit only, row ", paste(utils::head(only_b, 5L), collapse = ", "),
+        if (length(only_b) > 5L) ", ...",
+        " in the other only)."
+      )
+    } else if (values_differ) {
+      reason <- "The response values match, but in the data given to the two fits the predictor values that go with them differ."
+    }
+  }
+  if (is.null(reason)) {
+    unconfirmed <- if (is.na(same_known_matrix)) {
+      "The known sampling covariances from `meta_V()` are in a different order, and rows with equal values leave open which rows belong together."
+    } else if (rows_differ) {
+      "The fits were given their rows in a different order and dropped some, and row names do not settle which rows they share."
+    } else if (names_known && !names_match) {
+      "The rows of the two fits have different row names, so the two data frames may hold different rows."
+    } else if (anyDuplicated(as.data.frame(unname(compared(a)))) > 0L) {
+      "Some rows hold the same compared values, and the fits store nothing else that tells which rows they used."
+    }
+    if (!is.null(unconfirmed)) {
+      cli::cli_warn(
+        c(
+          "{.fn {fn}}: could not confirm that the two fits use the same rows.",
+          "x" = "{unconfirmed}",
+          "i" = "The response values and shared predictor values match, which does not prove the same rows when values tie.",
+          "i" = "To be sure, fit both models to one data frame without incomplete rows, and keep the data in the fits ({.code keep_data = TRUE}, the default)."
+        ),
+        class = "drmTMB_lrt_rows_unconfirmed"
+      )
+    }
     return(invisible(NULL))
   }
   cli::cli_abort(
     c(
       "{.fn {fn}}: the two fits do not use the same rows.",
       "x" = reason,
-      "i" = "A likelihood ratio needs one set of observations. Missing values must drop the same rows in both fits."
+      "i" = "A likelihood ratio needs one set of observations. Missing values must drop the same rows in both fits.",
+      "i" = "Drop the incomplete rows first and fit both models to that one data frame."
     ),
     class = "drmTMB_lrt_row_mismatch"
   )
@@ -1050,11 +1410,378 @@ drm_update_drmTMB_fit <- function(object, formula., extras, evaluate, envir) {
       call <- as.call(c(as.list(call), extras[!existing]))
     }
   }
-  if (evaluate) {
-    eval(call, envir = envir)
-  } else {
-    call
+  if (!evaluate) {
+    return(call)
   }
+  given <- c(names(extras), if (!missing(formula.) && length(formula.)) "formula")
+  stored <- drm_update_stored_arguments(object, call, given, envir)
+  drm_update_check_rows(object, call, given, stored, envir)
+  if (length(stored) == 0L) {
+    return(eval(call, envir = envir))
+  }
+  symbols <- paste0(".drmTMB_update_", names(stored))
+  replay <- call
+  replay[names(stored)] <- lapply(symbols, as.name)
+  names(stored) <- symbols
+  fit <- eval(replay, envir = list2env(stored, parent = envir))
+  # The refit keeps the original call, not the names used to replay it.
+  replaced <- sub(".drmTMB_update_", "", symbols, fixed = TRUE)
+  fit$call[replaced] <- as.list(call)[replaced]
+  fit$model$call_record$needs[replaced] <-
+    object$model$call_record$needs[replaced]
+  if ("data" %in% replaced) {
+    drm_update_check_known_inputs(object, fit, "formula" %in% given)
+  }
+  fit
+}
+
+# Weights, the V of `meta_V()`, a mesh and row-wise coordinates belong to the
+# rows of the data by position. update() may take them from the fit only
+# together with the data of the fit; next to other data they would be paired
+# with the wrong rows without any sign of it. The same holds the other way
+# round: weights that are looked up now must not go with the stored data when
+# they are not the weights of the fit.
+drm_update_check_rows <- function(object, call, given, stored, envir) {
+  model <- object$model
+  abort <- function(what, why, how) {
+    cli::cli_abort(
+      c(paste0("{.fn update} cannot match ", what, " to the rows of the data."), "x" = why, "i" = how),
+      class = "drmTMB_update_rows_unmatched"
+    )
+  }
+  if ("data" %in% names(stored)) {
+    if (!is.null(call$weights) && !"weights" %in% c(given, names(stored))) {
+      now <- eval(call$weights, model$input_data, envir)
+      if (!isTRUE(all.equal(as.numeric(now), as.numeric(model$input_weights)))) {
+        abort(
+          "{.arg weights}",
+          "The data can only be taken from the fit, but {.code {deparse1(call$weights)}} is no longer what the fit was made with.",
+          "Give both, for example {.code update(fit, data = ..., weights = ...)}."
+        )
+      }
+    }
+    return(invisible(NULL))
+  }
+  objects <- if ("formula" %in% given) {
+    list()
+  } else {
+    drm_update_hidden_objects(object, call, stored, envir)
+  }
+  if (!"weights" %in% names(stored) && length(objects) == 0L) {
+    return(invisible(NULL))
+  }
+  # A failure here is reported by the refit itself.
+  data <- tryCatch(eval(call$data, envir), error = function(e) NULL)
+  if (!is.data.frame(data) || drm_same_data(data, model$input_data)) {
+    return(invisible(NULL))
+  }
+  if ("weights" %in% names(stored)) {
+    abort(
+      "the stored {.arg weights}",
+      "The refit uses other data than the fit, or data that cannot be compared with those of the fit, and {.code {deparse1(call$weights)}} cannot be seen from here.",
+      "Give the weights for these data, for example {.code update(fit, data = ..., weights = ...)}."
+    )
+  }
+  bound <- drm_row_bound_objects(
+    c(object$formula$calls, as.list(object$call$impute)), objects, data
+  )
+  if (length(bound) > 0L) {
+    abort(
+      "{.code {bound}}",
+      "The refit uses other data than the fit, or data that cannot be compared with those of the fit, and the formula would still use {.code {bound}} from where the fit was made.",
+      "Give a formula too, written where {.code {bound}} is made for these data: {.code update(fit, bf(...), data = ...)}."
+    )
+  }
+  invisible(NULL)
+}
+
+# Objects that the formula of the refit takes from where the fit was made and
+# not from where update() is called.
+drm_update_hidden_objects <- function(object, call, stored, envir) {
+  objects <- object$model$call_record$formula_objects
+  if (length(objects) == 0L || "formula" %in% names(stored)) {
+    return(objects)
+  }
+  formula <- tryCatch(eval(call$formula, envir), error = function(e) NULL)
+  env <- drm_formula_env(formula, envir)
+  objects[!vapply(names(objects), function(name) {
+    identical(drm_lookup(name, env), drm_lookup(name, envir))
+  }, logical(1L))]
+}
+
+# Does `new` hold every column of `old` with the same values, row by row?
+drm_same_data <- function(new, old) {
+  is.data.frame(old) && nrow(new) == nrow(old) &&
+    all(names(old) %in% names(new)) &&
+    identical(
+      lapply(as.list(new)[names(old)], identity),
+      lapply(as.list(old), identity)
+    )
+}
+
+# Names of the `objects` that a formula matches to the rows of `data` by
+# position. A relatedness matrix, a tree and a pedigree are matched to the
+# groups by label, and drmTMB() stops when a label is missing. Coordinates are
+# matched by label only when they have one named row for each group.
+drm_row_bound_objects <- function(calls, objects, data) {
+  bound <- character()
+  by_label <- function(object, group) {
+    if (!is.data.frame(object) && !is.matrix(object)) {
+      return(FALSE)
+    }
+    levels <- unique(as.character(data[[group]]))
+    nrow(object) == length(levels) &&
+      all(levels %in% rownames(as.matrix(object)))
+  }
+  walk <- function(x) {
+    if (!is.call(x)) {
+      return(invisible(NULL))
+    }
+    marker <- drm_call_name(x)
+    used <- intersect(unlist(drm_call_names(list(x))), names(objects))
+    if (marker %in% c("meta_V", "meta_known_V")) {
+      bound <<- c(bound, used)
+    } else if (identical(marker, "spatial")) {
+      group <- utils::tail(all.vars(x[[2L]]), 1L)
+      place <- as.list(x)$coords
+      labelled <- is.name(place) && as.character(place) %in% used &&
+        by_label(objects[[as.character(place)]], group)
+      if (!labelled) {
+        bound <<- c(bound, used)
+      }
+    } else {
+      for (part in as.list(x)[-1L]) walk(part)
+    }
+  }
+  for (one in calls) walk(one)
+  unique(bound)
+}
+
+# The data came from the fit. A V or coordinates that are looked up now must
+# then still be those of the fit. With a new formula, only a V that is written
+# as before is checked.
+drm_update_check_known_inputs <- function(old, new, new_formula) {
+  if (!identical(old$model$keep, new$model$keep)) {
+    return(invisible(NULL))
+  }
+  known_v <- function(fit) {
+    calls <- character()
+    walk <- function(x) {
+      if (is.call(x)) {
+        if (drm_call_name(x) %in% c("meta_V", "meta_known_V")) {
+          calls <<- c(calls, deparse1(as.list(x)[-1L]))
+        }
+        for (part in as.list(x)[-1L]) walk(part)
+      }
+    }
+    for (one in fit$formula$calls) walk(one)
+    unique(calls)
+  }
+  changed <- if (
+    length(known_v(old)) > 0L && identical(known_v(old), known_v(new)) &&
+      !isTRUE(all.equal(
+        old$model$V_known, new$model$V_known, check.attributes = FALSE
+      ))
+  ) {
+    "the V of {.fn meta_V}"
+  } else if (
+    !new_formula &&
+      length(drm_different_known_structures(old$model, new$model, "spatial")) > 0L
+  ) {
+    "the coordinates or mesh of {.fn spatial}"
+  }
+  if (!is.null(changed)) {
+    cli::cli_abort(
+      c(
+        paste0("{.fn update} cannot match ", changed, " to the rows of the data."),
+        "x" = "The data can only be taken from the fit, but the object of that name seen from here is not the one the fit was made with.",
+        "i" = "Give the data and the formula together: {.code update(fit, bf(...), data = ...)}."
+      ),
+      class = "drmTMB_update_rows_unmatched"
+    )
+  }
+  invisible(NULL)
+}
+
+# Arguments of the stored call that update() takes from the fit and not from the
+# call. As in stats::update.default(), the call is evaluated where update() is
+# called. When an argument names an object that cannot be seen from there (data
+# or a control object made inside a function), that argument gets the value the
+# fit was made with. It is not looked up again where the fit was made: a loop or
+# a later assignment there may have changed the object, and the refit would use
+# other data without saying so. Arguments given to this update() are never
+# replaced.
+drm_update_stored_arguments <- function(object, call, given, envir) {
+  record <- object$model$call_record
+  replace <- setdiff(names(record$needs), given)
+  replace <- replace[vapply(
+    record$needs[replace],
+    function(needs) !drm_sees_names(needs, envir),
+    logical(1L)
+  )]
+  replace <- intersect(replace, names(call))
+  # A formula given to an earlier update() is held in the call as a value. The
+  # objects it names may have changed since, so they come from the fit too.
+  if (
+    !is.null(call$formula) && !is.language(call$formula) &&
+      !"formula" %in% given && length(record$formula_objects) > 0L
+  ) {
+    replace <- union(replace, "formula")
+  }
+  stored <- list()
+  for (argument in replace) {
+    known <- switch(
+      argument,
+      data = ,
+      weights = is.data.frame(object$model$input_data),
+      formula = TRUE,
+      argument %in% names(record$values)
+    )
+    if (!known) {
+      cli::cli_abort(
+        c(
+          "{.fn update} cannot find what {.arg {argument}} was in the original call.",
+          "x" = "{.code {deparse1(call[[argument]])}} names an object that cannot be seen from here, and the fit does not store it.",
+          "i" = "Give it again, for example {.code update(fit, {argument} = ...)}. A fit made with {.code keep_data = FALSE} stores neither its data nor its weights."
+        ),
+        class = "drmTMB_update_object_not_found"
+      )
+    }
+    stored[argument] <- list(switch(
+      argument,
+      data = object$model$input_data,
+      weights = object$model$input_weights,
+      formula = drm_record_formula(object$formula, record$formula_objects),
+      record$values[[argument]]
+    ))
+  }
+  stored
+}
+
+# The stored formula, with the objects it names (such as a relatedness matrix)
+# as they were when the fit was made.
+drm_record_formula <- function(formula, objects) {
+  if (length(objects) > 0L) {
+    formula$env <- list2env(objects, parent = drm_formula_env(formula, globalenv()))
+  }
+  formula
+}
+
+# What update() needs to know about the call that made a fit: per argument, the
+# names of the objects it was built from (`needs`), and the values of arguments
+# and formula objects that live in a function or `local()`. `values` holds the
+# evaluated arguments except the data, the weights and the formula, which the
+# fit stores elsewhere.
+drm_call_record <- function(call, env, formula, data, values) {
+  arguments <- as.list(call)[-1L]
+  # Only these arguments are evaluated in the data. Elsewhere a name such as `g`
+  # in `data = d[d$g == g, ]` is an object, also when the data have a column `g`.
+  needs <- lapply(names(arguments), function(argument) {
+    in_data <- argument %in% c("formula", "weights", "impute")
+    drm_needed_names(
+      arguments[[argument]], env, if (in_data) names(data) else character()
+    )
+  })
+  names(needs) <- names(arguments)
+  needs <- needs[lengths(needs) > 0L]
+  is_local <- !vapply(needs, drm_sees_names, logical(1L), env = globalenv(), like = env)
+  formula_env <- drm_formula_env(formula, env)
+  objects <- drm_needed_names(
+    c(formula$calls, as.list(values$impute)), formula_env, names(data)
+  )
+  formula_objects <- list()
+  for (kind in names(objects)) {
+    for (name in objects[[kind]]) {
+      one <- stats::setNames(list(name), kind)
+      if (!drm_sees_names(one, globalenv(), like = formula_env)) {
+        mode <- if (identical(kind, "functions")) "function" else "any"
+        formula_objects[name] <- list(drm_lookup(name, formula_env, mode)$value)
+      }
+    }
+  }
+  list(
+    needs = needs,
+    values = values[intersect(names(values), names(needs)[is_local])],
+    formula_objects = formula_objects
+  )
+}
+
+# Objects that an unevaluated argument (or a list of them) is built from: names
+# used as values that stand for an object, and called functions. A name that is
+# a data column is not looked up. A function does not count as an object for a
+# name used as a value: `data` and `df` are functions on the search path. The
+# `..1` that match.call() leaves for a forwarded argument is always needed.
+drm_needed_names <- function(x, env, columns) {
+  used <- drm_call_names(if (is.list(x)) x else list(x))
+  values <- setdiff(used$values, columns)
+  dots <- grepl("^[.][.][0-9]+$", values)
+  found <- dots | vapply(values, function(name) {
+    object <- if (grepl("^[.][.]", name)) NULL else drm_lookup(name, env)
+    !is.null(object) && !is.function(object$value)
+  }, logical(1L))
+  functions <- used$functions[vapply(
+    used$functions,
+    function(name) !is.null(drm_lookup(name, env, "function")),
+    logical(1L)
+  )]
+  c(
+    if (any(found)) list(values = values[found]),
+    if (length(functions) > 0L) list(functions = functions)
+  )
+}
+
+# Can every object in `needs` (from drm_needed_names()) be seen from `env`? With
+# `like`, it must also be the same object that is seen from there.
+drm_sees_names <- function(needs, env, like = NULL) {
+  sees <- function(name, mode) {
+    if (grepl("^[.][.][0-9]+$", name)) {
+      return(FALSE)
+    }
+    object <- drm_lookup(name, env, mode)
+    if (is.null(object) || (mode == "any" && is.function(object$value))) {
+      return(FALSE)
+    }
+    is.null(like) || identical(object, drm_lookup(name, like, mode))
+  }
+  all(vapply(needs$values, sees, logical(1L), mode = "any")) &&
+    all(vapply(needs$functions, sees, logical(1L), mode = "function"))
+}
+
+# The object that `name` stands for in `env`, in a list, or NULL when there is
+# none. An argument that was not supplied, or whose value fails, counts as none.
+drm_lookup <- function(name, env, mode = "any") {
+  tryCatch(
+    list(value = get(name, envir = env, mode = mode)),
+    error = function(e) NULL
+  )
+}
+
+# Names in a list of unevaluated arguments: those used as values, and those
+# called as functions.
+drm_call_names <- function(arguments) {
+  values <- functions <- character()
+  walk <- function(x) {
+    if (is.name(x)) {
+      values <<- c(values, as.character(x))
+    } else if (is.call(x)) {
+      if (is.name(x[[1L]])) {
+        functions <<- c(functions, as.character(x[[1L]]))
+      } else {
+        walk(x[[1L]])
+      }
+      # The name after `$` or `@` is not an object.
+      parts <- seq_along(x)[-1L]
+      if (identical(x[[1L]], quote(`$`)) || identical(x[[1L]], quote(`@`))) {
+        parts <- 2L
+      }
+      for (i in parts) walk(x[[i]])
+    }
+  }
+  for (argument in arguments) walk(argument)
+  list(
+    values = setdiff(unique(values), ""),
+    functions = unique(functions)
+  )
 }
 
 #' Update and refit a `drmTMB` model
@@ -1063,7 +1790,21 @@ drm_update_drmTMB_fit <- function(object, formula., extras, evaluate, envir) {
 #' formula; further named arguments (for example `data =`) override the
 #' original call. As in [stats::update.default()], the call is evaluated in the
 #' environment `update()` is called from, so the objects it names (such as the
-#' data) are looked up there.
+#' data) are looked up there, and a changed object is used as it is now. A fit
+#' made with `weights = D$w` therefore keeps the weights of `D` when you give
+#' `data = new`; a column of the data (`weights = w`) follows the new data. When an
+#' argument names an object that cannot be seen from there, for example because
+#' the fit was made inside a function or `local()`, that argument gets the value
+#' the fit was made with, which the fit stores. The data are never looked up
+#' again in that function, where they may have changed since. A function of the
+#' same name, such as `data()` or `df()`, does not count as the object. Weights, the
+#' `V` of [meta_V()], a mesh and coordinates given per row belong to the rows of the
+#' data, so `update()` stops when it would pair stored ones with other data, for
+#' example in `update(fit, data = new)`; give them for the new data as well. A
+#' relatedness matrix or tree is matched by label and is kept. A fit made
+#' with `drm_control(keep_data = FALSE)` does not store its data or weights;
+#' `update()` then stops and asks for them. Arguments given to `update()` itself,
+#' such as `data =`, are always looked up where `update()` is called.
 #'
 #' Stats-style formula patches such as `. ~ . + x` are not supported; pass a
 #' full `bf()` specification instead.
