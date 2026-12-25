@@ -9699,21 +9699,59 @@ drm_build_beta_binomial_spec <- function(
   }
   mu_entry$rhs <- meta$rhs
 
+  mu_phylo <- extract_gaussian_mu_phylo_term(mu_entry)
+  mu_entry$rhs <- mu_phylo$rhs
+  mu_relmat <- extract_gaussian_mu_known_term(mu_entry, "relmat")
+  mu_entry$rhs <- mu_relmat$rhs
   mu_animal <- extract_gaussian_mu_known_term(mu_entry, "animal")
   mu_entry$rhs <- mu_animal$rhs
+  if (sum(!is.null(mu_phylo$term), !is.null(mu_relmat$term),
+          !is.null(mu_animal$term)) > 1L) {
+    cli::cli_abort(c(
+      "A {.fn beta_binomial} model can use only one structured {.code mu} provider in this route.",
+      "x" = "The formula contains more than one of {.fn phylo}, {.fn relmat}, and {.fn animal}.",
+      ">" = "Use one unlabelled structured term in {.code mu}; simultaneous structured providers remain deferred."
+    ))
+  }
+  validate_beta_binomial_phylo_relmat_mu_term(mu_phylo$term)
+  validate_beta_binomial_phylo_relmat_mu_term(mu_relmat$term)
   validate_beta_animal_mu_structured_term(mu_animal$term)
-  beta_binomial_mu_structured_term <- mu_animal$term
+  beta_binomial_mu_structured_term <- if (!is.null(mu_phylo$term)) {
+    mu_phylo$term
+  } else if (!is.null(mu_relmat$term)) {
+    mu_relmat$term
+  } else {
+    mu_animal$term
+  }
+  structured_marker <- if (is.null(beta_binomial_mu_structured_term)) {
+    NA_character_
+  } else {
+    structured_mu_type(beta_binomial_mu_structured_term)
+  }
   if (!is.null(beta_binomial_mu_structured_term) && length(sd_mu_entries) > 0L) {
     cli::cli_abort(c(
-      "Beta-binomial animal effects use a structured SD target.",
-      "x" = "An ordinary {.code sd()} formula cannot target {.fn animal}.",
-      "i" = "Use {.code sd(id, level = \"animal\")} with the matching animal term."
+      "Beta-binomial structured effects use a structured SD target.",
+      "x" = "An ordinary {.code sd()} formula cannot target {.fn {structured_marker}}.",
+      ">" = if (identical(structured_marker, "animal")) {
+        "Use {.code sd(id, level = \"animal\")} with the matching animal term."
+      } else {
+        "Drop the ordinary {.code sd()} formula; beta-binomial {.fn phylo} and {.fn relmat} currently admit a constant structured SD only."
+      }
     ))
   }
   if (length(sd_phylo_entries) > 0L && is.null(beta_binomial_mu_structured_term)) {
-    cli::cli_abort(
-      "No animal {.code mu} random-effect term matches the structured SD formula."
-    )
+    cli::cli_abort(c(
+      "No animal {.code mu} random-effect term matches the structured SD formula.",
+      ">" = "Add the matching {.code animal(1 | id, ...)} term, or drop the structured SD formula."
+    ))
+  }
+  if (length(sd_phylo_entries) > 0L &&
+      !identical(structured_marker, "animal")) {
+    cli::cli_abort(c(
+      "Beta-binomial structured SD formulas currently target {.fn animal} only.",
+      "x" = "The {.code mu} formula uses {.fn {structured_marker}}.",
+      ">" = "Fit the q1 {.fn phylo} or {.fn relmat} intercept with a constant structured SD, or use {.fn animal} with {.code sd(id, level = \"animal\")}."
+    ))
   }
   sd_phylo_targets <- parse_sd_phylo_entries(
     sd_phylo_entries,
@@ -9724,9 +9762,10 @@ drm_build_beta_binomial_spec <- function(
   mu_entry$rhs <- mu_re$rhs
   validate_beta_binomial_mu_random_terms(mu_re$terms)
   if (!is.null(beta_binomial_mu_structured_term) && length(mu_re$terms) > 0L) {
-    cli::cli_abort(
-      "Beta-binomial animal effects cannot yet be combined with ordinary {.code mu} random effects."
-    )
+    cli::cli_abort(c(
+      "Beta-binomial structured {.code mu} effects cannot yet be combined with ordinary {.code mu} random effects.",
+      ">" = "Fit the structured intercept on its own, or drop the structured term and keep the ordinary random effect."
+    ))
   }
   if (length(sd_mu_entries) > 0L) {
     if (include_missing_response || !is.null(impute)) {
@@ -14309,7 +14348,7 @@ drm_reject_phase1_terms <- function(rhs, dpar, allow_offset = FALSE) {
       "x" = "The {.code {dpar}} formula contains structured marker{?s}: {.val {structured}}.",
       "i" = "Implemented structured paths cover the fitted Gaussian {.fn phylo}, {.fn spatial}, {.fn animal}, and {.fn relmat} slices, ordinary Poisson/NB2 q=1 {.code mu} intercept slices for {.fn phylo}, {.fn phylo_interaction}, {.fn spatial}, {.fn animal}, and {.fn relmat}, ordinary Poisson/NB2 q=1 {.code mu} unlabelled one-slope slices for {.fn phylo}, {.fn spatial}, {.fn animal}, and {.fn relmat}, ordinary NB2 q=1 {.code sigma} unlabelled one-slope slices for {.fn phylo}, {.fn spatial}, {.fn animal}, and {.fn relmat}, zero-one-beta q=1 unlabelled intercept slices on exactly one of {.code mu}, {.code sigma}, {.code zoi}, or {.code coi} for {.fn phylo}, {.fn animal}, {.fn relmat}, and {.fn phylo_interaction} (the {.fn spatial} provider is deferred for the {.code zoi}/{.code coi} atoms pending the mesh/SPDE lane), one strict-Beta q=1 unlabelled {.code mu} intercept slice for {.fn relmat}, and binomial q=1 unlabelled {.code mu} intercept slices for {.fn phylo} or {.fn relmat}.",
       "i" = "Structured non-Gaussian paths beyond those gates, including ordinal, shape, hurdle, labelled count covariance, structured count slope-only routes outside the admitted Poisson animal direct-SD and fixed-covariance spatial gates, multiple structured count slopes, structured count scale routes outside the NB2 one-slope gate, and zero-one-beta structured slopes, labels, q>=2 fields, or simultaneous endpoints, remain deferred until family-specific recovery evidence is stable.",
-      "i" = "Beta-binomial structured {.code mu} effects admit only {.fn animal} intercept and one-slope terms; beta-binomial {.fn phylo} and {.fn relmat} are deferred (not a statistical limit; DRModels.jl fits BetaBinomial {.fn phylo}), tracked in drmTMB issue 1282."
+      "i" = "Beta-binomial structured {.code mu} effects admit {.fn animal} intercept and one-slope terms, plus one unlabelled q1 {.fn phylo} or {.fn relmat} intercept (drmTMB issue 1282)."
     )
     cli::cli_abort(message)
   }
@@ -15990,6 +16029,40 @@ validate_truncated_nbinom2_relmat_hu_structured_term <- function(term) {
       "{.fn truncated_nbinom2} {.fn relmat} {.code hu} effects currently support only intercept-only structured terms.",
       "x" = "Requested structured coefficient{?s}: {.val {term$coef_names}}.",
       "i" = "Structured hurdle slopes, q2/q4 covariance, and cross-parameter routes remain post-v1.0 design work."
+    ))
+  }
+  invisible(NULL)
+}
+
+validate_beta_binomial_phylo_relmat_mu_term <- function(term) {
+  if (is.null(term)) {
+    return(invisible(NULL))
+  }
+  marker <- structured_mu_type(term)
+  example <- if (identical(marker, "relmat")) {
+    "relmat(1 | id, K = K)"
+  } else {
+    "phylo(1 | species, tree = tree)"
+  }
+  if (!identical(marker, "phylo") && !identical(marker, "relmat")) {
+    cli::cli_abort(c(
+      "{.fn beta_binomial} phylo/relmat validation received an unexpected structured marker.",
+      "x" = "Requested structured effect type: {.val {marker}}.",
+      ">" = "Use {.code phylo(1 | species, tree = tree)} or {.code relmat(1 | id, K = K)}."
+    ))
+  }
+  if (!is.null(term$covariance_label)) {
+    cli::cli_abort(c(
+      "{.fn beta_binomial} {.fn {marker}} {.code mu} effects currently support only an unlabelled q1 intercept.",
+      "x" = "Requested labelled structured term: {.code {term$label}}.",
+      ">" = "Use {.code {example}}; labelled covariance blocks remain deferred."
+    ))
+  }
+  if (!structured_term_is_intercept_only(term)) {
+    cli::cli_abort(c(
+      "{.fn beta_binomial} {.fn {marker}} {.code mu} effects currently support only an intercept-only q1 term.",
+      "x" = "Requested structured coefficient{?s}: {.val {term$coef_names}}.",
+      ">" = "Use {.code {example}}; structured slopes, q2/q4 fields, and simultaneous providers remain deferred."
     ))
   }
   invisible(NULL)
