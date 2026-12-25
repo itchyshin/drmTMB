@@ -408,6 +408,9 @@ association <- function(object, ...) {
 #' @export
 association.drm_pair_association <- function(object, type = c("coefficient", "fitted"), ...) {
   type <- match.arg(type)
+  if (...length()) {
+    cli::cli_abort("Unused association arguments; {.arg ...} must be empty.")
+  }
   if (identical(object$status, "boundary_unresolved")) {
     cli::cli_abort(c(
       "The association maximum is boundary-unresolved.",
@@ -415,6 +418,15 @@ association.drm_pair_association <- function(object, type = c("coefficient", "fi
     ))
   }
   if (identical(type, "fitted")) {
+    if (!drm_pair_finite_vector(object$eta_internal) ||
+        any(abs(object$eta_internal) >= 1) ||
+        !drm_pair_finite_vector(object$alpha) ||
+        length(object$alpha) != length(object$eta_internal) ||
+        (isTRUE(object$association_design$varying) &&
+          (!is.matrix(object$association_design$matrix) ||
+            length(object$alpha) != nrow(object$association_design$matrix)))) {
+      cli::cli_abort("Stored association predictors and fitted eta values are invalid or misaligned.")
+    }
     return(data.frame(
       row = seq_along(object$eta_internal),
       association_link = object$alpha,
@@ -422,6 +434,9 @@ association.drm_pair_association <- function(object, type = c("coefficient", "fi
       status = object$status,
       stringsAsFactors = FALSE
     ))
+  }
+  if (!drm_pair_finite_vector(object$association_coefficients)) {
+    cli::cli_abort("Stored association coefficients must be finite numeric values.")
   }
   if (length(object$association_coefficients) > 1L) {
     return(data.frame(
@@ -431,6 +446,10 @@ association.drm_pair_association <- function(object, type = c("coefficient", "fi
       boundary = object$diagnostics$near_boundary,
       stringsAsFactors = FALSE
     ))
+  }
+  eta <- object[["eta"]]
+  if (!drm_pair_finite_scalar(eta) || abs(eta) >= 1) {
+    cli::cli_abort("Stored eta must be finite and strictly between -1 and 1.")
   }
   data.frame(kernel = object$kernel$name, estimand = "latent-normal association",
     eta = object$eta, status = object$status,
@@ -495,6 +514,10 @@ print.summary.drm_pair_association <- function(x, ...) {
 
 #' @export
 fitted.drm_pair_association <- function(object, ...) {
+  if (...length()) {
+    cli::cli_abort("Unused fitted arguments; {.arg ...} must be empty.")
+  }
+  drm_pair_validate_frozen_predictions(object)
   if (identical(object$components$pair_class, "bernoulli_bernoulli")) {
     out <- data.frame(
       object$components$binary_1_p,
@@ -610,13 +633,12 @@ predict.drm_pair_association <- function(
   if (length(dots)) {
     cli::cli_abort("Unused prediction argument{?s}: {.arg {names(dots)}}.")
   }
-  if (length(se.fit) != 1L || is.na(se.fit) || !is.logical(se.fit)) {
+  if (!is.logical(se.fit) || !is.null(dim(se.fit)) ||
+      length(se.fit) != 1L || is.na(se.fit)) {
     cli::cli_abort("{.arg se.fit} must be one non-missing logical value.")
   }
   interval <- match.arg(interval)
-  if (length(level) != 1L || !is.finite(level) || level <= 0 || level >= 1) {
-    cli::cli_abort("{.arg level} must be one finite number strictly between zero and one.")
-  }
+  drm_pair_validate_level(level)
   uncertainty_requested <- isTRUE(se.fit) || identical(interval, "confidence")
   if (is.null(type) && is.null(newdata) && !uncertainty_requested) {
     return(fitted(object))
@@ -642,19 +664,29 @@ predict.drm_pair_association <- function(
   design <- if (is.null(newdata)) object$association_design$matrix else
     drm_pair_association_newdata_design(object, newdata)
   coefficients <- object$association_coefficients
-  if (length(coefficients) != ncol(design)) {
+  if (!is.matrix(design) || !is.numeric(design) || !nrow(design) ||
+      !ncol(design) || any(!is.finite(design)) ||
+      (!is.null(object$association_design$column_names) &&
+        !identical(colnames(design), object$association_design$column_names)) ||
+      !drm_pair_finite_vector(coefficients) ||
+      length(coefficients) != ncol(design)) {
     cli::cli_abort("Association prediction design does not match the fitted coefficients.")
   }
   link <- as.vector(design %*% coefficients)
+  if (any(!is.finite(link))) {
+    cli::cli_abort("Association prediction produced a non-finite linear predictor.")
+  }
   eta_scale <- type %in% c("eta", "response")
   estimate <- if (eta_scale) 0.999999 * tanh(link) else link
   if (!uncertainty_requested) return(estimate)
 
   inference <- drm_pair_public_alpha_inference(object)
   covariance <- inference$covariance
-  if (!identical(dim(covariance), c(ncol(design), ncol(design)))) {
+  if (!is.numeric(covariance) ||
+      !identical(dim(covariance), c(ncol(design), ncol(design)))) {
     cli::cli_abort("Association prediction design does not match the stored alpha covariance.")
   }
+  drm_pair_validate_alpha_covariance(covariance, ncol(design))
   link_variance <- rowSums((design %*% covariance) * design)
   if (any(!is.finite(link_variance)) || any(link_variance <= 0)) {
     cli::cli_abort(c(
@@ -681,6 +713,9 @@ predict.drm_pair_association <- function(
   fit <- estimate
   if (identical(interval, "confidence")) {
     critical <- stats::qnorm(1 - (1 - level) / 2)
+    if (!is.finite(critical)) {
+      critical <- stats::qnorm((1 - level) / 2, lower.tail = FALSE)
+    }
     link_lwr <- link - critical * link_se
     link_upr <- link + critical * link_se
     limits <- if (eta_scale) {
@@ -707,6 +742,25 @@ simulate.drm_pair_association <- function(object, nsim = 1, seed = NULL, ...) {
   ) {
     cli::cli_abort("Cannot simulate a boundary-unresolved association fit.")
   }
+  if (...length()) {
+    cli::cli_abort("Unused simulation arguments; {.arg ...} must be empty.")
+  }
+  if (!drm_pair_finite_scalar(nsim) || nsim <= 0 ||
+      nsim != floor(nsim) || nsim > .Machine$integer.max) {
+    cli::cli_abort("{.arg nsim} must be a positive whole number within the finite integer range.")
+  }
+  nsim <- drm_abort_unless_positive_finite_whole(nsim)
+  if (!is.null(seed) && (!drm_pair_finite_scalar(seed) ||
+      seed != floor(seed) || abs(seed) > .Machine$integer.max)) {
+    cli::cli_abort("{.arg seed} must be NULL or one finite whole number within the integer range.")
+  }
+  n_frozen <- drm_pair_validate_frozen_predictions(object, simulation = TRUE)
+  eta <- object$eta_internal
+  if (!drm_pair_finite_vector(eta) || any(abs(eta) >= 1) ||
+      !length(eta) %in% c(1L, n_frozen) ||
+      (isTRUE(object$association_design$varying) && length(eta) != n_frozen)) {
+    cli::cli_abort("Simulation requires finite, strictly interior eta values aligned with the frozen margins.")
+  }
   if (!is.null(seed)) {
     seed_exists <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
     old_seed <- if (seed_exists) get(".Random.seed", envir = .GlobalEnv) else NULL
@@ -719,9 +773,6 @@ simulate.drm_pair_association <- function(object, nsim = 1, seed = NULL, ...) {
     }, add = TRUE)
     set.seed(seed)
   }
-  nsim <- drm_abort_unless_positive_finite_whole(nsim)
-
-  eta <- object$eta_internal
   draws <- lapply(seq_len(as.integer(nsim)), function(i) {
     if (identical(object$components$pair_class, "bernoulli_bernoulli")) {
       n <- length(object$components$binary_1_p)
@@ -891,9 +942,7 @@ confint.drm_pair_association <- function(
   ...
 ) {
   type <- match.arg(type)
-  if (length(level) != 1L || !is.finite(level) || level <= 0 || level >= 1) {
-    cli::cli_abort("{.arg level} must be one finite number strictly between zero and one.")
-  }
+  drm_pair_validate_level(level)
   if (identical(type, "eta")) {
     if (isTRUE(object$association_design$varying)) {
       cli::cli_abort(c(
@@ -903,7 +952,7 @@ confint.drm_pair_association <- function(
     }
     if (!is.null(parm) &&
         !identical(parm, "eta") &&
-        !(is.numeric(parm) && length(parm) == 1L && isTRUE(parm == 1))) {
+        !(drm_pair_finite_scalar(parm) && parm == 1)) {
       cli::cli_abort("For {.code type = \"eta\"}, {.arg parm} must be NULL, {.val eta}, or 1.")
     }
     prediction <- predict(
@@ -924,40 +973,31 @@ confint.drm_pair_association <- function(
     return(limits)
   }
   inference <- drm_pair_public_alpha_inference(object)
-  coefficient_names <- rownames(inference$covariance)
-  if (is.null(parm) || identical(parm, "alpha")) {
-    index <- seq_along(coefficient_names)
-  } else if (is.numeric(parm)) {
-    index <- as.integer(parm)
-    if (any(!is.finite(parm)) || any(index != parm) || any(index < 1L) ||
-        any(index > length(coefficient_names))) {
-      cli::cli_abort("Numeric {.arg parm} values must index the available alpha coefficients.")
-    }
-  } else if (is.character(parm)) {
-    raw_terms <- names(object$association_coefficients)
-    index <- match(parm, coefficient_names)
-    missing <- is.na(index)
-    if (any(missing) && !is.null(raw_terms)) {
-      index[missing] <- match(parm[missing], raw_terms)
-    }
-    if (anyNA(index)) {
-      cli::cli_abort(c(
-        "Unknown association coefficient in {.arg parm}.",
-        i = "Available alpha coefficients: {.val {coefficient_names}}.",
-        i = "For a constant bounded association interval, use {.code confint(object, type = \"eta\")} without an alpha {.arg parm}."
-      ))
-    }
-  } else {
-    cli::cli_abort("{.arg parm} must be NULL, numeric, or character.")
+  coefficients <- object$association_coefficients
+  if (!drm_pair_finite_vector(coefficients)) {
+    cli::cli_abort("Stored association coefficients must be finite numeric values.")
   }
+  drm_pair_validate_alpha_covariance(inference$covariance, length(coefficients))
+  if (!drm_pair_finite_vector(inference$se) ||
+      length(inference$se) != length(coefficients) || any(inference$se < 0)) {
+    cli::cli_abort("Stored alpha standard errors must be finite, non-negative, and aligned with the coefficients.")
+  }
+  coefficient_names <- rownames(inference$covariance)
+  index <- drm_pair_alpha_indices(
+    parm, coefficient_names, names(object$association_coefficients)
+  )
   drm_pair_warn_alpha_inference(object)
   alpha <- unname(object$association_coefficients[index])
   se <- inference$se[index]
   tail <- (1 - level) / 2
   probabilities <- c(tail, 1 - tail)
+  upper_quantile <- stats::qnorm(probabilities[[2L]])
+  if (!is.finite(upper_quantile)) {
+    upper_quantile <- stats::qnorm(tail, lower.tail = FALSE)
+  }
   limits <- cbind(
     alpha + stats::qnorm(probabilities[[1L]]) * se,
-    alpha + stats::qnorm(probabilities[[2L]]) * se
+    alpha + upper_quantile * se
   )
   dimnames(limits) <- list(
     coefficient_names[index],
@@ -1002,10 +1042,136 @@ emm_basis.drm_pair_association <- function(object, ...) {
   )
 }
 
+drm_pair_finite_vector <- function(x) {
+  is.numeric(x) && is.null(dim(x)) && length(x) > 0L && all(is.finite(x))
+}
+
+drm_pair_finite_scalar <- function(x) {
+  length(x) == 1L && drm_pair_finite_vector(x)
+}
+
+drm_pair_validate_level <- function(level) {
+  if (!drm_pair_finite_scalar(level) || level <= 0 || level >= 1) {
+    cli::cli_abort("{.arg level} must be one finite number strictly between zero and one.")
+  }
+  invisible(NULL)
+}
+
+drm_pair_validate_alpha_covariance <- function(covariance, p) {
+  if (!is.matrix(covariance) || !is.numeric(covariance) ||
+      !identical(dim(covariance), c(p, p)) || any(!is.finite(covariance)) ||
+      !isSymmetric(unname(covariance)) ||
+      is.null(tryCatch(chol(covariance), error = function(e) NULL))) {
+    cli::cli_abort("Stored alpha covariance must be finite, symmetric, positive definite, and aligned with the coefficients.")
+  }
+  invisible(NULL)
+}
+
+drm_pair_alpha_indices <- function(parm, coefficient_names, raw_terms = NULL) {
+  if (is.null(parm) || identical(parm, "alpha")) {
+    return(seq_along(coefficient_names))
+  }
+  if (is.numeric(parm)) {
+    if (!drm_pair_finite_vector(parm) || any(parm != floor(parm)) ||
+        any(parm < 1) || any(parm > length(coefficient_names))) {
+      cli::cli_abort("Numeric {.arg parm} values must index the available alpha coefficients.")
+    }
+    return(as.integer(parm))
+  }
+  if (!is.character(parm) || !is.null(dim(parm))) {
+    cli::cli_abort("{.arg parm} must be NULL, numeric, or character.")
+  }
+  index <- match(parm, coefficient_names)
+  missing <- is.na(index)
+  if (any(missing) && !is.null(raw_terms)) {
+    index[missing] <- match(parm[missing], raw_terms)
+  }
+  if (!length(parm) || anyNA(parm) || any(!nzchar(parm)) || anyNA(index)) {
+    cli::cli_abort(c(
+      "Unknown association coefficient in {.arg parm}.",
+      i = "Available alpha coefficients: {.val {coefficient_names}}.",
+      i = "For a constant bounded association interval, use {.code confint(object, type = \"eta\")} without an alpha {.arg parm}."
+    ))
+  }
+  index
+}
+
+# Check the stored marginal vectors before data.frame() or arithmetic can
+# silently recycle a damaged snapshot. Constant eta is checked separately.
+drm_pair_validate_frozen_predictions <- function(object, simulation = FALSE) {
+  components <- object$components
+  if (!is.list(components) || !is.character(components$pair_class) ||
+      length(components$pair_class) != 1L || is.na(components$pair_class)) {
+    cli::cli_abort("Invalid stored frozen-margin pair components.")
+  }
+  pair_class <- components$pair_class
+  if (identical(pair_class, "bernoulli_bernoulli")) {
+    roles <- c("bernoulli_1", "bernoulli_2")
+  } else {
+    roles <- drm_pair_descriptor(pair_class)$roles
+    if (!is.list(components$descriptor) ||
+        !identical(components$descriptor$roles, roles) ||
+        !is.character(object$margin_order) || length(object$margin_order) != 2L ||
+        !all(c("fit_1", "fit_2") %in% names(object$margin_order)) ||
+        !setequal(unname(object$margin_order), roles)) {
+      cli::cli_abort("Invalid stored frozen-margin roles or margin order.")
+    }
+  }
+  if (!is.character(object$response_names) || length(object$response_names) != 2L ||
+      anyNA(object$response_names) || any(!nzchar(object$response_names)) ||
+      anyDuplicated(object$response_names)) {
+    cli::cli_abort("The frozen margins require two distinct response names.")
+  }
+  fields <- c(gaussian = "gaussian_mu", bernoulli = "binary_p",
+    bernoulli_1 = "binary_1_p", bernoulli_2 = "binary_2_p",
+    nbinom2 = "nbinom2_mu", nbinom2_1 = "nbinom2_mu_1",
+    nbinom2_2 = "nbinom2_mu_2")
+  n <- length(components[[fields[[roles[[1L]]]]]])
+  for (role in roles) {
+    value <- components[[fields[[role]]]]
+    if (!drm_pair_finite_vector(value) || length(value) != n ||
+        (startsWith(role, "bernoulli") && any(value <= 0 | value >= 1)) ||
+        (startsWith(role, "nbinom2") && any(value <= 0))) {
+      cli::cli_abort("Frozen marginal predictions must be finite, aligned, and within their support.")
+    }
+    if (simulation && !startsWith(role, "bernoulli")) {
+      sigma_field <- sub("_mu", "_sigma", fields[[role]], fixed = TRUE)
+      sigma <- components[[sigma_field]]
+      if (!drm_pair_finite_vector(sigma) || length(sigma) != n || any(sigma <= 0)) {
+        cli::cli_abort("Frozen marginal scales must be finite, positive, and aligned.")
+      }
+      if (startsWith(role, "nbinom2")) {
+        size <- drm_nbinom2_size(sigma)
+        if (any(!is.finite(size)) || any(size <= 0)) {
+          cli::cli_abort("Frozen NB2 sizes must be finite and positive.")
+        }
+      }
+    }
+  }
+  if (simulation) {
+    response_fields <- c(gaussian = "gaussian_y", bernoulli = "binary_y",
+      bernoulli_1 = "binary_1_y", bernoulli_2 = "binary_2_y",
+      nbinom2 = "nbinom2_y", nbinom2_1 = "nbinom2_y_1",
+      nbinom2_2 = "nbinom2_y_2")
+    for (role in roles) {
+      response <- components[[response_fields[[role]]]]
+      if (!is.null(response) && length(response) != n) {
+        cli::cli_abort("Frozen response and prediction lengths must agree for simulation.")
+      }
+    }
+    if (!identical(pair_class, "bernoulli_bernoulli") &&
+        drm_pair_component_n(components) != n) {
+      cli::cli_abort("Frozen response and prediction lengths must agree for simulation.")
+    }
+  }
+  invisible(n)
+}
+
 drm_pair_validate_kernel <- function(kernel) {
   if (
-    !inherits(kernel, "drm_pair_kernel") ||
-      !identical(kernel$name, "latent_normal")
+    !is.list(kernel) || !inherits(kernel, "drm_pair_kernel") ||
+      !identical(kernel[["name"]], "latent_normal") ||
+      !identical(kernel[["version"]], 1L)
   ) {
     cli::cli_abort(
       "Arc 6 requires {.code kernel = latent_normal()}."
@@ -1032,11 +1198,15 @@ drm_pair_descriptor <- function(pair_class) {
 }
 
 drm_pair_association_design <- function(association, data, pair_class) {
-  if (!inherits(association, "formula")) {
+  if (!inherits(association, "formula") || !is.call(association) ||
+      !identical(association[[1L]], as.name("~"))) {
     cli::cli_abort("{.arg association} must be a formula.")
   }
   if (length(association) != 2L) {
     cli::cli_abort("{.arg association} must be a one-sided formula.")
+  }
+  if (!is.data.frame(data) || !nrow(data)) {
+    cli::cli_abort("{.arg data} must be a non-empty data frame.")
   }
   if ("." %in% all.names(association, functions = TRUE)) {
     cli::cli_abort(c(
@@ -1051,11 +1221,20 @@ drm_pair_association_design <- function(association, data, pair_class) {
       i = "Missing column{?s}: {missing_variables}."
     ))
   }
-  association_terms <- stats::terms(association)
+  association_terms <- tryCatch(stats::terms(association),
+    error = function(error) cli::cli_abort(
+      "Cannot construct the association formula terms: {conditionMessage(error)}"
+    ))
   if (attr(association_terms, "intercept") != 1L) {
     cli::cli_abort("{.arg association} must include an intercept.")
   }
   labels <- attr(association_terms, "term.labels")
+  if (!is.null(attr(association_terms, "offset"))) {
+    cli::cli_abort(c(
+      "The beta Bernoulli x ordinary-NB2 association model accepts fixed-effect model-matrix terms only.",
+      i = "Do not use {.code .}, offsets, random-effect bars, or {.code mi()} in {.arg association}."
+    ))
+  }
   if (!length(labels)) {
     matrix <- matrix(1, nrow(data), 1L, dimnames = list(NULL, "(Intercept)"))
     return(list(
@@ -1087,6 +1266,7 @@ drm_pair_association_design <- function(association, data, pair_class) {
       "Cannot construct the complete association model frame: {conditionMessage(error)}"
     )
   )
+  drm_pair_validate_predictor_values(data, all.vars(association), newdata = FALSE)
   association_terms <- stats::terms(model_frame)
   matrix <- tryCatch(stats::model.matrix(association_terms, data = model_frame),
     error = function(error) cli::cli_abort("Cannot construct the association design: {conditionMessage(error)}"))
@@ -1110,13 +1290,42 @@ drm_pair_association_design <- function(association, data, pair_class) {
   )
 }
 
+drm_pair_validate_predictor_values <- function(data, variables, newdata) {
+  invalid <- vapply(variables, function(variable) {
+    value <- data[[variable]]
+    anyNA(value) || (is.numeric(value) && any(!is.finite(value)))
+  }, logical(1L))
+  if (any(invalid)) {
+    if (newdata) {
+      cli::cli_abort(c(
+        "The new-data association design does not match the fitted design.",
+        i = "Predictors must be complete and finite: {variables[invalid]}."
+      ))
+    }
+    cli::cli_abort(c(
+      "The association design must retain every paired analysis row and contain finite numeric columns.",
+      i = "Remove missing or non-finite association covariates before fitting."
+    ))
+  }
+  invisible(NULL)
+}
+
 drm_pair_association_newdata_design <- function(object, newdata) {
   if (!is.data.frame(newdata) || !nrow(newdata)) {
     cli::cli_abort("{.arg newdata} must be a non-empty data frame.")
   }
   design <- object$association_design
-  if (is.null(design$terms) || is.null(design$column_names)) {
+  if (!is.list(design) || !inherits(design$terms, "terms") ||
+      !is.character(design$column_names) || !length(design$column_names)) {
     cli::cli_abort("This association fit lacks the stored design needed for new-data prediction.")
+  }
+  variables <- all.vars(design$terms)
+  missing_variables <- setdiff(variables, names(newdata))
+  if (length(missing_variables)) {
+    cli::cli_abort(c(
+      "Cannot construct the new-data association model frame: missing predictor columns.",
+      i = "Missing column{?s}: {missing_variables}."
+    ))
   }
   model_frame <- tryCatch(
     stats::model.frame(
@@ -1135,7 +1344,9 @@ drm_pair_association_newdata_design <- function(object, newdata) {
       "Cannot construct the new-data association design: {conditionMessage(error)}"
     )
   )
-  if (!is.numeric(matrix) || any(!is.finite(matrix)) ||
+  drm_pair_validate_predictor_values(newdata, variables, newdata = TRUE)
+  if (nrow(matrix) != nrow(newdata) || !is.numeric(matrix) ||
+      any(!is.finite(matrix)) ||
       !identical(colnames(matrix), design$column_names)) {
     cli::cli_abort(c(
       "The new-data association design does not match the fitted design.",
@@ -1263,13 +1474,15 @@ drm_pair_validate_nbinom2 <- function(fit) {
 }
 
 drm_pair_validate_nbinom2_components <- function(y, mu, sigma) {
-  size <- drm_nbinom2_size(sigma)
-  if (
-    any(!is.finite(y)) || any(y < 0) || any(y != floor(y)) ||
-      any(!is.finite(mu)) || any(mu <= 0) ||
-      any(!is.finite(sigma)) || any(sigma <= 0) ||
-      any(!is.finite(size)) || any(size <= 0)
-  ) {
+  valid <- drm_pair_finite_vector(y) && drm_pair_finite_vector(mu) &&
+    drm_pair_finite_vector(sigma) && length(y) == length(mu) &&
+    length(y) == length(sigma) && all(y >= 0) && all(y == floor(y)) &&
+    all(mu > 0) && all(sigma > 0)
+  if (valid) {
+    size <- drm_nbinom2_size(sigma)
+    valid <- all(is.finite(size)) && all(size > 0)
+  }
+  if (!valid) {
     cli::cli_abort(c(
       "Frozen ordinary NB2 margins require finite non-negative integer counts and finite positive {.code mu} and {.code sigma}.",
       i = "Use a complete ordinary {.code nbinom2()} fit; altered count supports require a later Arc."
@@ -1333,19 +1546,55 @@ drm_pair_polish_optimum <- function(objective, par, h = 1e-4, bound = 8,
                                     max_step = 1e-4, step_tol = 1e-10,
                                     max_iter = 5L,
                                     rise_tol = 64 * .Machine$double.eps) {
+  if (!is.function(objective)) {
+    cli::cli_abort("{.arg objective} must be a function.")
+  }
+  if (!drm_pair_finite_vector(par)) {
+    cli::cli_abort("{.arg par} must be a non-empty finite numeric vector.")
+  }
+  if (!drm_pair_finite_scalar(h) || h <= 0) {
+    cli::cli_abort("{.arg h} must be one finite positive number.")
+  }
+  if (!drm_pair_finite_scalar(bound) || bound <= 0) {
+    cli::cli_abort("{.arg bound} must be one finite positive number.")
+  }
+  if (!drm_pair_finite_scalar(max_step) || max_step < 0 ||
+      !drm_pair_finite_scalar(step_tol) || step_tol < 0) {
+    cli::cli_abort("{.arg max_step} and {.arg step_tol} must be finite non-negative numbers.")
+  }
+  if (!is.numeric(rise_tol) || !is.null(dim(rise_tol)) ||
+      length(rise_tol) != 1L || is.na(rise_tol) || rise_tol < 0) {
+    cli::cli_abort("{.arg rise_tol} must be one non-negative number; Inf disables the objective-rise check.")
+  }
+  if (!drm_pair_finite_scalar(max_iter) || max_iter < 0 ||
+      max_iter != floor(max_iter) || max_iter > .Machine$integer.max) {
+    cli::cli_abort("{.arg max_iter} must be a finite non-negative whole number within the integer range.")
+  }
   p <- length(par)
+  evaluate <- function(x) {
+    value <- objective(x)
+    if (!drm_pair_finite_scalar(value) ||
+        abs(value) >= .Machine$double.xmax / 4) return(NA_real_)
+    as.numeric(value)
+  }
   shifted <- function(index, delta) {
     out <- par
     out[index] <- out[index] + delta
-    objective(out)
+    evaluate(out)
   }
-  centre <- objective(par)
+  if (!max_iter || h^2 == 0 || !is.finite(4 * h^2)) return(par)
+  centre <- evaluate(par)
+  if (!is.finite(centre)) return(par)
   for (iteration in seq_len(max_iter)) {
-    if (any(par - h <= -bound) || any(par + h >= bound)) break
+    if (any(par - h <= -bound) || any(par + h >= bound) ||
+        any(par - h == par) || any(par + h == par)) break
     upper <- vapply(seq_len(p), function(i) shifted(i, h), numeric(1L))
     lower <- vapply(seq_len(p), function(i) shifted(i, -h), numeric(1L))
+    if (any(!is.finite(upper)) || any(!is.finite(lower))) break
     gradient <- (upper - lower) / (2 * h)
+    if (any(!is.finite(gradient))) break
     hessian <- diag((upper - 2 * centre + lower) / h^2, p)
+    if (any(!is.finite(hessian))) break
     for (i in seq_len(p)[-1L]) {
       for (j in seq_len(i - 1L)) {
         hessian[i, j] <- hessian[j, i] <- (
@@ -1355,13 +1604,16 @@ drm_pair_polish_optimum <- function(objective, par, h = 1e-4, bound = 8,
       }
     }
     extreme <- c(centre, upper, lower, hessian)
-    if (any(!is.finite(extreme)) || any(abs(extreme) >= .Machine$double.xmax / 4)) break
+    if (any(!is.finite(extreme)) || any(abs(extreme) >= .Machine$double.xmax / 4) ||
+        any(!is.finite(hessian))) break
     cholesky <- tryCatch(chol(hessian), error = function(e) NULL)
-    if (is.null(cholesky)) break
-    step <- -chol2inv(cholesky) %*% gradient
-    if (any(!is.finite(step)) || max(abs(step)) > max_step) break
+    if (is.null(cholesky) || any(!is.finite(cholesky))) break
+    step <- tryCatch(-chol2inv(cholesky) %*% gradient,
+      error = function(e) NULL)
+    if (is.null(step) || any(!is.finite(step)) || max(abs(step)) > max_step) break
     candidate <- par + as.vector(step)
-    candidate_value <- objective(candidate)
+    if (any(!is.finite(candidate)) || any(abs(candidate) >= bound)) break
+    candidate_value <- evaluate(candidate)
     if (!is.finite(candidate_value) ||
       candidate_value - centre > rise_tol * max(1, abs(centre))) {
       break
@@ -1950,11 +2202,15 @@ drm_pair_bernoulli_nbinom2_rectangle_probability <- function(
       integration_rel_tol = integration_rel_tol,
       integration_abs_tol = integration_abs_tol, branch = NA_character_)
   }
-  if (length(binary_y) != 1L || !binary_y %in% c(0, 1) ||
-      !is.finite(binary_p) || binary_p <= 0 || binary_p >= 1 ||
-      !is.finite(eta) || abs(eta) >= 1 ||
-      !is.finite(integration_rel_tol) || integration_rel_tol <= 0 ||
-      !is.finite(integration_abs_tol) || integration_abs_tol <= 0) {
+  if (!drm_pair_finite_scalar(binary_y) || !binary_y %in% c(0, 1) ||
+      !drm_pair_finite_scalar(binary_p) || binary_p <= 0 || binary_p >= 1 ||
+      !drm_pair_finite_scalar(nbinom2_y) || nbinom2_y < 0 ||
+      nbinom2_y != floor(nbinom2_y) ||
+      !drm_pair_finite_scalar(nbinom2_mu) || nbinom2_mu <= 0 ||
+      !drm_pair_finite_scalar(nbinom2_sigma) || nbinom2_sigma <= 0 ||
+      !drm_pair_finite_scalar(eta) || abs(eta) >= 1 ||
+      !drm_pair_finite_scalar(integration_rel_tol) || integration_rel_tol <= 0 ||
+      !drm_pair_finite_scalar(integration_abs_tol) || integration_abs_tol <= 0) {
     return(fail("invalid_input"))
   }
   endpoints <- tryCatch(
@@ -2097,10 +2353,15 @@ drm_pair_nbinom2_nbinom2_rectangle_probability <- function(
       integration_rel_tol = integration_rel_tol,
       integration_abs_tol = integration_abs_tol, branch = NA_character_)
   }
-  if (length(y_1) != 1L || length(y_2) != 1L ||
-      !is.finite(eta) || abs(eta) >= 1 ||
-      !is.finite(integration_rel_tol) || integration_rel_tol <= 0 ||
-      !is.finite(integration_abs_tol) || integration_abs_tol <= 0) {
+  if (!drm_pair_finite_scalar(y_1) || y_1 < 0 || y_1 != floor(y_1) ||
+      !drm_pair_finite_scalar(y_2) || y_2 < 0 || y_2 != floor(y_2) ||
+      !drm_pair_finite_scalar(mu_1) || mu_1 <= 0 ||
+      !drm_pair_finite_scalar(mu_2) || mu_2 <= 0 ||
+      !drm_pair_finite_scalar(sigma_1) || sigma_1 <= 0 ||
+      !drm_pair_finite_scalar(sigma_2) || sigma_2 <= 0 ||
+      !drm_pair_finite_scalar(eta) || abs(eta) >= 1 ||
+      !drm_pair_finite_scalar(integration_rel_tol) || integration_rel_tol <= 0 ||
+      !drm_pair_finite_scalar(integration_abs_tol) || integration_abs_tol <= 0) {
     return(fail("invalid_input"))
   }
   endpoints_1 <- tryCatch(drm_pair_nbinom2_endpoints(y_1, mu_1, sigma_1), error = function(e) e)
