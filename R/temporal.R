@@ -286,9 +286,11 @@ validate_temporal_gaussian_terms <- function(
 }
 
 temporal_integer_gcd <- function(a, b) {
-  a <- abs(as.integer(a))
-  b <- abs(as.integer(b))
-  while (b > 0L) {
+  # Pairwise lag witnesses can span several valid integer transitions and
+  # exceed the native integer range. Do not narrow them before Euclid's step.
+  a <- abs(as.numeric(a))
+  b <- abs(as.numeric(b))
+  while (b > 0) {
     remainder <- a %% b
     a <- b
     b <- remainder
@@ -368,7 +370,22 @@ build_temporal_mu_structure <- function(term, data, has_ordinary_intercept = FAL
     to <- starts[[series + 1L]] - 1L
     time_series <- ordered_time[from:to]
     if (length(time_series) > 1L) {
-      gap[(from + 1L):to] <- diff(time_series)
+      series_gap <- diff(time_series)
+      if (any(!is.finite(series_gap))) {
+        cli::cli_abort(c(
+          "{temporal_structure_name(term)} requires finite within-series time gaps.",
+          "i" = "Rescale {.arg {term$time}} so differences between consecutive observations are finite."
+        ))
+      }
+      if (identical(term$structure, "ar1") &&
+          any(series_gap > .Machine$integer.max)) {
+        cli::cli_abort(c(
+          "Temporal AR1 gaps must fit in the native integer range.",
+          "x" = "A consecutive within-series gap exceeds {.val {.Machine$integer.max}}.",
+          "i" = "Use integer sampling units that preserve the intended AR1 spacing."
+        ))
+      }
+      gap[(from + 1L):to] <- series_gap
       pairwise_lags <- c(pairwise_lags, temporal_lag_witnesses(time_series))
     }
   }
