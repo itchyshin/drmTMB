@@ -114,7 +114,9 @@ phase18_run_replicate <- function(
     if (dir.exists(result_path)) .p18r_stop('`result_path` must not be a directory.')
     if (file.exists(result_path) && !overwrite) {
       result <- phase18_read_result_file(result_path)
-      if (result$cell_id != cell_id || result$replicate != replicate || result$seed != seed) {
+      if (!identical(unname(result$cell_id), unname(cell_id)) ||
+          !identical(as.double(result$replicate), as.double(replicate)) ||
+          !identical(as.double(result$seed), as.double(seed))) {
         .p18r_stop('Cached result does not match cell_id, replicate and seed.')
       }
       result$source_path <- NULL

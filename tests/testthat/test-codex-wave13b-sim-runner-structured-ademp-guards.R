@@ -226,11 +226,38 @@ testthat::test_that('result paths, cache identity, RDS validation and overwrite 
   read <- s$phase18_read_result_dir(root)
   testthat::expect_length(read, 1L)
   testthat::expect_identical(read[[1L]]$source_path, names(read)[1L])
+  path <- names(read)[1L]
+  x <- first
+  x$replicate <- 1
+  x$seed <- 101
+  saveRDS(x, path)
+  testthat::expect_true(do.call(s$phase18_run_replicate, a)$skipped)
+  for (key in c('cell_id', 'replicate', 'seed')) {
+    x <- first
+    x[[key]] <- if (key == 'cell_id') 'b' else 2
+    saveRDS(x, path)
+    testthat::expect_error(do.call(s$phase18_run_replicate, a), 'Cached result does not match')
+  }
+
+  # Exercise cache identity independently of RDS schema validation.
+  run <- s$phase18_run_replicate
+  cache <- new.env(parent = environment(run))
+  cache$phase18_read_result_file <- function(...) cached
+  environment(run) <- cache
+  for (key in c('cell_id', 'replicate', 'seed')) {
+    value <- first[[key]]
+    for (bad in list(value[NA_integer_], value[0L], rep(value, 2L))) {
+      cached <- first
+      cached[[key]] <- bad
+      testthat::expect_error(do.call(run, a), 'Cached result does not match')
+    }
+  }
+
+  saveRDS(first, path)
   a$seed_row$seed <- 999L
   testthat::expect_error(do.call(s$phase18_run_replicate, a), 'seed')
   a$overwrite <- TRUE
   testthat::expect_identical(do.call(s$phase18_run_replicate, a)$seed, 999L)
-  path <- names(read)[1L]
   saveRDS(list(invalid = TRUE), path)
   testthat::expect_error(s$phase18_read_result_file(path), 'not a valid Phase 18')
   writeLines('not RDS', path)
