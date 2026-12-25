@@ -272,14 +272,6 @@ test_that("other bivariate shapes with a missing response stay refused (#1741)",
       mu1 = y1 ~ x1 + (1 + x1 | p | g), mu2 = y2 ~ x2 + (1 + x1 | p | g),
       sigma1 = ~1, sigma2 = ~1, rho12 = ~1
     ),
-    one_sided = bf(
-      mu1 = y1 ~ x1 + (1 | p | g), mu2 = y2 ~ x2,
-      sigma1 = ~1, sigma2 = ~1, rho12 = ~1
-    ),
-    unmatched_labels = bf(
-      mu1 = y1 ~ x1 + (1 | p | g), mu2 = y2 ~ x2 + (1 | q | g),
-      sigma1 = ~1, sigma2 = ~1, rho12 = ~1
-    ),
     scale_random = bf(
       mu1 = y1 ~ x1, mu2 = y2 ~ x2,
       sigma1 = ~ 1 + (1 | s | g), sigma2 = ~ 1 + (1 | s | g), rho12 = ~1
@@ -292,6 +284,17 @@ test_that("other bivariate shapes with a missing response stay refused (#1741)",
       info = shape
     )
   }
+  # An unmatched (1 | p | g) has no bivariate route at all, under ML or REML.
+  expect_error(
+    reml_1741_fit(
+      bf(
+        mu1 = y1 ~ x1 + (1 | p | g), mu2 = y2 ~ x2,
+        sigma1 = ~1, sigma2 = ~1, rho12 = ~1
+      ),
+      d
+    ),
+    "without a supported partner"
+  )
   # A missing predictor is not a missing response.
   d$x2[[8L]] <- NA_real_
   expect_error(
