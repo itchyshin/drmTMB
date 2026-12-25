@@ -2496,6 +2496,14 @@ vcov.drmTMB <- function(object, ..., dpar = NULL, type = "model", robust = FALSE
     mean_labels <- labels[startsWith(labels, "mu:")]
     out <- out[mean_labels, mean_labels, drop = FALSE]
   }
+  # A sigma coefficient of an nbinom2 fit at the Poisson limit has a flat
+  # likelihood, so its curvature gives no standard error (#1535).
+  at_limit <- drm_nb2_poisson_limit_design(object)$undetermined
+  if (any(at_limit)) {
+    blank <- which(startsWith(labels, "sigma:"))[at_limit]
+    out[blank, ] <- NA_real_
+    out[, blank] <- NA_real_
+  }
   if (!is.null(dpar)) {
     out <- drm_vcov_subset_dpar(object, out, dpar)
   }
@@ -6203,10 +6211,11 @@ drm_summary_add_parameter_standard_errors <- function(object, parameters) {
   targets <- drm_profile_targets(object)
   matched <- match(parameters$parm, targets$parm)
   cov_fixed <- object$sdr$cov.fixed
+  at_dispersion_limit <- drm_nb2_poisson_limit_targets(object, targets)
 
   for (i in seq_len(nrow(parameters))) {
     target_row <- matched[[i]]
-    if (is.na(target_row)) {
+    if (is.na(target_row) || at_dispersion_limit[[target_row]]) {
       next
     }
     target <- targets[target_row, , drop = FALSE]
@@ -7305,6 +7314,15 @@ validate_fixed_effect_basis_covariance <- function(covariance) {
 }
 
 drm_fixed_effect_basis_covariance <- function(object, dpar, terms) {
+  if (identical(dpar, "sigma") && drm_nb2_poisson_limit(object)) {
+    # vcov() is NA for the coefficients at the Poisson limit. A prediction row
+    # away from the limit is still determined, so keep the raw block here;
+    # predict_parameters_link_se() gives NA for the rows at the limit (#1535).
+    at_sigma <- which(names(object$opt$par) == "beta_sigma")
+    out <- drm_sdreport_cov_fixed(object)[at_sigma, at_sigma, drop = FALSE]
+    dimnames(out) <- list(terms, terms)
+    return(out)
+  }
   labels <- paste0(dpar, ":", terms)
   V <- drm_vcov_allow_nan(object)
   missing <- setdiff(labels, row.names(V))
