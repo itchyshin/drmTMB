@@ -68,17 +68,38 @@
 }
 
 .mr_centre_random_effects <- function() {
-  isTRUE(getOption("drmTMB.mr_g4g5_centre_random_effects", TRUE))
+  centre <- getOption("drmTMB.mr_g4g5_centre_random_effects", TRUE)
+  if (!is.logical(centre) || length(centre) != 1L || !is.null(dim(centre)) || is.na(centre)) {
+    stop("`drmTMB.mr_g4g5_centre_random_effects` must be TRUE or FALSE.", call. = FALSE)
+  }
+  isTRUE(centre)
 }
 
 .mr_skew_normal_public_to_native <- function(mu, sigma, nu) {
-  if (any(!is.finite(sigma)) || any(sigma <= 0)) {
+  if (!is.numeric(sigma) || !length(sigma) || !is.null(dim(sigma)) ||
+      any(!is.finite(sigma)) || any(sigma <= 0)) {
     stop("sigma must be finite and positive", call. = FALSE)
   }
+  if (!is.numeric(mu) || !length(mu) || !is.null(dim(mu)) || any(!is.finite(mu)) ||
+      !is.numeric(nu) || !length(nu) || !is.null(dim(nu)) || any(!is.finite(nu))) {
+    stop("mu and nu must be non-empty finite numeric vectors.", call. = FALSE)
+  }
+  sizes <- c(length(mu), length(sigma), length(nu))
+  if (any(!sizes %in% c(1L, max(sizes)))) {
+    stop("mu, sigma and nu must have compatible lengths.", call. = FALSE)
+  }
+  # Keep the frozen calculation unchanged except where squaring would overflow.
   delta <- nu / sqrt(1 + nu^2)
+  extreme <- abs(nu) > sqrt(.Machine$double.xmax)
+  if (any(extreme)) {
+    delta[extreme] <- sign(nu[extreme]) / sqrt(1 + (1 / nu[extreme])^2)
+  }
   mean_shift <- delta * sqrt(2 / pi)
   omega <- sigma / sqrt(1 - mean_shift^2)
   xi <- mu - omega * mean_shift
+  if (any(!is.finite(omega)) || any(!is.finite(xi))) {
+    stop("Native skew-normal parameters exceed the finite numeric range.", call. = FALSE)
+  }
   data.frame(xi = xi, omega = omega, alpha = nu, delta = delta)
 }
 
@@ -130,44 +151,99 @@ mr_g4g5_route_manifest <- function() {
 mr_g4g5_validate_manifest <- function(manifest = mr_g4g5_route_manifest()) {
   required <- c("route_id", "tranche", "g3_evidence_id", "mask_design", "g3_source",
     "base_information", "g3_mask_seed")
-  if (!is.data.frame(manifest) || !all(required %in% names(manifest))) {
+  if (!is.data.frame(manifest) || !all(required %in% names(manifest)) ||
+      any(names(manifest)[duplicated(names(manifest))] %in% required)) {
     stop("Missing-response manifest must contain the required route fields.", call. = FALSE)
   }
-  if (nrow(manifest) != 18L || anyDuplicated(manifest$route_id) ||
-      any(!nzchar(manifest$route_id)) || any(!grepl("^ev-mr-.*-g3$", manifest$g3_evidence_id))) {
+  text_ok <- function(x) {
+    (is.character(x) || is.factor(x)) && is.null(dim(x)) && !anyNA(x) &&
+      all(nzchar(trimws(as.character(x))))
+  }
+  if (nrow(manifest) != 18L || !text_ok(manifest$route_id) ||
+      anyDuplicated(trimws(as.character(manifest$route_id))) ||
+      !text_ok(manifest$g3_evidence_id) ||
+      any(!grepl("^ev-mr-.+-g3$", manifest$g3_evidence_id))) {
     stop("Missing-response manifest must contain exactly 18 unique G3 routes.", call. = FALSE)
   }
-  if (any(!grepl("^test-missing-response-.*\\.R$", manifest$g3_source)) ||
-      any(!nzchar(manifest$base_information)) || any(!is.finite(manifest$g3_mask_seed))) {
+  seed <- manifest$g3_mask_seed
+  if (!text_ok(manifest$tranche) || !text_ok(manifest$mask_design) ||
+      !text_ok(manifest$g3_source) ||
+      any(!grepl("^test-missing-response-.+\\.R$", manifest$g3_source)) ||
+      !text_ok(manifest$base_information) ||
+      any(!grepl("^[1-9][0-9]*(_id_x_[1-9][0-9]*)?$", manifest$base_information)) ||
+      !is.numeric(seed) || !is.null(dim(seed)) || any(!is.finite(seed)) ||
+      any(seed != trunc(seed)) || any(abs(seed) > .Machine$integer.max)) {
     stop("Missing-response manifest must retain a G3 source, size, and mask seed.", call. = FALSE)
   }
   invisible(manifest)
 }
 
 mr_g4g5_mask_mcar <- function(data, response, seed, fraction = 0.25, group = NULL) {
-  if (!is.character(response) || length(response) != 1L || !response %in% names(data)) {
+  valid_column <- function(name) {
+    is.character(name) && length(name) == 1L && is.null(dim(name)) &&
+      !is.na(name) && nzchar(name) && sum(names(data) %in% name) == 1L
+  }
+  if (!is.data.frame(data) || !valid_column(response) ||
+      !is.atomic(data[[response]]) || is.raw(data[[response]]) ||
+      !is.null(dim(data[[response]]))) {
     stop("`response` must name one response column in `data`.", call. = FALSE)
   }
-  if (!is.numeric(fraction) || length(fraction) != 1L || fraction <= 0 || fraction >= 1) {
+  if (!is.numeric(fraction) || length(fraction) != 1L || !is.null(dim(fraction)) ||
+      !is.finite(fraction) || fraction <= 0 || fraction >= 1) {
     stop("`fraction` must be one fraction strictly between zero and one.", call. = FALSE)
   }
+  if (!is.numeric(seed) || length(seed) != 1L || !is.null(dim(seed)) ||
+      !is.finite(seed) || seed != trunc(seed) || abs(seed) > .Machine$integer.max) {
+    stop("`seed` must be one finite integer in the supported range.", call. = FALSE)
+  }
+  if (!is.null(group) && (!valid_column(group) || !is.atomic(data[[group]]) ||
+      !is.null(dim(data[[group]])) || anyNA(data[[group]]))) {
+    stop("`group` must name a column in `data` with no missing values.", call. = FALSE)
+  }
+  if (nrow(data) < 2L) return(data)
+  had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+  if (had_seed) old_seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+  on.exit({
+    if (had_seed) {
+      assign(".Random.seed", old_seed, envir = .GlobalEnv)
+    } else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
+      rm(".Random.seed", envir = .GlobalEnv)
+    }
+  }, add = TRUE)
   set.seed(seed)
   rows <- if (is.null(group)) {
-    sample.int(nrow(data), size = nrow(data) * fraction)
+    sample.int(nrow(data), size = floor(nrow(data) * fraction))
   } else {
-    if (!group %in% names(data)) stop("`group` must name a column in `data`.", call. = FALSE)
     unlist(tapply(seq_len(nrow(data)), data[[group]], function(index) {
-      sample(index, size = length(index) * fraction)
+      index[sample.int(length(index), size = floor(length(index) * fraction))]
     }), use.names = FALSE)
   }
-  data[[response]][rows] <- NA_real_
+  # A logical NA is promoted to the response type on assignment; NA_real_
+  # would instead promote integer and logical response columns to double.
+  if (length(rows)) data[[response]][rows] <- NA
   data
 }
 
 mr_g4g5_group_count <- function(base_groups, n_each, information_multiplier) {
-  n_group <- as.integer(round(base_groups * information_multiplier))
-  while ((n_group * n_each) %% 4L != 0L) n_group <- n_group + 1L
-  n_group
+  positive_scalar <- function(x) {
+    is.numeric(x) && length(x) == 1L && is.null(dim(x)) && is.finite(x) && x > 0
+  }
+  if (!positive_scalar(base_groups) || !positive_scalar(n_each) ||
+      base_groups != trunc(base_groups) || n_each != trunc(n_each) ||
+      base_groups > .Machine$integer.max || n_each > .Machine$integer.max ||
+      !positive_scalar(information_multiplier)) {
+    stop("Group sizes must be positive integer counts and the information multiplier must be finite and positive.", call. = FALSE)
+  }
+  n_group <- round(as.double(base_groups) * information_multiplier)
+  if (!is.finite(n_group) || n_group < 1 || n_group > .Machine$integer.max) {
+    stop("Scaled group count is outside the positive integer range.", call. = FALSE)
+  }
+  # Only the residues modulo four matter; avoid overflowing the full product.
+  while (((n_group %% 4) * (n_each %% 4)) %% 4 != 0) n_group <- n_group + 1
+  if (n_group > .Machine$integer.max) {
+    stop("Adjusted group count exceeds the integer range.", call. = FALSE)
+  }
+  as.integer(n_group)
 }
 
 # Exact MR-T1 Gaussian G3 DGP, promoted from its test-local definition so G4
