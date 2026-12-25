@@ -53,7 +53,7 @@ test_that("recorded gradient errors survive removal or retention of TMB objects"
 })
 
 test_that("all convergence readers reject fits with recorded gradient errors", {
-  fit <- drmTMB(dist ~ speed, data = datasets::cars, family = gaussian())
+  fit <- drmTMB(bf(dist ~ speed), data = datasets::cars, family = gaussian())
   expect_identical(convergence_status(fit), "converged")
   expect_true(is_converged(fit, include_hessian = TRUE))
 
