@@ -8,39 +8,101 @@ phase18_summarise_student_mu_ri_fit <- function(
   profile_random_sd = TRUE,
   profile_level = 0.70
 ) {
+  if (missing(fit) || !is.list(fit) || is.data.frame(fit)) {
+    stop("`fit` must be a non-NULL fitted model list.", call. = FALSE)
+  }
+  if (missing(truth)) {
+    stop("`truth` is required.", call. = FALSE)
+  }
   if (is.data.frame(truth)) {
     truth <- attr(truth, "truth", exact = TRUE)
   }
+  valid_truth <- function(x, expected) {
+    is.numeric(x) && is.null(dim(x)) && length(x) == length(expected) &&
+      all(is.finite(x)) && setequal(names(x), expected)
+  }
   if (
     !is.list(truth) ||
-      !identical(truth$surface, "student_mu_random_intercept")
+      !identical(truth[["surface"]], "student_mu_random_intercept") ||
+      !valid_truth(truth[["beta_mu"]], c("(Intercept)", "x")) ||
+      !valid_truth(truth[["beta_sigma"]], c("(Intercept)", "z")) ||
+      !valid_truth(truth[["beta_nu"]], "(Intercept)") ||
+      !is.finite(2 + exp(truth[["beta_nu"]])) ||
+      2 + exp(truth[["beta_nu"]]) <= 2 ||
+      !valid_truth(truth[["sd"]], "(1 | id)") || truth[["sd"]] <= 0
   ) {
     stop(
       "`truth` must be a Student-t mu random-intercept truth object.",
       call. = FALSE
     )
   }
+  if (
+    !is.character(cell_id) || !is.null(dim(cell_id)) ||
+      length(cell_id) != 1L || (!is.na(cell_id) && !nzchar(cell_id))
+  ) {
+    stop("`cell_id` must be one non-empty string or NA_character_.", call. = FALSE)
+  }
+  if (
+    !is.numeric(replicate) || !is.null(dim(replicate)) ||
+      length(replicate) != 1L || is.nan(replicate) ||
+      (!is.na(replicate) && (!is.finite(replicate) || replicate < 1 ||
+        replicate != floor(replicate) || replicate > .Machine$integer.max))
+  ) {
+    stop("`replicate` must be one positive integer or NA.", call. = FALSE)
+  }
+  if (
+    !is.numeric(elapsed) || !is.null(dim(elapsed)) || length(elapsed) != 1L ||
+      is.nan(elapsed) || (!is.na(elapsed) && (!is.finite(elapsed) || elapsed < 0))
+  ) {
+    stop("`elapsed` must be one non-negative finite number or NA.", call. = FALSE)
+  }
+  if (!is.character(warnings) || !is.null(dim(warnings)) || anyNA(warnings)) {
+    stop("`warnings` must be a character vector without missing values.", call. = FALSE)
+  }
 
-  mu_truth <- truth$beta_mu
-  sigma_truth <- truth$beta_sigma
-  nu_truth <- truth$beta_nu
-  sd_truth <- truth$sd
-
-  mu_est <- stats::coef(fit, dpar = "mu")[names(mu_truth)]
-  sigma_est <- stats::coef(fit, dpar = "sigma")[names(sigma_truth)]
-  nu_est <- stats::coef(fit, dpar = "nu")[names(nu_truth)]
-  sd_est <- fit$sdpars$mu[names(sd_truth)]
-
-  estimate <- c(mu_est, sigma_est, nu_est, sd_est)
+  field <- function(x, key) {
+    if (is.list(x)) x[[key]] else NULL
+  }
+  extract <- function(x, target) {
+    out <- rep(NA_real_, length(target))
+    if (is.numeric(x) && is.null(dim(x)) && !is.null(names(x))) {
+      values <- x[match(names(target), names(x))]
+      ok <- is.finite(values)
+      out[ok] <- values[ok]
+    }
+    out
+  }
+  fixed <- function(dpar, target) {
+    values <- tryCatch(stats::coef(fit, dpar = dpar), error = function(e) NULL)
+    extract(values, target)
+  }
+  mu_truth <- truth[["beta_mu"]]
+  sigma_truth <- truth[["beta_sigma"]]
+  nu_truth <- truth[["beta_nu"]]
+  sd_truth <- truth[["sd"]]
+  estimate <- c(
+    fixed("mu", mu_truth),
+    fixed("sigma", sigma_truth),
+    fixed("nu", nu_truth),
+    extract(field(fit[["sdpars"]], "mu"), sd_truth)
+  )
   truth_value <- c(mu_truth, sigma_truth, nu_truth, sd_truth)
   parameter <- c(
-    paste0("mu:", names(mu_est)),
-    paste0("sigma:", names(sigma_est)),
-    paste0("nu:", names(nu_est)),
-    paste0("sd:mu:", names(sd_est))
+    paste0("mu:", names(mu_truth)),
+    paste0("sigma:", names(sigma_truth)),
+    paste0("nu:", names(nu_truth)),
+    paste0("sd:mu:", names(sd_truth))
   )
-  names(estimate) <- parameter
-  names(truth_value) <- parameter
+  error <- estimate - unname(truth_value)
+  error[!is.finite(error)] <- NA_real_
+  convergence <- field(fit[["opt"]], "convergence")
+  nobs <- tryCatch(stats::nobs(fit), error = function(e) NULL)
+  if (
+    !is.numeric(nobs) || !is.null(dim(nobs)) || length(nobs) != 1L ||
+      !is.finite(nobs) || nobs < 0 || nobs != floor(nobs)
+  ) {
+    nobs <- NA_real_
+  }
 
   out <- data.frame(
     surface = "student_mu_random_intercept",
@@ -48,18 +110,19 @@ phase18_summarise_student_mu_ri_fit <- function(
     replicate = replicate,
     parameter = parameter,
     parameter_class = c(
-      rep("fixed_mu", length(mu_est)),
-      rep("fixed_sigma", length(sigma_est)),
-      rep("fixed_nu", length(nu_est)),
-      rep("random_sd", length(sd_est))
+      rep("fixed_mu", length(mu_truth)),
+      rep("fixed_sigma", length(sigma_truth)),
+      rep("fixed_nu", length(nu_truth)),
+      rep("random_sd", length(sd_truth))
     ),
     truth = unname(truth_value),
     estimate = unname(estimate),
     std.error = unname(phase18_student_mu_ri_std_error(fit, parameter)),
-    error = unname(estimate - truth_value),
-    converged = isTRUE(fit$opt$convergence == 0),
-    pdHess = isTRUE(fit$sdr$pdHess),
-    nobs = stats::nobs(fit),
+    error = unname(error),
+    converged = is.numeric(convergence) && is.null(dim(convergence)) &&
+      isTRUE(convergence == 0),
+    pdHess = isTRUE(field(fit[["sdr"]], "pdHess")),
+    nobs = nobs,
     elapsed = elapsed,
     warning_count = length(warnings),
     warnings = paste(warnings, collapse = " | "),
@@ -79,19 +142,27 @@ phase18_student_mu_ri_attach_profiles <- function(
   profile_random_sd,
   profile_level
 ) {
+  if (!is.list(fit) || is.data.frame(fit)) {
+    stop("`fit` must be a non-NULL fitted model list.", call. = FALSE)
+  }
   if (
-    !is.logical(profile_random_sd) ||
-      length(profile_random_sd) != 1L ||
-      is.na(profile_random_sd)
+    !is.data.frame(summary) || !nrow(summary) ||
+      !is.character(summary[["parameter"]]) ||
+      !is.character(summary[["parameter_class"]]) ||
+      anyNA(summary[["parameter"]]) || anyNA(summary[["parameter_class"]])
+  ) {
+    stop("`summary` must contain parameter and parameter_class columns.", call. = FALSE)
+  }
+  if (
+    !is.logical(profile_random_sd) || !is.null(dim(profile_random_sd)) ||
+      length(profile_random_sd) != 1L || is.na(profile_random_sd)
   ) {
     stop("`profile_random_sd` must be TRUE or FALSE.", call. = FALSE)
   }
   if (
-    !is.numeric(profile_level) ||
-      length(profile_level) != 1L ||
-      !is.finite(profile_level) ||
-      profile_level <= 0 ||
-      profile_level >= 1
+    !is.numeric(profile_level) || !is.null(dim(profile_level)) ||
+      length(profile_level) != 1L || !is.finite(profile_level) ||
+      profile_level <= 0 || profile_level >= 1
   ) {
     stop("`profile_level` must be one number between 0 and 1.", call. = FALSE)
   }
@@ -106,6 +177,18 @@ phase18_student_mu_ri_attach_profiles <- function(
     return(summary)
   }
 
+  first <- function(ci, key, fallback) {
+    x <- if (is.list(ci)) ci[[key]] else NULL
+    if (!length(x) || !is.null(dim(x))) {
+      return(fallback)
+    }
+    if (is.character(fallback)) {
+      if (is.character(x) && !is.na(x[[1L]])) return(x[[1L]])
+    } else if (is.numeric(x) && is.finite(x[[1L]])) {
+      return(as.double(x[[1L]]))
+    }
+    fallback
+  }
   rows <- which(summary$parameter_class == "random_sd")
   for (row in rows) {
     ci <- tryCatch(
@@ -125,30 +208,46 @@ phase18_student_mu_ri_attach_profiles <- function(
       summary$profile.message[[row]] <- conditionMessage(ci)
       next
     }
-    summary$profile.conf.low[[row]] <- ci$lower[[1L]]
-    summary$profile.conf.high[[row]] <- ci$upper[[1L]]
-    summary$profile.status[[row]] <- ci$conf.status[[1L]]
-    summary$profile.message[[row]] <- ci$profile.message[[1L]]
+    low <- first(ci, "lower", NA_real_)
+    high <- first(ci, "upper", NA_real_)
+    status <- first(ci, "conf.status", "failed")
+    if ((!is.finite(low) || !is.finite(high)) && status == "ok") {
+      status <- "failed"
+    }
+    summary$profile.conf.low[[row]] <- low
+    summary$profile.conf.high[[row]] <- high
+    summary$profile.status[[row]] <- status
+    summary$profile.message[[row]] <- first(ci, "profile.message", "")
   }
   summary
 }
 
 phase18_student_mu_ri_std_error <- function(fit, parameter) {
+  if (!is.list(fit) || is.data.frame(fit)) {
+    stop("`fit` must be a non-NULL fitted model list.", call. = FALSE)
+  }
+  if (
+    !is.character(parameter) || !is.null(dim(parameter)) ||
+      anyNA(parameter) || any(!nzchar(parameter))
+  ) {
+    stop("`parameter` must contain non-empty parameter names.", call. = FALSE)
+  }
   out <- rep(NA_real_, length(parameter))
   names(out) <- parameter
-  coefficients <- tryCatch(
-    summary(fit)$coefficients,
-    error = function(e) NULL
-  )
-  if (
-    is.null(coefficients) ||
-      !"std_error" %in% names(coefficients) ||
-      is.null(row.names(coefficients))
-  ) {
-    return(out)
-  }
-  matched <- match(parameter, row.names(coefficients))
-  ok <- !is.na(matched)
-  out[ok] <- coefficients$std_error[matched[ok]]
-  out
+  tryCatch({
+    coefficients <- summary(fit)[["coefficients"]]
+    if (is.matrix(coefficients)) {
+      se <- coefficients[, "std_error"]
+    } else if (is.list(coefficients)) {
+      se <- coefficients[["std_error"]]
+    } else {
+      return(out)
+    }
+    if (!is.numeric(se) || !is.null(dim(se))) return(out)
+    matched <- match(parameter, row.names(coefficients))
+    values <- se[matched]
+    ok <- !is.na(matched) & is.finite(values) & values >= 0
+    out[ok] <- values[ok]
+    out
+  }, error = function(e) out)
 }
