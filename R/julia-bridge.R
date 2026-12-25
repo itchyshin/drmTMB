@@ -888,7 +888,7 @@ drmTMB_julia_bridge <- function(
   # reaches that gate. With an explicit non-default response engine the NA rows
   # ARE passed through and DRM.jl throws its own ArgumentError plus a JuliaCall
   # trace -- so withdraw the admission here and refuse with drmTMB's message
-  # instead. Native `engine = "tmb"` refuses this same combination too
+  # instead. Native `engine = "tmb"` refuses this univariate combination too
   # ("`REML` is not implemented with explicit missing-data engines yet").
   if (
     isTRUE(reml_supported) &&

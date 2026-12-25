@@ -1,0 +1,1 @@
+* `drmTMB()` now warns, with class `drmTMB_gradient_not_small_warning`, when the optimizer reports success but the gradient at the estimates is still too large, is not finite, or could not be evaluated. The warning names the largest gradient component. Such fits already had `convergence_status()` `"not_converged"`, but nothing was said when they were fitted (#1452).

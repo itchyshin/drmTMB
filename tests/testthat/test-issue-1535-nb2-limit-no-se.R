@@ -31,6 +31,12 @@ test_that("sigma ~ 1 at the Poisson limit has no SE and no Wald limits (#1535)",
   expect_true(is.na(se[["sigma:(Intercept)"]]))
   expect_true(all(is.na(sm$parameters$std_error[sm$parameters$parm == "sigma"])))
 
+  # check_drm() says why the standard error is missing.
+  check <- check_drm(fit)
+  check <- check[check$check == "standard_errors_finite", ]
+  expect_identical(as.character(check$status), "note")
+  expect_match(check$message, "Poisson limit", fixed = TRUE)
+
   # The location standard errors are those of the Poisson fit.
   pois <- drmTMB(bf(y ~ x), family = poisson(), data = fit$data)
   expect_equal(

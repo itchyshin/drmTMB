@@ -209,6 +209,15 @@
 #'   known [meta_V()] covariance, and no additional ordinary random effect,
 #' direct-SD formula, or `corpair()` regression. Only point-estimate recovery
 #' has been checked for both; bivariate `relmat(..., Q = Q)` REML is unsupported.
+#'   A bivariate Gaussian model keeps rows with one missing response under
+#'   `missing = miss_control(response = "include")` when the location formulas
+#'   have fixed effects only, or the same `(1 | p | g)` term in `mu1` and `mu2`,
+#'   and `sigma1`, `sigma2` and `rho12` are constant. The restricted likelihood
+#'   then uses every observed response value. It assumes that responses are
+#'   missing at random given the observed data and the predictors. The fit stops
+#'   when a location design loses rank among the rows whose response is observed.
+#'   Univariate, structured and missing-predictor models with an explicit
+#'   missing-data option need `REML = FALSE`.
 #'   Aggregation and ordinary direct `sd()` scale formulae also remain
 #'   unsupported under REML. For `binomial()` models, the bounded native route
 #'   requires exactly one ordinary unlabelled `mu` random intercept or exactly
@@ -240,6 +249,12 @@
 #'   or same-target checks, not blanket interval or coverage permissions.
 #'   Requests outside the admitted shapes may be refused by the bridge or
 #'   DRModels.jl; do not infer bridge REML support from a family name alone.
+#'
+#'   Restricted log-likelihoods, and AIC or BIC values made from them, can be
+#'   compared only between fits that use the same response values and the same
+#'   fixed-effect mean design. A `"drop"` fit and an `"include"` fit use
+#'   different rows, so their REML log-likelihoods are not comparable. Use
+#'   `REML = FALSE` to compare fixed-effect mean models.
 #'
 #'   Under native `REML = TRUE`, admitted mean fixed-effect coefficients are
 #'   marginalised in the TMB objective rather than estimated as ordinary fixed

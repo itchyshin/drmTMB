@@ -268,9 +268,8 @@
   `sigma` of the new kind `"dispersion"`. The limit needs `log(sigma) <= -8`
   and an excess variance over Poisson, `sigma^2 * mu`, below 1e-3 at the
   largest fitted mean, so a large-count fit with a small but real
-  overdispersion keeps its status. `is_converged()` stays `FALSE`. Estimates
-  and standard errors do not change; the printed sigma standard error is still
-  the Wald value. Fits that stop short of -8, fits with any
+  overdispersion keeps its status. `is_converged()` stays `FALSE`, and
+  estimates do not change. Fits that stop short of -8, fits with any
   random effect, and `engine = "julia"` fits are classified as before
   (refs #1535).
 * `check_drm()` adds a `beta_binomial_sigma_boundary` note when a

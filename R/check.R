@@ -344,6 +344,16 @@ is_converged.drmTMB <- function(object, include_hessian = FALSE, ...) {
 #'     `engine = "julia"` fits, prior fits or fits with `meta_V()`.}
 #' }
 #'
+#' A fit whose optimizer reported success but whose Newton step is above the
+#' limit, or whose gradient is not finite or could not be evaluated, also warns
+#' when it is fitted, with class `drmTMB_gradient_not_small_warning`. The warning
+#' names the largest gradient component.
+#'
+#' At the `nbinom2()` Poisson limit the likelihood is flat in the `sigma`
+#' coefficients named in `boundary_params`, so [vcov.drmTMB()],
+#' [summary.drmTMB()] and Wald [confint.drmTMB()] return `NA` for them. The
+#' estimates are kept.
+#'
 #' [is_converged()] and [converged()] are `TRUE` only for `"converged"`.
 #' Boundary fits are valid estimates: summaries that compare engines or
 #' recover variances should filter on the status rather than drop them.
@@ -2296,6 +2306,12 @@ check_standard_errors_finite <- function(object) {
   ok <- length(standard_errors) > 0L &&
     all(is.finite(standard_errors)) &&
     all(variances >= 0)
+  # NA by design for a sigma coefficient at the nbinom2 Poisson limit (#1535).
+  at_limit <- which(startsWith(rownames(vcov), "sigma:"))[
+    drm_nb2_poisson_limit_design(object)$undetermined
+  ]
+  only_limit <- length(at_limit) > 0L &&
+    all(is.finite(standard_errors[-at_limit]))
   finite_standard_errors <- standard_errors[is.finite(standard_errors)]
   value <- if (length(finite_standard_errors) == 0L) {
     NA_character_
@@ -2311,10 +2327,12 @@ check_standard_errors_finite <- function(object) {
 
   check_row(
     "standard_errors_finite",
-    if (ok) "ok" else "warning",
+    if (ok) "ok" else if (only_limit) "note" else "warning",
     value,
     if (ok) {
       "All fixed-effect standard errors are finite."
+    } else if (only_limit) {
+      "A `sigma` coefficient at the Poisson limit of `nbinom2()` has no standard error, because the likelihood is flat there; see convergence_info()$boundary_params. All other fixed-effect standard errors are finite."
     } else {
       "At least one fixed-effect standard error is non-finite; inspect Hessian status, identifiability, and model scaling."
     }

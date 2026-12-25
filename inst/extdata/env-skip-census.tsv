@@ -253,7 +253,7 @@ test-fix-1702-sha256-portable.R	suggests-package	environment	runs	2
 test-fix-1706-foreign-family.R	suggests-package	environment	runs	1
 test-fix-1716-foreign-zigamma.R	suggests-package	environment	runs	2
 test-fix-1717-impute-foreign-family.R	suggests-package	environment	runs	1
-test-fix-1741-reml-missing-include.R	cran-lane	environment	runs	6
+test-fix-1741-reml-missing-include.R	cran-lane	environment	runs	4
 test-fix-1750-julia-xfam-gaussian-link.R	suggests-package	environment	runs	1
 test-fix-1992-phylo-unknown-species.R	suggests-package	environment	runs	5
 test-fix-modelframe-weight-rows.R	suggests-package	environment	runs	1
