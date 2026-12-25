@@ -159,8 +159,16 @@ make_mesh <- function(coords, kappa, mesh = NULL, crs = attr(coords, "crs"), ...
   if (!(is.matrix(coords) || is.data.frame(coords)) || nrow(coords) < 3L || ncol(coords) != 2L) {
     cli::cli_abort("{.arg coords} must be a finite two-column object with at least three rows.")
   }
+  if (is.data.frame(coords) && !all(vapply(coords, function(x) {
+    # scale() commonly produces a one-column matrix. It still supplies
+    # exactly one coordinate per observation; expanded columns do not.
+    is.numeric(x) && length(x) == nrow(coords) &&
+      (is.null(dim(x)) || (is.matrix(x) && ncol(x) == 1L))
+  }, logical(1)))) {
+    cli::cli_abort("{.arg coords} must contain finite numeric planar coordinates.")
+  }
   loc_xy <- as.matrix(coords)
-  if (!is.numeric(loc_xy) || any(!is.finite(loc_xy))) {
+  if (!is.numeric(loc_xy) || ncol(loc_xy) != 2L || any(!is.finite(loc_xy))) {
     cli::cli_abort("{.arg coords} must contain finite numeric planar coordinates.")
   }
   if (qr(sweep(loc_xy, 2L, colMeans(loc_xy), FUN = "-"))$rank < 2L) {
@@ -199,14 +207,21 @@ make_mesh <- function(coords, kappa, mesh = NULL, crs = attr(coords, "crs"), ...
 }
 
 .drm_validate_mesh_components <- function(fem, projection, n_obs) {
-  matrices <- if (is.null(fem)) list() else fem[c("c0", "g1", "g2")]
+  matrices <- if (is.list(fem) && !is.data.frame(fem)) {
+    fem[c("c0", "g1", "g2")]
+  } else {
+    list()
+  }
+  finite_sparse <- function(x) {
+    inherits(x, "sparseMatrix") && "x" %in% methods::slotNames(x) &&
+      all(is.finite(x@x))
+  }
   matrix_ok <- length(matrices) == 3L && all(vapply(matrices, function(x) {
-    inherits(x, "sparseMatrix") && nrow(x) == ncol(x) && all(is.finite(x@x))
+    finite_sparse(x) && nrow(x) == ncol(x)
   }, logical(1)))
-  projection_ok <- inherits(projection, "sparseMatrix") &&
-    nrow(projection) == n_obs && ncol(projection) > 0L &&
-    all(is.finite(projection@x)) &&
-    all(abs(Matrix::rowSums(projection) - 1) < 1e-8)
+  projection_ok <- finite_sparse(projection) &&
+    isTRUE(nrow(projection) == n_obs) && ncol(projection) > 0L &&
+    isTRUE(all(abs(Matrix::rowSums(projection) - 1) < 1e-8))
   if (!matrix_ok || !projection_ok) {
     cli::cli_abort(paste(
       "Mesh construction failed: FEM c0/g1/g2 and A_st must be finite sparse",
