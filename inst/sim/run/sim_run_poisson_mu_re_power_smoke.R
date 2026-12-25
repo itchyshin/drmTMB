@@ -33,6 +33,25 @@ phase18_run_poisson_mu_re_power <- function(
   cores = 1L,
   backend = "none"
 ) {
+  phase18_power_grid_string(sample_size, "sample_size")
+  phase18_power_grid_frame(base_conditions, "base_conditions", sample_size)
+  phase18_power_grid_counts(base_conditions[[sample_size]], sample_size)
+  for (column in intersect(c("n_group", "n_per_group"), names(base_conditions))) {
+    phase18_power_grid_counts(base_conditions[[column]], column)
+  }
+  if (all(c("n_group", "n_per_group") %in% names(base_conditions)) &&
+      any(as.double(base_conditions[["n_group"]]) *
+          base_conditions[["n_per_group"]] > .Machine$integer.max)) {
+    stop("`n_group` times `n_per_group` exceeds the supported integer range.",
+         call. = FALSE)
+  }
+  for (adapter in c("phase18_dgp_poisson_mu_re_cell", "phase18_fit_poisson_mu_re",
+                    "phase18_summarise_poisson_mu_re_fit")) {
+    if (!is.function(get0(adapter, envir = environment(), inherits = TRUE))) {
+      stop("Poisson power adapter `", adapter,
+           "` must be sourced and must be a function.", call. = FALSE)
+    }
+  }
   phase18_run_power_grid(
     surface = "poisson_mu_re_power",
     base_conditions = base_conditions,
