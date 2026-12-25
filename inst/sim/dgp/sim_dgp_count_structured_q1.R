@@ -1,3 +1,81 @@
+phase18_count_structured_q1_validate_numeric <- function(
+  x,
+  name,
+  scalar = FALSE,
+  whole = FALSE,
+  minimum = -Inf,
+  positive = FALSE
+) {
+  if (
+    !is.numeric(x) || !is.null(dim(x)) || !length(x) ||
+      (scalar && length(x) != 1L) || any(!is.finite(x))
+  ) {
+    stop(
+      "`", name, "` must contain ",
+      if (scalar) "one finite number." else "finite numeric values.",
+      call. = FALSE
+    )
+  }
+  if (whole && any(x != floor(x) | x > .Machine$integer.max)) {
+    stop("`", name, "` must contain whole numbers in integer range.", call. = FALSE)
+  }
+  if (positive && any(x <= 0)) {
+    stop("`", name, "` must be positive.", call. = FALSE)
+  }
+  if (any(x < minimum)) {
+    stop(
+      "`", name, "` must be ",
+      if (minimum == 0) "non-negative." else paste0("at least ", minimum, "."),
+      call. = FALSE
+    )
+  }
+  invisible(x)
+}
+
+phase18_count_structured_q1_validate_choice <- function(
+  x,
+  name,
+  choices,
+  scalar = TRUE
+) {
+  if (
+    !is.character(x) || !is.null(dim(x)) || !length(x) ||
+      (scalar && length(x) != 1L) || anyNA(x) || any(!x %in% choices)
+  ) {
+    stop(
+      "Invalid argument `", name, "`; expected ",
+      if (scalar) "one of " else "values from ",
+      paste(choices, collapse = ", "), ".",
+      call. = FALSE
+    )
+  }
+  invisible(x)
+}
+
+phase18_count_structured_q1_validate_decay <- function(x, scalar = TRUE) {
+  phase18_count_structured_q1_validate_numeric(
+    x, "matrix_decay", scalar = scalar, minimum = 0
+  )
+  if (any(x >= 1)) {
+    stop("`matrix_decay` must be less than 1.", call. = FALSE)
+  }
+  invisible(x)
+}
+
+phase18_count_structured_q1_validate_labels <- function(level_names) {
+  if (
+    !is.character(level_names) || !is.null(dim(level_names)) ||
+      length(level_names) < 3L || anyNA(level_names) ||
+      any(!nzchar(trimws(level_names))) || anyDuplicated(level_names) > 0L
+  ) {
+    stop(
+      "`level_names` must contain at least three non-missing, unique labels.",
+      call. = FALSE
+    )
+  }
+  invisible(level_names)
+}
+
 phase18_count_structured_q1_conditions <- function(
   family = c("poisson", "nbinom2"),
   structured_type = c("spatial", "animal", "relmat"),
@@ -11,20 +89,32 @@ phase18_count_structured_q1_conditions <- function(
   geometry = c("ring", "stretched"),
   matrix_decay = 0.40
 ) {
-  family <- match.arg(
-    family,
-    choices = c("poisson", "nbinom2"),
-    several.ok = TRUE
+  choice <- phase18_count_structured_q1_validate_choice
+  number <- phase18_count_structured_q1_validate_numeric
+  choice(family, "family", c("poisson", "nbinom2"), scalar = FALSE)
+  choice(
+    structured_type, "structured_type",
+    c("spatial", "animal", "relmat"), scalar = FALSE
   )
+  choice(
+    geometry, "geometry",
+    c("ring", "stretched", "clustered"), scalar = FALSE
+  )
+  number(n_level, "n_level", whole = TRUE, minimum = 3)
+  number(n_per_level, "n_per_level", whole = TRUE, positive = TRUE)
+  number(sd_structured, "sd_structured", minimum = 0)
+  number(mean_count, "mean_count", positive = TRUE)
+  number(sigma_baseline, "sigma_baseline", positive = TRUE)
+  number(beta_mu_x, "beta_mu_x")
+  number(beta_sigma_z, "beta_sigma_z")
+  phase18_count_structured_q1_validate_decay(matrix_decay, scalar = FALSE)
+
+  family <- match.arg(family, c("poisson", "nbinom2"), several.ok = TRUE)
   structured_type <- match.arg(
-    structured_type,
-    choices = c("spatial", "animal", "relmat"),
-    several.ok = TRUE
+    structured_type, c("spatial", "animal", "relmat"), several.ok = TRUE
   )
   geometry <- match.arg(
-    geometry,
-    choices = c("ring", "stretched", "clustered"),
-    several.ok = TRUE
+    geometry, c("ring", "stretched", "clustered"), several.ok = TRUE
   )
   conditions <- expand.grid(
     family = family,
@@ -47,6 +137,12 @@ phase18_count_structured_q1_conditions <- function(
 phase18_count_structured_q1_followup_conditions <- function(
   condition_set = c("all", "stable", "stable_watch", "boundary_stress")
 ) {
+  if (!missing(condition_set)) {
+    phase18_count_structured_q1_validate_choice(
+      condition_set, "condition_set",
+      c("all", "stable", "stable_watch", "boundary_stress")
+    )
+  }
   condition_set <- match.arg(condition_set)
   conditions <- phase18_count_structured_q1_conditions(
     family = c("poisson", "nbinom2"),
@@ -115,24 +211,61 @@ phase18_dgp_count_structured_q1 <- function(
   cell_id = NA_character_,
   replicate = NA_integer_
 ) {
+  choice <- phase18_count_structured_q1_validate_choice
+  number <- phase18_count_structured_q1_validate_numeric
+  if (!missing(family)) {
+    choice(family, "family", c("poisson", "nbinom2"))
+  }
+  if (!missing(structured_type)) {
+    choice(structured_type, "structured_type", c("spatial", "animal", "relmat"))
+  }
+  if (!missing(geometry)) {
+    choice(geometry, "geometry", c("ring", "stretched", "clustered"))
+  }
   family <- match.arg(family)
   structured_type <- match.arg(structured_type)
-  assert_positive_whole_number(n_level, "n_level")
-  assert_positive_whole_number(n_per_level, "n_per_level")
-  if (n_level < 3L) {
-    stop("`n_level` must be at least 3.", call. = FALSE)
-  }
-  beta_mu <- phase18_named_pair(beta_mu, c("(Intercept)", "x"), "beta_mu")
-  beta_sigma <- phase18_named_pair(
-    beta_sigma,
-    c("(Intercept)", "z"),
-    "beta_sigma"
-  )
-  phase18_assert_nonnegative_number(sd_structured, "sd_structured")
   geometry <- match.arg(geometry)
-  assert_phase18_correlation(matrix_decay, "matrix_decay")
-  if (matrix_decay < 0) {
-    stop("`matrix_decay` must be non-negative.", call. = FALSE)
+  if (missing(n_level)) {
+    stop("`n_level` is required.", call. = FALSE)
+  }
+  if (missing(n_per_level)) {
+    stop("`n_per_level` is required.", call. = FALSE)
+  }
+  number(n_level, "n_level", scalar = TRUE, whole = TRUE, minimum = 3)
+  number(n_per_level, "n_per_level", scalar = TRUE, whole = TRUE, positive = TRUE)
+  if (as.double(n_level) * n_per_level > .Machine$integer.max) {
+    stop("`n_level` times `n_per_level` exceeds integer range.", call. = FALSE)
+  }
+  pair <- function(x, labels, name) {
+    number(x, name)
+    if (
+      length(x) != 2L ||
+        (!is.null(names(x)) && !setequal(names(x), labels))
+    ) {
+      stop(
+        "`", name, "` must contain two coefficients for ",
+        paste(labels, collapse = " and "), ".",
+        call. = FALSE
+      )
+    }
+    phase18_named_pair(x, labels, name)
+  }
+  beta_mu <- pair(beta_mu, c("(Intercept)", "x"), "beta_mu")
+  beta_sigma <- pair(beta_sigma, c("(Intercept)", "z"), "beta_sigma")
+  phase18_assert_nonnegative_number(sd_structured, "sd_structured")
+  phase18_count_structured_q1_validate_decay(matrix_decay)
+
+  if (!is.null(seed)) {
+    number(seed, "seed", scalar = TRUE, whole = TRUE, minimum = 0)
+  }
+  if (
+    !is.character(cell_id) || !is.null(dim(cell_id)) ||
+      length(cell_id) != 1L || (!is.na(cell_id) && !nzchar(trimws(cell_id)))
+  ) {
+    stop("`cell_id` must be one non-empty string or NA_character_.", call. = FALSE)
+  }
+  if (!identical(replicate, NA_integer_) && !identical(replicate, NA_real_)) {
+    number(replicate, "replicate", scalar = TRUE, whole = TRUE, positive = TRUE)
   }
 
   draw <- function() {
@@ -164,10 +297,23 @@ phase18_dgp_count_structured_q1 <- function(
         beta_sigma[["z"]] * z
     )
     sigma <- exp(eta_sigma)
+    if (any(!is.finite(mu) | mu <= 0)) {
+      stop("`beta_mu` and `sd_structured` imply invalid means.", call. = FALSE)
+    }
+    if (any(!is.finite(sigma) | sigma <= 0)) {
+      stop("`beta_sigma` implies invalid scales.", call. = FALSE)
+    }
     count <- if (identical(family, "poisson")) {
       stats::rpois(length(mu), lambda = mu)
     } else {
-      as.integer(stats::rnbinom(length(mu), size = 1 / sigma^2, mu = mu))
+      size <- 1 / sigma^2
+      if (any(!is.finite(size) | size <= 0)) {
+        stop("`beta_sigma` implies invalid NB2 sizes.", call. = FALSE)
+      }
+      as.integer(stats::rnbinom(length(mu), size = size, mu = mu))
+    }
+    if (any(!is.finite(count))) {
+      stop("Generated counts are outside the supported range.", call. = FALSE)
     }
 
     dat <- data.frame(
@@ -216,6 +362,9 @@ phase18_dgp_count_structured_q1 <- function(
 }
 
 phase18_count_structured_q1_group <- function(structured_type) {
+  phase18_count_structured_q1_validate_choice(
+    structured_type, "structured_type", c("spatial", "animal", "relmat")
+  )
   if (identical(structured_type, "spatial")) {
     "site"
   } else {
@@ -229,6 +378,14 @@ phase18_count_structured_q1_structure <- function(
   geometry,
   matrix_decay
 ) {
+  phase18_count_structured_q1_validate_choice(
+    structured_type, "structured_type", c("spatial", "animal", "relmat")
+  )
+  phase18_count_structured_q1_validate_labels(level_names)
+  phase18_count_structured_q1_validate_choice(
+    geometry, "geometry", c("ring", "stretched", "clustered")
+  )
+  phase18_count_structured_q1_validate_decay(matrix_decay)
   if (identical(structured_type, "spatial")) {
     coords <- phase18_count_structured_q1_coords(level_names, geometry)
     precision <- drmTMB:::drm_spatial_coords_precision(
@@ -252,17 +409,10 @@ phase18_count_structured_q1_structure <- function(
 }
 
 phase18_count_structured_q1_coords <- function(level_names, geometry) {
-  level_names <- as.character(level_names)
-  if (
-    length(level_names) < 3L ||
-      anyNA(level_names) ||
-      any(!nzchar(level_names))
-  ) {
-    stop(
-      "`level_names` must contain at least three non-missing labels.",
-      call. = FALSE
-    )
-  }
+  phase18_count_structured_q1_validate_labels(level_names)
+  phase18_count_structured_q1_validate_choice(
+    geometry, "geometry", c("ring", "stretched", "clustered")
+  )
   geometry <- match.arg(geometry, c("ring", "stretched", "clustered"))
   index <- seq_along(level_names)
   if (identical(geometry, "ring")) {
@@ -295,6 +445,7 @@ phase18_count_structured_q1_coords <- function(level_names, geometry) {
 
 phase18_assert_nonnegative_number <- function(x, name) {
   ok <- is.numeric(x) &&
+    is.null(dim(x)) &&
     length(x) == 1L &&
     is.finite(x) &&
     x >= 0

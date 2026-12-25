@@ -9,16 +9,97 @@ phase18_summarise_count_structured_q1_fit <- function(
   profile_level = 0.70,
   profile_args = list(ystep = 0.50)
 ) {
+  if (missing(truth)) {
+    stop("`truth` is required.", call. = FALSE)
+  }
   if (is.data.frame(truth)) {
     truth <- attr(truth, "truth", exact = TRUE)
   }
-  if (!is.list(truth) || !identical(truth$surface, "count_structured_q1")) {
+  if (!is.list(truth) || !identical(truth[["surface"]], "count_structured_q1")) {
     stop("`truth` must be a count structured q1 truth object.", call. = FALSE)
   }
-  if (!inherits(fit, "drmTMB")) {
+  if (missing(fit) || !is.list(fit) || !inherits(fit, "drmTMB")) {
     stop("`fit` must be a drmTMB object.", call. = FALSE)
   }
 
+  scalar <- function(x) {
+    is.numeric(x) && is.null(dim(x)) && length(x) == 1L && is.finite(x)
+  }
+  choice <- function(x, choices) {
+    is.character(x) && is.null(dim(x)) && length(x) == 1L && x %in% choices
+  }
+  named_values <- function(x, n) {
+    is.numeric(x) && is.null(dim(x)) && length(x) == n &&
+      all(is.finite(x)) && !is.null(names(x)) && !anyNA(names(x)) &&
+      all(nzchar(names(x))) && !anyDuplicated(names(x))
+  }
+  whole <- function(x, minimum = 1) {
+    scalar(x) && x >= minimum && x <= .Machine$integer.max && x == floor(x)
+  }
+  if (
+    !choice(truth[["family"]], c("poisson", "nbinom2")) ||
+      !choice(truth[["structured_type"]], c("spatial", "animal", "relmat")) ||
+      !choice(truth[["group"]], c("site", "id")) ||
+      !choice(truth[["geometry"]], c("ring", "stretched", "clustered")) ||
+      !named_values(truth[["beta_mu"]], 2L) ||
+      (identical(truth$family, "nbinom2") &&
+        !named_values(truth[["beta_sigma"]], 2L)) ||
+      !named_values(truth[["sd"]], 1L) || truth$sd < 0 ||
+      !whole(truth[["n_level"]], 3) || !whole(truth[["n_per_level"]]) ||
+      !scalar(truth[["mean_count"]]) || truth$mean_count <= 0 ||
+      !scalar(truth[["sigma_baseline"]]) || truth$sigma_baseline <= 0 ||
+      !scalar(truth[["matrix_decay"]]) ||
+      truth$matrix_decay < 0 || truth$matrix_decay >= 1
+  ) {
+    stop("`truth` contains invalid or missing structured q1 fields.", call. = FALSE)
+  }
+  if (
+    !is.character(cell_id) || !is.null(dim(cell_id)) ||
+      length(cell_id) != 1L || (!is.na(cell_id) && !nzchar(trimws(cell_id)))
+  ) {
+    stop("`cell_id` must be one non-empty string or NA_character_.", call. = FALSE)
+  }
+  if (
+    !identical(replicate, NA_integer_) && !identical(replicate, NA_real_) &&
+      !whole(replicate)
+  ) {
+    stop("`replicate` must be a positive whole number or NA.", call. = FALSE)
+  }
+  if (
+    !identical(elapsed, NA_real_) && !identical(elapsed, NA_integer_) &&
+      (!scalar(elapsed) || elapsed < 0)
+  ) {
+    stop("`elapsed` must be a non-negative finite number or NA.", call. = FALSE)
+  }
+  if (!is.character(warnings) || !is.null(dim(warnings)) || anyNA(warnings)) {
+    stop("`warnings` must be a character vector without NA.", call. = FALSE)
+  }
+  if (!scalar(profile_level) || profile_level <= 0 || profile_level >= 1) {
+    stop("`profile_level` must be one number strictly between 0 and 1.", call. = FALSE)
+  }
+  if (!is.list(profile_args) || is.data.frame(profile_args)) {
+    stop("`profile_args` must be a list.", call. = FALSE)
+  }
+  if ("ystep" %in% names(profile_args) &&
+      (!scalar(profile_args[["ystep"]]) || profile_args[["ystep"]] <= 0)) {
+    stop("`profile_args$ystep` must be a positive finite number.", call. = FALSE)
+  }
+  profile_map <- phase18_count_structured_q1_profile_parameter_map(
+    truth = truth,
+    parameters = profile_parameters
+  )
+
+  safe <- function(expr) tryCatch(expr, error = function(e) NULL)
+  extract <- function(values, reference) {
+    out <- stats::setNames(rep(NA_real_, length(reference)), names(reference))
+    values <- safe(values)
+    if (is.numeric(values) && is.null(dim(values)) && !is.null(names(values))) {
+      matched <- match(names(reference), names(values))
+      ok <- !is.na(matched) & is.finite(values[matched])
+      out[ok] <- values[matched[ok]]
+    }
+    out
+  }
   mu_truth <- truth$beta_mu
   sigma_truth <- if (identical(truth$family, "nbinom2")) {
     truth$beta_sigma
@@ -27,13 +108,13 @@ phase18_summarise_count_structured_q1_fit <- function(
   }
   sd_truth <- truth$sd
 
-  mu_est <- stats::coef(fit, dpar = "mu")[names(mu_truth)]
+  mu_est <- extract(stats::coef(fit, dpar = "mu"), mu_truth)
   sigma_est <- if (identical(truth$family, "nbinom2")) {
-    stats::coef(fit, dpar = "sigma")[names(sigma_truth)]
+    extract(stats::coef(fit, dpar = "sigma"), sigma_truth)
   } else {
     numeric()
   }
-  sd_est <- fit$sdpars$mu[names(sd_truth)]
+  sd_est <- extract(fit[["sdpars"]][["mu"]], sd_truth)
 
   estimate <- c(mu_est, sigma_est, sd_est)
   truth_value <- c(mu_truth, sigma_truth, sd_truth)
@@ -54,6 +135,14 @@ phase18_summarise_count_structured_q1_fit <- function(
     rep("fixed_sigma", length(sigma_est)),
     rep("structured_sd", length(sd_est))
   )
+  convergence <- safe(fit[["opt"]][["convergence"]])
+  pd_hess <- safe(fit[["sdr"]][["pdHess"]])
+  n_obs <- safe(stats::nobs(fit))
+  if (!scalar(n_obs) || n_obs < 0) {
+    n_obs <- NA_real_
+  }
+  error <- estimate - truth_value
+  error[!is.finite(error)] <- NA_real_
 
   out <- data.frame(
     surface = "count_structured_q1",
@@ -67,10 +156,10 @@ phase18_summarise_count_structured_q1_fit <- function(
     truth = unname(truth_value),
     estimate = unname(estimate),
     std.error = unname(phase18_count_structured_q1_std_error(fit, parameter)),
-    error = unname(estimate - truth_value),
-    converged = isTRUE(fit$opt$convergence == 0),
-    pdHess = isTRUE(fit$sdr$pdHess),
-    nobs = stats::nobs(fit),
+    error = unname(error),
+    converged = scalar(convergence) && isTRUE(convergence == 0),
+    pdHess = isTRUE(pd_hess),
+    nobs = n_obs,
     n_level = truth$n_level,
     n_per_level = truth$n_per_level,
     sd_structured = unname(sd_truth)[[1L]],
@@ -83,18 +172,41 @@ phase18_summarise_count_structured_q1_fit <- function(
     warnings = paste(warnings, collapse = " | "),
     stringsAsFactors = FALSE
   )
-  profile_map <- phase18_count_structured_q1_profile_parameter_map(
-    truth = truth,
-    parameters = profile_parameters
+  intervals <- function(parameters) {
+    phase18_profile_interval_columns(
+      out,
+      fit = fit,
+      parameters = parameters,
+      conf.level = profile_level,
+      interval_scale = "public_sd",
+      profile_args = profile_args
+    )
+  }
+  out <- tryCatch(
+    intervals(profile_map),
+    error = function(e) {
+      fallback <- intervals(character())
+      requested <- fallback$parameter %in% names(profile_map)
+      if ("profile.status" %in% names(fallback)) {
+        fallback$profile.status[requested] <- "failed"
+      }
+      if ("profile.message" %in% names(fallback)) {
+        fallback$profile.message[requested] <- conditionMessage(e)
+      }
+      fallback
+    }
   )
-  out <- phase18_profile_interval_columns(
-    out,
-    fit = fit,
-    parameters = profile_map,
-    conf.level = profile_level,
-    interval_scale = "public_sd",
-    profile_args = profile_args
-  )
+  for (column in intersect(
+    c("profile.conf.low", "profile.conf.high", "conf.low", "conf.high"),
+    names(out)
+  )) {
+    values <- out[[column]]
+    if (!is.numeric(values) || !is.null(dim(values))) {
+      values <- rep(NA_real_, nrow(out))
+    }
+    values[!is.finite(values)] <- NA_real_
+    out[[column]] <- values
+  }
   phase18_count_structured_q1_attach_status(out, fit, truth$structured_type)
 }
 
@@ -102,11 +214,21 @@ phase18_count_structured_q1_profile_parameter_map <- function(
   truth,
   parameters = character()
 ) {
-  if (!is.list(truth) || !identical(truth$surface, "count_structured_q1")) {
+  if (
+    !is.list(truth) || !identical(truth[["surface"]], "count_structured_q1") ||
+      !is.numeric(truth[["sd"]]) || length(truth[["sd"]]) != 1L ||
+      !is.null(dim(truth$sd)) || !is.finite(truth$sd) || truth$sd < 0 ||
+      is.null(names(truth$sd)) || anyNA(names(truth$sd)) ||
+      !nzchar(names(truth$sd))
+  ) {
     stop("`truth` must be a count structured q1 truth object.", call. = FALSE)
   }
-  if (!is.character(parameters) || any(!nzchar(parameters))) {
-    stop("`parameters` must be a character vector.", call. = FALSE)
+  if (
+    !is.character(parameters) || !is.null(dim(parameters)) ||
+      anyNA(parameters) || any(!nzchar(trimws(parameters)))
+  ) {
+    stop("`parameters` must be a character vector without missing or empty names.",
+      call. = FALSE)
   }
   if (length(parameters) == 0L) {
     return(character())
@@ -149,22 +271,37 @@ phase18_count_structured_q1_attach_status <- function(
 
   if (
     is.data.frame(targets) &&
-      all(c("parm", "profile_ready", "tmb_parameter") %in% names(targets))
+      all(c("parm", "profile_ready", "tmb_parameter") %in% names(targets)) &&
+      is.atomic(targets$parm) && is.null(dim(targets$parm)) &&
+      is.logical(targets$profile_ready) && is.null(dim(targets$profile_ready)) &&
+      is.atomic(targets$tmb_parameter) && is.null(dim(targets$tmb_parameter))
   ) {
     matched <- match(summary$parameter, targets$parm)
-    ok <- !is.na(matched)
-    summary$profile_target_status[ok] <- ifelse(
-      targets$profile_ready[matched[ok]],
-      "ready",
-      "not_ready"
-    )
-    summary$profile_target_parameter[ok] <- targets$tmb_parameter[matched[ok]]
+    ready <- targets$profile_ready[matched]
+    ok <- !is.na(matched) & !is.na(ready)
+    summary$profile_target_status[ok] <- ifelse(ready[ok], "ready", "not_ready")
+    summary$profile_target_parameter[ok] <-
+      as.character(targets$tmb_parameter[matched[ok]])
   }
 
   if (
     is.data.frame(diagnostics) &&
-      all(c("check", "status", "message") %in% names(diagnostics))
+      all(c("check", "status", "message") %in% names(diagnostics)) &&
+      all(vapply(
+        c("check", "status", "message"),
+        function(column) {
+          x <- diagnostics[[column]]
+          is.atomic(x) && is.null(dim(x))
+        },
+        logical(1L)
+      ))
   ) {
+    diagnostics <- data.frame(
+      check = as.character(diagnostics[["check"]]),
+      status = as.character(diagnostics[["status"]]),
+      message = as.character(diagnostics[["message"]]),
+      stringsAsFactors = FALSE
+    )
     summary <- phase18_count_structured_q1_attach_fit_diagnostics(
       summary,
       diagnostics
@@ -225,7 +362,13 @@ phase18_count_structured_q1_attach_fit_diagnostics <- function(
 }
 
 phase18_count_structured_q1_diagnostic_row <- function(diagnostics, check) {
-  row <- diagnostics[diagnostics$check == check, , drop = FALSE]
+  if (
+    !is.data.frame(diagnostics) ||
+      !all(c("check", "status", "message") %in% names(diagnostics))
+  ) {
+    return(list(status = "missing", message = paste(check, "row missing")))
+  }
+  row <- diagnostics[diagnostics$check %in% check, , drop = FALSE]
   if (nrow(row) == 0L) {
     return(list(status = "missing", message = paste(check, "row missing")))
   }
@@ -237,7 +380,7 @@ phase18_count_structured_q1_diagnostic_row <- function(diagnostics, check) {
 
 phase18_count_structured_q1_diagnostic_rollup <- function(status) {
   status <- as.character(status)
-  if (length(status) == 0L) {
+  if (length(status) == 0L || all(is.na(status))) {
     return("unavailable")
   }
   if (any(status == "error", na.rm = TRUE)) {
@@ -256,7 +399,11 @@ phase18_count_structured_q1_diagnostic_rollup <- function(status) {
 }
 
 phase18_count_structured_q1_diagnostic_message <- function(diagnostics) {
-  if (nrow(diagnostics) == 0L) {
+  if (
+    !is.data.frame(diagnostics) || nrow(diagnostics) == 0L ||
+      !all(c("check", "status", "message") %in% names(diagnostics)) ||
+      all(is.na(diagnostics$status))
+  ) {
     return("Selected fit-level diagnostic rows are unavailable.")
   }
   flagged <- diagnostics[
@@ -274,21 +421,37 @@ phase18_count_structured_q1_diagnostic_message <- function(diagnostics) {
 }
 
 phase18_count_structured_q1_std_error <- function(fit, parameter) {
-  out <- rep(NA_real_, length(parameter))
-  names(out) <- parameter
+  if (
+    !is.character(parameter) || !is.null(dim(parameter)) ||
+      anyNA(parameter) || any(!nzchar(parameter))
+  ) {
+    stop("`parameter` must be a character vector of names.", call. = FALSE)
+  }
+  out <- stats::setNames(rep(NA_real_, length(parameter)), parameter)
   coefficients <- tryCatch(
-    summary(fit)$coefficients,
+    summary(fit)[["coefficients"]],
     error = function(e) NULL
   )
   if (
-    is.null(coefficients) ||
-      !"std_error" %in% names(coefficients) ||
-      is.null(row.names(coefficients))
+    !(is.data.frame(coefficients) || is.matrix(coefficients)) ||
+      !"std_error" %in% colnames(coefficients) ||
+      is.null(rownames(coefficients))
   ) {
     return(out)
   }
-  matched <- match(parameter, row.names(coefficients))
-  ok <- !is.na(matched)
-  out[ok] <- coefficients$std_error[matched[ok]]
+  se <- tryCatch(
+    if (is.data.frame(coefficients)) {
+      coefficients[["std_error"]]
+    } else {
+      coefficients[, "std_error", drop = TRUE]
+    },
+    error = function(e) NULL
+  )
+  if (!is.numeric(se) || !is.null(dim(se)) || length(se) != nrow(coefficients)) {
+    return(out)
+  }
+  matched <- match(parameter, rownames(coefficients))
+  ok <- !is.na(matched) & is.finite(se[matched])
+  out[ok] <- se[matched[ok]]
   out
 }
