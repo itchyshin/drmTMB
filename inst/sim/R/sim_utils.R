@@ -1,5 +1,11 @@
 phase18_named_pair <- function(x, expected, name) {
-  if (!is.numeric(x) || length(x) != 2L || any(!is.finite(x))) {
+  if (!is.character(expected) || !is.null(dim(expected)) ||
+      length(expected) != 2L || anyNA(expected) ||
+      any(!nzchar(expected)) || anyDuplicated(expected) > 0L) {
+    stop("`expected` must contain two distinct non-empty names.", call. = FALSE)
+  }
+  if (!is.numeric(x) || !is.null(dim(x)) || length(x) != 2L ||
+      any(!is.finite(x))) {
     stop(
       "`",
       name,
@@ -8,11 +14,12 @@ phase18_named_pair <- function(x, expected, name) {
     )
   }
   current <- names(x)
-  if (is.null(current) || any(!nzchar(current))) {
+  if (is.null(current) || (!anyNA(current) && all(!nzchar(current)))) {
     names(x) <- expected
     return(x)
   }
-  if (!setequal(current, expected)) {
+  if (anyNA(current) || any(!nzchar(current)) ||
+      anyDuplicated(current) > 0L || !setequal(current, expected)) {
     stop(
       "`",
       name,
@@ -27,6 +34,7 @@ phase18_named_pair <- function(x, expected, name) {
 
 assert_phase18_correlation <- function(x, name) {
   ok <- is.numeric(x) &&
+    is.null(dim(x)) &&
     length(x) == 1L &&
     is.finite(x) &&
     abs(x) < 1
@@ -43,6 +51,7 @@ assert_phase18_correlation <- function(x, name) {
 
 assert_phase18_positive_number <- function(x, name) {
   ok <- is.numeric(x) &&
+    is.null(dim(x)) &&
     length(x) == 1L &&
     is.finite(x) &&
     x > 0
@@ -53,25 +62,27 @@ assert_phase18_positive_number <- function(x, name) {
 }
 
 phase18_with_seed <- function(seed, code) {
-  assert_positive_whole_number(seed, "seed")
-  old_seed <- if (
-    exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
-  ) {
-    get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
-  } else {
-    NULL
+  if (!is.numeric(seed) || !is.null(dim(seed)) || length(seed) != 1L ||
+      !is.finite(seed) || seed < 1 || seed > .Machine$integer.max ||
+      seed != floor(seed)) {
+    stop("`seed` must be a positive whole number.", call. = FALSE)
   }
-  on.exit(
-    {
-      if (is.null(old_seed)) {
-        rm(list = ".Random.seed", envir = .GlobalEnv)
-      } else {
-        assign(".Random.seed", old_seed, envir = .GlobalEnv)
-      }
-    },
-    add = TRUE
-  )
+  had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+  if (had_seed) {
+    old_seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+  }
+  on.exit({
+    if (had_seed) {
+      assign(".Random.seed", old_seed, envir = .GlobalEnv)
+    } else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
+      rm(list = ".Random.seed", envir = .GlobalEnv)
+    }
+  }, add = TRUE)
 
-  set.seed(seed)
+  set.seed(as.integer(seed))
+  # Forcing a lazily supplied callback can itself consume RNG or unwind.
+  if (!is.function(code)) {
+    stop("`code` must be a function.", call. = FALSE)
+  }
   code()
 }
