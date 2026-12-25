@@ -1,5 +1,10 @@
-# Opt-in conditioning of the mu fixed-effect design,
-# drm_control(condition_mu_fe = TRUE) (refs #1737, #1862).
+# Conditioning of the mu fixed-effect design (refs #1737, #1862).
+#
+# drm_control(condition_mu_fe = TRUE) always requests this path. The default
+# FALSE still leaves well-scaled designs unchanged, and drmTMB() also takes
+# the path on its own when a non-intercept mu column has scale at least 1e3,
+# scale at most 1e-3, or absolute mean at least 1000. Those are the predictor
+# units that made Wald standard errors depend on the design (#1737).
 #
 # The optimiser and the Hessian run on a centred and scaled copy of the mu
 # design. The optimum is then mapped back to the user's units, and the final
@@ -51,11 +56,79 @@ drm_condition_mu_meta <- function(X) {
   list(center = center, scale = scale, J = J, J_inverse = J_inverse)
 }
 
+# Map location-coefficient SEs onto the centred and scaled design so the
+# inflated-SE status rule does not depend on predictor units (#1737).
+# `beta = J beta*`, so `V* = J^{-1} V (J^{-1})'`. Other coefficients keep
+# their reported SEs. Returns `standard_errors` unchanged when the mu design
+# cannot be conditioned or does not match the covariance labels.
+drm_unitfree_mu_standard_errors <- function(object, vcov, standard_errors) {
+  X <- if (is.list(object$model) && is.list(object$model$X)) {
+    object$model$X$mu
+  } else {
+    NULL
+  }
+  if (!is.matrix(X) || !is.numeric(X) || is.null(rownames(vcov))) {
+    return(standard_errors)
+  }
+  meta <- drm_condition_mu_meta(X)
+  if (is.null(meta)) {
+    return(standard_errors)
+  }
+  mu_labels <- paste0("mu:", colnames(X))
+  idx <- match(mu_labels, rownames(vcov))
+  if (anyNA(idx) || length(idx) != ncol(X)) {
+    return(standard_errors)
+  }
+  V_mu <- vcov[idx, idx, drop = FALSE]
+  V_star <- meta$J_inverse %*% V_mu %*% t(meta$J_inverse)
+  se_star <- sqrt(pmax(diag(V_star), 0))
+  if (!all(is.finite(se_star))) {
+    return(standard_errors)
+  }
+  standard_errors[idx] <- se_star
+  standard_errors
+}
+
 drm_condition_mu_matrix <- function(X, meta) {
   out <- sweep(X, 2L, meta$center, "-")
   out <- sweep(out, 2L, meta$scale, "/")
   dimnames(out) <- dimnames(X)
   out
+}
+
+# Default-path trigger for #1737. Well-scaled columns stay on the ordinary
+# path so existing fits remain bit-for-bit unchanged. A column is treated as
+# poorly scaled when its sample SD is at least 1e3 or at most 1e-3, when its
+# absolute mean is at least 1000, or when any absolute value is at least 1000.
+# The last rule catches a shift such as x + 1000 whose sample mean can sit
+# just below 1000.
+drm_mu_design_needs_condition <- function(X) {
+  if (!is.matrix(X) || !is.numeric(X) || ncol(X) < 1L || nrow(X) < 2L) {
+    return(FALSE)
+  }
+  if (is.null(drm_condition_mu_meta(X))) {
+    return(FALSE)
+  }
+  nms <- colnames(X)
+  intercept <- if (is.null(nms)) integer() else which(nms == "(Intercept)")
+  has_intercept <- length(intercept) == 1L && all(X[, intercept] == 1)
+  if (!has_intercept) {
+    intercept <- integer()
+  }
+  for (j in setdiff(seq_len(ncol(X)), intercept)) {
+    column <- X[, j]
+    s <- stats::sd(column)
+    if (!is.finite(s) || s <= 1e-12 * max(1, max(abs(column)))) {
+      next
+    }
+    if (
+      s >= 1e3 || s <= 1e-3 || abs(mean(column)) >= 1000 ||
+        max(abs(column)) >= 1000
+    ) {
+      return(TRUE)
+    }
+  }
+  FALSE
 }
 
 # Map `beta_mu` between the conditioned (`to = "internal"`) and the user's
@@ -127,10 +200,15 @@ drm_warn_condition_mu_not_applied <- function(reason) {
 # Fit on the conditioned design. Returns NULL (the caller keeps the ordinary
 # path) when the option does not apply or the conditioned fit errors. The
 # result has the slots of drm_rescale_prefit(), which drm_fit_spec() reads.
-drm_condition_mu_prefit <- function(spec, control, REML, priors, rescaled) {
+# `warn = FALSE` is the automatic #1737 path: unsupported models stay on the
+# ordinary design without a warning.
+drm_condition_mu_prefit <- function(spec, control, REML, priors, rescaled,
+                                    warn = TRUE) {
   reason <- drm_condition_mu_reason(spec, REML, priors, rescaled)
   if (!is.null(reason)) {
-    drm_warn_condition_mu_not_applied(reason)
+    if (isTRUE(warn)) {
+      drm_warn_condition_mu_not_applied(reason)
+    }
     return(NULL)
   }
   meta <- drm_condition_mu_meta(spec$X$mu)
@@ -205,7 +283,7 @@ drm_condition_mu_prefit <- function(spec, control, REML, priors, rescaled) {
          pd_hessian = pd_hessian, state = state, par_internal = opt$par,
          objective_internal = opt$objective)
   }, error = function(e) NULL)
-  if (is.null(res)) {
+  if (is.null(res) && isTRUE(warn)) {
     drm_warn_condition_mu_not_applied("the fit on the conditioned design failed")
   }
   res
@@ -215,7 +293,7 @@ drm_condition_mu_prefit <- function(spec, control, REML, priors, rescaled) {
 # ORIGINAL design. The original design must reproduce the conditioned
 # objective at the mapped optimum; if it does not, the model is not invariant
 # to the conditioning and NULL sends the caller back to the ordinary path.
-drm_condition_mu_finish <- function(pre, obj) {
+drm_condition_mu_finish <- function(pre, obj, warn = TRUE) {
   saved <- list(
     last.par = obj$env$last.par,
     last.par.best = obj$env$last.par.best,
@@ -240,9 +318,11 @@ drm_condition_mu_finish <- function(pre, obj) {
     obj$env$last.par <- saved$last.par
     obj$env$last.par.best <- saved$last.par.best
     obj$env$value.best <- saved$value.best
-    drm_warn_condition_mu_not_applied(
-      "the original design does not reproduce the conditioned objective"
-    )
+    if (isTRUE(warn)) {
+      drm_warn_condition_mu_not_applied(
+        "the original design does not reproduce the conditioned objective"
+      )
+    }
     return(NULL)
   }
   opt$par <- par

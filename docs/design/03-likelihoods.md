@@ -256,6 +256,42 @@ Other shapes (structured, random effects on `sigma`, known V, priors, REML, aggr
 included: scaling `y` only shifts `log y`, leaving `sigma` and the clamp
 unchanged.
 
+## Internal mu-design conditioning (#1737)
+
+Wald standard errors from `TMB::sdreport()` depend on the units of a location
+predictor. A column with sample SD at least `1e3`, SD at most `1e-3`, absolute
+mean at least `1000`, or any absolute value at least `1000` can return inflated
+SEs under `converged`, or `degenerate` with missing SEs, while coefficients and
+logLik stay right.
+
+For a maximum-likelihood fit with one dense `mu` design, `drmTMB()` therefore
+centres and scales each non-intercept column before the optimiser and the
+Hessian:
+
+```text
+x*_j = (x_j - c_j) / s_j
+```
+
+`c_j` is the column mean when the design has an intercept, and 0 otherwise.
+`s_j` is the column SD. Coefficients map back as `beta = J beta*`:
+
+```text
+beta_j = beta*_j / s_j
+beta_0 = beta*_0 - sum_j c_j beta*_j / s_j
+```
+
+The covariance maps as `V = A V* A'`, with `A = J` on the `beta_mu` block and
+the identity elsewhere. The returned fit stores the original design, so
+`vcov()`, `fitted()`, `predict()`, `residuals()` and `simulate()` stay in the
+user's units. The inflated-SE status rule then reads the `mu` standard errors
+on that same centred and scaled design, so a correctly large slope SE on
+`x * 1e-4`, or a correctly large intercept SE for a year predictor, is not
+labelled `degenerate`. `drm_control(condition_mu_fe = TRUE)` requests the same
+map for every supported design. The default `FALSE` still leaves a well-scaled
+design on the ordinary path. REML, priors, missing-data terms, temporal terms,
+bivariate `mu1`/`mu2` designs, and a response that is already rescaled
+internally stay on the design as supplied.
+
 ## Implemented TMB Routing
 
 The R builders use descriptive model labels, such as `"gaussian"`,

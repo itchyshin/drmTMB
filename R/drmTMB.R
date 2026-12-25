@@ -1023,12 +1023,17 @@ drm_fit_spec <- function(
       spec$rescale_y <- list(scale = rescale_plan$scale)
     }
   }
-  # Opt-in conditioning of the mu design (#1737): the optimizer and the
-  # Hessian run on a centred and scaled copy of the design; the object built
-  # below keeps the ORIGINAL design. NULL = ordinary path.
-  condition_pre <- if (isTRUE(control$condition_mu_fe)) {
+  # Conditioning of the mu design (#1737): the optimizer and the Hessian run
+  # on a centred and scaled copy of the design; the object built below keeps
+  # the ORIGINAL design. TRUE always requests the path. Default FALSE still
+  # takes it when a mu predictor is poorly scaled. NULL = ordinary path.
+  condition_requested <- isTRUE(control$condition_mu_fe)
+  condition_auto <- !condition_requested &&
+    drm_mu_design_needs_condition(if (is.list(spec$X)) spec$X$mu else NULL)
+  condition_pre <- if (condition_requested || condition_auto) {
     drm_condition_mu_prefit(
-      spec, control, REML, priors, rescaled = !is.null(rescale_pre)
+      spec, control, REML, priors, rescaled = !is.null(rescale_pre),
+      warn = condition_requested
     )
   } else {
     NULL
@@ -1078,7 +1083,9 @@ drm_fit_spec <- function(
     # A conditioned fit fills the slots of a rescaled fit and is read through
     # `rescale_pre` from here on. NULL (ordinary path) when the original
     # design does not reproduce the conditioned objective.
-    rescale_pre <- drm_condition_mu_finish(condition_pre, obj)
+    rescale_pre <- drm_condition_mu_finish(
+      condition_pre, obj, warn = condition_requested
+    )
     if (!is.null(rescale_pre)) {
       spec$condition_mu_fe <- condition_pre$meta[c("center", "scale")]
     }
