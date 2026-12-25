@@ -1416,6 +1416,7 @@ drm_fit_spec <- function(
     fit$prior_held_params <- prior_hessian$prior_held_params
     fit$se_type <- "penalised"
   }
+  drm_warn_if_gradient_not_small(fit)
   drm_warn_if_degenerate_status(fit)
   drm_apply_storage_control(fit, control)
 }
@@ -4774,6 +4775,37 @@ drm_warn_if_not_converged <- function(opt) {
       "i" = "Treat the estimates and standard errors with caution. Inspect {.code fit$optimizer_attempts} and run {.fn check_drm} to diagnose; consider rescaling the data, within-group replication, or a penalized/MAP fit."
     ),
     class = "drmTMB_convergence_warning"
+  )
+  invisible(TRUE)
+}
+
+# Warn at fit time when the optimizer reported success but the fit is not at a
+# stationary point: the Newton polish did not bring the stored gradient down, or
+# the gradient could not be evaluated (#1452). Same test as step 1 of
+# convergence_status(), so the warning and "not_converged" go together.
+drm_warn_if_gradient_not_small <- function(fit) {
+  if (!identical(as.integer(fit$opt$convergence), 0L)) {
+    return(invisible(FALSE))
+  }
+  gradient_error <- fit[["fixed_gradient_error"]]
+  step <- if (is.null(gradient_error)) drm_newton_step_se(fit) else Inf
+  if (is.na(step) || step <= drm_newton_step_se_tol) {
+    return(invisible(FALSE))
+  }
+  reason <- if (!is.null(gradient_error)) {
+    "The gradient could not be evaluated at the estimates: {gradient_error}"
+  } else if (!all(is.finite(fit$gradient))) {
+    "The gradient at the estimates is not finite."
+  } else {
+    "The largest gradient component is {signif(max(abs(fit$gradient)), 3)}, for {.code {fit$gradient_max_component}}. One more Newton step would move an estimate by {signif(step, 2)} standard errors; the limit is {drm_newton_step_se_tol}."
+  }
+  cli::cli_warn(
+    c(
+      "{.fn drmTMB}: the fit is {.val not_converged} although the optimizer reported convergence (code 0).",
+      "x" = reason,
+      "i" = "Treat the estimates and standard errors with caution. Try a response or predictors in units nearer to 1, and run {.fn check_drm} to diagnose."
+    ),
+    class = c("drmTMB_gradient_not_small_warning", "drmTMB_convergence_warning")
   )
   invisible(TRUE)
 }
