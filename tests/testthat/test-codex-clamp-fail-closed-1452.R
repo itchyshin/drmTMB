@@ -39,3 +39,48 @@ test_that("residual sigma fails closed when the TMB report is unavailable", {
     expect_identical(result, structure(NA_real_, reason = "clamp_check_unavailable"))
   }
 })
+
+test_that("a fit without its TMB object keeps its clamp check", {
+  set.seed(20260920)
+  g <- factor(rep(1:12, each = 10L))
+  u_mu <- stats::rnorm(12L, sd = 0.6)
+  u_sigma <- stats::rnorm(12L, sd = 1.4)
+  dat <- data.frame(
+    y = 1 + u_mu[g] + stats::rnorm(120L, sd = exp(0.5 * tanh(u_sigma[g]))),
+    g = g
+  )
+  fit_with <- function(...) {
+    suppressWarnings(drmTMB(
+      bf(y ~ 1 + (1 | g), sigma ~ 1 + (1 | g)), data = dat,
+      family = gaussian(), control = drm_control(...)
+    ))
+  }
+
+  # The clamp is not active: the value is the same with and without the object.
+  kept <- fit_with()
+  slim <- fit_with(keep_tmb_object = FALSE)
+  expect_null(slim$obj)
+  expect_false(slim$sigma_clamp_active)
+  expect_true(is.finite(repeatability(kept)$estimate))
+  expect_equal(repeatability(slim), repeatability(kept))
+  expect_equal(icc(slim), icc(kept))
+  expect_equal(summary(slim)$derived, summary(kept)$derived)
+
+  # The clamp is active: both refuse, for the same reason.
+  band <- list(logsigma_clamp = c(-0.2, 0.2), logsigma_clamp_margin = 0.1)
+  kept <- do.call(fit_with, band)
+  slim <- do.call(fit_with, c(band, keep_tmb_object = FALSE))
+  expect_identical(
+    attr(drm_constant_residual_sigma(kept), "reason"), "clamp_limited"
+  )
+  expect_true(slim$sigma_clamp_active)
+  expect_identical(
+    attr(drm_constant_residual_sigma(slim), "reason"), "clamp_limited"
+  )
+
+  # A fit saved by an older version has neither the object nor the record.
+  slim$sigma_clamp_active <- NULL
+  expect_identical(
+    attr(drm_constant_residual_sigma(slim), "reason"), "clamp_check_unavailable"
+  )
+})
