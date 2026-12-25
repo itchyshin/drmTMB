@@ -2905,10 +2905,7 @@ drm_stored_loglik <- function(object) {
     drm_abort_mspl_inference(object, "logLik")
     return(drm_loglik_object(object))
   }
-  if (
-    inherits(object, "drmTMB_julia") &&
-      !inherits(object, "drmTMB_julia_xfam")
-  ) {
+  if (inherits(object, c("drmTMB_julia", "drmTMB_julia_xfam"))) {
     return(drm_loglik_object(object))
   }
   stats::logLik(object)
@@ -8085,7 +8082,11 @@ phylo_mu_primary_contribution <- function(object, dpar = NULL) {
   if (identical(object$model$model_type, "biv_gaussian")) {
     dpars <- phylo_mu_endpoint_dpars(phylo_mu)
     q <- structured_mu_q(phylo_mu)
-    dpar <- match.arg(dpar, unique(dpars))
+    choices <- unique(dpars)
+    if (is.null(dpar) && length(choices) > 0L) {
+      dpar <- choices[[1L]]
+    }
+    dpar <- drm_resolve_fitted_dpar_name(dpar, choices)
     endpoint <- which(dpars %in% dpar)
     value_matrix <- matrix(
       unname(values[seq_len(q * phylo_mu$n_re)]),
@@ -8143,7 +8144,7 @@ sigma_random_effect_contribution <- function(object, dpar = NULL) {
 }
 
 atom_probability_random_effect_contribution <- function(object, dpar) {
-  dpar <- match.arg(dpar, c("zoi", "coi"))
+  dpar <- drm_resolve_fitted_dpar_name(dpar, c("zoi", "coi"))
   values <- object$random_effects[[dpar]]$values
   re <- object$model$random[[dpar]]
   rowSums(

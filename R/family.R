@@ -674,10 +674,11 @@ zero_one_beta <- function() {
 #' Mixed-model support includes ordinary `mu` random intercepts and
 #' independent numeric slopes such as
 #' `bf(cbind(successes, failures) ~ x + (1 | id) + (0 + x | id),
-#' sigma ~ z)`. Correlated slopes, labelled covariance blocks, `sigma` random
-#' effects, `zoi`/`coi`, `meta_V(V = V)`, phylogenetic or spatial terms,
-#' bivariate beta-binomial models, and a `successes/trials` response alias are
-#' not implemented.
+#' sigma ~ z)`. One unlabelled q1 `phylo(1 | species, tree = tree)` or
+#' `relmat(1 | id, K = K)` intercept is also admitted on `mu`. Correlated
+#' slopes, labelled covariance blocks, `sigma` random effects, `zoi`/`coi`,
+#' `meta_V(V = V)`, spatial terms, structured slopes, bivariate beta-binomial
+#' models, and a `successes/trials` response alias are not implemented.
 #'
 #' @return A `drm_family` object.
 #' @export

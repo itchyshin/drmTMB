@@ -4557,7 +4557,7 @@ Type objective_function<Type>::operator()()
     if (has_phylo_mu == 1) {
       int n_phylo = Q_phylo.rows();
       if (log_sd_phylo.size() != 1 || u_phylo.size() != n_phylo) {
-        error("beta_binomial animal effects require one q1 field");
+        error("beta_binomial structured effects require one q1 field");
       }
       vector<Type> log_sd_phylo_group(X_sd_phylo.rows());
       vector<Type> sd_phylo_group(X_sd_phylo.rows());
@@ -4607,6 +4607,9 @@ Type objective_function<Type>::operator()()
       REPORT(log_sd_phylo);
       REPORT(quadratic);
       ADREPORT(log_sd_phylo);
+      vector<Type> sd_phylo = exp(log_sd_phylo);
+      REPORT(sd_phylo);
+      ADREPORT(sd_phylo);
       if (has_sd_phylo_model == 1) {
         REPORT(beta_sd_mu);
         REPORT(log_sd_phylo_group);

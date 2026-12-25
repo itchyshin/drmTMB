@@ -695,10 +695,13 @@ revisit condition.
   successes and failures with `family = beta_binomial()`. The first path
   supports `cbind(successes, failures)` responses, fixed-effect `sigma`
   formulas, known trial totals from row sums, and ordinary unlabelled `mu`
-  random intercepts and independent numeric slopes. There are no `sigma`
-  random effects, correlated beta-binomial slopes, known sampling covariance,
-  phylogenetic terms, bivariate or mixed beta-binomial models, or
-  successes/trials response alias. For continuous proportions with exact
+  random intercepts and independent numeric slopes. One unlabelled q1
+  `phylo()` or `relmat()` intercept is admitted on `mu`. There are no
+  structured slopes, labelled structured blocks, spatial terms, correlated
+  beta-binomial slopes, known sampling covariance, bivariate or mixed
+  beta-binomial models, or successes/trials response alias. Native TMB also
+  admits one ordinary `sigma` random intercept or independent numeric slope
+  with fixed-effect `mu`. For continuous proportions with exact
   boundaries, `zero_one_beta()` implements fixed-effect `zoi` and `coi`.
   Exact ordinary ML point-fit-only exceptions additionally admit one `zoi`
   random intercept, one same-raw-symbol slope
