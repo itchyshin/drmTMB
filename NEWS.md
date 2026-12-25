@@ -217,8 +217,7 @@
   `confint(method = "wald")` labels those rows `wald_at_boundary` and warns,
   also for the intercept row `fixef:sigma:(Intercept)` of a `sigma ~ 1` fit.
   A row counts as at the Poisson limit when `log(sigma) <= -8` and
-  `sigma^2 * mu < 1e-3`. Estimates, standard errors and interval limits do
-  not change. A group of all zeros stays `"degenerate"` (refs #1496).
+  `sigma^2 * mu < 1e-3`. Estimates do not change. A group of all zeros stays `"degenerate"` (refs #1496).
 * `skew_normal()` fits now use one near-Gaussian rule on both engines. When
   every fitted `|nu|` is below 0.5, or a 95% Wald test that the `nu`
   coefficients are all zero does not reject, `check_drm()` gives the
