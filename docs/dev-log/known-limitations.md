@@ -698,7 +698,8 @@ revisit condition.
   random intercepts and independent numeric slopes. One unlabelled q1
   `phylo()` or `relmat()` intercept is admitted on `mu`; `phylo()` combines with
   ordinary `mu` terms and `relmat()` with one ordinary intercept and complete
-  responses. There are no
+  responses. No SD formula is fitted next to `phylo()` or `relmat()`, including
+  one for the ordinary effect. There are no
   structured slopes, labelled structured blocks, spatial terms, correlated
   beta-binomial slopes, known sampling covariance, bivariate or mixed
   beta-binomial models, or successes/trials response alias. Native TMB also

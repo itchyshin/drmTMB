@@ -9728,17 +9728,6 @@ drm_build_beta_binomial_spec <- function(
   } else {
     structured_mu_type(beta_binomial_mu_structured_term)
   }
-  if (!is.null(beta_binomial_mu_structured_term) && length(sd_mu_entries) > 0L) {
-    cli::cli_abort(c(
-      "Beta-binomial structured effects use a structured SD target.",
-      "x" = "An ordinary {.code sd()} formula cannot target {.fn {structured_marker}}.",
-      ">" = if (identical(structured_marker, "animal")) {
-        "Use {.code sd(id, level = \"animal\")} with the matching animal term."
-      } else {
-        "Drop the ordinary {.code sd()} formula; beta-binomial {.fn phylo} and {.fn relmat} currently admit a constant structured SD only."
-      }
-    ))
-  }
   if (length(sd_phylo_entries) > 0L && is.null(beta_binomial_mu_structured_term)) {
     cli::cli_abort(c(
       "No animal {.code mu} random-effect term matches the structured SD formula.",
@@ -9774,6 +9763,26 @@ drm_build_beta_binomial_spec <- function(
       "A beta-binomial {.fn {structured_marker}} effect cannot be combined with these ordinary {.code mu} random effects.",
       "i" = "{.fn phylo} combines with ordinary intercepts and independent slopes; {.fn relmat} combines with one ordinary intercept and complete responses.",
       ">" = "Fit the structured intercept on its own, or drop the structured term and keep the ordinary random effect."
+    ))
+  }
+  if (!is.null(beta_binomial_mu_structured_term) && length(sd_mu_entries) > 0L) {
+    entry <- sd_mu_entries[[1L]]
+    sd_group <- parse_sd_lhs(entry$lhs)$group
+    if (sd_group %in% vapply(mu_re$terms, `[[`, character(1), "group")) {
+      cli::cli_abort(c(
+        "{.fn beta_binomial} does not yet fit an SD formula in a model with {.fn {structured_marker}}.",
+        "x" = "{.code {entry$dpar}} targets the ordinary {.code {sd_group}} effect, next to a {.fn {structured_marker}} effect.",
+        ">" = "Drop {.code {entry$dpar}} and keep a constant SD, or drop the {.fn {structured_marker}} term."
+      ))
+    }
+    cli::cli_abort(c(
+      "Beta-binomial structured effects use a structured SD target.",
+      "x" = "An ordinary {.code {entry$dpar}} formula cannot target {.fn {structured_marker}}.",
+      ">" = if (identical(structured_marker, "animal")) {
+        "Use {.code sd(id, level = \"animal\")} with the matching animal term."
+      } else {
+        "Drop {.code {entry$dpar}}; beta-binomial {.fn phylo} and {.fn relmat} currently admit a constant structured SD only."
+      }
     ))
   }
   if (length(sd_mu_entries) > 0L) {
@@ -16304,7 +16313,7 @@ validate_beta_binomial_mu_random_terms <- function(terms) {
       "Only independent {.fn beta_binomial} {.code mu} random intercepts and slopes are implemented in this slice.",
       "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
       "i" = "Use syntax like {.code bf(cbind(success, failure) ~ x + (1 | id) + (0 + x | id), sigma ~ z)} for counted successes out of known trials.",
-      "i" = "Correlated beta-binomial slopes, labelled covariance blocks, structured slopes, scale random effects, zero-one inflation, and mixed bounded-response models remain planned until separate recovery tests exist."
+      "i" = "Correlated beta-binomial slopes, labelled covariance blocks, structured slopes, {.code sigma} random effects next to {.code mu} random effects, zero-one inflation, and mixed bounded-response models remain planned until separate recovery tests exist."
     ))
   }
   invisible(terms)

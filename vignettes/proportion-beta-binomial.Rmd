@@ -594,8 +594,9 @@ Do not teach the following as fitted proportion examples yet:
   endpoint at a time -- but that route is point estimate only (trust the point
   estimate, not the interval), so it is held back here on tier grounds, not for
   want of likelihood code; `beta_binomial()` now fits one unlabelled q1
-  `phylo(1 | species, tree = tree)` or `relmat(1 | id, K = K)` intercept on
-  `mu`, also as a point-fit slice without interval or coverage claims;
+  `phylo(1 | species, tree = tree)`, `relmat(1 | id, K = K)` or
+  `animal(1 | id, A = A)` intercept on `mu`, also as a point-fit slice without
+  interval or coverage claims;
 - bivariate or mixed-response bounded models such as
   `family = c(beta_family(), gaussian())`;
 - ordered beta or beta-binomial zero-inflation;

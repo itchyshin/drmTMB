@@ -26,11 +26,14 @@ variation around the mean probability.
 
 Mixed-model support includes ordinary \code{mu} random intercepts and
 independent numeric slopes such as
-\code{bf(cbind(successes, failures) ~ x + (1 | id) + (0 + x | id), sigma ~ z)}. One unlabelled q1 \code{phylo(1 | species, tree = tree)} or
-\code{relmat(1 | id, K = K)} intercept is also admitted on \code{mu}. \code{phylo()} can be
-combined with the ordinary terms above; \code{relmat()} can be combined with one
-ordinary random intercept when no response is missing. Correlated
-slopes, labelled covariance blocks, \code{sigma} random effects, \code{zoi}/\code{coi},
+\code{bf(cbind(successes, failures) ~ x + (1 | id) + (0 + x | id), sigma ~ z)}. One unlabelled q1 \code{phylo(1 | species, tree = tree)},
+\code{relmat(1 | id, K = K)} or \code{animal(1 | id, A = A)} intercept is also admitted
+on \code{mu}. \code{phylo()} can be combined with the ordinary terms above; \code{relmat()}
+can be combined with one ordinary random intercept when no response is
+missing; \code{animal()} cannot be combined with ordinary terms. No SD formula is
+fitted in a model with \code{phylo()} or \code{relmat()}. When \code{mu} has fixed effects
+only, \code{sigma} can have one ordinary random intercept or independent numeric
+slope. Correlated slopes, labelled covariance blocks, \code{zoi}/\code{coi},
 \code{meta_V(V = V)}, spatial terms, structured slopes, bivariate beta-binomial
 models, and a \code{successes/trials} response alias are not implemented.
 }

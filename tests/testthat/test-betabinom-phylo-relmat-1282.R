@@ -5,7 +5,7 @@
 # model_type 14 block and TMB data assembly already carried a q1 field for
 # animal() intercepts. This slice admits one unlabelled q1 phylo() or
 # relmat() intercept on mu. Structured slopes, labels, a second structured
-# provider and phylo()/relmat() SD formulas are refused. phylo() combines with
+# provider and any SD formula next to phylo()/relmat() are refused. phylo() combines with
 # ordinary intercepts and independent slopes, relmat() with one ordinary
 # intercept and complete responses.
 
@@ -92,6 +92,14 @@ beta_binomial_relmat_fixture_1282 <- function(
     beta_sigma = beta_sigma,
     sd_known = sd_known
   )
+}
+
+ape_star_tree_1282 <- function(labels) {
+  skip_if_not_installed("ape")
+  star <- ape::stree(length(labels), type = "star")
+  star$tip.label <- labels
+  star$edge.length <- rep(1, length(labels))
+  star
 }
 
 test_that("beta_binomial + phylo fits, labels the field, and reports a finite sd", {
@@ -276,6 +284,41 @@ test_that("beta_binomial refusals do not call the fitted structured intercepts p
   }
 })
 
+test_that("beta_binomial refuses sd(site) next to a structured term by its own name (#1282)", {
+  skip_on_cran()
+  fx <- beta_binomial_relmat_fixture_1282()
+  K <- fx$K
+  dat <- fx$data
+  dat$site <- factor(rep(1:10, length.out = nrow(dat)))
+  dat$w <- stats::rnorm(10)[as.integer(dat$site)]
+  tree <- ape_star_tree_1282(rownames(K))
+  refusal <- function(formula) {
+    err <- expect_error(drmTMB(formula, family = beta_binomial(), data = dat))
+    gsub("[[:space:]]+", " ", cli::ansi_strip(conditionMessage(err)))
+  }
+
+  # sd(site) targets (1 | site), which fits with this SD formula on its own.
+  for (formula in list(
+    phylo = bf(cbind(success, failure) ~ x + phylo(1 | id, tree = tree) +
+                 (1 | site), sd(site) ~ w),
+    relmat = bf(cbind(success, failure) ~ x + relmat(1 | id, K = K) +
+                  (1 | site), sd(site) ~ w)
+  )) {
+    msg <- refusal(formula)
+    expect_match(msg, "`sd(site)` targets the ordinary `site` effect", fixed = TRUE)
+    expect_no_match(msg, "cannot target", fixed = TRUE)
+  }
+
+  # animal() takes no ordinary term at all, so that is what has to be said.
+  msg <- refusal(bf(cbind(success, failure) ~ x + animal(1 | id, A = K) +
+                      (1 | site), sd(site) ~ w))
+  expect_match(msg, "cannot be combined with these ordinary", fixed = TRUE)
+
+  msg <- refusal(bf(cbind(success, failure) ~ x + relmat(1 | id, K = K),
+                    sd(id) ~ w))
+  expect_match(msg, "`sd(id)` formula cannot target `relmat()`", fixed = TRUE)
+})
+
 test_that("check_drm() reports phylogenetic diagnostics for beta_binomial (#1282)", {
   skip_on_cran()
   fx <- beta_binomial_phylo_fixture_1282()
@@ -380,7 +423,6 @@ test_that("beta_binomial + relmat recovers the structured SD (#1282)", {
 
 test_that("a beta_binomial structured effect with K = I is the ordinary intercept (#1282)", {
   skip_on_cran()
-  skip_if_not_installed("ape")
   I <- diag(40)
   dimnames(I) <- rep(list(paste0("id", seq_len(40))), 2L)
   dat <- beta_binomial_sd_recovery_data_1282(I, 12823)
@@ -388,9 +430,7 @@ test_that("a beta_binomial structured effect with K = I is the ordinary intercep
     bf(cbind(success, failure) ~ x + (1 | id), sigma ~ 1),
     family = beta_binomial(), data = dat
   )
-  star <- ape::stree(40, type = "star")
-  star$tip.label <- rownames(I)
-  star$edge.length <- rep(1, 40)
+  star <- ape_star_tree_1282(rownames(I))
   structured <- list(
     relmat = drmTMB(
       bf(cbind(success, failure) ~ x + relmat(1 | id, K = I), sigma ~ 1),
@@ -405,8 +445,26 @@ test_that("a beta_binomial structured effect with K = I is the ordinary intercep
       family = beta_binomial(), data = dat
     )
   )
+  sd_error <- function(fit) {
+    pars <- summary(fit)$parameters
+    pars$std_error[startsWith(rownames(pars), "sd:mu:")]
+  }
+  simulated_sd <- function(fit) {
+    draws <- simulate(fit, nsim = 100, seed = 1)
+    mean(vapply(draws, function(y) {
+      stats::sd(tapply((if (is.matrix(y)) y[, 1L] else y) / 20, dat$id, mean))
+    }, numeric(1)))
+  }
   for (provider in names(structured)) {
     fit <- structured[[provider]]
+    # A wrong SD scale also reaches the SD's standard error, ranef() and
+    # simulate().
+    expect_equal(sd_error(fit), sd_error(ordinary), tolerance = 1e-3,
+                 info = provider)
+    expect_equal(unname(ranef(fit)[[1L]]$values),
+                 unname(ranef(ordinary)$mu$values),
+                 tolerance = 1e-3, info = provider)
+    expect_lt(abs(simulated_sd(fit) / simulated_sd(ordinary) - 1), 0.06)
     expect_true("structured mu effects" %in%
                   drmTMB:::drm_emmeans_blocked_features(fit), info = provider)
     expect_equal(as.numeric(logLik(fit)), as.numeric(logLik(ordinary)),
