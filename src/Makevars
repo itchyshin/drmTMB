@@ -1,0 +1,5 @@
+# CRAN-portable OpenMP flags. When the toolchain has no OpenMP
+# (typical Apple clang without libomp), these variables expand to empty
+# and the package compiles serially.
+PKG_CXXFLAGS = $(SHLIB_OPENMP_CXXFLAGS)
+PKG_LIBS = $(SHLIB_OPENMP_CXXFLAGS)

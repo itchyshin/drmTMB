@@ -211,7 +211,9 @@ julia_control_nondefault_probes <- function() {
     start = drm_control(start = list(`fixef:mu:(Intercept)` = 0.5)),
     parallel = drm_control(parallel = "cluster"),
     workers = drm_control(workers = 2L),
-    condition_mu_fe = drm_control(condition_mu_fe = TRUE)
+    condition_mu_fe = drm_control(condition_mu_fe = TRUE),
+    threads = drm_control(threads = 2L),
+    autopar = drm_control(autopar = TRUE)
   )
 }
 

@@ -957,6 +957,9 @@ drm_fit_spec <- function(
     fit_call <- match.call()
   }
 
+  openmp_state <- drm_openmp_begin_fit(control)
+  on.exit(drm_openmp_end_fit(openmp_state), add = TRUE)
+
   if (
     isTRUE(REML) &&
       is.list(spec$structured) &&

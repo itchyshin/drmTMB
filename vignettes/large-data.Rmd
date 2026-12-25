@@ -299,14 +299,15 @@ ci_profile_serial <- confint(
 ```
 
 Parallel work in drmTMB comes from running separate profile searches or
-bootstrap refits at the same time, not from threading inside one fit: the
-package's TMB code is built without OpenMP, so raising `TMB_NTHREADS` or
-`OMP_NUM_THREADS` does not speed up a single native fit. When
-`parallel = "multicore"` workers run, keep the BLAS library at one thread (for
-example by starting R with `OPENBLAS_NUM_THREADS=1`) so the workers do not
-compete for the same cores. The help page `?drmTMB-parallel` states the full
-thread policy, including Windows; the
-[Julia engine guide](julia-engine.html) covers Julia threads.
+bootstrap refits at the same time. A single native fit uses one OpenMP
+thread by default (`drm_control(threads = 1)`), and `OMP_NUM_THREADS=1` or
+`TMB::openmp(1)` keeps that serial setting. Extra fit-level threads are
+opt-in through `drm_control(threads = )` or `drm_openmp()`. When
+`parallel = "multicore"` workers run, keep the BLAS library and OpenMP at
+one thread (for example by starting R with `OPENBLAS_NUM_THREADS=1` and
+`OMP_NUM_THREADS=1`) so the workers do not compete for the same cores. The
+help page `?drmTMB-parallel` states the full thread policy, including
+Windows; the [Julia engine guide](julia-engine.html) covers Julia threads.
 
 Bootstrap intervals repeatedly simulate and refit the model, so they take more
 time and require the fitted model data. Do not combine them with

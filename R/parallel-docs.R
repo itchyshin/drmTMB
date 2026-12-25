@@ -6,11 +6,13 @@
 #' and how to avoid oversubscribing a machine when several layers of
 #' parallelism are available.
 #'
-#' @section One fit uses one core:
-#' A single [drmTMB()] fit runs on one core. The package's compiled objective
-#' is built without OpenMP, so `TMB::openmp()`, `TMB_NTHREADS`, and
-#' `OMP_NUM_THREADS` do not speed up the optimizer for one fit. Fit-level
-#' threading is deferred.
+#' @section One fit uses one core by default:
+#' A single [drmTMB()] fit uses one OpenMP thread by default
+#' (`drm_control(threads = 1)`). The compiled objective is built with OpenMP
+#' when the toolchain provides it, so [drm_openmp()] and [TMB::openmp()] can
+#' change the `drmTMB` library thread count. Extra threads are opt-in:
+#' `OMP_NUM_THREADS=1` and `TMB::openmp(1)` keep the serial default. Builds
+#' whose compiler has no OpenMP runtime stay serial.
 #'
 #' @section Backends:
 #' Parallelism in `drmTMB` is across independent jobs, selected with
@@ -85,7 +87,7 @@
 #' start their own multi-start workers inside parallel bootstrap workers.
 #'
 #' @seealso [confint.drmTMB()], [profile.drmTMB()], [drm_control()],
-#'   [simulate.drmTMB()].
+#'   [drm_openmp()], [simulate.drmTMB()].
 #' @name drmTMB-parallel
 #' @aliases drm_parallel
 NULL

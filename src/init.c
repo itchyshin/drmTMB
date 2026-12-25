@@ -12,9 +12,11 @@
 #include <R_ext/Rdynload.h>
 
 SEXP drm_meuwissen_luo_inbreeding(SEXP, SEXP);
+SEXP drm_omp_compiled(void);
 
 static const R_CallMethodDef CallEntries[] = {
   {"drm_meuwissen_luo_inbreeding", (DL_FUNC)&drm_meuwissen_luo_inbreeding, 2},
+  {"drm_omp_compiled", (DL_FUNC)&drm_omp_compiled, 0},
   {NULL, NULL, 0}
 };
 

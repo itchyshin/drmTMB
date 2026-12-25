@@ -192,6 +192,18 @@
 #'   solver's tolerance; fixed-effect fits are identical. `workers = NULL` uses
 #'   about half the detected cores, capped at `multi_start` and at 10. See
 #'   [drmTMB-parallel].
+#' @param threads Whole number `>= 1` (default `1`). OpenMP threads used
+#'   while [TMB::MakeADFun()] tapes the objective and while the optimizer
+#'   evaluates it. The default keeps a single fit serial and honours
+#'   `OMP_NUM_THREADS=1` and `TMB::openmp(1)`. Raising `threads` is
+#'   opt-in and is refused when `multi_start > 1` also requests
+#'   `parallel = "multicore"` or `"cluster"`. See [drm_openmp()] and
+#'   [drmTMB-parallel].
+#' @param autopar `NULL` (default), `TRUE`, or `FALSE`. Passed to
+#'   [TMB::openmp()] for the duration of the fit. `NULL` leaves the current
+#'   tape-level autopar setting unchanged, except that `threads > 1` turns
+#'   autopar on for that fit so random-effect tapes can use the extra
+#'   threads. The previous OpenMP state is restored when the fit ends.
 #' @param fallback_optimizer `NULL` (default) or one [stats::optim()] method
 #'   (`"BFGS"`, `"L-BFGS-B"`, `"Nelder-Mead"`, `"CG"`). When set, and no
 #'   `nlminb()` preset converges, `drmTMB()` tries this optimizer as a final
@@ -249,6 +261,8 @@ drm_control <- function(
   start = NULL,
   parallel = c("none", "multicore", "cluster"),
   workers = NULL,
+  threads = 1L,
+  autopar = NULL,
   optimizer_method = "nlminb"
 ) {
   valid_methods <- c("nlminb", "BFGS", "L-BFGS-B", "Nelder-Mead", "CG")
@@ -365,6 +379,9 @@ drm_control <- function(
     }
   }
   start <- drm_control_validate_start(start)
+  threads <- drm_control_threads(threads)
+  autopar <- drm_control_autopar(autopar)
+  drm_abort_nested_openmp(threads, parallel, multi_start)
   structure(
     list(
       optimizer = optimizer,
@@ -387,6 +404,8 @@ drm_control <- function(
       start = start,
       parallel = parallel,
       workers = workers,
+      threads = threads,
+      autopar = autopar,
       optimizer_method = optimizer_method
     ),
     class = "drm_control"

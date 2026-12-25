@@ -54,7 +54,9 @@ test_that("every control field at its default, in each admissible type, is admit
     start = list(NULL, list()),
     parallel = list("none"),
     workers = list(NULL),
-    optimizer_method = list("nlminb")
+    optimizer_method = list("nlminb"),
+    threads = list(1, 1L),
+    autopar = list(NULL)
   )
   expect_setequal(
     names(default_spellings),

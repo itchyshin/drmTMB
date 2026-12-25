@@ -1,0 +1,1 @@
+| 2026-12-25 | OpenMP Makevars and drm_openmp control surface (#1250) | Targeted tests with OPENBLAS_NUM_THREADS=1, OMP_NUM_THREADS=1, TMB::openmp(1) | `src/Makevars` and `src/Makevars.win` pass `$(SHLIB_OPENMP_CXXFLAGS)`. Default fits stay at one thread. `test-openmp-control-1250.R` recorded 31 passes. | Cursor |

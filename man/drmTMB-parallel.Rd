@@ -10,12 +10,14 @@ says which work can run in parallel today, which work is serial by design,
 and how to avoid oversubscribing a machine when several layers of
 parallelism are available.
 }
-\section{One fit uses one core}{
+\section{One fit uses one core by default}{
 
-A single \code{\link[=drmTMB]{drmTMB()}} fit runs on one core. The package's compiled objective
-is built without OpenMP, so \code{TMB::openmp()}, \code{TMB_NTHREADS}, and
-\code{OMP_NUM_THREADS} do not speed up the optimizer for one fit. Fit-level
-threading is deferred.
+A single \code{\link[=drmTMB]{drmTMB()}} fit uses one OpenMP thread by default
+(\code{drm_control(threads = 1)}). The compiled objective is built with OpenMP
+when the toolchain provides it, so \code{\link[=drm_openmp]{drm_openmp()}} and \code{\link[TMB:openmp]{TMB::openmp()}} can
+change the \code{drmTMB} library thread count. Extra threads are opt-in:
+\code{OMP_NUM_THREADS=1} and \code{TMB::openmp(1)} keep the serial default. Builds
+whose compiler has no OpenMP runtime stay serial.
 }
 
 \section{Backends}{
@@ -103,5 +105,5 @@ start their own multi-start workers inside parallel bootstrap workers.
 
 \seealso{
 \code{\link[=confint.drmTMB]{confint.drmTMB()}}, \code{\link[=profile.drmTMB]{profile.drmTMB()}}, \code{\link[=drm_control]{drm_control()}},
-\code{\link[=simulate.drmTMB]{simulate.drmTMB()}}.
+\code{\link[=drm_openmp]{drm_openmp()}}, \code{\link[=simulate.drmTMB]{simulate.drmTMB()}}.
 }

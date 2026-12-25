@@ -25,6 +25,8 @@ drm_control(
   start = NULL,
   parallel = c("none", "multicore", "cluster"),
   workers = NULL,
+  threads = 1L,
+  autopar = NULL,
   optimizer_method = "nlminb"
 )
 }
@@ -210,6 +212,20 @@ so with random effects they can differ from the serial run at the inner
 solver's tolerance; fixed-effect fits are identical. \code{workers = NULL} uses
 about half the detected cores, capped at \code{multi_start} and at 10. See
 \link{drmTMB-parallel}.}
+
+\item{threads}{Whole number \verb{>= 1} (default \code{1}). OpenMP threads used
+while \code{\link[TMB:MakeADFun]{TMB::MakeADFun()}} tapes the objective and while the optimizer
+evaluates it. The default keeps a single fit serial and honours
+\code{OMP_NUM_THREADS=1} and \code{TMB::openmp(1)}. Raising \code{threads} is
+opt-in and is refused when \code{multi_start > 1} also requests
+\code{parallel = "multicore"} or \code{"cluster"}. See \code{\link[=drm_openmp]{drm_openmp()}} and
+\link{drmTMB-parallel}.}
+
+\item{autopar}{\code{NULL} (default), \code{TRUE}, or \code{FALSE}. Passed to
+\code{\link[TMB:openmp]{TMB::openmp()}} for the duration of the fit. \code{NULL} leaves the current
+tape-level autopar setting unchanged, except that \code{threads > 1} turns
+autopar on for that fit so random-effect tapes can use the extra
+threads. The previous OpenMP state is restored when the fit ends.}
 
 \item{optimizer_method}{One exact method name: \code{"nlminb"} (default),
 \code{"BFGS"}, \code{"L-BFGS-B"}, \code{"Nelder-Mead"}, or \code{"CG"}. A direct \code{optim()}
