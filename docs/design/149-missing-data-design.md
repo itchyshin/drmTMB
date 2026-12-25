@@ -811,10 +811,11 @@ the missing-data vignette. Multiple missing predictors, grouped or structured
 non-Gaussian predictor models, transformed or interacted mi() terms,
 non-binary missing predictors in non-Gaussian response models,
 zero-inflated/hurdle responses with `mi()`, EM/profile engines, REML for
-missing-data routes other than bivariate Gaussian location models with missing
-responses and constant sigma1, sigma2 and rho12, simulated imputation summaries,
-response imputation, measurement-error models, and pigauto interoperability
-remain separate future lanes.
+missing-data routes other than missing responses in bivariate Gaussian models
+with fixed effects or one matching (1 | p | g) location term and constant
+sigma1, sigma2 and rho12, simulated imputation summaries, response imputation,
+measurement-error models, and pigauto interoperability remain separate future
+lanes.
 ```
 
 Historical 0.5.0 snapshot: the initial release claim covered the first six
