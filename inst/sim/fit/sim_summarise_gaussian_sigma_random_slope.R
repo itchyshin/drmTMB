@@ -1,3 +1,64 @@
+phase18_gaussian_sigma_rs_safe <- function(expr) {
+  tryCatch(suppressWarnings(expr), error = function(e) NULL)
+}
+
+phase18_gaussian_sigma_rs_finite <- function(value, size) {
+  if (!is.numeric(value) || !is.null(dim(value)) || length(value) != size) {
+    return(rep(NA_real_, size))
+  }
+  value <- as.numeric(value)
+  value[!is.finite(value)] <- NA_real_
+  value
+}
+
+phase18_gaussian_sigma_rs_check_fit <- function(
+  fit,
+  cell_id,
+  replicate,
+  elapsed,
+  warnings
+) {
+  if (!is.list(fit) || is.data.frame(fit)) {
+    stop("`fit` must be a fitted model or a list-like fit.", call. = FALSE)
+  }
+  if (
+    !is.character(cell_id) || !is.null(dim(cell_id)) ||
+      length(cell_id) != 1L ||
+      (!is.na(cell_id) && !nzchar(trimws(cell_id)))
+  ) {
+    stop(
+      "`cell_id` must be one non-empty character string or NA_character_.",
+      call. = FALSE
+    )
+  }
+  if (
+    !is.numeric(replicate) || !is.null(dim(replicate)) ||
+      length(replicate) != 1L || is.nan(replicate) ||
+      (!is.na(replicate) &&
+        (!is.finite(replicate) || replicate <= 0 ||
+          replicate != floor(replicate) || replicate > .Machine$integer.max))
+  ) {
+    stop(
+      "`replicate` must be one positive whole number or NA_integer_.",
+      call. = FALSE
+    )
+  }
+  if (
+    !is.numeric(elapsed) || !is.null(dim(elapsed)) ||
+      length(elapsed) != 1L || is.nan(elapsed) ||
+      (!is.na(elapsed) && (!is.finite(elapsed) || elapsed < 0))
+  ) {
+    stop(
+      "`elapsed` must be one non-negative finite number or NA_real_.",
+      call. = FALSE
+    )
+  }
+  if (!is.character(warnings) || !is.null(dim(warnings)) || anyNA(warnings)) {
+    stop("`warnings` must be a non-missing character vector.", call. = FALSE)
+  }
+  invisible(NULL)
+}
+
 phase18_summarise_gaussian_sigma_rs_fit <- function(
   fit,
   truth,
@@ -6,12 +67,15 @@ phase18_summarise_gaussian_sigma_rs_fit <- function(
   elapsed = NA_real_,
   warnings = character()
 ) {
+  if (missing(fit) || missing(truth)) {
+    stop("`fit` and `truth` are required.", call. = FALSE)
+  }
   if (is.data.frame(truth)) {
     truth <- attr(truth, "truth", exact = TRUE)
   }
   if (
     !is.list(truth) ||
-      !identical(truth$surface, "gaussian_sigma_random_slope")
+      !identical(truth[["surface"]], "gaussian_sigma_random_slope")
   ) {
     stop(
       "`truth` must be a Gaussian sigma random-slope truth object.",
@@ -19,28 +83,64 @@ phase18_summarise_gaussian_sigma_rs_fit <- function(
     )
   }
 
-  mu_truth <- truth$beta_mu
-  sigma_truth <- truth$beta_sigma
-  sd_truth <- truth$sd_sigma
+  check_truth <- function(field, expected, positive = FALSE) {
+    value <- truth[[field]]
+    if (
+      !is.numeric(value) || !is.null(dim(value)) ||
+        length(value) != length(expected) ||
+        !setequal(names(value), expected) ||
+        any(!is.finite(value)) || (positive && any(value <= 0))
+    ) {
+      stop(
+        "`truth$", field, "` must contain finite ",
+        if (positive) "positive " else "",
+        "values named ", paste(expected, collapse = ", "), ".",
+        call. = FALSE
+      )
+    }
+    value
+  }
+  mu_truth <- check_truth("beta_mu", c("(Intercept)", "x"))
+  sigma_truth <- check_truth("beta_sigma", c("(Intercept)", "z"))
+  sd_truth <- check_truth("sd_sigma", "(0 + w | id)", positive = TRUE)
+  phase18_gaussian_sigma_rs_check_fit(
+    fit, cell_id, replicate, elapsed, warnings
+  )
 
-  mu_est <- stats::coef(fit, dpar = "mu")[names(mu_truth)]
-  sigma_est <- stats::coef(fit, dpar = "sigma")[names(sigma_truth)]
-  sd_est <- fit$sdpars$sigma[names(sd_truth)]
+  safe <- phase18_gaussian_sigma_rs_safe
+  finite <- phase18_gaussian_sigma_rs_finite
+  extract <- function(value, target) {
+    finite(safe(value[names(target)]), length(target))
+  }
+  mu_est <- extract(stats::coef(fit, dpar = "mu"), mu_truth)
+  sigma_est <- extract(stats::coef(fit, dpar = "sigma"), sigma_truth)
+  sd_est <- extract(fit[["sdpars"]][["sigma"]], sd_truth)
 
   estimate <- c(mu_est, sigma_est, sd_est)
   truth_value <- c(mu_truth, sigma_truth, sd_truth)
   parameter <- c(
-    paste0("mu:", names(mu_est)),
-    paste0("sigma:", names(sigma_est)),
-    paste0("sd:sigma:", names(sd_est))
+    paste0("mu:", names(mu_truth)),
+    paste0("sigma:", names(sigma_truth)),
+    paste0("sd:sigma:", names(sd_truth))
   )
   names(estimate) <- parameter
   names(truth_value) <- parameter
 
+  convergence <- safe(fit[["opt"]][["convergence"]])
+  pd_hess <- safe(fit[["sdr"]][["pdHess"]])
+  n_obs <- safe(stats::nobs(fit))
+  if (
+    !is.numeric(n_obs) || !is.null(dim(n_obs)) ||
+      length(n_obs) != 1L || !is.finite(n_obs) ||
+      n_obs < 0 || n_obs != floor(n_obs)
+  ) {
+    n_obs <- NA_integer_
+  }
+
   data.frame(
     surface = "gaussian_sigma_random_slope",
-    cell_id = cell_id,
-    replicate = replicate,
+    cell_id = unname(cell_id),
+    replicate = unname(replicate),
     parameter = parameter,
     parameter_class = c(
       rep("fixed_mu", length(mu_est)),
@@ -50,33 +150,49 @@ phase18_summarise_gaussian_sigma_rs_fit <- function(
     truth = unname(truth_value),
     estimate = unname(estimate),
     std.error = unname(phase18_gaussian_sigma_rs_std_error(fit, parameter)),
-    error = unname(estimate - truth_value),
-    converged = isTRUE(fit$opt$convergence == 0),
-    pdHess = isTRUE(fit$sdr$pdHess),
-    nobs = stats::nobs(fit),
-    elapsed = elapsed,
+    error = finite(estimate - truth_value, length(parameter)),
+    converged = is.numeric(convergence) &&
+      is.null(dim(convergence)) && length(convergence) == 1L &&
+      is.finite(convergence) && isTRUE(convergence == 0),
+    pdHess = is.logical(pd_hess) &&
+      is.null(dim(pd_hess)) && isTRUE(pd_hess),
+    nobs = unname(n_obs),
+    elapsed = unname(elapsed),
     warning_count = length(warnings),
     warnings = paste(warnings, collapse = " | "),
+    row.names = NULL,
     stringsAsFactors = FALSE
   )
 }
 
 phase18_gaussian_sigma_rs_std_error <- function(fit, parameter) {
-  out <- rep(NA_real_, length(parameter))
-  names(out) <- parameter
-  coefficients <- tryCatch(
-    summary(fit)$coefficients,
-    error = function(e) NULL
-  )
   if (
-    is.null(coefficients) ||
-      !"std_error" %in% names(coefficients) ||
-      is.null(row.names(coefficients))
+    !is.character(parameter) || !is.null(dim(parameter)) ||
+      anyNA(parameter) || any(!nzchar(parameter))
+  ) {
+    stop("`parameter` must be a vector of non-empty names.", call. = FALSE)
+  }
+  out <- stats::setNames(rep(NA_real_, length(parameter)), parameter)
+  safe <- phase18_gaussian_sigma_rs_safe
+  coefficients <- safe(summary(fit)[["coefficients"]])
+  if (is.data.frame(coefficients)) {
+    values <- safe(coefficients[["std_error"]])
+  } else if (is.matrix(coefficients) &&
+             "std_error" %in% colnames(coefficients)) {
+    values <- safe(coefficients[, "std_error", drop = TRUE])
+  } else {
+    return(out)
+  }
+  labels <- safe(rownames(coefficients))
+  if (
+    is.null(labels) || !is.numeric(values) || !is.null(dim(values)) ||
+      length(values) != length(labels)
   ) {
     return(out)
   }
-  matched <- match(parameter, row.names(coefficients))
+  matched <- match(parameter, labels)
   ok <- !is.na(matched)
-  out[ok] <- coefficients$std_error[matched[ok]]
+  out[ok] <- values[matched[ok]]
+  out[!is.finite(out)] <- NA_real_
   out
 }
