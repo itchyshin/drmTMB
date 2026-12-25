@@ -2314,6 +2314,12 @@ check_standard_errors_inflated <- function(object) {
   standard_errors <- rep(NA_real_, length(variances))
   non_negative <- is.finite(variances) & variances >= 0
   standard_errors[non_negative] <- sqrt(variances[non_negative])
+  # Slope SEs scale with 1 / sd(x). Judge inflation on the centred and scaled
+  # mu design so a year predictor or x * 1e-4 is not labelled degenerate
+  # after the Wald SEs themselves have been mapped back (#1737).
+  standard_errors <- drm_unitfree_mu_standard_errors(
+    object, vcov, standard_errors
+  )
   standard_errors <- standard_errors /
     drm_se_reference_scales(object, rownames(vcov))
   finite_standard_errors <- standard_errors[is.finite(standard_errors)]

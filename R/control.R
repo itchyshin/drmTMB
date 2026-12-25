@@ -71,23 +71,25 @@
 #'   of the number of groups; at ten thousand tips it dominates the fit. Set to
 #'   `FALSE` to keep per-quantity standard errors while skipping their joint
 #'   covariance.
-#' @param condition_mu_fe Logical; opt-in conditioning of the `mu` fixed-effect
+#' @param condition_mu_fe Logical; conditioning of the `mu` fixed-effect
 #'   design. With `TRUE` the optimizer and the Hessian run on a copy of the
 #'   design whose columns, other than the intercept, are centred and scaled.
 #'   The estimates and their covariance are then mapped back, and the fit that
 #'   is returned holds the design as supplied, so coefficients,
 #'   [stats::vcov()], `fitted()`, `predict()`, `residuals()` and `simulate()`
-#'   are all in the user's predictor units. Defaults to `FALSE`, which leaves
-#'   the fit path unchanged. Set to `TRUE` when a location predictor is large
-#'   or far from zero (for example values at or above `1e3`, or a year such as
-#'   2020) and standard errors are missing or change with the units of the
-#'   predictor, although the coefficients and the log-likelihood are correct.
-#'   Columns are centred only when the design has an intercept. The option
-#'   applies to maximum likelihood fits with one dense `mu` design. With
-#'   `REML = TRUE`, priors, missing-data terms, a temporal term, or a response
-#'   that is rescaled internally, the model is fitted on the design as supplied
-#'   and a warning of class `drmTMB_condition_mu_fe_not_applied_warning` says
-#'   so.
+#'   are all in the user's predictor units. Defaults to `FALSE`. With that
+#'   default, a well-scaled design still uses the ordinary path, and `drmTMB()`
+#'   applies the same conditioning on its own when a location predictor has
+#'   scale at least `1e3`, scale at most `1e-3`, absolute mean at least
+#'   `1000`, or any absolute value at least `1000` (for example a year such as
+#'   2020). Set to `TRUE` to condition every
+#'   supported `mu` design, including well-scaled ones. Columns are centred
+#'   only when the design has an intercept. Conditioning applies to maximum
+#'   likelihood fits with one dense `mu` design. With `REML = TRUE`, priors,
+#'   missing-data terms, a temporal term, or a response that is rescaled
+#'   internally, the model is fitted on the design as supplied. When
+#'   `condition_mu_fe = TRUE` asked for the path, a warning of class
+#'   `drmTMB_condition_mu_fe_not_applied_warning` says so.
 #' @param se_group_sd Logical; report delta-method standard errors for the
 #'   *per-group* direct-SD surface (`sd_phylo(...) ~ .`). Defaults to `FALSE`.
 #'   The surface has one standard deviation per group, so `ADREPORT`ing it makes

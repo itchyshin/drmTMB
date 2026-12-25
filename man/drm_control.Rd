@@ -72,23 +72,25 @@ standard deviations themselves are always available (they are recomputed
 from the parameters); only their standard errors are opt-in. Set to \code{TRUE}
 to restore the pre-0.3.0 behaviour.}
 
-\item{condition_mu_fe}{Logical; opt-in conditioning of the \code{mu} fixed-effect
+\item{condition_mu_fe}{Logical; conditioning of the \code{mu} fixed-effect
 design. With \code{TRUE} the optimizer and the Hessian run on a copy of the
 design whose columns, other than the intercept, are centred and scaled.
 The estimates and their covariance are then mapped back, and the fit that
 is returned holds the design as supplied, so coefficients,
 \code{\link[stats:vcov]{stats::vcov()}}, \code{fitted()}, \code{predict()}, \code{residuals()} and \code{simulate()}
-are all in the user's predictor units. Defaults to \code{FALSE}, which leaves
-the fit path unchanged. Set to \code{TRUE} when a location predictor is large
-or far from zero (for example values at or above \code{1e3}, or a year such as
-2020) and standard errors are missing or change with the units of the
-predictor, although the coefficients and the log-likelihood are correct.
-Columns are centred only when the design has an intercept. The option
-applies to maximum likelihood fits with one dense \code{mu} design. With
-\code{REML = TRUE}, priors, missing-data terms, a temporal term, or a response
-that is rescaled internally, the model is fitted on the design as supplied
-and a warning of class \code{drmTMB_condition_mu_fe_not_applied_warning} says
-so.}
+are all in the user's predictor units. Defaults to \code{FALSE}. With that
+default, a well-scaled design still uses the ordinary path, and \code{drmTMB()}
+applies the same conditioning on its own when a location predictor has
+scale at least \code{1e3}, scale at most \code{1e-3}, absolute mean at least
+\code{1000}, or any absolute value at least \code{1000} (for example a year such as
+2020). Set to \code{TRUE} to condition every
+supported \code{mu} design, including well-scaled ones. Columns are centred
+only when the design has an intercept. Conditioning applies to maximum
+likelihood fits with one dense \code{mu} design. With \code{REML = TRUE}, priors,
+missing-data terms, a temporal term, or a response that is rescaled
+internally, the model is fitted on the design as supplied. When
+\code{condition_mu_fe = TRUE} asked for the path, a warning of class
+\code{drmTMB_condition_mu_fe_not_applied_warning} says so.}
 
 \item{keep_data}{Logical; keep the complete-case model data in the fitted
 object. Set to \code{FALSE} to drop \code{fit$data} and \code{fit$model$data} after
