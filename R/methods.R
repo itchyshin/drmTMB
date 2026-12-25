@@ -5793,10 +5793,17 @@ drm_constant_residual_sigma <- function(object) {
       object$obj$report(object$tmb_state$last.par.best),
       error = function(e) NULL
     )
-    if (
-      !is.null(report) &&
-        !is.null(drm_logsigma_clamp_active(report, object$model$tmb_data))
-    ) {
+    if (is.null(report)) {
+      # A missing report cannot establish that the assembled predictor is
+      # inside the clamp band. Probe the band's configuration through the
+      # same diagnostic, rather than duplicating its disabled-band rules.
+      probe <- list(log_sigma = c(-.Machine$double.xmax, .Machine$double.xmax))
+      if (!is.null(drm_logsigma_clamp_active(
+        probe, object$model$tmb_data, fields = "log_sigma"
+      ))) {
+        return(structure(NA_real_, reason = "clamp_check_unavailable"))
+      }
+    } else if (!is.null(drm_logsigma_clamp_active(report, object$model$tmb_data))) {
       return(structure(NA_real_, reason = "clamp_limited"))
     }
   }
@@ -5993,6 +6000,11 @@ drm_residual_sigma_na_reason_text <- function(reason) {
       "This fit has a structured sigma random effect whose correlation",
       "matrix's diagonal was not checked, so a single scalar residual",
       "variance is not defined."
+    ),
+    clamp_check_unavailable = paste(
+      "This fit has a log(sigma) soft clamp, but the TMB report is",
+      "unavailable, so clamp activity at the optimum could not be checked.",
+      "The closed-form marginal residual variance cannot be verified."
     ),
     clamp_limited = paste(
       "This fit's log(sigma) soft clamp is active at the optimum, so the",
