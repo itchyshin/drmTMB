@@ -62,7 +62,7 @@ test-beta-relmat.R	suggests-package	environment	runs	1
 test-beta-sd-regression.R	cran-lane	environment	runs	2
 test-beta-spatial-q2-sd-regression.R	cran-lane	environment	runs	1
 test-beta-structured-intercept-q1-sd-regression.R	cran-lane	environment	runs	2
-test-betabinom-phylo-relmat-1282.R	cran-lane	environment	runs	13
+test-betabinom-phylo-relmat-1282.R	cran-lane	environment	runs	14
 test-betabinom-phylo-relmat-1282.R	suggests-package	environment	runs	5
 test-binomial-animal-ainv-relmat-sd.R	cran-lane	environment	runs	1
 test-binomial-animal-ainv-sd-regression.R	cran-lane	environment	runs	1
