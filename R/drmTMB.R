@@ -581,6 +581,12 @@ drmTMB <- function(
         missing_control,
         formula,
         data
+      ) &&
+      !drm_reml_missing_response_only(
+        family_type,
+        missing_control,
+        formula,
+        data
       )
   ) {
     if (
@@ -3987,6 +3993,34 @@ drm_reml_response_is_missing <- function(formula, data) {
   anyNA(data[, intersect(responses, names(data)), drop = FALSE])
 }
 
+# TRUE when the only thing standing between a bivariate Gaussian REML fit and
+# the default engine is a missing response value: the restricted likelihood of
+# the observed entries is then the complete-data one with the missing entries
+# left out (#1741). The fitted shape is checked once the model is built, in
+# drm_validate_reml_spec_biv(). Structured location terms and missing
+# predictors keep their refusals.
+drm_reml_missing_response_only <- function(
+  family_type,
+  missing_control,
+  formula,
+  data
+) {
+  if (
+    !identical(family_type, "biv_gaussian") ||
+      !identical(missing_control$response, "include") ||
+      !identical(missing_control$predictor, "fail") ||
+      !is.data.frame(data) ||
+      drm_reml_formula_has_structured_location(formula)
+  ) {
+    return(FALSE)
+  }
+  predictors <- unlist(lapply(
+    formula$entries,
+    function(entry) all.vars(entry$rhs)
+  ))
+  !anyNA(data[, intersect(predictors, names(data)), drop = FALSE])
+}
+
 drm_abort_reml_structured_missing_response <- function() {
   cli::cli_abort(c(
     paste0(
@@ -4301,6 +4335,74 @@ drm_validate_reml_spec <- function(spec) {
 # additional random or direct-SD layers, corpair regression, known covariance,
 # and incomplete/weighted pairs. (Checks mirror drm_validate_reml_spec for shared
 # model-agnostic fields.)
+# The shapes for which the restricted likelihood of the observed entries has
+# been checked against an independent fit (#1741): location fixed effects, with
+# or without one matching `(1 | p | g)` pair, and constant sigma1, sigma2 and
+# rho12.
+drm_reml_admits_biv_missing_response <- function(spec) {
+  constant <- vapply(
+    c("sigma1", "sigma2", "rho12"),
+    function(dpar) identical(colnames(spec$X[[dpar]]), "(Intercept)"),
+    logical(1L)
+  )
+  re_mu <- spec$random$mu
+  n_blocks <- spec$random$covariance_blocks$n_blocks
+  location_random <- if (isTRUE(re_mu$n_re > 0L)) {
+    identical(re_mu$dpars, c("mu1", "mu2")) &&
+      isTRUE(re_mu$n_cors == 1L) &&
+      isTRUE(all(re_mu$coef_names == "(Intercept)")) &&
+      isTRUE(n_blocks <= 1L)
+  } else {
+    isTRUE(n_blocks == 0L)
+  }
+  all(constant) &&
+    location_random &&
+    isTRUE(spec$random$sigma$n_re == 0L) &&
+    isTRUE(spec$random$mu_sigma$n_cors == 0L) &&
+    !isTRUE(re_mu$cor_model$n_models > 0L) &&
+    !isTRUE(spec$random_scale$mu$n_models > 0L) &&
+    !isTRUE(spec$random_scale$phylo$n_models > 0L) &&
+    !isTRUE(spec$structured$phylo_mu$has) &&
+    !isTRUE(spec$has_known_v)
+}
+
+drm_abort_reml_biv_missing_response <- function() {
+  cli::cli_abort(c(
+    "{.arg REML} with {.code miss_control(response = \"include\")} is not implemented for this bivariate Gaussian model.",
+    "x" = "It needs constant {.code sigma1}, {.code sigma2} and {.code rho12} ({.code ~ 1}), and location formulas with fixed effects only or with the same {.code (1 | p | g)} term in {.code mu1} and {.code mu2}.",
+    "i" = "Set {.code REML = FALSE} for maximum likelihood on the observed entries, or use the default {.code missing = miss_control()} to keep {.code REML = TRUE} on rows with both responses observed."
+  ), class = "drmTMB_reml_missing_response_unsupported")
+}
+
+# REML integrates the mean coefficients out, which needs a mean design of full
+# column rank among the rows that enter the likelihood of that response:
+# response observed and weight above 0.
+drm_abort_if_reml_observed_design_deficient <- function(spec, dpar) {
+  X <- as.matrix(spec$X[[dpar]])
+  response <- sub("mu", "y", dpar)
+  observed <- spec$missing_data[[paste0("observed_", response)]]
+  used <- spec$weights > 0
+  if (!is.null(observed)) {
+    used <- used & observed
+  }
+  X <- X[used, , drop = FALSE]
+  decomposition <- qr(X)
+  if (decomposition$rank == ncol(X)) {
+    return(invisible(NULL))
+  }
+  aliased <- colnames(X)[
+    decomposition$pivot[seq.int(decomposition$rank + 1L, ncol(X))]
+  ]
+  n_used <- nrow(X)
+  n_column <- ncol(X)
+  cli::cli_abort(c(
+    "{.arg REML} needs a full-rank {.code {dpar}} fixed-effect design among the rows where its response is observed.",
+    "x" = "{cli::qty(n_used)}The {n_used} observed row{?s} of response {.code {response}} {?does/do} not determine {cli::qty(aliased)}coefficient{?s} {.val {aliased}} of the {n_column} in {.code {dpar}}.",
+    "i" = "A factor level or a predictor value may occur only in rows whose response is missing (or has weight 0).",
+    "i" = "Drop the term, set {.code REML = FALSE}, or remove the incomplete rows and refit."
+  ), class = "drmTMB_reml_observed_design_rank_deficient")
+}
+
 drm_validate_reml_spec_biv <- function(spec) {
   if (isTRUE(spec$sparse_fixed$mu1) || isTRUE(spec$sparse_fixed$mu2)) {
     cli::cli_abort(c(
@@ -4394,6 +4496,15 @@ drm_validate_reml_spec_biv <- function(spec) {
       "{.arg REML} requires full-rank dense {.code mu1} and {.code mu2} fixed-effect designs.",
       "i" = "Remove aliased fixed-effect columns or set {.code REML = FALSE}."
     ))
+  }
+  if (
+    !all(spec$missing_data$observed_y1) || !all(spec$missing_data$observed_y2)
+  ) {
+    if (!drm_reml_admits_biv_missing_response(spec)) {
+      drm_abort_reml_biv_missing_response()
+    }
+    drm_abort_if_reml_observed_design_deficient(spec, "mu1")
+    drm_abort_if_reml_observed_design_deficient(spec, "mu2")
   }
   invisible(TRUE)
 }
