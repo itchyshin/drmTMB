@@ -13,6 +13,13 @@ A follow-up commit on the same branch corrected two faults that the first versio
 - The C++ block multiplied the field by the constant SD although the prior already gave it that SD. The reported SD was therefore the square root of the fitted one. The likelihood maximum was unaffected.
 - `has_structured_mu_effect()` did not list `beta_binomial`, so `fitted()`, `predict()` and residuals left the structured effect out. `emmeans` support, which refuses structured `mu` effects, now refuses these fits too, as it does for the other families.
 
+After review, a further commit:
+
+- added `beta_binomial` to `has_phylo_mu_effect()`, so `check_drm()` gives the `phylo_mu_replication` and `phylo_mu_diagnostics` rows for these `phylo()` fits;
+- corrected two refusal messages, which still called structured effects planned and offered an `animal()` slope that is not available;
+- replaced "the same limits as `binomial()`" by the limits themselves. `binomial()` admits more: correlated and labelled ordinary terms next to `phylo()`, and SD formulas for `phylo()` and `relmat()`;
+- stated in NEWS that a saved constant-SD `animal()` fit from an earlier version gives wrong fitted values, not only a wrong SD.
+
 ## Mathematical Contract
 
 The structured contribution is the same q1 Gaussian field already used by beta-binomial `animal()`:
@@ -42,6 +49,7 @@ With `sd(id, level = "animal") ~ z` the field has unit scale and is multiplied b
 - `docs/design/03-likelihoods.md`
 - `docs/dev-log/known-limitations.md`
 - `vignettes/formula-grammar.Rmd`
+- `vignettes/model-map.Rmd`
 - `vignettes/proportion-beta-binomial.Rmd`
 - `docs/dev-log/check-log.d/2026-12-25-betabinom-phylo-relmat-1282.md`
 - this report
@@ -64,9 +72,14 @@ After the follow-up (R 4.6.1, Linux server, one thread per process):
 - 20 simulated data sets per provider (150 groups, 8 rows of 20 trials, true SD 0.4): mean estimated SD 0.373 for `phylo()` and 0.396 for `relmat()`; all 40 fits converged.
 - 99 test files (every file naming `beta_binomial`, the binomial structured files, `test-beta-relmat.R` and the skip census) ran with 0 failures and 0 errors; 31 tests skipped, mostly because they need Julia.
 
+After the review commit (same server and settings):
+
+- 187 test files ran with 0 failures and 0 errors; 45 tests skipped, mostly because they need Julia. The files are the 99 above plus every file that names `beta_binomial`, `check_drm`, one of the edited vignettes or design notes, or the phase-1 refusal.
+- Constant-SD `animal()` fit saved with main and opened with this branch: SD 0.664 against 0.441 from a refit (0.664 squared), and link values up to 0.43 away from the refit. A saved fit with `sd(id, level = "animal") ~ w` gave the same values as its refit.
+
 ## Tests Of The Tests
 
-The new tests failed on `origin/main` because the intercept formulas aborted. Against the first version, the extended test file gives 14 failures and 1 error, and against main 3 failures and 9 errors. Fence tests still refuse slopes, labels, unsupported ordinary random effects with `relmat()`, and two providers at once. With an identity matrix, `relmat()`, `animal()` and `phylo()` must reproduce the ordinary `(1 | id)` fit. A plain beta-binomial fit keeps `has_phylo_mu = FALSE`.
+The new tests failed on `origin/main` because the intercept formulas aborted. The final test file passes on this branch (88 expectations). It gives 23 failures and 1 error against the first version, and 7 failures and 10 errors against main. The two tests added after review gave 6 failures before the review commit. Fence tests still refuse slopes, labels, unsupported ordinary random effects with `relmat()`, and two providers at once. With an identity matrix, `relmat()`, `animal()` and `phylo()` must reproduce the ordinary `(1 | id)` fit. A plain beta-binomial fit keeps `has_phylo_mu = FALSE`.
 
 ## Consistency Audit
 
@@ -77,7 +90,7 @@ rg -n "meta_gaussian|tau ~|rho ~|meta_known_V\\([^V]|meta_known_V\\(V = V\\).*(c
 rg -n "beta-binomial phylo|phylo\\(\\) and relmat\\(\\) are deferred|other structured effects remain open" README.md docs/dev-log/internal-roadmap.md docs/dev-log/known-limitations.md docs/design/01-formula-grammar.md vignettes/formula-grammar.Rmd R/family.R man/beta_binomial.Rd
 ```
 
-The generated capability ledger still under-claims several already-fitted structured routes, including binomial phylo; it was not regenerated in this slice.
+The generated capability ledger still under-claims several already-fitted structured routes, including binomial phylo; it was not regenerated in this slice. Its table `vignettes/includes/capability-ledger-family-map.md` therefore still lists `phylo`, `relmat` and `animal` as not supported for `beta_binomial()`.
 
 ## GitHub Issue Maintenance
 
@@ -95,7 +108,7 @@ When a family already has one structured provider, check whether later providers
 
 This slice is point-fit only. Structured slopes, labels, q2/q4 fields, spatial terms, simultaneous providers, phylogenetic or relmat direct-SD formulas, Julia bridge parity, intervals, and coverage remain deferred.
 
-Not fixed here, seen on main: `tweedie()` with `phylo()` and zero-inflated `poisson()` with `spatial()` also leave the structured effect out of `predict()`; and `beta_binomial()` with `animal(1 + x | id)` stops with an internal error although the refusal message lists one-slope terms.
+Not fixed here, seen on main: `tweedie()` with `phylo()` and zero-inflated `poisson()` with `spatial()` also leave the structured effect out of `predict()`; and `beta_binomial()` with `animal(1 + x | id)` stops with an internal error although the `animal()` validator, shared with `beta_family()`, offers that form. `check_drm()` also gives no phylogenetic rows for `binomial()` with `phylo()`.
 
 ## Next Actions
 
