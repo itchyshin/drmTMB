@@ -15,8 +15,8 @@
 * On an `engine = "julia"` fit with a formula for a random-effect SD, such as
   `sd(g) ~ z`, `predict(newdata = ..., dpar = "sd(g)")` and
   `predict_parameters(newdata = ...)` no longer need the column `g` in
-  `newdata`. Each row then counts as its own group, as with `engine = "tmb"`
-  (DRModels.jl#1564).
+  `newdata`. Each row then counts as its own group, as with `engine = "tmb"`.
+  A missing predictor of the SD, here `z`, is an error (DRModels.jl#1564).
 * `predict(newdata = ...)` works again when the grouping column of a random
   effect is a date or a date-time (`Date` or `POSIXct`), as in
   `y ~ x + (1 | day)` with `engine = "tmb"`. Every such call stopped with

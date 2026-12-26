@@ -400,6 +400,11 @@ test_that("an sd(g) fit can be predicted for a new group by leaving g out", {
     table$estimate[table$dpar == "sd(g)"], exp(sd_link)
   )
   expect_equal(table$estimate[table$dpar == "mu"], c(2.5, 2.5, 0.5))
+  # The SD predictor itself is still needed.
+  expect_error(
+    predict(fit, newdata = nd["x"], dpar = "sd(g)"),
+    "missing required predictor"
+  )
 
   # The SD depends only on its predictors, so a new label is still accepted
   # there; the default table also asks for `mu`, which refuses it.

@@ -10059,6 +10059,14 @@ drm_julia_predict_sd <- function(
   fixed_formula <- stats::reformulate(deparse1(entry$rhs))
   train_frame <- stats::model.frame(fixed_formula, data = train)
   train_terms <- stats::terms(train_frame)
+  # model.frame() would take an absent predictor from the user's workspace.
+  absent <- setdiff(all.vars(train_terms), names(dat))
+  if (!is.null(newdata) && length(absent) > 0L) {
+    cli::cli_abort(c(
+      "New prediction data is missing required predictor{?s} for {.val {dpar}}.",
+      i = "Missing predictor{?s}: {.var {absent}}."
+    ))
+  }
   xlev <- stats::.getXlevels(train_terms, train_frame)
   new_frame <- stats::model.frame(
     train_terms,
