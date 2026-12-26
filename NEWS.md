@@ -11,12 +11,6 @@
   `"re_cor"`. Estimates, standard errors and log-likelihoods do not change, and
   bootstrap intervals still keep such refits. The cut-off is the one already used
   for the residual correlation (refs #2083, #2086).
-* For a model with a random effect on `sigma`, the single residual SD is now
-  `NA` with a reason when the package cannot check whether its internal limit on
-  `log(sigma)` was active. Before, the unchecked number was returned. The derived
-  table of `summary()` is then empty and says why, and `heritability()`, `icc()`
-  and `repeatability()` stop with that reason. This is rare; other fits do not
-  change (refs #1452, #2093).
 * `fitted()` and `residuals()` on an `engine = "julia"` fit of a two-response
   model (`biv_gaussian()`, `biv_lognormal()`, `biv_student()`) now always return
   the two vectors in the order `mu1`, `mu2`. Before, the order followed the
