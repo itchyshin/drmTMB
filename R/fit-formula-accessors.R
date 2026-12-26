@@ -2,8 +2,21 @@ drm_formula_primary_location_entry <- function(x) {
   if (!inherits(x, "drm_formula")) {
     cli::cli_abort("{.arg x} must inherit from class {.cls drm_formula}.")
   }
-  entries <- x$entries
-  dpars <- vapply(entries, `[[`, character(1L), "dpar")
+  entries <- if (is.list(x)) x[["entries"]]
+  if (!is.list(entries) || !length(entries)) {
+    cli::cli_abort("{.code x$entries} must be a non-empty list.")
+  }
+  dpars <- vapply(seq_along(entries), function(i) {
+    entry <- entries[[i]]
+    dpar <- if (is.list(entry)) entry[["dpar"]]
+    if (!is.character(dpar) || length(dpar) != 1L || !is.null(dim(dpar)) ||
+        is.na(dpar) || !nzchar(dpar)) {
+      cli::cli_abort(
+        "Entry {i} must have a {.code dpar} field containing one non-empty string."
+      )
+    }
+    dpar
+  }, character(1L))
   if ("mu" %in% dpars) {
     return(entries[[which(dpars == "mu")[1L]]])
   }
@@ -21,12 +34,12 @@ drm_formula_primary_location_entry <- function(x) {
 #' Returns the primary location formula (`mu` or `mu1`) with the response on the
 #' left-hand side, suitable for [stats::model.frame()] and related helpers.
 #' Random-effect terms are kept as written, and the formula keeps the
-#' environment in which [bf()] was called. [stats::as.formula()] gives the same
-#' result. `formula()` on a fitted model still returns the whole `drm_formula`
-#' object.
+#' environment in which [bf()] was called by default.
+#' [stats::as.formula()] gives the same result. `formula()` on a fitted model
+#' still returns the whole `drm_formula` object.
 #'
 #' @param x A `drm_formula` object (not a fitted model).
-#' @param ... Not used. [stats::as.formula()] passes `env` here.
+#' @param ... Supply `env` to choose the environment for variable lookup.
 #'
 #' @return A two-sided `formula`.
 #' @export
@@ -41,7 +54,18 @@ formula.drm_formula <- function(x, ...) {
     drm_formula_primary_location_entry(x),
     response = TRUE
   )
-  # Variables are looked up where the user called bf(), not in this method.
-  environment(out) <- drm_formula_env(x, parent.frame())
+  dots <- list(...)
+  # as.formula() uses baseenv() as a sentinel and applies its own explicit
+  # env after dispatch. A direct formula(..., env = baseenv()) is an override.
+  sentinel <- identical(dots[["env"]], baseenv()) &&
+    identical(sys.function(sys.parent()), stats::as.formula)
+  if ("env" %in% names(dots) && !sentinel) {
+    if (!is.environment(dots$env)) {
+      cli::cli_abort("{.arg env} must be an environment.")
+    }
+    environment(out) <- dots$env
+  } else {
+    environment(out) <- drm_formula_env(x, parent.frame())
+  }
   out
 }
