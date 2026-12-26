@@ -11,15 +11,20 @@
 * `beta_binomial()` with a constant-SD `animal()` effect reported the wrong
   random-effect SD: the square root of the SD that the model had fitted, so 0.60
   where the SD was 0.36. The SD's standard error and confidence intervals
-  (Wald and profile), `ranef()` and `simulate()` were therefore wrong too. The
-  log-likelihood and the fixed effects were right. In all `beta_binomial()` fits
-  with `animal()`, `fitted()`, `predict()`, the residuals and
-  `simulate(re.form = NULL)` also left the animal effect out. Both are fixed.
-  Refit models with a constant-SD `animal()` effect: a saved fit from an earlier
-  version still has the wrong SD, and its intervals for that SD, random effects,
-  simulations, fitted values, predictions and residuals should not be used.
-  `emmeans()` now refuses all these fits, as it does for structured `mu` effects
-  in the other families (#1282).
+  (Wald and profile), `ranef()` and `simulate()` were therefore wrong too. So
+  were bootstrap intervals from these fits, for every parameter including the
+  fixed effects, and `anova(test = "bootstrap")` p-values where the smaller
+  model had such an effect, because both use `simulate()`. The log-likelihood,
+  the fixed-effect estimates and their Wald and profile intervals were right. In
+  all `beta_binomial()` fits with `animal()`, `fitted()`, `predict()`, the
+  residuals and `simulate(re.form = NULL)` (and so bootstrap intervals with
+  `bootstrap_re_form = NULL`) also left the animal effect out. Both faults are
+  fixed. Refit models with a constant-SD `animal()` effect: a saved fit from an
+  earlier version still has the wrong SD, and its intervals for that SD, its
+  bootstrap intervals and bootstrap p-values, random effects, simulations,
+  fitted values, predictions and residuals should not be used. `emmeans()` now
+  refuses all `beta_binomial()` fits with a structured `mu` effect, as it does
+  for such effects in Gaussian, Gamma, beta, Poisson and NB2 models (#1282).
 * `fitted()` and `residuals()` on an `engine = "julia"` fit of a two-response
   model (`biv_gaussian()`, `biv_lognormal()`, `biv_student()`) now always return
   the two vectors in the order `mu1`, `mu2`. Before, the order followed the

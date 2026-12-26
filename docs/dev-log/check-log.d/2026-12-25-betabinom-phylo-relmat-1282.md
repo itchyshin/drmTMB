@@ -22,6 +22,8 @@ After review: `check_drm()` now gives the phylogenetic rows for `beta_binomial()
 
 After a second review: the refusal of an SD formula for an ordinary effect next to `phylo()` or `relmat()` names the right target, and NEWS states every result that was wrong for constant-SD `animal()` fits (SD, its standard error and intervals, `ranef()`, `simulate()`, fitted values). 190 related test files ran with 0 failures, 0 errors and 45 skips.
 
+After a third review (text only): NEWS adds the bootstrap intervals and `anova(test = "bootstrap")` p-values of `animal()` fits to the wrong results, each reproduced on main, and names the families in which `emmeans()` refuses structured `mu` effects. The `phylo()` and `relmat()` rows of `vignettes/structural-dependence.Rmd` name the beta-binomial intercepts.
+
 ## Claim boundary
 
 Point-fit admission of one unlabelled q1 `phylo()` or `relmat()` intercept on beta-binomial `mu`. No interval, coverage, slope, label, spatial, simultaneous-provider, or Julia-bridge claim.

@@ -11,7 +11,7 @@ Admit one unlabelled q1 `phylo()` or `relmat()` intercept on `beta_binomial()` `
 A follow-up commit on the same branch corrected two faults that the first version shared with the older `animal()` route:
 
 - The C++ block multiplied the field by the constant SD although the prior already gave it that SD. The reported SD was therefore the square root of the fitted one. The likelihood maximum was unaffected.
-- `has_structured_mu_effect()` did not list `beta_binomial`, so `fitted()`, `predict()` and residuals left the structured effect out. `emmeans` support, which refuses structured `mu` effects, now refuses these fits too, as it does for the other families.
+- `has_structured_mu_effect()` did not list `beta_binomial`, so `fitted()`, `predict()` and residuals left the structured effect out. `emmeans` support, which refuses structured `mu` effects, now refuses these fits too, as it does for structured `mu` effects in Gaussian, Gamma, beta, Poisson and NB2 models.
 
 After review, a further commit:
 
@@ -25,6 +25,12 @@ After a second review, another commit:
 - corrected the refusal of `sd(site) ~ z` next to `phylo()` or `relmat()`. It said that the formula cannot target `phylo()`, although it targets `(1 | site)`. With `animal()`, the refusal of the ordinary term now comes first;
 - stated in NEWS that the wrong constant SD of `animal()` fits also made the SD's standard error, its Wald and profile intervals, `ranef()` and `simulate()` wrong, and that `simulate(re.form = NULL)` left the effect out in all `animal()` fits;
 - said in the help page and the other texts that `sigma` can have one ordinary random intercept or slope when `mu` has fixed effects only, and named the `animal()` intercept there.
+
+After a third review, a text-only commit:
+
+- stated in NEWS that the wrong results of `animal()` fits also reached bootstrap intervals of every parameter and `anova(test = "bootstrap")` p-values, which both use `simulate()`;
+- replaced "as it does for the other families" for the `emmeans()` refusal by the families that were run. `student()` with a spatial `mu` effect still returns a table;
+- added the beta-binomial intercepts to the `phylo()` and `relmat()` rows of `vignettes/structural-dependence.Rmd`.
 
 ## Mathematical Contract
 
@@ -58,6 +64,7 @@ With `sd(id, level = "animal") ~ z` the field has unit scale and is multiplied b
 - `vignettes/formula-grammar.Rmd`
 - `vignettes/model-map.Rmd`
 - `vignettes/proportion-beta-binomial.Rmd`
+- `vignettes/structural-dependence.Rmd`
 - `docs/dev-log/check-log.d/2026-12-25-betabinom-phylo-relmat-1282.md`
 - this report
 
@@ -90,6 +97,14 @@ After the second review commit (same server and settings):
 - One constant-SD `animal()` fit (40 animals, true SD 0.5) on main and on this branch: SD 0.713 and 0.508; Wald interval 0.618 to 0.865 and 0.373 to 0.729; profile interval 0.602 to 0.838 and 0.363 to 0.702; `ranef()` of the first animal -0.451 and -0.321, where -0.321 is what enters the linear predictor in both; mean between-animal SD of 100 default simulations 0.172 and 0.139, against 0.139 in the data.
 - The same data with `sd(id, level = "animal") ~ w`: `ranef()`, intervals and default simulations are the same on main and here; only the results that left the effect out differ.
 
+After the third review (same server and settings, main and this branch side by side, 40 animals, true SD 0.5):
+
+- Constant-SD `animal()` fit, `confint(method = "bootstrap", R = 100, seed = 11)`: the `mu` intercept interval is -0.519 to 0.252 on main and -0.440 to 0.142 here. Its Wald and profile intervals for the fixed effects are identical on both.
+- `anova(test = "bootstrap", nsim = 99, seed = 5)` for an added noise covariate: p = 0.42 on main and 0.46 here.
+- `sd(id, level = "animal") ~ w`: default bootstrap intervals are identical; with `bootstrap_re_form = NULL` they differ.
+- `emmeans()` on `relmat()` fits refused for `gaussian()`, `Gamma()`, `beta_family()`, `poisson()` and `nbinom2()` on main and here; `student()` with `spatial()` returned a table on both.
+- `drm_phylo_penalty(sd_u = 0.05, sd_alpha = 0.01)` leaves a `beta_binomial()` `phylo()` fit at its ML SD with `fit$phylo_penalty` equal to 0, while the Gaussian SD drops from 0.57 to 0.012.
+
 ## Tests Of The Tests
 
 The new tests failed on `origin/main` because the intercept formulas aborted. The final test file passes on this branch (107 expectations). It gives 38 failures and 1 error against the first version, and 11 failures and 10 errors against main. The two tests added after the first review gave 6 failures before that review's commit, and the test of the `sd(site)` refusal gave 6 failures before the second one. Fence tests still refuse slopes, labels, unsupported ordinary random effects with `relmat()`, and two providers at once. With an identity matrix, `relmat()`, `animal()` and `phylo()` must reproduce the ordinary `(1 | id)` fit. A plain beta-binomial fit keeps `has_phylo_mu = FALSE`.
@@ -121,7 +136,7 @@ When a family already has one structured provider, check whether later providers
 
 This slice is point-fit only. Structured slopes, labels, q2/q4 fields, spatial terms, simultaneous providers, phylogenetic or relmat direct-SD formulas, SD formulas for an ordinary effect next to `phylo()` or `relmat()`, Julia bridge parity, intervals, and coverage remain deferred.
 
-Not fixed here, seen on main: `tweedie()` with `phylo()` and zero-inflated `poisson()` with `spatial()` also leave the structured effect out of `predict()`; and `beta_binomial()` with `animal(1 + x | id)` stops with an internal error although the `animal()` validator, shared with `beta_family()`, offers that form. `check_drm()` also gives no phylogenetic rows for `binomial()` with `phylo()`, and it gives an `animal_mu_diagnostics` error row for a healthy `beta_binomial()` fit with `sd(id, level = "animal") ~ w`.
+Not fixed here, seen on main: `tweedie()` with `phylo()` and zero-inflated `poisson()` with `spatial()` also leave the structured effect out of `predict()`; and `beta_binomial()` with `animal(1 + x | id)` stops with an internal error although the `animal()` validator, shared with `beta_family()`, offers that form. `check_drm()` also gives no phylogenetic rows for `binomial()` with `phylo()`, and it gives an `animal_mu_diagnostics` error row for a healthy `beta_binomial()` fit with `sd(id, level = "animal") ~ w`. `penalty = drm_phylo_penalty(...)` is accepted and has no effect for `beta_binomial()`, although the fit is labelled MAP.
 
 ## Next Actions
 
