@@ -118,7 +118,8 @@ denominator is the \emph{marginal} residual variance
 \code{sigma} effect without a verified unit-diagonal correlation (measured on
 the rows the design uses), or a fit that carries a \code{sigma} random effect
 while the \code{log(sigma)} soft clamp bent the assembled predictor for at
-least one observation (\code{clamp_limited}), has no closed-form
+least one observation (\code{clamp_limited}), or for which that check could not
+be made (\code{clamp_check_unavailable}), has no closed-form
 marginal residual variance and is refused with a message
 naming why.
 

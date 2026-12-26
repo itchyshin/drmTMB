@@ -6,6 +6,7 @@ test_that("an unavailable clamp check has a distinct residual sigma explanation"
   expect_length(unavailable, 1L)
   expect_match(unavailable, "TMB report")
   expect_match(unavailable, "could not be checked")
+  expect_match(unavailable, "Refit the model")
   expect_false(identical(unavailable, limited))
 })
 

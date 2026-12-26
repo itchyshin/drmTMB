@@ -67,6 +67,25 @@
   fitted values, predictions and residuals should not be used. `emmeans()` now
   refuses all `beta_binomial()` fits with a structured `mu` effect, as it does
   for such effects in Gaussian, Gamma, beta, Poisson and NB2 models (#1282).
+* `convergence_status()` is now `"boundary"` when an estimated correlation
+  between random effects, for example between intercepts and slopes, is above
+  0.98 or below -0.98. This changes results: such fits usually said
+  `"converged"` before. A fit that said `"degenerate"` and has such a
+  correlation now says `"boundary"` too, so it no longer warns at fit time or
+  from `logLik()`, `AIC()`, `BIC()` or `summary()`. `is_converged()` is now
+  `FALSE` for all these fits and `check_drm()` does not pass. The new label means that the
+  correlation is at or close to the limit, not always exactly at 1 or -1. Expect
+  it often when the data say little about the correlation (few groups, few rows
+  per group, or low counts), even if the true correlation is weak. Expect it
+  also when the true correlation is strong and there are about 20 groups. A
+  correlation near the cut-off, such as 0.95, can get the label often with 60
+  groups too.
+  `convergence_info()$boundary_params` names the correlation, with the new kind
+  `"re_cor"`. Estimates, standard errors and log-likelihoods do not change, and
+  bootstrap intervals still keep such refits. The cut-off is the one already used
+  for the residual correlation. The new rule reads fits made with
+  `engine = "tmb"`; the label for an `engine = "julia"` fit is found as before
+  (refs #2083, #2086).
 * `fitted()` and `residuals()` on an `engine = "julia"` fit of a two-response
   model (`biv_gaussian()`, `biv_lognormal()`, `biv_student()`) now always return
   the two vectors in the order `mu1`, `mu2`. Before, the order followed the

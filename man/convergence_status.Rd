@@ -41,6 +41,14 @@ stored gradient, \verb{max_i |(H^-1 g)_i| / SE_i}, exceeds 1e-3.}
 \item{\code{"boundary"}}{The optimizer finished but a random-effect SD is
 near zero, a residual correlation is near +/-1, a temporal parameter
 is at its limit, or the residual SD has collapsed (the Heywood case).
+A correlation between random effects, for example between intercepts
+and slopes, also gives this status when its estimate is above 0.98 or
+below -0.98: it is then at or close to the limit, not always exactly
+at +/-1. Expect this often when the data say little about the
+correlation (few groups, few rows per group, or low counts), even if
+the true correlation is weak. Expect it also when the true correlation
+is strong and there are about 20 groups. A correlation near the
+cut-off, such as 0.95, can get the label often with 60 groups too.
 This is tested before the Hessian, so a flat Hessian at a boundary does
 not read \code{"degenerate"}. Random-effect SDs on the response scale are compared
 with the response SD, so the cut-off does not depend on the units of
