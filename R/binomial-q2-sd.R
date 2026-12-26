@@ -7,14 +7,23 @@
 # rho = 0.999999 * tanh(eta_cor_phylo), and the coefficient SDs scale the
 # fields multiplicatively. Unlabelled terms keep the independent-field prior.
 drm_binomial_labelled_q2_ok <- function(term, sd_entries, link) {
-  if (is.null(term) || is.null(term$covariance_label)) {
+  if (!is.list(term) || !is.list(sd_entries) || length(sd_entries) != 2L ||
+      is.null(sd_entries[[1L]]) || is.null(sd_entries[[2L]])) {
     return(FALSE)
   }
-  marker <- structured_mu_type(term)
+  nonblank <- function(x) {
+    is.character(x) && length(x) == 1L && !is.na(x) && nzchar(trimws(x))
+  }
+  if (!nonblank(term[["covariance_label"]]) || !nonblank(link) ||
+      !nonblank(term[["variables"]])) {
+    return(FALSE)
+  }
+
+  # Require an explicit provider here: structured_mu_type defaults to phylo.
+  marker <- term[["type"]]
+  key <- term[["structure"]]
   provider_ok <- (identical(marker, "animal") &&
-    term$structure %in% c("A", "Ainv", "pedigree")) ||
+    nonblank(key) && key %in% c("A", "Ainv", "pedigree")) ||
     (identical(marker, "phylo") && identical(link, "logit"))
-  provider_ok &&
-    structured_term_is_intercept_one_slope(term) &&
-    length(sd_entries) == 2L
+  isTRUE(provider_ok && structured_term_is_intercept_one_slope(term))
 }
