@@ -55,7 +55,7 @@ test_that("formula environments are taken from the object when available", {
 test_that("printing preserves valid labels and skips absent or NA names", {
   f <- bf(mu = y ~ x, sigma = ~ z)
   printed <- function(x) {
-    lines <- capture.output(result <- withVisible(print(x)))
+    lines <- cli::cli_fmt(result <- withVisible(print(x)))
     expect_false(result$visible)
     expect_identical(result$value, x)
     paste(lines, collapse = "\n")
