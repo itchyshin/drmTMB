@@ -1,5 +1,18 @@
 # drmTMB 0.9.0
 
+* `exceedance()` on an ordered-category (`cumulative_logit()`) fit now gives
+  the right probability at a fractional cut-off: a cut-off such as 1.75 gives
+  the value at 1, and the probability of a value that is not a category is 0.
+  Whole-number cut-offs are unchanged. Skew-normal quantiles are now right for
+  responses in very small units (refs #2101).
+* A slope written twice in a `||` term, as in `(1 + x + x || id)`, now fits as
+  `(1 + x || id)` instead of stopping with a misleading error. A repeated
+  `tolerance`, `coords` or `mesh` argument in a structured term now gets a clear
+  error (refs #2107).
+* `confint()` and `profile()` now stop with a message about the argument when
+  `R`, `workers`, `profile_maxit` or `maxit` is not a positive whole number that
+  fits in an integer. Some inputs that ran before are now refused, among them
+  `R = matrix(5)` and `maxit = 0` passed through `...` (refs #2120).
 * `predict(newdata = ...)` on an `engine = "julia"` fit now stops when the
   grouping column of a random effect on the requested `dpar` holds a missing
   value or a level that is not in the fit, as `engine = "tmb"` already does. It
