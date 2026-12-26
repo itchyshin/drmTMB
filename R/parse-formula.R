@@ -313,7 +313,9 @@ expand_double_bar_term <- function(expr, data) {
   pieces <- flatten_plus_terms(bar[[2L]])
   is_zero <- vapply(pieces, is_zero_term, logical(1))
   is_one <- vapply(pieces, is_intercept_one, logical(1))
-  slopes <- pieces[!is_zero & !is_one]
+  # Repeated additive formula terms denote one slope, not independent
+  # variance components with identical random-effect design columns.
+  slopes <- unique(pieces[!is_zero & !is_one])
 
   for (slope in slopes) {
     if (!is.symbol(slope)) {
@@ -962,6 +964,9 @@ parse_structured_marker_call <- function(expr, marker, dpar) {
       ))
     }
     tolerance_hits <- which(marker_arg_names == "tolerance")
+    if (length(tolerance_hits) > 1L) {
+      cli::cli_abort("{.arg tolerance} in {.fn phylo} cannot be repeated.")
+    }
     tolerance <- if (length(tolerance_hits) == 0L) {
       sqrt(.Machine$double.eps)
     } else {
@@ -972,7 +977,7 @@ parse_structured_marker_call <- function(expr, marker, dpar) {
       if (
         !is.numeric(tolerance_value) ||
           length(tolerance_value) != 1L ||
-          is.na(tolerance_value) ||
+          !is.finite(tolerance_value) ||
           tolerance_value <= 0
       ) {
         cli::cli_abort(c(
@@ -1053,9 +1058,7 @@ parse_structured_marker_call <- function(expr, marker, dpar) {
   }
 
   bad <- setdiff(marker_arg_names, c("coords", "mesh"))
-  has_coords <- any(marker_arg_names == "coords")
-  has_mesh <- any(marker_arg_names == "mesh")
-  if (length(bad) > 0L || identical(has_coords, has_mesh)) {
+  if (length(bad) > 0L || length(marker_args) != 1L) {
     cli::cli_abort(c(
       "{.fn spatial} requires exactly one of {.arg coords} or {.arg mesh}.",
       "x" = "Use syntax like {.code spatial(1 | site, coords = coords)} or {.code spatial(1 | site, mesh = mesh)}."
