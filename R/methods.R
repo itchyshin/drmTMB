@@ -5066,7 +5066,8 @@ round.drmTMB_biv_sigma <- function(x, digits = 0) {
 #' (measured on the rows the design uses), or a fit that carries a `sigma`
 #' random effect while the `log(sigma)` soft clamp bent the assembled
 #' predictor for at least one observation (`clamp_limited`; a clamp-active
-#' `sigma ~ 1` fit still returns its constant clamped scale), has no
+#' `sigma ~ 1` fit still returns its constant clamped scale), or for which
+#' that check could not be made (`clamp_check_unavailable`), has no
 #' closed-form marginal residual variance here and is
 #' refused (a `residual_variance.message` attribute on the empty result names
 #' the reason, and is also shown under the (empty) derived table when

@@ -32,7 +32,7 @@ R; `fit.converged` in Julia) is a predicate input, not the public answer.
 
 `convergence_info(fit)` (R) returns `converged`, `convergence_status`,
 `boundary_params` (a data frame with `name` and `kind`; kinds `"re_sd"`,
-`"rho12"`, `"heywood"`, `"temporal"`), `pd_hessian`, `max_gradient`,
+`"rho12"`, `"re_cor"`, `"heywood"`, `"temporal"`), `pd_hessian`, `max_gradient`,
 `optimizer_code` and `optimizer_message`. `max_gradient` reports the Newton step
 in SE units (below), not the raw gradient; it is `NA` when no positive-definite
 Hessian is stored. `summary()`
@@ -49,6 +49,7 @@ before any Hessian step, so a flat Hessian at a boundary does not read
 | 1 | Optimiser gate | integer code `0` (R) / `fit.converged` (Julia); a finite log-likelihood strictly above the sentinel `-1e15`; Newton step in SE units `max_i \|(H^-1 g)_i\| / SE_i <= 1e-3`, `SE_i = sqrt((H^-1)_ii)` (decided 19 Nov 2026, CONV-GRADIENT-CUT; R, when the gradient and a positive-definite Hessian are stored, otherwise the test is skipped and steps 5-9 screen the fit) | else `"not_converged"` |
 | 1b | Constant response | R, `gaussian`, `student` and `tweedie`: every observed response (weight above 0) is the same value and the fixed location design plus offset reproduces it, or is all zero for `tweedie` (`drm_constant_response()`; #1857, #1875). Not applied with `meta_V()`, a prior or MSPL | `"degenerate"` |
 | 2 | Residual correlation | any fitted `rho12` with `\|rho12\| > 0.98` | `"boundary"` (kind `rho12`) |
+| 2b | Random-effect correlation | any fitted correlation between random effects with `\|rho\| > 0.98`, the same cut as step 2. This means at or close to the limit, not exactly at it. Temporal correlations are left to step 4 | `"boundary"` (R kind `re_cor`; DRModels.jl kind `:rho`) (#2083) |
 | 3 | Random-effect SD | any fitted random-effect SD, divided by its reference scale, `< 1e-4`. The reference scale is the response SD for identity-link location terms (`mu`, `mu1`, `mu2`) and 1 for link-scale terms, so the cut does not depend on the units of `y` (drmTMB #1751) | `"boundary"` (kind `re_sd`) |
 | 4 | Heywood and temporal | residual SD below 1e-3 of the response SD in a temporal model (kind `heywood`); OU decay or AR1 persistence at its limit (kind `temporal`) | `"boundary"` |
 | 5 | Geometry screen | R: `drm_mle_nonexistent()` (binomial cone; Poisson/NB2 cone with `s = 1{y > 0}`, `ntr = 1 + s`; unbounded location-scale). Julia: the same Poisson/NB2 cone (`_count_mle_existence_guard`) plus the Gaussian all-sigma collapse already in `_nondegenerate_fit`. | `"degenerate"` |

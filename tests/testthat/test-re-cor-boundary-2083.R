@@ -74,7 +74,14 @@ test_that("Gaussian RE correlations propagate through native convergence checks 
     expect_false(info$converged)
     expect_identical(convergence_status(singular), "boundary")
     expect_false(is_converged(singular))
-    expect_false(attr(check_drm(singular), "ok"))
+    chk <- check_drm(singular)
+    expect_false(attr(chk, "ok"))
+    # 0.98 is close to the limit, not at it, so the label must not say "at".
+    expect_match(
+      chk$message[chk$check == "convergence_status"],
+      "at or close to the limit",
+      fixed = TRUE
+    )
   }
 
   # A temporal correlation must not be classified as a generic RE correlation.

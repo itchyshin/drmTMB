@@ -319,6 +319,11 @@ is_converged.drmTMB <- function(object, include_hessian = FALSE, ...) {
 #'   \item{`"boundary"`}{The optimizer finished but a random-effect SD is
 #'     near zero, a residual correlation is near +/-1, a temporal parameter
 #'     is at its limit, or the residual SD has collapsed (the Heywood case).
+#'     A correlation between random effects, for example between intercepts
+#'     and slopes, also gives this status when its estimate is above 0.98 or
+#'     below -0.98: it is then at or close to the limit, not always exactly
+#'     at +/-1. Expect this often with about 20 groups and a strong
+#'     correlation.
 #'     This is tested before the Hessian, so a flat Hessian at a boundary does
 #'     not read `"degenerate"`. Random-effect SDs on the response scale are compared
 #'     with the response SD, so the cut-off does not depend on the units of
@@ -1109,8 +1114,9 @@ drm_newton_step_se_tol <- 1e-3
 #                  above 1e-3 SE;
 #   degenerate:    constant response reproduced exactly (Gaussian, Student-t,
 #                  Tweedie; not prior or MSPL fits), so no finite MLE;
-#   boundary:      SD ~ 0, |rho12| ~ 1, Heywood (collapsed residual SD),
-#                  temporal limits; tested before the Hessian;
+#   boundary:      SD ~ 0, |rho12| or a random-effect correlation above 0.98,
+#                  Heywood (collapsed residual SD), temporal limits; tested
+#                  before the Hessian;
 #   degenerate:    non-PD Hessian, non-finite or inflated SEs, aliased design,
 #                  no finite MLE.
 drm_convergence_info <- function(object) {
@@ -2456,7 +2462,8 @@ check_convergence_status <- function(object) {
       boundary = paste(
         "The optimizer finished but variance-component, random-effect correlation,",
         "residual-correlation, Heywood (collapsed residual SD), temporal or",
-        "dispersion parameters are at a boundary; the Hessian was not consulted. See",
+        "dispersion parameters are at or close to the limit of their range;",
+        "the Hessian was not consulted. See",
         "convergence_info()$boundary_params. The estimate is valid but is",
         "not an interior optimum, so is_converged() is FALSE."
       ),

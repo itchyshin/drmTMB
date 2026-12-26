@@ -45,7 +45,8 @@
 #' `sigma` effect without a verified unit-diagonal correlation (measured on
 #' the rows the design uses), or a fit that carries a `sigma` random effect
 #' while the `log(sigma)` soft clamp bent the assembled predictor for at
-#' least one observation (`clamp_limited`), has no closed-form
+#' least one observation (`clamp_limited`), or for which that check could not
+#' be made (`clamp_check_unavailable`), has no closed-form
 #' marginal residual variance and is refused with a message
 #' naming why.
 #'
