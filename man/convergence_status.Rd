@@ -44,8 +44,10 @@ is at its limit, or the residual SD has collapsed (the Heywood case).
 A correlation between random effects, for example between intercepts
 and slopes, also gives this status when its estimate is above 0.98 or
 below -0.98: it is then at or close to the limit, not always exactly
-at +/-1. Expect this often with about 20 groups and a strong
-correlation.
+at +/-1. Expect this often when the data say little about the
+correlation (few groups, few rows per group, or low counts), even if
+the true correlation is weak, and also with about 20 groups and a
+strong correlation.
 This is tested before the Hessian, so a flat Hessian at a boundary does
 not read \code{"degenerate"}. Random-effect SDs on the response scale are compared
 with the response SD, so the cut-off does not depend on the units of

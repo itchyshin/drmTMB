@@ -19,7 +19,7 @@ See `docs/dev-log/check-log.d/2026-12-26-re-cor-boundary-and-clamp-na.md`.
 The new tests fail on main's R code and pass on this branch.
 
 ## 7a. Issue Ledger
-#2083 and #1452 stay open until the branch is merged and checked. No issue was opened or closed.
+#1452 stays open until the branch is merged and checked. The body of PR #2086 names #2083 as fixed, so GitHub will close #2083 by itself when that PR is marked merged, unless the body is edited first. No issue was opened or closed by hand.
 
 ## 8. Consistency Audit
 `convergence_status()` help, the check message, the vignette table and the design note say the same rule. Wald intervals already used 0.98 for correlation targets. Bootstrap refits with status "boundary" are still kept.
