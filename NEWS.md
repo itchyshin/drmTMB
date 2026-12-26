@@ -17,7 +17,9 @@
   `y ~ x + (1 | day)` with `engine = "tmb"`. Every such call stopped with
   `abs not defined for "Date" objects`, also for fitted days. A fitted day now
   gives the population-level value, and a day that is not in the fit is refused
-  by the rule above. `relmat()` and `animal()` fits accept such a column too
+  by the rule above. With `engine = "tmb"`, `relmat()` and `animal()` now accept
+  such a column too; they stopped with the same message when fitting. With
+  `engine = "julia"` they still stop: turn the column into text first
   (DRModels.jl#1564).
 * `fitted()` and `residuals()` on an `engine = "julia"` fit of a two-response
   model (`biv_gaussian()`, `biv_lognormal()`, `biv_student()`) now always return
