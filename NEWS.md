@@ -9,8 +9,10 @@
   `FALSE` for all these fits and `check_drm()` does not pass. The new label means that the
   correlation is at or close to the limit, not always exactly at 1 or -1. Expect
   it often when the data say little about the correlation (few groups, few rows
-  per group, or low counts), even if the true correlation is weak, and also with
-  about 20 groups and a strong correlation.
+  per group, or low counts), even if the true correlation is weak. Expect it
+  also when the true correlation is strong and there are about 20 groups. A
+  correlation near the cut-off, such as 0.95, can get the label often with 60
+  groups too.
   `convergence_info()$boundary_params` names the correlation, with the new kind
   `"re_cor"`. Estimates, standard errors and log-likelihoods do not change, and
   bootstrap intervals still keep such refits. The cut-off is the one already used

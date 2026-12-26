@@ -82,6 +82,13 @@ test_that("Gaussian RE correlations propagate through native convergence checks 
       "at or close to the limit",
       fixed = TRUE
     )
+    # A correlation such as 0.983 can be a true interior maximum, so the label
+    # must say how it is counted, not what it is.
+    expect_match(
+      chk$message[chk$check == "convergence_status"],
+      "not counted as an interior optimum",
+      fixed = TRUE
+    )
   }
 
   # A temporal correlation must not be classified as a generic RE correlation.

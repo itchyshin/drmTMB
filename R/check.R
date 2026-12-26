@@ -324,8 +324,9 @@ is_converged.drmTMB <- function(object, include_hessian = FALSE, ...) {
 #'     below -0.98: it is then at or close to the limit, not always exactly
 #'     at +/-1. Expect this often when the data say little about the
 #'     correlation (few groups, few rows per group, or low counts), even if
-#'     the true correlation is weak, and also with about 20 groups and a
-#'     strong correlation.
+#'     the true correlation is weak. Expect it also when the true correlation
+#'     is strong and there are about 20 groups. A correlation near the
+#'     cut-off, such as 0.95, can get the label often with 60 groups too.
 #'     This is tested before the Hessian, so a flat Hessian at a boundary does
 #'     not read `"degenerate"`. Random-effect SDs on the response scale are compared
 #'     with the response SD, so the cut-off does not depend on the units of
@@ -2467,7 +2468,7 @@ check_convergence_status <- function(object) {
         "dispersion parameters are at or close to the limit of their range;",
         "the Hessian was not consulted. See",
         "convergence_info()$boundary_params. The estimate is valid but is",
-        "not an interior optimum, so is_converged() is FALSE."
+        "not counted as an interior optimum, so is_converged() is FALSE."
       ),
       degenerate = paste(
         "The optimizer reported success, but the curvature or identification",
