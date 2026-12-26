@@ -41,8 +41,19 @@ drm_formula <- function(...) {
     names <- rep("", length(calls))
   }
   names[is.na(names)] <- ""
+  parameters <- names[nzchar(names)]
+  duplicate <- anyDuplicated(parameters)
+  if (duplicate > 0L) {
+    cli::cli_abort(c(
+      "Each distributional parameter accepts at most one formula.",
+      "x" = "Duplicate parameter {.val {parameters[[duplicate]]}}."
+    ))
+  }
 
   calls <- lapply(seq_along(calls), function(i) {
+    if (identical(calls[[i]], quote(expr = ))) {
+      cli::cli_abort("{.fn drm_formula} argument {i} is missing. Supply a formula.")
+    }
     drm_formula_resolve_input(calls[[i]], env, i)
   })
   if (!is.null(call_names)) {
@@ -66,16 +77,21 @@ bf <- drm_formula
 #' @export
 print.drm_formula <- function(x, ...) {
   cli::cli_text("<drm_formula>")
+  labels <- as.character(x$names)
   for (i in seq_along(x$calls)) {
-    nm <- x$names[[i]]
-    label <- if (nzchar(nm)) paste0(nm, " = ") else ""
+    nm <- labels[i]
+    label <- if (!is.na(nm) && nzchar(nm)) paste0(nm, " = ") else ""
     cli::cli_text("  {label}{deparse1(x$calls[[i]])}")
   }
   invisible(x)
 }
 
 drm_formula_env <- function(formula, fallback) {
-  env <- formula$env
+  env <- if (is.list(formula)) {
+    formula[["env"]]
+  } else if (inherits(formula, "formula")) {
+    environment(formula)
+  }
   if (is.environment(env)) {
     return(env)
   }
