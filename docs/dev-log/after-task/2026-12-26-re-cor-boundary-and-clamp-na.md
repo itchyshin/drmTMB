@@ -10,7 +10,7 @@ Both PR heads merged with `--no-ff`. Added the news entry, the help sentence, th
 The cut-off is 0.98, the one already used for `rho12`. 0.999 was not used: it would differ from the other rules.
 
 ## 4. Files Touched
-`R/check.R`, `R/methods.R`, `R/control.R`, `R/heritability.R`, four `man/` pages, `NEWS.md`, `news/residual-sigma-clamp-check.md`, `vignettes/convergence.Rmd`, `docs/design/278-twin-convergence-status.md`, four test files, the check-log entry and this report.
+`R/check.R`, `R/methods.R`, `R/control.R`, `R/heritability.R`, four `man/` pages, `NEWS.md`, `news/residual-sigma-clamp-check.md`, `news/residual-sigma-clamp-slim-share.md`, `vignettes/convergence.Rmd`, `docs/design/278-twin-convergence-status.md`, four test files, the check-log entry and this report.
 
 ## 5. Checks Run
 See `docs/dev-log/check-log.d/2026-12-26-re-cor-boundary-and-clamp-na.md`.
