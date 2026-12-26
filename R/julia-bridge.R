@@ -629,20 +629,27 @@ drm_julia_phylo_payload_cache <- new.env(parent = emptyenv())
 
 # #1708: the engine = "julia" Gaussian path returns before the native TMB
 # builder's #1697 finite-value guards, so apply the same checks (same messages,
-# same helper) to the observed response and the fixed-effect mu/sigma designs
+# same helper) to observed responses and all Gaussian fixed-effect designs
 # before handing off to Julia. NA/NaN responses are not checked here.
 drm_julia_abort_if_nonfinite_gaussian <- function(formula, data, env) {
-  for (entry in formula$entries) {
-    dpar <- entry$dpar
-    if (!(dpar %in% c("mu", "sigma"))) next
-    if (identical(dpar, "mu") && !is.null(entry$lhs)) {
-      y <- tryCatch(eval(entry$lhs, data, env), error = function(e) NULL)
-      if (is.numeric(y) && !all(is.finite(y[!is.na(y)]))) {
-        cli::cli_abort(
-          "Gaussian models require finite observed response values."
-        )
+  entries <- expand_biv_mvbind_entries(formula$entries)
+  # Match native error precedence even when formulas are supplied out of order.
+  dpars <- vapply(entries, `[[`, character(1), "dpar")
+  for (dpar in intersect(c("mu", "mu1", "mu2"), dpars)) {
+    entry <- entries[[match(dpar, dpars)]]
+    y <- tryCatch(eval(entry$lhs, data, env), error = function(e) NULL)
+    if (is.numeric(y) && !all(is.finite(y[!is.na(y)]))) {
+      message <- "Gaussian models require finite observed response values."
+      if (dpar != "mu") {
+        response <- if (dpar == "mu1") "y1" else "y2"
+        message <- c(message, x = "Non-finite values are in {.code {response}}.")
       }
+      cli::cli_abort(message)
     }
+  }
+  designs <- c("mu", "sigma", "mu1", "mu2", "sigma1", "sigma2", "rho12")
+  for (dpar in intersect(designs, dpars)) {
+    entry <- entries[[match(dpar, dpars)]]
     rhs <- drm_strip_structured_terms(entry$rhs)
     f <- stats::as.formula(paste("~", deparse1(rhs)), env = env)
     X <- tryCatch(
@@ -681,6 +688,7 @@ drm_julia_reject_factor_response <- function(y, response, family_type) {
       beta = "Beta",
       poisson = "Poisson",
       nbinom2 = "NB2",
+      truncated_poisson = "Zero-truncated Poisson",
       truncated_nbinom2 = "Zero-truncated NB2",
       biv_gaussian = "bivariate Gaussian",
       biv_lognormal = "bivariate lognormal",
@@ -732,7 +740,12 @@ drmTMB_julia_bridge <- function(
     formula, family_type = bridge_family_type
   )
   if (!is.null(bridge_family_type)) {
-    for (entry in formula$entries) {
+    entries <- if (identical(bridge_family_type, "biv_gaussian")) {
+      expand_biv_mvbind_entries(formula$entries)
+    } else {
+      formula$entries
+    }
+    for (entry in entries) {
       if (entry$dpar %in% c("mu", "mu1", "mu2") && !is.null(entry$lhs)) {
         drm_julia_reject_factor_response(
           tryCatch(eval(entry$lhs, data, env), error = function(e) NULL),
@@ -925,7 +938,7 @@ drmTMB_julia_bridge <- function(
       family_type %in% c("biv_lognormal", "biv_student")) {
     drm_julia_refuse_biv_partial_inputs(formula, data)
   }
-  if (identical(family_type, "gaussian")) {
+  if (family_type %in% c("gaussian", "biv_gaussian")) {
     drm_julia_abort_if_nonfinite_gaussian(formula, data, env)
   }
   bridge_payload <- drm_julia_bridge_payload(
@@ -2049,6 +2062,7 @@ drm_julia_translate_control <- function(control) {
   if (is.null(control)) {
     return(list())
   }
+  unsupported <- character()
   if (!inherits(control, "drm_control")) {
     if (!is.list(control)) {
       cli::cli_abort(
@@ -2058,22 +2072,24 @@ drm_julia_translate_control <- function(control) {
     if (length(control) == 0L) {
       return(list())
     }
-    # Bare optimizer list (e.g. `control = list(g_tol = 1e-6)`); reuse the
-    # drm_control() constructor so the same optimizer-list parsing applies.
-    control <- drm_control(optimizer = control)
-  }
-
-  default <- drm_control()
-  unsupported <- character()
-  for (field in drm_julia_unsupported_control_fields()) {
-    if (!drm_julia_same_setting(control[[field]], default[[field]])) {
-      unsupported <- c(unsupported, field)
+    # Keep bare keys intact for the Julia checks below. The nlminb parser
+    # in drm_control() warns and discards unknown names before we see them.
+    optimizer <- control
+  } else {
+    default <- drm_control()
+    for (field in drm_julia_unsupported_control_fields()) {
+      if (!drm_julia_same_setting(control[[field]], default[[field]])) {
+        unsupported <- c(unsupported, field)
+      }
     }
+    optimizer <- control$optimizer
   }
-
-  optimizer <- control$optimizer
-  if (is.null(optimizer)) {
-    optimizer <- list()
+  if (length(optimizer) && (is.null(names(optimizer)) ||
+      anyNA(names(optimizer)) || any(names(optimizer) == ""))) {
+    cli::cli_abort("{.arg optimizer} must be a named list.")
+  }
+  if (anyDuplicated(names(optimizer))) {
+    cli::cli_abort("{.arg optimizer} control names must be unique.")
   }
   overrides <- list()
   for (name in names(optimizer)) {
@@ -2156,8 +2172,8 @@ drm_julia_missing_supported <- function(missing_control, family_type) {
 }
 
 # Bridge-local family classifier. drmTMB's native `drm_family_type()` is the
-# source of truth for every family the TMB engine fits, but it has no branch for
-# a plain base-R `binomial()` (native binomial support is via `beta_binomial()`).
+# source of truth for every family the TMB engine fits, including base-R `binomial()`.
+# Keep Julia link admission explicit in case the native set grows.
 # DRM.jl fits the logit Binomial route, plus probit/cloglog for the exact
 # ordinary intercept, independent numeric-slope, or matched intercept-plus-
 # slope SD routes. The same three links admit the phylogenetic intercept and
@@ -13190,6 +13206,7 @@ drmTMB_julia_biv_known_structured_bridge <- function(
   reml_effective <- isTRUE(REML) && drm_julia_biv_q2_reml_supported(formula)
   # Incomplete rows were refused above (#1454), so the rows sent are the rows
   # the K / A matrix is aligned to (#1512); no row drop is needed here.
+  drm_julia_abort_if_nonfinite_gaussian(formula, data, env)
   payload <- drm_julia_biv_known_structured_payload(
     formula = formula,
     family_type = family_type,
