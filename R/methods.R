@@ -6016,7 +6016,8 @@ drm_residual_sigma_na_reason_text <- function(reason) {
     clamp_check_unavailable = paste(
       "This fit has a log(sigma) soft clamp, but the TMB report is",
       "unavailable, so clamp activity at the optimum could not be checked.",
-      "The closed-form marginal residual variance cannot be verified."
+      "The closed-form marginal residual variance cannot be verified.",
+      "Refit the model."
     ),
     clamp_limited = paste(
       "This fit's log(sigma) soft clamp is active at the optimum, so the",
