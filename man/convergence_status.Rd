@@ -39,7 +39,8 @@ wins; every non-converged status is a warning, never an error:
 log-likelihood is not finite, or the Newton step in SE units from the
 stored gradient, \verb{max_i |(H^-1 g)_i| / SE_i}, exceeds 1e-3.}
 \item{\code{"boundary"}}{The optimizer finished but a random-effect SD is
-near zero, a residual correlation is near +/-1, a temporal parameter
+near zero, a residual or random-effect correlation (\code{fit$corpars}) has
+absolute value of at least 0.98, a temporal parameter
 is at its limit, or the residual SD has collapsed (the Heywood case).
 This is tested before the Hessian, so a flat Hessian at a boundary does
 not read \code{"degenerate"}. Random-effect SDs on the response scale are compared

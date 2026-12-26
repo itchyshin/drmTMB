@@ -29,8 +29,10 @@ check_drm(object, ...)
 \item{gradient_tolerance}{Maximum absolute fixed-parameter gradient treated
 as acceptable.}
 
-\item{rho_boundary}{Absolute residual or structured correlation value above
-which a bivariate Gaussian fit receives a warning.}
+\item{rho_boundary}{Absolute residual, random-effect or structured
+correlation value above which a fit receives a warning. Random-effect
+correlations in \code{fit$corpars} are flagged by the \code{re_cor_boundary} row
+when their absolute value is at least \code{rho_boundary}.}
 
 \item{sd_boundary}{Random-effect standard deviation below which a fit
 receives a warning that the variance component is near the lower
