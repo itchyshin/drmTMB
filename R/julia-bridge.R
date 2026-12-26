@@ -10034,12 +10034,17 @@ drm_julia_predict_sd <- function(
     cli::cli_abort("{.arg newdata} must be a data frame.")
   }
   group <- target$group
-  if (!group %in% names(dat)) {
+  group_value <- if (group %in% names(dat)) {
+    as.character(dat[[group]])
+  } else if (!is.null(newdata)) {
+    # The SD depends only on its predictors, so rows of `newdata` without the
+    # grouping column are separate groups, as in the native engine.
+    as.character(seq_len(nrow(dat)))
+  } else {
     cli::cli_abort(
       "{.fn predict} requires grouping column {.field {group}} for {.val {dpar}}."
     )
   }
-  group_value <- as.character(dat[[group]])
   if (anyNA(group_value)) {
     cli::cli_abort(
       "{.fn predict} requires non-missing grouping values for {.val {dpar}}."
@@ -10054,6 +10059,14 @@ drm_julia_predict_sd <- function(
   fixed_formula <- stats::reformulate(deparse1(entry$rhs))
   train_frame <- stats::model.frame(fixed_formula, data = train)
   train_terms <- stats::terms(train_frame)
+  # model.frame() would take an absent predictor from the user's workspace.
+  absent <- setdiff(all.vars(train_terms), names(dat))
+  if (!is.null(newdata) && length(absent) > 0L) {
+    cli::cli_abort(c(
+      "New prediction data is missing required predictor{?s} for {.val {dpar}}.",
+      i = "Missing predictor{?s}: {.var {absent}}."
+    ))
+  }
   xlev <- stats::.getXlevels(train_terms, train_frame)
   new_frame <- stats::model.frame(
     train_terms,
@@ -12364,8 +12377,9 @@ drm_julia_treatment_contrasts <- function(frame) {
 # coefficients. Structured and ordinary random-effect terms contribute nothing
 # to the population-level linear predictor; they are dropped before the design
 # is built, so the returned columns exactly match
-# `object$coefficients[[dpar]]`. Random effects are held at zero -- a newdata
-# row need not belong to any fitted group.
+# `object$coefficients[[dpar]]`. Random effects are held at zero; a grouping
+# column supplied in `newdata` is checked by
+# `drm_julia_check_newdata_group_levels()` before the design is built.
 #
 # `cumulative_logit`'s `mu` is the one dpar whose *fitted* coefficient block
 # never carries "(Intercept)" (the cutpoints absorb it -- design 258 section
@@ -12654,6 +12668,62 @@ drm_julia_predict_model_object <- function(object) {
   object
 }
 
+# `drm_check_newdata_group_levels()` for a Julia-engine fit: a missing or
+# unfitted value in a grouping column of the requested dpar is refused, and the
+# column may be left out (DRModels.jl#1564). The fit keeps no random-effect
+# structure, so the groups are read from the formula entry and the fitted levels
+# from the retained rows. An `animal()` or `relmat()` level without data is
+# refused here although the native engine accepts it: the bridge sends only the
+# matrix rows of the levels in the data, so that level is not in this fit.
+drm_julia_check_newdata_group_levels <- function(object, newdata, entry) {
+  if (!is.data.frame(newdata) || !is.data.frame(object$data)) {
+    return(invisible(NULL))
+  }
+  bars <- Filter(is_random_bar_call, flatten_plus_terms(entry$rhs))
+  groups <- lapply(bars, function(bar) {
+    list(kind = "random-effect", columns = all.vars(strip_parens(bar)[[3L]]))
+  })
+  groups <- c(groups, lapply(entry$structured, function(term) {
+    list(
+      kind = if (identical(term$type, "phylo")) "phylogenetic" else term$type,
+      columns = if (identical(term$type, "phylo_interaction")) {
+        c(term$group1, term$group2)
+      } else {
+        term$group
+      }
+    )
+  }))
+  used <- intersect(
+    unlist(lapply(groups, `[[`, "columns"), use.names = FALSE), names(newdata)
+  )
+  if (length(used) == 0L) {
+    return(invisible(NULL))
+  }
+  # The native exemption for a column that is also a predictor reads the
+  # fixed-effect terms, so rebuild those that use one of these columns.
+  terms <- list()
+  for (one in object$formula$entries) {
+    fixed <- stats::reformulate(deparse1(drm_strip_structured_terms(one$rhs)))
+    if (any(used %in% all.vars(fixed))) {
+      terms[[one$dpar]] <- stats::terms(
+        stats::model.frame(fixed, data = object$data)
+      )
+    }
+  }
+  newdata <- newdata[setdiff(names(newdata), drm_newdata_covariate_columns(
+    list(model = list(terms = terms)), newdata, entry$dpar
+  ))]
+  for (group in groups) {
+    for (column in group$columns) {
+      fitted <- unique(drm_id_labels(object$data[[column]]))
+      drm_abort_unknown_group_levels(
+        newdata, column, fitted[!is.na(fitted)], group$kind
+      )
+    }
+  }
+  invisible(NULL)
+}
+
 # Rebuild a fixed-effect linear predictor from the retained formula, training
 # data, and coefficient block.  This is exact for a fixed-effect stored fit and
 # is also the population-level (`RE = 0`) newdata contract.
@@ -12663,6 +12733,9 @@ drm_julia_predict_fixed_eta <- function(object, dpar, data, context) {
     cli::cli_abort(
       "{.fn predict} cannot reconstruct {.code {dpar}} with an offset on this Julia bridge payload."
     )
+  }
+  if (identical(context, "newdata")) {
+    drm_julia_check_newdata_group_levels(object, data, entry)
   }
   X <- drm_julia_predict_design(object, entry, data)
   if (anyNA(X) || any(!is.finite(X))) {
@@ -12915,7 +12988,14 @@ drm_julia_predict_keeps_sd_dpar_prefix <- function(object, entry) {
 #'
 #' @param object A `drmTMB_julia` fit.
 #' @param newdata Optional data frame. When supplied, predictions are
-#'   population-level (random effects set to zero).
+#'   population-level (random effects set to zero). If `newdata` includes the
+#'   grouping column of an ordinary or structured random effect on the requested
+#'   `dpar`, a missing value or a level that is not in the fit is an error; leave
+#'   the column out for a population-level prediction. A column that the
+#'   fixed-effect terms also use is exempt, as in [predict.drmTMB()]. Only levels
+#'   with data are in a Julia-engine fit, so an `animal()` or `relmat()` level
+#'   that is in the matrix but has no data is refused here, although
+#'   `engine = "tmb"` accepts it.
 #' @param dpar Distributional parameter to predict. Defaults to `"mu"`.
 #'   For `type = "quantile"` on a bivariate
 #'   `biv_gaussian` fit, `dpar` instead selects which response's marginal
