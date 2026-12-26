@@ -44,7 +44,8 @@ test-b2-q6-serial-proof-receipt-audit.R	build-premise	build	skips	2
 test-b2-q6-serial-proof-receipt-audit.R	history-premise	build	skips	1
 test-beta-animal-pedigree-q2-sd-regression.R	cran-lane	environment	runs	1
 test-beta-animal-q2-sd-regression.R	cran-lane	environment	runs	1
-test-beta-binomial-structured-refusal.R	suggests-package	environment	runs	1
+test-beta-binomial-structured-refusal.R	cran-lane	environment	runs	1
+test-beta-binomial-structured-refusal.R	suggests-package	environment	runs	2
 test-beta-location-scale.R	suggests-package	environment	runs	2
 test-beta-phylo-direct-sd.R	suggests-package	environment	runs	5
 test-beta-phylo-q1-recovery-runner.R	build-premise	build	skips	1
@@ -61,6 +62,8 @@ test-beta-relmat.R	suggests-package	environment	runs	1
 test-beta-sd-regression.R	cran-lane	environment	runs	2
 test-beta-spatial-q2-sd-regression.R	cran-lane	environment	runs	1
 test-beta-structured-intercept-q1-sd-regression.R	cran-lane	environment	runs	2
+test-betabinom-phylo-relmat-1282.R	cran-lane	environment	runs	14
+test-betabinom-phylo-relmat-1282.R	suggests-package	environment	runs	5
 test-binomial-animal-ainv-relmat-sd.R	cran-lane	environment	runs	1
 test-binomial-animal-ainv-sd-regression.R	cran-lane	environment	runs	1
 test-binomial-animal-iid-sd-regression.R	cran-lane	environment	runs	2

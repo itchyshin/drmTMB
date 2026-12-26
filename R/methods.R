@@ -7927,8 +7927,8 @@ has_mu_random_intercepts <- has_mu_random_effects
 has_phylo_mu_effect <- function(object) {
   object$model$model_type %in%
     c(
-      "gaussian", "biv_gaussian", "poisson", "nbinom2", "zi_nbinom2", "lognormal",
-      "gamma", "beta", "zero_one_beta"
+      "gaussian", "biv_gaussian", "beta_binomial", "poisson", "nbinom2",
+      "zi_nbinom2", "lognormal", "gamma", "beta", "zero_one_beta"
     ) &&
     isTRUE(object$model$structured$phylo_mu$has) &&
     identical(structured_mu_type(object$model$structured$phylo_mu), "phylo")
@@ -7944,8 +7944,8 @@ has_spatial_mu_effect <- function(object) {
 has_structured_mu_effect <- function(object) {
   object$model$model_type %in%
     c(
-      "gaussian", "biv_gaussian", "binomial", "poisson", "nbinom2", "lognormal",
-      "gamma", "beta", "zero_one_beta"
+      "gaussian", "biv_gaussian", "binomial", "beta_binomial", "poisson",
+      "nbinom2", "lognormal", "gamma", "beta", "zero_one_beta"
     ) &&
     (isTRUE(object$model$structured$phylo_mu$has) ||
       isTRUE(object$model$structured$phylo_mu2$has))

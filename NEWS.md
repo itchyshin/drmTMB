@@ -42,6 +42,31 @@
   such a column too; they stopped with the same message when fitting. With
   `engine = "julia"` they still stop: turn the column into text first
   (DRModels.jl#1564).
+* `beta_binomial()` now fits one `phylo(1 | species, tree = tree)` or
+  `relmat(1 | id, K = K)` random intercept on `mu`. `phylo()` can be combined
+  with ordinary random intercepts and independent slopes, and `relmat()` with
+  one ordinary random intercept when no response is missing. Structured slopes,
+  labels, a second structured term and any SD formula in a model with `phylo()`
+  or `relmat()`, also one for the ordinary effect, are refused. These are point
+  fits; interval coverage has not been studied, and `engine = "julia"` does not
+  fit them (#1282).
+* `beta_binomial()` with a constant-SD `animal()` effect reported the wrong
+  random-effect SD: the square root of the SD that the model had fitted, so 0.60
+  where the SD was 0.36. The SD's standard error and confidence intervals
+  (Wald and profile), `ranef()` and `simulate()` were therefore wrong too. So
+  were bootstrap intervals from these fits, for every parameter including the
+  fixed effects, and `anova(test = "bootstrap")` p-values where the smaller
+  model had such an effect, because both use `simulate()`. The log-likelihood,
+  the fixed-effect estimates and their Wald and profile intervals were right. In
+  all `beta_binomial()` fits with `animal()`, `fitted()`, `predict()`, the
+  residuals and `simulate(re.form = NULL)` (and so bootstrap intervals with
+  `bootstrap_re_form = NULL`) also left the animal effect out. Both faults are
+  fixed. Refit models with a constant-SD `animal()` effect: a saved fit from an
+  earlier version still has the wrong SD, and its intervals for that SD, its
+  bootstrap intervals and bootstrap p-values, random effects, simulations,
+  fitted values, predictions and residuals should not be used. `emmeans()` now
+  refuses all `beta_binomial()` fits with a structured `mu` effect, as it does
+  for such effects in Gaussian, Gamma, beta, Poisson and NB2 models (#1282).
 * `fitted()` and `residuals()` on an `engine = "julia"` fit of a two-response
   model (`biv_gaussian()`, `biv_lognormal()`, `biv_student()`) now always return
   the two vectors in the order `mu1`, `mu2`. Before, the order followed the
@@ -524,10 +549,6 @@
   the known sampling variances it uses are zero, because such a row is fitted
   as having no sampling error. The estimates do not change. Bivariate fits and
   `engine = "julia"` do not give this warning yet (refs #1918).
-* The refusal of `phylo()` or `relmat()` on `beta_binomial()` now says that
-  these two are deferred, that this is not a statistical limit, and that
-  `animal()` intercepts and single slopes are available. Nothing new is fitted
-  (#1282).
 * `engine = "julia"` now treats a supplied `weights = NULL` (the formal
   default) as no weights instead of refusing it, also when a random-effect or
   residual SD has a prior. Fits without an SD prior still refuse any other
