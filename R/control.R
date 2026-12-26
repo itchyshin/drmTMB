@@ -541,6 +541,14 @@ drm_apply_storage_control <- function(fit, control) {
     fit <- drm_drop_model_frames(fit)
   }
   if (!isTRUE(control$keep_tmb_object)) {
+    # drm_constant_residual_sigma() needs to know whether the clamp is active,
+    # which only the TMB object can tell. Record it before the object goes.
+    if (
+      isTRUE(fit$model$model_type %in% drm_clamped_scale_families()) &&
+        has_sigma_random_effects(fit)
+    ) {
+      fit$sigma_clamp_active <- drm_sigma_clamp_active_at_optimum(fit)
+    }
     fit$obj <- NULL
   }
   fit

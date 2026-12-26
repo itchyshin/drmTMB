@@ -739,6 +739,9 @@ drm_lrt_bootstrap_refit <- function(object, data, refit_control) {
         drmTMB_meta_v_zero_sampling_variance_warning = function(w) {
           invokeRestart("muffleWarning")
         },
+        drmTMB_gradient_not_small_warning = function(w) {
+          invokeRestart("muffleWarning")
+        },
         drmTMB_degenerate_status_warning = function(w) {
           invokeRestart("muffleWarning")
         }

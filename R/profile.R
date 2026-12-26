@@ -329,8 +329,11 @@
 #' The `wald_at_boundary` label and warning are also given to a `sigma`
 #' coefficient of a fixed-effect `nbinom2()` fit (default engine) that is at the
 #' Poisson limit, for example the coefficient of a group with no overdispersion,
-#' or the intercept of `sigma ~ 1`; see [convergence_status()]. The
-#' response-scale `sigma` row of a `sigma ~ 1` fit does not get this label.
+#' or the intercept of `sigma ~ 1`; see [convergence_status()]. The data do not
+#' determine such a coefficient, so its limits are `NA`, as is its standard
+#' error in `summary()` and `vcov()`. The response-scale `sigma` row of a
+#' `sigma ~ 1` fit is read from the same coefficient: its limits are `NA` with
+#' `conf.status = "wald_unavailable"`.
 #'
 #' A Wald row with a non-finite limit that carries no other flag is returned
 #' with `conf.status = "wald_nonfinite"` and a warning (class
@@ -2624,22 +2627,23 @@ drm_wald_confint <- function(
   }
 
   # A sigma coefficient of an nbinom2 fit at the Poisson limit is on a
-  # boundary too (#1496): the likelihood is flat in it, so its Wald interval
-  # is only as wide as a near-zero curvature makes it.
-  # For sigma ~ 1 the limit is named "sigma"; its coefficient row is the only
-  # fixed-effect sigma target. The response-scale "sigma" row is left alone.
-  dispersion_limit <- drm_nb2_poisson_limit_params(object)
-  at_dispersion_limit <- interval_ready & !bias_applied &
-    (targets$parm %in% paste0("fixef:", dispersion_limit) |
-      ("sigma" %in% dispersion_limit &
-        targets$target_class == "fixed-effect" & targets$dpar == "sigma"))
+  # boundary too (#1496): the likelihood is flat in it, so its curvature gives
+  # neither a standard error nor a Wald interval, and the limits are NA
+  # (#1535). For sigma ~ 1 the response-scale "sigma" row is read from the same
+  # coefficient, so it has no limits either.
+  dispersion_limit <- drm_nb2_poisson_limit_targets(object, targets)
+  out$lower[dispersion_limit] <- NA_real_
+  out$upper[dispersion_limit] <- NA_real_
+  at_dispersion_limit <- interval_ready & dispersion_limit &
+    targets$target_class == "fixed-effect"
+  out$conf.status[dispersion_limit] <- "wald_unavailable"
   if (any(at_dispersion_limit)) {
     out$conf.status[at_dispersion_limit] <- "wald_at_boundary"
     n_boundary <- sum(at_dispersion_limit)
     cli::cli_warn(
       c(
-        "{cli::qty(n_boundary)}Wald interval{?s} for {.val {targets$parm[at_dispersion_limit]}} {?is/are} for {?a/} {.code sigma} coefficient{?s} at the Poisson limit of {.fn nbinom2}.",
-        "i" = "{cli::qty(n_boundary)}The data do not determine {?this coefficient/these coefficients}, so the Wald interval{?s} {?is/are} not reliable; read {.field conf.status} and {.code convergence_info(fit)$boundary_params}."
+        "{cli::qty(n_boundary)}No Wald interval{?s} for {.val {targets$parm[at_dispersion_limit]}}: the {.code sigma} coefficient{?s} {?is/are} at the Poisson limit of {.fn nbinom2}.",
+        "i" = "{cli::qty(n_boundary)}The data do not determine {?this coefficient/these coefficients}, so the limits are {.code NA}; read {.field conf.status} on the returned table and see {.code ?convergence_status}."
       ),
       class = "drmTMB_wald_boundary_warning"
     )
@@ -3598,11 +3602,15 @@ bootstrap_refit_one <- function(
         arguments$missing <- refit_missing
       }
       # The original fit already warned about zero known sampling variances.
-      # A degenerate replicate is recorded in `refit_convergence_status`, so
-      # the fit-time degenerate warning is not repeated per replicate (#1996).
+      # A replicate's status is recorded in `refit_convergence_status`, so the
+      # fit-time degenerate and gradient warnings are not repeated per
+      # replicate (#1996, #1452).
       withCallingHandlers(
         do.call(drmTMB, arguments),
         drmTMB_meta_v_zero_sampling_variance_warning = function(w) {
+          invokeRestart("muffleWarning")
+        },
+        drmTMB_gradient_not_small_warning = function(w) {
           invokeRestart("muffleWarning")
         },
         drmTMB_degenerate_status_warning = function(w) {

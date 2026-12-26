@@ -357,8 +357,7 @@
   `confint(method = "wald")` labels those rows `wald_at_boundary` and warns,
   also for the intercept row `fixef:sigma:(Intercept)` of a `sigma ~ 1` fit.
   A row counts as at the Poisson limit when `log(sigma) <= -8` and
-  `sigma^2 * mu < 1e-3`. Estimates, standard errors and interval limits do
-  not change. A group of all zeros stays `"degenerate"` (refs #1496).
+  `sigma^2 * mu < 1e-3`. Estimates do not change. A group of all zeros stays `"degenerate"` (refs #1496).
 * `skew_normal()` fits now use one near-Gaussian rule on both engines. When
   every fitted `|nu|` is below 0.5, or a 95% Wald test that the `nu`
   coefficients are all zero does not reject, `check_drm()` gives the
@@ -408,9 +407,8 @@
   `sigma` of the new kind `"dispersion"`. The limit needs `log(sigma) <= -8`
   and an excess variance over Poisson, `sigma^2 * mu`, below 1e-3 at the
   largest fitted mean, so a large-count fit with a small but real
-  overdispersion keeps its status. `is_converged()` stays `FALSE`. Estimates
-  and standard errors do not change; the printed sigma standard error is still
-  the Wald value. Fits that stop short of -8, fits with any
+  overdispersion keeps its status. `is_converged()` stays `FALSE`, and
+  estimates do not change. Fits that stop short of -8, fits with any
   random effect, and `engine = "julia"` fits are classified as before
   (refs #1535).
 * `check_drm()` adds a `beta_binomial_sigma_boundary` note when a

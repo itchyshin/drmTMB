@@ -2496,6 +2496,14 @@ vcov.drmTMB <- function(object, ..., dpar = NULL, type = "model", robust = FALSE
     mean_labels <- labels[startsWith(labels, "mu:")]
     out <- out[mean_labels, mean_labels, drop = FALSE]
   }
+  # A sigma coefficient of an nbinom2 fit at the Poisson limit has a flat
+  # likelihood, so its curvature gives no standard error (#1535).
+  at_limit <- drm_nb2_poisson_limit_design(object)$undetermined
+  if (any(at_limit)) {
+    blank <- which(startsWith(labels, "sigma:"))[at_limit]
+    out[blank, ] <- NA_real_
+    out[, blank] <- NA_real_
+  }
   if (!is.null(dpar)) {
     out <- drm_vcov_subset_dpar(object, out, dpar)
   }
@@ -5792,14 +5800,11 @@ drm_constant_residual_sigma <- function(object) {
   # hybrid, matching e86359fe2's conf.status = "clamp_limited" treatment of
   # the same defect in predict_parameters().
   if (isTRUE(object$model$model_type %in% drm_clamped_scale_families())) {
-    report <- tryCatch(
-      object$obj$report(object$tmb_state$last.par.best),
-      error = function(e) NULL
-    )
-    if (
-      !is.null(report) &&
-        !is.null(drm_logsigma_clamp_active(report, object$model$tmb_data))
-    ) {
+    clamp_active <- drm_sigma_clamp_active_at_optimum(object)
+    if (is.na(clamp_active)) {
+      return(structure(NA_real_, reason = "clamp_check_unavailable"))
+    }
+    if (clamp_active) {
       return(structure(NA_real_, reason = "clamp_limited"))
     }
   }
@@ -5808,6 +5813,30 @@ drm_constant_residual_sigma <- function(object) {
     return(structure(NA_real_, reason = attr(omega2_sum, "reason")))
   }
   exp(b0 + omega2_sum)
+}
+
+# Is the log(sigma) clamp active at the optimum? TRUE or FALSE from the TMB
+# report; without a report, the answer drm_apply_storage_control() recorded
+# before it removed the TMB object; NA when there is neither.
+drm_sigma_clamp_active_at_optimum <- function(object) {
+  report <- tryCatch(
+    object$obj$report(object$tmb_state$last.par.best),
+    error = function(e) NULL
+  )
+  if (!is.null(report)) {
+    return(!is.null(drm_logsigma_clamp_active(report, object$model$tmb_data)))
+  }
+  # A missing report cannot establish that the assembled predictor is
+  # inside the clamp band. Probe the band's configuration through the
+  # same diagnostic, rather than duplicating its disabled-band rules.
+  probe <- list(log_sigma = c(-.Machine$double.xmax, .Machine$double.xmax))
+  if (is.null(drm_logsigma_clamp_active(
+    probe, object$model$tmb_data, fields = "log_sigma"
+  ))) {
+    return(FALSE)
+  }
+  recorded <- object[["sigma_clamp_active"]]
+  if (is.null(recorded)) NA else recorded
 }
 
 # Sum of squared working-scale SDs (omega_k^2) across every random effect
@@ -5996,6 +6025,11 @@ drm_residual_sigma_na_reason_text <- function(reason) {
       "This fit has a structured sigma random effect whose correlation",
       "matrix's diagonal was not checked, so a single scalar residual",
       "variance is not defined."
+    ),
+    clamp_check_unavailable = paste(
+      "This fit has a log(sigma) soft clamp, but the TMB report is",
+      "unavailable, so clamp activity at the optimum could not be checked.",
+      "The closed-form marginal residual variance cannot be verified."
     ),
     clamp_limited = paste(
       "This fit's log(sigma) soft clamp is active at the optimum, so the",
@@ -6206,10 +6240,11 @@ drm_summary_add_parameter_standard_errors <- function(object, parameters) {
   targets <- drm_profile_targets(object)
   matched <- match(parameters$parm, targets$parm)
   cov_fixed <- object$sdr$cov.fixed
+  at_dispersion_limit <- drm_nb2_poisson_limit_targets(object, targets)
 
   for (i in seq_len(nrow(parameters))) {
     target_row <- matched[[i]]
-    if (is.na(target_row)) {
+    if (is.na(target_row) || at_dispersion_limit[[target_row]]) {
       next
     }
     target <- targets[target_row, , drop = FALSE]
@@ -7340,6 +7375,15 @@ validate_fixed_effect_basis_covariance <- function(covariance) {
 }
 
 drm_fixed_effect_basis_covariance <- function(object, dpar, terms) {
+  if (identical(dpar, "sigma") && drm_nb2_poisson_limit(object)) {
+    # vcov() is NA for the coefficients at the Poisson limit. A prediction row
+    # away from the limit is still determined, so keep the raw block here;
+    # predict_parameters_link_se() gives NA for the rows at the limit (#1535).
+    at_sigma <- which(names(object$opt$par) == "beta_sigma")
+    out <- drm_sdreport_cov_fixed(object)[at_sigma, at_sigma, drop = FALSE]
+    dimnames(out) <- list(terms, terms)
+    return(out)
+  }
   labels <- paste0(dpar, ":", terms)
   V <- drm_vcov_allow_nan(object)
   missing <- setdiff(labels, row.names(V))
