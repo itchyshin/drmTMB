@@ -114,10 +114,14 @@ test_that("simulate.drmTMB_julia refuses extra arguments on its random-effect ro
   for (type in c("gamma", "nbinom2", "binomial")) {
     expect_error(
       drmTMB:::simulate.drmTMB_julia(stub(type), nsim = 1, newdata = newdata),
-      "Unsupported argument.*newdata"
+      "does not support.*newdata"
     )
     expect_error(
-      drmTMB:::simulate.drmTMB_julia(stub(type), nsim = 1, seed = 1, NA, 3),
+      drmTMB:::simulate.drmTMB_julia(stub(type), nsim = 1, extra_opt = 1),
+      "Unsupported argument.*extra_opt"
+    )
+    expect_error(
+      drmTMB:::simulate.drmTMB_julia(stub(type), nsim = 1, seed = 1, NA, NULL, 3),
       "Unsupported argument.*unnamed"
     )
   }
