@@ -122,3 +122,14 @@ test_that("invalid constraints cannot certify separation or overlap", {
   expect_false(detect(cbind(x = 1:2), 1, 1:0)$conclusive)
   expect_false(detect(cbind(x = 1:2), 0:1, c(1, -1))$conclusive)
 })
+
+test_that("constant-response screen rejects mismatched mu offset lengths", {
+  spec <- list(
+    model_type = "gamma", y = rep(3, 5),
+    X = list(mu = matrix(1, 5), sigma = matrix(1, 5)),
+    offset = list(mu = c(0.1, 0.2))
+  )
+  expect_null(drmTMB:::drm_constant_response(list(model = spec)))
+  spec$offset <- list(mu = 0.5)
+  expect_identical(drmTMB:::drm_constant_response(list(model = spec))$reason, "constant_response")
+})

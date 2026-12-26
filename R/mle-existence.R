@@ -422,7 +422,7 @@ drm_constant_response <- function(fit) {
   }
   offset_mu <- spec$offset$mu
   if (length(offset_mu)) {
-    if (!length(offset_mu) %in% c(1L, length(use))) return(NULL)
+    if (!(length(offset_mu) %in% c(1L, length(use)))) return(NULL)
     y <- y - rep_len(offset_mu, length(use))[use]
   }
   X <- as.matrix(X[use, , drop = FALSE])
