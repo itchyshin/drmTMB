@@ -17,8 +17,28 @@ drm_pair_nbinom2_nbinom2_sandwich <- function(
       "The staged sandwich is defined only for literal ordinary-NB2 x ordinary-NB2 association fits."
     )
   }
-  if (!association_fit$status %in% c("interior", "near_boundary")) {
+  status <- association_fit$status
+  if (
+    !is.character(status) || length(status) != 1L || is.na(status) ||
+      !(status %in% c("interior", "near_boundary"))
+  ) {
     return(drm_pair_sandwich_unavailable("association_unresolved"))
+  }
+  if (!is.list(control)) {
+    cli::cli_abort("{.arg control} must be a list of sandwich settings.")
+  }
+  for (field in names(drm_pair_sandwich_control())) {
+    value <- control[[field]]
+    positive <- field %in% c("step", "rcond_min")
+    if (
+      !is.numeric(value) || length(value) != 1L || !is.null(dim(value)) ||
+        !is.finite(value) || value < 0 || (positive && value == 0)
+    ) {
+      bound <- if (positive) "positive" else "non-negative"
+      cli::cli_abort(
+        "{.arg control} must contain a finite {bound} numeric scalar for {.val {field}}."
+      )
+    }
   }
 
   # Do not infer repeated-family sides from a set: fit_1 is L and fit_2 is R.
@@ -34,6 +54,9 @@ drm_pair_nbinom2_nbinom2_sandwich <- function(
   z_r <- as.matrix(fit_2$model$X$sigma)
   x_a <- as.matrix(association_fit$association_design$matrix)
   n <- nrow(x_a)
+  if (n < 1L) {
+    return(drm_pair_sandwich_unavailable("empty_design"))
+  }
   if (!all(c(nrow(x_l), nrow(z_l), nrow(x_r), nrow(z_r)) == n)) {
     return(drm_pair_sandwich_unavailable("design_row_mismatch"))
   }
@@ -61,6 +84,13 @@ drm_pair_nbinom2_nbinom2_sandwich <- function(
   sigma_l <- exp(tau_l)
   mu_r <- exp(xi_r)
   sigma_r <- exp(tau_r)
+  if (
+    !all(is.finite(c(xi_l, tau_l, xi_r, tau_r, a))) ||
+      !all(is.finite(c(mu_l, sigma_l, mu_r, sigma_r))) ||
+      any(mu_l <= 0 | sigma_l <= 0 | mu_r <= 0 | sigma_r <= 0)
+  ) {
+    return(drm_pair_sandwich_unavailable("non_finite_linear_predictor"))
+  }
   if (!drm_pair_nbinom2_nbinom2_sandwich_frozen_matches(
     fit_1 = fit_1,
     fit_2 = fit_2,
