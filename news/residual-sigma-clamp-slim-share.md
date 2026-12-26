@@ -1,0 +1,1 @@
+* A fit made with `drm_control(keep_tmb_object = FALSE)`, with a random effect on `sigma` and an active `log(sigma)` clamp, could still show a variance share in `summary()`. It no longer does (#1452).
