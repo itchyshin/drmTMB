@@ -1,0 +1,63 @@
+test_that("structured markers accept each provider without evaluating the formula", {
+  noop <- list(value = NULL, visible = FALSE)
+  expect_identical(withVisible(animal(1 | id, pedigree = ped)), noop)
+  expect_identical(withVisible(animal(1 + x | id, A = mat)), noop)
+  expect_identical(withVisible(animal(1 | id, NULL, NULL, inv)), noop)
+  expect_identical(withVisible(relmat(1 + x | id, K = mat)), noop)
+  expect_identical(withVisible(relmat(1 | id, NULL, precision)), noop)
+  expect_identical(withVisible(spatial(1 | site, coords = xy)), noop)
+  expect_identical(withVisible(spatial(1 | site, NULL, mesh)), noop)
+  expect_identical(withVisible(phylo(1 | species, tree)), noop)
+  expect_identical(withVisible(phylo(1 + x | species, tree, 1e-4)), noop)
+  expect_identical(withVisible(phylo_interaction(
+    1 | plant:pollinator, tree1 = tree_a, tree2 = tree_b
+  )), noop)
+  expect_identical(withVisible(temporal(1 | id, occasion)), noop)
+  for (kind in c("ar1", "ou", "homtoep")) {
+    expect_identical(withVisible(temporal(1 | id, time = t_obs, structure = kind)), noop)
+  }
+})
+
+test_that("direct calls require a term and their mandatory inputs", {
+  expect_error(animal(A = mat), "term")
+  expect_error(relmat(Q = precision), "term")
+  expect_error(spatial(coords = xy), "term")
+  expect_error(phylo(tree = tree), "term")
+  expect_error(phylo(1 | species), "tree")
+  expect_error(phylo_interaction(tree1 = a, tree2 = b), "term")
+  expect_error(phylo_interaction(1 | a:b, tree2 = b), "tree1")
+  expect_error(phylo_interaction(1 | a:b, tree1 = a), "tree2")
+  expect_error(temporal(time = occasion), "term")
+  expect_error(temporal(1 | id), "time")
+  expect_error(meta_V(), "V")
+  expect_error(suppressWarnings(meta_known_V()), "V")
+  expect_error(suppressWarnings(gr(cov = mat)), "group")
+  expect_error(suppressWarnings(gr(id)), "cov")
+})
+
+test_that("direct calls reject absent and conflicting structure inputs lazily", {
+  expect_error(animal(1 | id), "exactly one")
+  expect_error(animal(1 | id, A = NULL), "exactly one")
+  expect_error(animal(1 | id, pedigree = ped, A = mat), "exactly one")
+  expect_error(animal(1 | id, pedigree = ped, Ainv = inv), "exactly one")
+  expect_error(animal(1 | id, A = mat, Ainv = inv), "exactly one")
+  expect_error(animal(1 | id, ped, mat, inv), "exactly one")
+  expect_error(relmat(1 | id), "exactly one")
+  expect_error(relmat(1 | id, NULL, NULL), "exactly one")
+  expect_error(relmat(1 | id, K = mat, Q = inv), "exactly one")
+  expect_error(spatial(1 | site), "exactly one")
+  expect_error(spatial(1 | site, coords = NULL), "exactly one")
+  expect_error(spatial(1 | site, coords = xy, mesh = mesh), "exactly one")
+})
+
+test_that("compatibility markers preserve warnings, visibility and missing data", {
+  noop <- list(value = NULL, visible = FALSE)
+  expect_identical(withVisible(meta_V(V = stop("forced V"))), noop)
+  expect_warning(old <- withVisible(meta_known_V(V = stop("forced V"))), "meta_V")
+  expect_identical(old, noop)
+  expect_warning(legacy <- withVisible(gr(group = id, cov = mat)), "relmat")
+  expect_identical(legacy, noop)
+  x <- factor(c("a", NA, "b"), levels = c("a", "b", "unused"))
+  expect_identical(mi(x), x)
+  expect_identical(mi(c(1, NA, 3)), c(1, NA, 3))
+})
