@@ -3,14 +3,18 @@
 * `convergence_status()` is now `"boundary"` when an estimated correlation
   between random effects, for example between intercepts and slopes, is above
   0.98 or below -0.98. This changes results: such fits usually said
-  `"converged"` before, and some said `"degenerate"`. `is_converged()` is now
-  `FALSE` for them and `check_drm()` does not pass. The new label means that the
+  `"converged"` before. A fit that said `"degenerate"` and has such a
+  correlation now says `"boundary"` too, so it no longer warns at fit time or
+  from `logLik()`, `AIC()`, `BIC()` or `summary()`. `is_converged()` is now
+  `FALSE` for all these fits and `check_drm()` does not pass. The new label means that the
   correlation is at or close to the limit, not always exactly at 1 or -1. Expect
   it often with about 20 groups and a strong correlation.
   `convergence_info()$boundary_params` names the correlation, with the new kind
   `"re_cor"`. Estimates, standard errors and log-likelihoods do not change, and
   bootstrap intervals still keep such refits. The cut-off is the one already used
-  for the residual correlation (refs #2083, #2086).
+  for the residual correlation. The new rule reads fits made with
+  `engine = "tmb"`; the label for an `engine = "julia"` fit is found as before
+  (refs #2083, #2086).
 * `fitted()` and `residuals()` on an `engine = "julia"` fit of a two-response
   model (`biv_gaussian()`, `biv_lognormal()`, `biv_student()`) now always return
   the two vectors in the order `mu1`, `mu2`. Before, the order followed the
