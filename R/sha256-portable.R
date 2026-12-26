@@ -13,6 +13,19 @@
 sha256_file_portable <- function(
     path,
     backend = c("auto", "tools", "openssl", "digest", "sha256sum", "shasum")) {
+  if (!is.character(path) || length(path) != 1L || is.na(path) || !nzchar(path)) {
+    stop("`path` must be a single non-empty character string, not NA.", call. = FALSE)
+  }
+  if (dir.exists(path)) {
+    stop("`path` is a directory: ", path, call. = FALSE)
+  }
+  if (!file.exists(path)) {
+    stop("File does not exist: path[1]=", path, call. = FALSE)
+  }
+  if (!missing(backend) &&
+      (!is.character(backend) || length(backend) != 1L || is.na(backend) || !nzchar(backend))) {
+    stop("`backend` must be a single non-empty character string, not NA.", call. = FALSE)
+  }
   path <- normalizePath(path, mustWork = TRUE)
   backend <- match.arg(backend)
   sha256_with_tools <- function() {
@@ -25,7 +38,9 @@ sha256_file_portable <- function(
     if (!requireNamespace("openssl", quietly = TRUE)) {
       stop("the openssl package is not installed", call. = FALSE)
     }
-    raw_digest <- openssl::sha256(file(path, "rb"))
+    con <- file(path, "rb")
+    on.exit(close(con), add = TRUE)
+    raw_digest <- openssl::sha256(con)
     paste0(sprintf("%02x", as.integer(raw_digest)), collapse = "")
   }
   sha256_with_digest <- function() {
@@ -34,6 +49,18 @@ sha256_file_portable <- function(
     }
     digest::digest(file = path, algo = "sha256")
   }
+  parse_checksum <- function(out, command) {
+    status <- attr(out, "status")
+    if ((!is.null(status) && status != 0L) || !length(out) || is.na(out[[1L]])) {
+      stop(command, " failed for ", path, call. = FALSE)
+    }
+    # GNU checksum utilities prefix escaped filenames with a backslash.
+    line <- out[[1L]]
+    if (startsWith(line, "\\")) {
+      line <- substring(line, 2L)
+    }
+    tolower(sub("[[:space:]].*$", "", line))
+  }
   sha256_with_sha256sum <- function() {
     sha256sum <- Sys.which("sha256sum")
     if (!nzchar(sha256sum)) {
@@ -41,14 +68,7 @@ sha256_file_portable <- function(
     }
     quoted <- shQuote(path)
     out <- suppressWarnings(system2(sha256sum, quoted, stdout = TRUE, stderr = TRUE))
-    # GNU checksum utilities prefix escaped filenames with a backslash.
-    if (length(out) && startsWith(out[[1L]], "\\")) {
-      out[[1L]] <- substring(out[[1L]], 2L)
-    }
-    if (!length(out) || !grepl("^[0-9a-fA-F]{64}", out[[1L]])) {
-      stop("sha256sum failed for ", path, call. = FALSE)
-    }
-    tolower(sub("[[:space:]].*$", "", out[[1L]]))
+    parse_checksum(out, "sha256sum")
   }
   sha256_with_shasum <- function() {
     shasum <- Sys.which("shasum")
@@ -66,14 +86,7 @@ sha256_file_portable <- function(
       }
     }
     out <- suppressWarnings(system2(command, args, stdout = TRUE, stderr = TRUE))
-    # GNU checksum utilities prefix escaped filenames with a backslash.
-    if (length(out) && startsWith(out[[1L]], "\\")) {
-      out[[1L]] <- substring(out[[1L]], 2L)
-    }
-    if (!length(out) || !grepl("^[0-9a-fA-F]{64}", out[[1L]])) {
-      stop("shasum failed for ", path, call. = FALSE)
-    }
-    tolower(sub("[[:space:]].*$", "", out[[1L]]))
+    parse_checksum(out, "shasum")
   }
   dispatch <- c(
     tools = sha256_with_tools,
@@ -82,13 +95,21 @@ sha256_file_portable <- function(
     sha256sum = sha256_with_sha256sum,
     shasum = sha256_with_shasum
   )
+  run_backend <- function(name) {
+    value <- dispatch[[name]]()
+    if (!is.character(value) || length(value) != 1L || is.na(value) ||
+        !grepl("^[0-9a-f]{64}$", value)) {
+      stop(name, " failed for ", path, ": invalid SHA-256 digest", call. = FALSE)
+    }
+    value
+  }
   if (!identical(backend, "auto")) {
-    return(dispatch[[backend]]())
+    return(run_backend(backend))
   }
   errors <- character()
   for (name in names(dispatch)) {
     got <- tryCatch(
-      dispatch[[name]](),
+      run_backend(name),
       error = function(e) {
         errors <<- c(errors, paste0(name, ": ", conditionMessage(e)))
         NULL
