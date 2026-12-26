@@ -12,8 +12,9 @@
 # Group-level random effects (phylo / spatial / study) are POPULATION-LEVEL
 # (held at zero): the structured marker is stripped from the right-hand side
 # before the design is built. The grouping column may be left out of `newdata`;
-# when it is there it must hold fitted levels (DRModels.jl#1564). These tests construct the fit object by hand -- only the fields
-# `predict()` reads -- so they run with no JuliaCall / DRM.jl engine present.
+# when it is there it must hold fitted levels (DRModels.jl#1564). These tests
+# construct the fit object by hand -- only the fields `predict()` reads -- so
+# they run with no JuliaCall / DRM.jl engine present.
 
 # Hand-build a minimal `drmTMB_julia` object carrying exactly the fields
 # `predict.drmTMB_julia()` consumes for a univariate fit.
@@ -255,6 +256,23 @@ test_that("only observed levels count, and numeric ids are compared as ids", {
     "Fitted levels: \"1\" and \"100000\"",
     class = group_level_error
   )
+})
+
+test_that("date and date-time grouping columns are checked by their labels", {
+  days <- as.Date("2026-05-01") + c(0, 1, 0, 1)
+  times <- as.POSIXct("2026-05-01 06:30:00", tz = "UTC") + c(0, 3600, 0, 3600)
+  for (g in list(days, times)) {
+    fit <- ordinary_group_fit(g)
+    new <- data.frame(x = 1, g = g[[1L]])
+    expect_equal(predict(fit, newdata = new), 2.5)
+    expect_equal(predict(fit, newdata = data.frame(x = 1)), 2.5)
+    expect_equal(predict(fit, newdata = fit$data), c(0.5, 2.5, -1.5, 4.5))
+    expect_no_error(predict(fit, newdata = new, type = "quantile"))
+    expect_no_error(predict_parameters(fit, newdata = new))
+    new$g <- g[[1L]] + 7
+    err <- expect_error(predict(fit, newdata = new), class = group_level_error)
+    expect_match(conditionMessage(err), as.character(new$g), fixed = TRUE)
+  }
 })
 
 test_that("only the grouping terms of the requested dpar are checked", {

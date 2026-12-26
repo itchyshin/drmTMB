@@ -12,6 +12,13 @@ test_that("drm_id_labels() writes whole-number doubles as plain digits", {
   expect_identical(drmTMB:::drm_id_labels(c("1e+05", "x")), c("100000", "x"))
 })
 
+test_that("drm_id_labels() keeps the printed form of dates and date-times", {
+  day <- as.Date(c("2026-05-01", NA))
+  time <- as.POSIXct("2026-05-01 06:30:00", tz = "UTC")
+  expect_identical(drmTMB:::drm_id_labels(day), c("2026-05-01", NA))
+  expect_identical(drmTMB:::drm_id_labels(time), "2026-05-01 06:30:00")
+})
+
 new_numeric_id_relmat_data <- function() {
   set.seed(1)
   ids <- c(100000, 200000, 300000, 400000, 500000, 600000)
