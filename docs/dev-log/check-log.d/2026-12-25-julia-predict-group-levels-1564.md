@@ -19,3 +19,12 @@
 - **With live Julia:** the three changed Julia test files and `test-julia-structured.R`: 237 passes, 0 failures. The 55-file live set was not repeated.
 - **Not repaired:** `drm_julia_group_key()` has the same fault, so *fitting* `relmat()` or `animal()` with a date column still stops on `engine = "julia"` (run live). A text column works.
 - **Not run:** R older than 4.6.1. Before R 4.3, `as.character()` writes a midnight time differently on its own than beside other times, so a fitted midnight could be refused there (read, not run).
+
+## `sd(g)` fits without the grouping column (added after the second review)
+
+- **Fault:** on `engine = "julia"`, `predict_parameters(newdata = )` for a fit with `sd(g) ~ z` refused a new label (the new check) and also refused `newdata` without `g`, so the table for a new group could not be made. `engine = "tmb"` gives it when `g` is left out.
+- **Red then green:** the new test in `test-julia-predict-newdata.R` and the live comparison in `test-julia-gaussian-sd-parity.R` gave 1 error each on the old code. The missing-predictor test gave 1 error before its check was added. With the change: 78 passes without Julia (83 live) and 24 passes live, 0 failures.
+- **Both engines side by side (live):** one Gaussian `sd(g) ~ z` fit gives the same table on both engines without `g`: 0.8782, 0.4948 and 0.7174 for `mu`, `sigma` and `sd(g)`. Zero rows, two rows with different `z`, a fitted label and a new label for `dpar = "sd(g)"` also agree. A missing `z` is refused on both.
+- **Without Julia:** the 108 files that name `drm_julia_predict_sd()` or `drm_julia_sdpars()`, or use an SD formula on the Julia bridge: 1,641 passes, 0 failures, 191 skips.
+- **With live Julia:** 44 of those files (the ones that name the two functions or use `newdata`): 1,811 passes, 1 failure, 1 error, 16 skips. The failure (`test-julia-binomial-sd.R:256`) and the error (`test-julia-binomial-sd-links-bridge.R`) are the ones listed above that main also has.
+- **Seen, not changed:** for the other parameters, such as `mu`, a predictor missing from `newdata` is taken from the workspace on `engine = "julia"` (run on main and here). `hms` and `yearmon` grouping columns are refused at fitted levels on `engine = "tmb"` (found in review; the label difference was repeated here with a stand-in `hms` class).
