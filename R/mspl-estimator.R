@@ -497,7 +497,7 @@ drm_mspl_report_components <- function(report) {
 drm_mspl_hessian_diagnostics <- function(obj, opt) {
   gradient <- tryCatch(obj$gr(opt$par), error = function(e) e)
   hessian <- tryCatch(
-    stats::optimHess(opt$par, obj$fn, obj$gr),
+    drm_outer_hessian(obj, opt$par),
     error = function(e) e
   )
   gradient_ok <- !inherits(gradient, "error") && all(is.finite(gradient))

@@ -54,11 +54,152 @@ before any Hessian step, so a flat Hessian at a boundary does not read
 | 5 | Geometry screen | R: `drm_mle_nonexistent()` (binomial cone; Poisson/NB2 cone with `s = 1{y > 0}`, `ntr = 1 + s`; unbounded location-scale). Julia: the same Poisson/NB2 cone (`_count_mle_existence_guard`) plus the Gaussian all-sigma collapse already in `_nondegenerate_fit`. | `"degenerate"` |
 | 6 | Covariance | `vcov` is a square matrix, every entry finite, and positive definite (R: `sdr$pdHess` when SEs were requested; Julia: `isposdef(Symmetric(V))`) | else `"degenerate"` |
 | 7 | Finite SEs | every diagonal SE `sqrt(diag(V))` is finite | else `"degenerate"` |
-| 8 | Inflated SE | a finite SE is inflated when, with `SE_i* = SE_i / s_i` (`s_i = sd(y)` for identity-link location coefficients `mu`, `mu1`, `mu2`; `s_i = 1` for link-scale coefficients, so the rule is unit-free under `y -> c y`), `SE* >= 50` **and** `SE* >= 1000 x median(SE* that are < 50)`. If every finite SE* is `>= 50`, the reference is `min(SE*)` (the min-SE fallback). | `"degenerate"` |
+| 8 | Inflated SE | a finite SE is inflated when, with `SE_i* = SE_i / s_i` (`s_i = sd(y)` for identity-link location coefficients `mu`, `mu1`, `mu2`; `s_i = 1` for link-scale coefficients, so the rule is unit-free under `y -> c y`), `SE* >= 50` **and** `SE* >= 1000 x median(SE* that are < 50)`. If every finite SE* is `>= 50`: DRModels.jl and the R path for `engine = "julia"` fits take `min(SE*)` as the reference (the min-SE fallback); R native fits flag the fit (23 Dec 2026). R, native fits: `SE_i` is first taken free of the origin and units of the predictors. Both R-only parts are specified in "Inflated SE without the predictor's origin and units" below and are to be ported. | `"degenerate"` |
 | 9 | Design rank | any fixed-effect block with `qr(X, tol = 1e-8)$rank < ncol(X)` (R). Julia uses the same `1e-8` absolute tolerance on the stored mean design when it is available. | `"degenerate"` |
 | 10 | otherwise | interior, identified, finite-SE optimum | `"converged"` |
 
 Earlier draft (18 Nov 2026) used an uncalibrated relative gradient with cut 1e-3; replaced by the Newton step in SE units, which is unit-free by construction.
+
+## Inflated SE without the predictor's origin and units
+
+Added 23 Dec 2026, R native fits only (`drm_predictor_free_map()`,
+`drm_predictor_free_variances()` and `check_standard_errors_inflated()` in
+`R/check.R`). To be ported to DRModels.jl `src/convergence_status.jl`; until
+then the two packages can disagree at step 8 for a predictor that is not
+centred or is in very large or very small units, and for a fit whose SEs are
+all 50 or more.
+
+Why. Step 8 read the raw coefficient SEs. With an uncentred predictor the
+intercept is the linear predictor extrapolated to predictor = 0, and its SE
+is about `|mean(x)| x SE(slope)`. A calendar year (2023, 2024) therefore
+tripped the rule in every fit although slope, log-likelihood and slope SE
+were right. Multiplying a predictor by 1e-6 tripped it through the slope.
+The same accident was also the only thing that caught some separated fits:
+see part B.
+
+### Part A: the SEs that are judged
+
+Which rows. In drmTMB the step judges the rows of `vcov(fit)`
+(`drm_check_covariance()`), and those are the formula coefficients only: one
+row per column of each formula design, labelled `<dpar>:<column name>`
+(`mu:x`, `sigma:(Intercept)`, `zi:w`, and the coefficients of `sd()`
+formulas such as `sd(g):w`). Random-effect SDs, correlations, ordinal
+thresholds and any other entry of the optimiser's parameter vector are not
+rows of that matrix and are not judged: a Gaussian REML fit of
+`y ~ z + (1 | g)` is judged on `mu:(Intercept)`, `mu:z` and
+`sigma:(Intercept)`, not on `log_sd_mu`, and a `cumulative_logit()` fit of
+`o ~ z` on `mu:z` alone. The one exception is a temporal fit, where the
+matrix is the full fixed-parameter covariance with raw parameter names and
+every entry is judged.
+
+For the port: DRModels.jl applies step 8 to every entry of `theta`. Parts A
+and B must be applied to the formula coefficients only, with the other
+entries left out of the set altogether, both from "is any SE below 50" and
+from the median. Otherwise a random-effect SD with a small SE keeps the
+"no SE below 50" case from firing on a separated fit, and it shifts the
+median reference for every other fit. If DRModels.jl keeps judging the other
+entries, that has to be a separate test with its own reference.
+
+Let `V` be the covariance of the coefficients and take each fixed-effect
+design block `X` (n rows, p columns; `mu`, `sigma`, `nu`, `zi`, ..., one
+block per distributional parameter) with its coefficient rows of `V`, `V_b`.
+For column `j` let `lo_j = min`, `hi_j = max`, `m_j = mean` and
+`s_j = sqrt(mean((x_j - m_j)^2))` (divisor n) over the n rows, no weights.
+Build the p x p matrix `A`, starting from the identity:
+
+1. A varying column (`hi_j > lo_j`): `A[j, j] = u_j`, where
+   `u_j = hi_j - lo_j` if the column holds two or three distinct values
+   (exact comparison; an indicator, a two-level predictor, or a sum, Helmert
+   or polynomial contrast of a three-level factor), and `u_j = s_j` if it
+   holds four or more.
+2. If the block has a constant column that is not zero (`hi_k == lo_k`,
+   `lo_k != 0`), take the first one, `k` (the intercept): `A[k, k] = lo_k`
+   and `A[k, j] = m_j` for every varying column `j`.
+3. Every other entry stays as in the identity (further constant columns, an
+   all-zero column).
+
+Then `SE_i = sqrt(diag(A V_b A'))_i` for the rows of that block. Rows of `V`
+that belong to no design block (random-effect SDs, correlations, thresholds)
+are not judged in an ordinary fit (see "Which rows"); in a temporal fit they
+keep `SE_i = sqrt(V_ii)`. A block is left untransformed, with
+`SE_i = sqrt(V_ii)`, when its design is
+not a dense numeric matrix with column names, when its rows cannot all be
+matched in `V` by the label `<dpar>:<column name>`, or when `V_b` has a
+non-finite entry. `SE_i* = SE_i / s_i` with the response scale `s_i` of the
+table (identity-link location terms) is applied afterwards, as before.
+
+What the transformed coefficients are: `gamma = A beta`, with
+`gamma_j = u_j beta_j` the change in the linear predictor per standard
+deviation of column `j` (across the range of a column with two or three
+values), and
+`gamma_k = lo_k beta_k + sum_j m_j beta_j` the linear predictor at the mean
+of every varying column. Replacing column `j` by `a + b x_j` (`b != 0`)
+leaves `A V_b A'` unchanged, so the step no longer sees the origin or the
+units.
+
+Why two scales. A 0/1 indicator has `u_j = 1` and a standardised predictor
+has `u_j = 1` up to the factor `sqrt((n - 1) / n)`, so the commonest designs
+are judged on the same slope SEs as before; only the intercept moves, from
+the reference point to the mean. An earlier draft of this rule used the range
+for every column. That multiplied the SE of a continuous slope by about 5,
+raised the median reference with it, and let one fit with an all-success
+factor level through (largest SE 1757 against a reference of 2.23, ratio 788).
+The standard deviation of an indicator would have the opposite fault: it
+shrinks the SE of a sparse level, which is where separation shows. The same
+fault appeared with sum and polynomial contrasts of a three-level factor,
+whose columns hold three values: scaled by the standard deviation, 11 of
+2880 fits with a separated level read `"converged"` (all `beta_binomial()`);
+with the range for three values, 1 does, and none of 2325 sound fits changed
+status.
+
+### Part B: the cut
+
+With `SE*` from part A, over the finite `SE*`:
+
+1. If at least one `SE* < 50`: `ref = median(SE* that are < 50)`, and a
+   coefficient is inflated when `SE* >= 50` and `SE* >= 1000 x ref`
+   (unchanged).
+2. If no `SE*` is below 50: every coefficient is inflated and the fit is
+   `"degenerate"`. This replaces the min-SE fallback.
+
+Why. With the fallback the reference was the smallest SE, so a fit could only
+be flagged when its SEs differed by a factor of 1000 among themselves, and a
+fit with a single coefficient never. Complete separation makes every SE
+huge together: `cbind(s, 6 - s) ~ year` with `beta_binomial()` and `s = 6`
+from 2020 on gives SEs 3.8e7, 18804 and 4104 at log-likelihood -3.8e-8, and
+`o ~ year` with `cumulative_logit()` gives SE 816248. Before part A the raw
+intercept happened to exceed 1000 times the smallest SE in the first case;
+with a centred year both read `"converged"` in every earlier version. An SE
+of 50 or more on every coefficient, on the link scale or in units of
+`sd(y)`, carries no information about any of them.
+
+What stays the same. Steps 5, 6, 7 and 9 are not changed. `A` is invertible
+with entries of ordinary size in these units, so a flat direction of the
+likelihood (separation, a nearly aliased pair of columns) still shows as a
+large `SE_i`.
+
+Limits.
+
+- Each column is treated on its own. A polynomial or an interaction of an
+  uncentred predictor (`x`, `x^2` with `x` near 2000) is nearly collinear as
+  a set of columns and can still be flagged; centring the predictor is the
+  remedy there.
+- A slope is judged per standard deviation of its column. A predictor whose
+  standard deviation in its own units is above 1 is therefore judged more
+  strictly than before, and one below 1 less strictly; nearly collinear
+  predictors in such units are flagged a little sooner.
+- A column with two or three distinct values is judged across its range
+  whatever its balance, a column with four or more per standard deviation; a
+  four-level numeric score is on the other side of that line from a
+  three-level one. Contrast columns of a factor with four or more levels can
+  hold four or more values and are then judged per standard deviation, so a
+  sparse separated level under such contrasts can still be missed.
+- One separated fit in the 2880-fit contrast grid still reads `"converged"`
+  (`beta_binomial()`, sum contrasts, 40 of 160 rows in the separated level,
+  largest SE 2971).
+- The intercept is judged at the column means. A flat direction that
+  involves only the reference level of a factor shows in the level
+  coefficients and in the mean, not in a raw intercept SE.
 
 ## SD-prior optimiser gate
 

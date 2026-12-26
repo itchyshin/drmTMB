@@ -274,7 +274,12 @@ random-intercept formulas. \code{\link[=drm_resolve_priors]{drm_resolve_priors()
 Active priors produce
 penalized/MAP point estimates. Covariance is local penalized-Hessian
 curvature, not calibrated sampling covariance. Confidence intervals and
-likelihood comparisons are not implemented. Cannot be combined with
+likelihood comparisons are not implemented. On such a fit,
+\code{pd_hessian_unpenalised = TRUE} says that the likelihood alone has
+positive curvature at the penalized estimate; it does not say that a
+finite estimate would exist without the prior (under complete separation
+it can be \code{TRUE} although the unpenalized likelihood has no maximum).
+Cannot be combined with
 \code{REML}, \code{estimator = "mspl"}, or \code{penalty}.}
 }
 \value{
