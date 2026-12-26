@@ -188,8 +188,10 @@
 #' @param object A `drmTMB` fit.
 #' @param gradient_tolerance Maximum absolute fixed-parameter gradient treated
 #'   as acceptable.
-#' @param rho_boundary Absolute residual or structured correlation value above
-#'   which a bivariate Gaussian fit receives a warning.
+#' @param rho_boundary Absolute residual, random-effect or structured
+#'   correlation value above which a fit receives a warning. Random-effect
+#'   correlations in `fit$corpars` are flagged by the `re_cor_boundary` row
+#'   when their absolute value is at least `rho_boundary`.
 #' @param sd_boundary Random-effect standard deviation below which a fit
 #'   receives a warning that the variance component is near the lower
 #'   boundary. For identity-link location terms the SD is compared as a
@@ -317,7 +319,8 @@ is_converged.drmTMB <- function(object, include_hessian = FALSE, ...) {
 #'     log-likelihood is not finite, or the Newton step in SE units from the
 #'     stored gradient, `max_i |(H^-1 g)_i| / SE_i`, exceeds 1e-3.}
 #'   \item{`"boundary"`}{The optimizer finished but a random-effect SD is
-#'     near zero, a residual correlation is near +/-1, a temporal parameter
+#'     near zero, a residual or random-effect correlation (`fit$corpars`) has
+#'     absolute value of at least 0.98, a temporal parameter
 #'     is at its limit, or the residual SD has collapsed (the Heywood case).
 #'     This is tested before the Hessian, so a flat Hessian at a boundary does
 #'     not read `"degenerate"`. Random-effect SDs on the response scale are compared
@@ -450,6 +453,7 @@ drm_convergence_at_boundary <- function(object) {
   rows <- list(
     check_rho12_boundary(object, drm_twin_rho12_boundary),
     check_random_effect_sd_boundary(object, drm_twin_re_sd_boundary),
+    check_re_cor_boundary(object, drm_twin_rho12_boundary),
     check_tweedie_eta_nu_cap(object),
     check_temporal_boundary(object)
   )
@@ -673,7 +677,8 @@ drm_twin_convergence_status_from_parts <- function(
   mle_nonexistent,
   re_sd_values,
   rho12_values,
-  re_sd_scale = 1
+  re_sd_scale = 1,
+  re_cor_values = numeric()
 ) {
   # Converged rule (SHINICHI-1753-1118). First match wins:
   # not_converged, then boundary (before any Hessian step), then degenerate.
@@ -687,7 +692,8 @@ drm_twin_convergence_status_from_parts <- function(
   boundary <- drm_boundary_params_from_values(
     re_sd_values = re_sd_values,
     rho12_values = rho12_values,
-    re_sd_scale = re_sd_scale
+    re_sd_scale = re_sd_scale,
+    re_cor_values = re_cor_values
   )
   if (nrow(boundary) > 0L) {
     return("boundary")
@@ -721,7 +727,8 @@ drm_empty_boundary_params <- function() {
 drm_boundary_params_from_values <- function(
   re_sd_values,
   rho12_values,
-  re_sd_scale = 1
+  re_sd_scale = 1,
+  re_cor_values = numeric()
 ) {
   out <- drm_empty_boundary_params()
   if (length(re_sd_values) > 0L) {
@@ -754,7 +761,43 @@ drm_boundary_params_from_values <- function(
       ))
     }
   }
+  if (length(re_cor_values) > 0L) {
+    if (is.null(names(re_cor_values))) {
+      names(re_cor_values) <- paste0("cor", seq_along(re_cor_values))
+    }
+    # Random-effect correlations use `>=` (the issue #2083 cut |cor| >= 0.98).
+    hit <- is.finite(re_cor_values) &
+      abs(re_cor_values) >= drm_twin_rho12_boundary
+    if (any(hit)) {
+      out <- rbind(out, data.frame(
+        name = unique(names(re_cor_values)[hit]),
+        kind = "re_cor",
+        stringsAsFactors = FALSE
+      ))
+    }
+  }
   rownames(out) <- NULL
+  out
+}
+
+# Random-effect correlations stored in `fit$corpars` (group-level mu, mu-sigma,
+# sigma and multi-block covariance correlations), flattened to one named
+# numeric vector. Residual (`rho12`) and temporal correlations are not here.
+drm_re_cor_values <- function(object) {
+  out <- numeric()
+  for (key in c("mu", "mu_sigma", "sigma", "re_cov")) {
+    values <- object$corpars[[key]]
+    if (!is.numeric(values) || length(values) == 0L) {
+      next
+    }
+    nm <- names(values)
+    if (is.null(nm)) {
+      nm <- rep("", length(values))
+    }
+    blank <- is.na(nm) | !nzchar(nm)
+    nm[blank] <- paste0("cor:", key, ":", seq_along(values))[blank]
+    out <- c(out, stats::setNames(as.numeric(values), nm))
+  }
   out
 }
 
@@ -762,7 +805,8 @@ drm_boundary_params_from_values <- function(
 #'
 #' `convergence_info()` returns every field behind [convergence_status()]:
 #' `converged`, `convergence_status`, `boundary_params` (a data frame with
-#' `name` and `kind`; kinds are `"re_sd"`, `"rho12"`, `"heywood"`,
+#' `name` and `kind`; kinds are `"re_sd"`, `"re_cor"` (a random-effect
+#' correlation with absolute value at least 0.98), `"rho12"`, `"heywood"`,
 #' `"temporal"`, `"dispersion"`, `"gaussian_limit"`), `pd_hessian`, `max_gradient`,
 #' `optimizer_code` and `optimizer_message`. `max_gradient` is the Newton step
 #' in SE units, `max_i |(H^-1 g)_i| / SE_i`, which is the quantity the
@@ -844,7 +888,8 @@ drm_native_boundary_params <- function(object) {
   out <- drm_boundary_params_from_values(
     re_sd_values = sd_values,
     rho12_values = rho_values,
-    re_sd_scale = sd_scale
+    re_sd_scale = sd_scale,
+    re_cor_values = drm_re_cor_values(object)
   )
   # Temporal boundaries are already relative to the response SD or to the
   # observed lags. A collapsed residual SD is the Heywood case.
@@ -1064,7 +1109,7 @@ drm_newton_step_se_tol <- 1e-3
 #                  above 1e-3 SE;
 #   degenerate:    constant response reproduced exactly (Gaussian, Student-t,
 #                  Tweedie; not prior or MSPL fits), so no finite MLE;
-#   boundary:      SD ~ 0, |rho12| ~ 1, Heywood (collapsed residual SD),
+#   boundary:      SD ~ 0, |rho12| ~ 1, random-effect |cor| >= 0.98, Heywood (collapsed residual SD),
 #                  temporal limits; tested before the Hessian;
 #   degenerate:    non-PD Hessian, non-finite or inflated SEs, aliased design,
 #                  no finite MLE.
@@ -1269,6 +1314,7 @@ check_drm.drmTMB <- function(
     check_temporal_mean_wald(object),
     check_temporal_mean_profile(object),
     check_rho12_boundary(object, rho_boundary = rho_boundary),
+    check_re_cor_boundary(object, rho_boundary = rho_boundary),
     check_student_nu(object),
     check_tweedie_eta_nu_cap(object),
     check_beta_binomial_sigma_boundary(object),
@@ -2409,7 +2455,7 @@ check_convergence_status <- function(object) {
         "is_converged() and converged() are FALSE."
       ),
       boundary = paste(
-        "The optimizer finished but variance-component, residual-correlation,",
+        "The optimizer finished but variance-component, random-effect or residual correlation,",
         "Heywood (collapsed residual SD), temporal or dispersion parameters",
         "are at a boundary; the Hessian was not consulted. See",
         "convergence_info()$boundary_params. The estimate is valid but is",
@@ -3102,6 +3148,46 @@ check_rho12_boundary <- function(object, rho_boundary) {
         "At least one fitted residual correlation is close to +/-1 using boundary ",
         rho_boundary,
         ". A profile interval for residual rho12 at this boundary is usually identical to Wald; read conf.status on confint()."
+      )
+    }
+  )
+}
+
+# Random-effect correlations in `fit$corpars` pegged at +/-1 (issue #2083).
+# Mirrors DRModels.jl, which applies the 0.98 cut to random-effect as well as
+# residual correlations. Unavailable (non-finite) correlations are skipped.
+check_re_cor_boundary <- function(object, rho_boundary) {
+  rho <- drm_re_cor_values(object)
+  rho <- rho[is.finite(rho)]
+  if (length(rho) == 0L) {
+    return(NULL)
+  }
+  max_index <- which.max(abs(rho))
+  max_abs <- abs(rho[[max_index]])
+  at_boundary <- any(abs(rho) >= rho_boundary)
+  check_row(
+    "re_cor_boundary",
+    if (at_boundary) "warning" else "ok",
+    paste0(
+      "max_abs=",
+      format_check_number(max_abs),
+      "; boundary=",
+      format_check_number(rho_boundary),
+      "; term=",
+      names(rho)[[max_index]]
+    ),
+    if (at_boundary) {
+      paste0(
+        "At least one fitted random-effect correlation has absolute value >= ",
+        rho_boundary,
+        ", so it is at the +/-1 boundary and the fit is not an interior optimum. ",
+        "See convergence_info()$boundary_params (kind = \"re_cor\")."
+      )
+    } else {
+      paste0(
+        "All fitted random-effect correlations have absolute value < ",
+        rho_boundary,
+        "."
       )
     }
   )
