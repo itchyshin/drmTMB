@@ -262,9 +262,17 @@ drm_pair_gaussian_bernoulli_sandwich_association_blocks <- function(
   bread_aa <- matrix(0, p_a, p_a)
   diagnostics <- vector("list", n)
   for (i in seq_len(n)) {
+    sigma_i <- exp(tau[[i]])
+    z_i <- (gaussian_y[[i]] - m[[i]]) / sigma_i
+    if (!is.finite(sigma_i) || sigma_i <= 0 || !is.finite(z_i)) {
+      return(drm_pair_sandwich_unavailable("association_nonfinite_derivative"))
+    }
+    # Differentiate in standardized Gaussian coordinates u = (m - m_i) / sigma_i
+    # and dtau = tau - tau_i so the finite-difference stencil is invariant to
+    # positive rescaling and location shifts of the Gaussian response.
     fn <- function(q) {
       drm_pair_gaussian_bernoulli_sandwich_row_logprob(
-        gaussian_y = gaussian_y[[i]],
+        gaussian_y = z_i,
         binary_y = binary_y[[i]],
         m = q[[2L]],
         tau = q[[3L]],
@@ -272,7 +280,7 @@ drm_pair_gaussian_bernoulli_sandwich_association_blocks <- function(
         a = q[[1L]]
       )
     }
-    q <- c(a[[i]], m[[i]], tau[[i]], lambda[[i]])
+    q <- c(a[[i]], 0, 0, lambda[[i]])
     derivative <- drm_pair_sandwich_stable_derivatives(fn, q, control)
     if (!identical(derivative$status, "ok")) {
       return(drm_pair_sandwich_unavailable(paste0(
@@ -283,7 +291,7 @@ drm_pair_gaussian_bernoulli_sandwich_association_blocks <- function(
     hessian <- derivative$hessian
     score_a[i, ] <- x_a[i, ] * gradient[[1L]]
     bread_ag_m <- bread_ag_m -
-      tcrossprod(x_a[i, ], x_g[i, ]) * hessian[1L, 2L] / n
+      tcrossprod(x_a[i, ], x_g[i, ]) * (hessian[1L, 2L] / sigma_i) / n
     bread_ag_s <- bread_ag_s -
       tcrossprod(x_a[i, ], z_g[i, ]) * hessian[1L, 3L] / n
     bread_ab <- bread_ab -
