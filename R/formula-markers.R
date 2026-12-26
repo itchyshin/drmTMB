@@ -22,6 +22,9 @@
 #' @examples
 #' bf(yi ~ moderator + meta_V(V = vi), sigma ~ moderator)
 meta_V <- function(V) {
+  if (missing(V)) {
+    stop("`meta_V()` requires `V`.", call. = FALSE)
+  }
   invisible(NULL)
 }
 
@@ -76,7 +79,7 @@ mi <- function(x) {
 #' @export
 meta_known_V <- function(V) {
   warn_meta_known_v_deprecated()
-  invisible(NULL)
+  meta_V(V = V)
 }
 
 warn_meta_known_v_deprecated <- function() {
@@ -107,6 +110,12 @@ warn_meta_known_v_deprecated <- function() {
 #' @keywords internal
 #' @export
 gr <- function(group, cov) {
+  if (missing(group)) {
+    stop("`gr()` requires `group`.", call. = FALSE)
+  }
+  if (missing(cov)) {
+    stop("`gr()` requires `cov`.", call. = FALSE)
+  }
   .Deprecated(
     msg = paste(
       "`gr()` is deprecated as a public drmTMB formula marker.",
@@ -168,6 +177,18 @@ gr <- function(group, cov) {
 #'   sigma ~ treatment
 #' )
 animal <- function(term, pedigree = NULL, A = NULL, Ainv = NULL) {
+  if (missing(term)) {
+    stop("`animal()` requires `term`.", call. = FALSE)
+  }
+  # Count expressions so names in the formula need not exist yet.
+  supplied <- c(
+    !missing(pedigree) && !is.null(substitute(pedigree)),
+    !missing(A) && !is.null(substitute(A)),
+    !missing(Ainv) && !is.null(substitute(Ainv))
+  )
+  if (sum(supplied) != 1L) {
+    stop("`animal()` requires exactly one of `pedigree`, `A`, or `Ainv`.", call. = FALSE)
+  }
   invisible(NULL)
 }
 
@@ -230,6 +251,12 @@ animal <- function(term, pedigree = NULL, A = NULL, Ainv = NULL) {
 #' bf(count ~ x + phylo(1 + x | species, tree = tree))
 #' bf(y ~ x + phylo(1 | species, tree = tree, tolerance = 1e-4))
 phylo <- function(term, tree, tolerance = sqrt(.Machine$double.eps)) {
+  if (missing(term)) {
+    stop("`phylo()` requires `term`.", call. = FALSE)
+  }
+  if (missing(tree)) {
+    stop("`phylo()` requires `tree`.", call. = FALSE)
+  }
   invisible(NULL)
 }
 
@@ -278,6 +305,12 @@ phylo <- function(term, tree, tolerance = sqrt(.Machine$double.eps)) {
 #' bf(y ~ treatment + temporal(1 | id, time = occasion, structure = "homtoep"),
 #'    sigma ~ 1)
 temporal <- function(term, time, structure = "ar1") {
+  if (missing(term)) {
+    stop("`temporal()` requires `term`.", call. = FALSE)
+  }
+  if (missing(time)) {
+    stop("`temporal()` requires `time`.", call. = FALSE)
+  }
   invisible(NULL)
 }
 
@@ -315,6 +348,15 @@ temporal <- function(term, time, structure = "ar1") {
 #'   )
 #' )
 phylo_interaction <- function(term, tree1, tree2) {
+  if (missing(term)) {
+    stop("`phylo_interaction()` requires `term`.", call. = FALSE)
+  }
+  if (missing(tree1)) {
+    stop("`phylo_interaction()` requires `tree1`.", call. = FALSE)
+  }
+  if (missing(tree2)) {
+    stop("`phylo_interaction()` requires `tree2`.", call. = FALSE)
+  }
   invisible(NULL)
 }
 
@@ -397,6 +439,16 @@ phylo_interaction <- function(term, tree1, tree2) {
 #'   sd(site, level = "spatial", coef = "x") ~ z
 #' )
 spatial <- function(term, coords = NULL, mesh = NULL) {
+  if (missing(term)) {
+    stop("`spatial()` requires `term`.", call. = FALSE)
+  }
+  supplied <- c(
+    !missing(coords) && !is.null(substitute(coords)),
+    !missing(mesh) && !is.null(substitute(mesh))
+  )
+  if (sum(supplied) != 1L) {
+    stop("`spatial()` requires exactly one of `coords` or `mesh`.", call. = FALSE)
+  }
   invisible(NULL)
 }
 
@@ -464,6 +516,16 @@ spatial <- function(term, coords = NULL, mesh = NULL) {
 #'   sigma ~ treatment
 #' )
 relmat <- function(term, K = NULL, Q = NULL) {
+  if (missing(term)) {
+    stop("`relmat()` requires `term`.", call. = FALSE)
+  }
+  supplied <- c(
+    !missing(K) && !is.null(substitute(K)),
+    !missing(Q) && !is.null(substitute(Q))
+  )
+  if (sum(supplied) != 1L) {
+    stop("`relmat()` requires exactly one of `K` or `Q`.", call. = FALSE)
+  }
   invisible(NULL)
 }
 
