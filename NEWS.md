@@ -12,6 +12,11 @@
   engines remains: an `animal()` or `relmat()` level that is in the matrix but
   has no data is refused on a Julia fit, because the bridge fits only the levels
   in the data (DRModels.jl#1564).
+* On an `engine = "julia"` fit with a formula for a random-effect SD, such as
+  `sd(g) ~ z`, `predict(newdata = ..., dpar = "sd(g)")` and
+  `predict_parameters(newdata = ...)` no longer need the column `g` in
+  `newdata`. Each row then counts as its own group, as with `engine = "tmb"`
+  (DRModels.jl#1564).
 * `predict(newdata = ...)` works again when the grouping column of a random
   effect is a date or a date-time (`Date` or `POSIXct`), as in
   `y ~ x + (1 | day)` with `engine = "tmb"`. Every such call stopped with

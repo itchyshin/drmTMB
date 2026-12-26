@@ -371,3 +371,41 @@ test_that("labelled bivariate blocks, quantiles and tables follow the rule", {
     predict_parameters(fit, newdata = nd), class = group_level_error
   )
 })
+
+test_that("an sd(g) fit can be predicted for a new group by leaving g out", {
+  fit <- make_julia_fit(
+    formula = drmTMB::bf(y ~ x + (1 | g), sigma ~ 1, sd(g) ~ z),
+    family = stats::gaussian(),
+    data = data.frame(
+      y = c(1, 2, 0, 1), x = c(0, 1, -1, 2), z = c(-1, 1, -1, 1),
+      g = c("a", "b", "a", "b")
+    ),
+    coef_blocks = list(
+      mu = c("(Intercept)" = 0.5, x = 2), sigma = c("(Intercept)" = -0.3),
+      sd = c("(Intercept)" = 0.1, z = 0.4)
+    ),
+    fitted = rep(0, 4L)
+  )
+  # Rows without a group are separate groups, so `z` may differ between them.
+  nd <- data.frame(x = c(1, 1, 0), z = c(0, 1, 0))
+  sd_link <- c(0.1, 0.5, 0.1)
+  expect_equal(
+    unname(predict(fit, newdata = nd, dpar = "sd(g)", type = "link")), sd_link
+  )
+  expect_equal(
+    unname(predict(fit, newdata = nd, dpar = "sd(g)")), exp(sd_link)
+  )
+  table <- predict_parameters(fit, newdata = nd)
+  expect_equal(
+    table$estimate[table$dpar == "sd(g)"], exp(sd_link)
+  )
+  expect_equal(table$estimate[table$dpar == "mu"], c(2.5, 2.5, 0.5))
+
+  # The SD depends only on its predictors, so a new label is still accepted
+  # there; the default table also asks for `mu`, which refuses it.
+  nd$g <- c("NEW1", "NEW2", "NEW3")
+  expect_equal(
+    unname(predict(fit, newdata = nd, dpar = "sd(g)")), exp(sd_link)
+  )
+  expect_error(predict_parameters(fit, newdata = nd), class = group_level_error)
+})

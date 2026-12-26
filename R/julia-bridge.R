@@ -10034,12 +10034,17 @@ drm_julia_predict_sd <- function(
     cli::cli_abort("{.arg newdata} must be a data frame.")
   }
   group <- target$group
-  if (!group %in% names(dat)) {
+  group_value <- if (group %in% names(dat)) {
+    as.character(dat[[group]])
+  } else if (!is.null(newdata)) {
+    # The SD depends only on its predictors, so rows of `newdata` without the
+    # grouping column are separate groups, as in the native engine.
+    as.character(seq_len(nrow(dat)))
+  } else {
     cli::cli_abort(
       "{.fn predict} requires grouping column {.field {group}} for {.val {dpar}}."
     )
   }
-  group_value <- as.character(dat[[group]])
   if (anyNA(group_value)) {
     cli::cli_abort(
       "{.fn predict} requires non-missing grouping values for {.val {dpar}}."
