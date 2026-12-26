@@ -1,5 +1,8 @@
 # drmTMB 0.9.0
 
+* With `engine = "julia"`, rows are no longer recycled in the two-predictor
+  payload, the family check now holds for a family given by name, and error
+  messages print labels containing braces correctly (refs #2105).
 * `exceedance()` on an ordered-category (`cumulative_logit()`) fit now gives
   the right probability at a fractional cut-off: a cut-off such as 1.75 gives
   the value at 1, and the probability of a value that is not a category is 0.

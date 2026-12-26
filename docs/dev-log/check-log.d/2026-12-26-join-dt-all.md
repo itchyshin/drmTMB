@@ -18,4 +18,4 @@ two tools/tests/test_capability_ledger.py tests error: the C17 receipt is stale
 for the joined source and was not renewed here.
 
 roxygen2 8.0.0 on Totoro reproduces NAMESPACE and man/ except five help pages
-that differ only in line wrapping and base-R link targets.
+that differ in line wrapping and base-R link targets; summary.drmTMB.Rd also gains a details section that main lacks too.
