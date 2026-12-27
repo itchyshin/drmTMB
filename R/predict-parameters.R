@@ -247,7 +247,9 @@ predict_parameters.drmTMB_julia <- function(
       # scale. Reuse them for fitted distribution summaries; calling predict()
       # with newdata = NULL instead asks for conditional predictions and can
       # require random-effect modes that this bridge route does not store.
-      estimate <- as.numeric(stored_dpar)
+      estimate <- drm_julia_predict_parameters_stored_response(
+        object, one_dpar, stored_dpar
+      )
     } else {
       estimate <- predict(
         object,
@@ -312,6 +314,28 @@ predict_parameters.drmTMB_julia <- function(
     )
   }
   out
+}
+
+# Map a stored Julia-bridge dpar onto the native drmTMB response scale.
+# DRM.jl stores univariate lognormal `mu` as the median `exp(meanlog)`.
+# Native `mu` is `meanlog` (identity link), which `fitted_distribution()`
+# passes to `stats::dlnorm()` / `plnorm()` / `qlnorm()` as `meanlog`.
+# Other stored dpars already match the native response scale.
+drm_julia_predict_parameters_stored_response <- function(object, dpar, stored) {
+  estimate <- as.numeric(stored)
+  if (
+    identical(dpar, "mu") &&
+      identical(object$model$model_type, "lognormal")
+  ) {
+    if (any(!is.finite(estimate) | estimate <= 0)) {
+      cli::cli_abort(c(
+        "Stored Julia-engine lognormal {.code mu} values must be positive and finite medians.",
+        i = "Native drmTMB {.code mu} is {.code meanlog}; the bridge payload stores {.code exp(meanlog)}."
+      ))
+    }
+    estimate <- log(estimate)
+  }
+  estimate
 }
 
 drm_julia_predict_parameters_random_scale_dpars <- function(object) {
