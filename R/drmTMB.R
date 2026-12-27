@@ -18336,19 +18336,29 @@ structured_mu_q <- function(phylo_mu) {
 
 structured_mu_coef_labels <- function(phylo_mu) {
   coef_names <- structured_mu_endpoint_coef_names(phylo_mu)
+  q <- length(coef_names)
+  covariance_labels <- phylo_mu_endpoint_covariance_labels(phylo_mu)
+  if (length(covariance_labels) != q) {
+    covariance_labels <- rep(phylo_mu$covariance_label, q)
+  }
   vapply(
-    coef_names,
-    function(coef_name) {
+    seq_len(q),
+    function(i) {
+      coef_name <- coef_names[[i]]
       lhs <- if (identical(coef_name, "(Intercept)")) {
         "1"
       } else {
         paste0("0 + ", coef_name)
       }
+      covariance_label <- covariance_labels[[i]]
+      if (is.na(covariance_label) || !nzchar(covariance_label)) {
+        covariance_label <- phylo_mu$covariance_label
+      }
       format_structured_label(
         structured_mu_type(phylo_mu),
         lhs,
         phylo_mu$group,
-        phylo_mu$covariance_label
+        covariance_label
       )
     },
     character(1L),
