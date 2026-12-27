@@ -28,19 +28,21 @@ the length of \code{statistic}.
 
 \code{lrt_boundary()} returns a list of class \code{drm_lrt_boundary} with
 elements \code{statistic} (\code{2 * (logLik(full) - logLik(reduced))}), \code{q},
-\code{pvalue} (\code{chibar_pvalue(statistic, q)}), \code{pvalue_naive} (the
-\eqn{\chi^2(q)} upper tail at \code{max(statistic, 0)}, for comparison; always
-\code{pvalue <= pvalue_naive}), and \code{df} (\code{df(full) - df(reduced)}, the number
-of extra parameters in \code{full}; \code{DRM.jl} does not report it). The two
-fits must be on the same observations. For \code{engine = "julia"} fits only
-the number of observations is checked, not which rows they are. When \code{df}
-differs from \code{q}, a \code{drmTMB_lrt_boundary_df_mismatch} warning says the
-mixture may not apply.
+\code{pvalue} (mixture upper tail), \code{pvalue_naive} (ordinary chi-square
+upper tail) and \code{df} (the number of extra parameters in \code{full}).
+When \code{df = q}, the mixture gives \code{chibar_pvalue(statistic, q)}.
+When \code{df > q}, each component gains \code{df - q} degrees of freedom
+with the same weights. The naive test uses \code{df} degrees of freedom
+in both cases. Both fits must use the same observations. For
+\code{engine = "julia"} fits, the check covers only
+the number of observations. When \code{df < q},
+a \code{drmTMB_lrt_boundary_df_mismatch} warning flags the invalid count.
+Check \code{q} before interpreting either p-value.
 }
 \description{
 \code{chibar_pvalue()} and \code{lrt_boundary()} are the chi-bar-square (\eqn{\bar\chi^2})
 boundary-corrected likelihood-ratio machinery for testing \code{q} \strong{variance
-components = 0}, ported term-for-term from \code{DRM.jl}'s \code{src/chibar.jl}
+components = 0}, originally ported from \code{DRM.jl}'s \code{src/chibar.jl}
 (\code{chibar_pvalue}, lines 83-95; \code{lrt_boundary}, lines 134-140, at DRM.jl
 pin \verb{430ef64cc}). Testing a variance at zero is a \emph{boundary} problem: the
 null value sits on the edge of the parameter space, so the usual
@@ -48,7 +50,7 @@ null value sits on the edge of the parameter space, so the usual
 wrong and \strong{conservative} (its p-values are too large, so the test loses
 power). Under the regularity conditions of Self and Liang (1987) and Stram
 and Lee (1994) the statistic follows a mixture of \eqn{\chi^2}
-distributions instead:
+distributions. The following cases test variance components alone.
 }
 \details{
 \itemize{
@@ -78,9 +80,9 @@ parametric null simulated from the reduced fit.
 \section{Assumptions}{
 
 \itemize{
-\item The \code{q} parameters dropped between \code{full} and \code{reduced} are variances
-tested at the boundary \code{0}, and \code{reduced} is \code{full} with exactly those
-components removed (nested models, same data).
+\item The models are nested and use the same data. Count all variances
+tested at zero in \code{q}. Any additional restrictions must be regular
+(e.g. a fixed slope that remains identifiable under the null).
 \item For \code{q = 2} the two components are independent (zero information
 correlation). With correlated components the 0.25/0.5/0.25 weights
 depend on the information matrix and this mixture is only approximate.
@@ -97,9 +99,9 @@ reference. Experimental MSPL fits abort as for every likelihood method.
 
 A negative statistic (the reduced model fit \emph{better}, which signals
 non-nested models or a fit that did not converge) is returned as-is but is
-clamped to \code{0} inside both p-values, which then take their boundary values
-(\code{0.5} for \code{q = 1}, \code{0.75} for \code{q = 2}; \code{1} for the naive p-value). Inspect
-\code{statistic} directly in that case.
+clamped to \code{0} inside both p-values. With any regular restrictions both
+p-values then equal \code{1}. Otherwise the mixture gives \code{0.5} for \code{q = 1} or
+\code{0.75} for \code{q = 2}, and the naive p-value is \code{1}.
 }
 
 \examples{

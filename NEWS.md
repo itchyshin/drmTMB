@@ -1,5 +1,10 @@
 # drmTMB 0.9.0
 
+* `lrt_boundary()` now accounts for regular restrictions when `df > q` by
+  shifting each chi-bar-square mixture component by `df - q`, using
+  `max(df, q)` degrees of freedom for the naive chi-square p-value and its
+  printed label, and no longer warning when `df > q` (matching `DRModels.jl`;
+  `q > df` still warns with `drmTMB_lrt_boundary_df_mismatch`).
 * With `engine = "julia"`, rows are no longer recycled in the two-predictor
   payload, the family check now holds for a family given by name, and error
   messages print labels containing braces correctly (refs #2105).

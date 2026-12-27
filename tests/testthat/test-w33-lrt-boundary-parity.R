@@ -7,12 +7,12 @@ test_that("lrt_boundary counts regular restrictions in both reference distributi
   full <- fit(5L, -10)
   tails <- stats::pchisq(4, df = 1:3, lower.tail = FALSE)
 
-  one <- lrt_boundary(full, reduced, q = 1L)
+  expect_no_warning(one <- lrt_boundary(full, reduced, q = 1L))
   expect_equal(one$pvalue, (tails[2] + tails[3]) / 2)
   expect_equal(one$pvalue_naive, tails[3])
   expect_output(print(one), "naive chisq_3")
 
-  two <- lrt_boundary(full, reduced, q = 2L)
+  expect_no_warning(two <- lrt_boundary(full, reduced, q = 2L))
   expect_equal(two$pvalue, (tails[1] + 2 * tails[2] + tails[3]) / 4)
   expect_equal(two$pvalue_naive, tails[3])
 
