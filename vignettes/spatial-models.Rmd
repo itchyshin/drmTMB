@@ -155,8 +155,8 @@ the sill (the spatial SD) and the nugget are estimated; the range is not.
 Because the range is fixed, a `coords =` fit can have a lower log-likelihood
 than a model that estimates the range. For a different range or kernel, supply
 your own covariance through `relmat(1 | site, K = K)`, the more flexible route.
-`DRModels.jl` (the Julia twin) estimates the range, so the twin `spatial()` fits of the same formula
-differ.
+For the same Gaussian mean model with `coords =`, `DRModels.jl` also fixes
+the range at the median positive pairwise distance between sites.
 
 ## What is fitted today
 

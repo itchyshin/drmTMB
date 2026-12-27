@@ -57,9 +57,10 @@ repeatability(object, ...)
 component (matching a name in \code{object$sdpars$mu}, e.g. \code{"(1 | id)"} or
 \code{"phylo(1 | species)"}; structured markers drop their non-grouping
 arguments such as \verb{tree =}/\verb{Ainv =}/\verb{K =} from the label -- see the
-\verb{@examples} phylo case below). Required when the fit has more than one
-structured component; ignored (and unnecessary) when the fit has exactly
-one.}
+\verb{@examples} phylo case below). If the fit has one structured component,
+you can omit \code{component}. If you supply it, it must match the fitted
+label even when there is only one component. With multiple structured
+components, you must specify which one to use.}
 
 \item{level}{Confidence level for the Wald interval. Default \code{0.95}.}
 
