@@ -145,3 +145,22 @@ test_that("meta_vcov_bivariate() accepts a well-conditioned large-scale block", 
   expect_s3_class(V, "drm_meta_vcov_bivariate")
   expect_equal(V[1, 2], 0.5 * v)
 })
+
+test_that("meta_vcov_bivariate() keeps finite covariances when sqrt(v1*v2) would underflow (refs #2182)", {
+  v <- 1e-170
+  V_cor <- meta_vcov_bivariate(v1 = v, v2 = v, cor12 = 0.5)
+  expect_equal(V_cor[1, 2], 5e-171)
+  expect_equal(V_cor[2, 1], 5e-171)
+  expect_no_error(meta_vcov_bivariate(v1 = v, v2 = v, cov12 = 0.5 * v))
+})
+
+test_that("meta_vcov_bivariate() validates extreme large-scale blocks without product overflow (refs #2182)", {
+  v <- 1e170
+  V_cor <- meta_vcov_bivariate(v1 = v, v2 = v, cor12 = 0.5)
+  expect_s3_class(V_cor, "drm_meta_vcov_bivariate")
+  expect_equal(V_cor[1, 2], 5e169)
+  expect_error(
+    meta_vcov_bivariate(v1 = v, v2 = v, cov12 = 2 * v),
+    "positive definite"
+  )
+})
