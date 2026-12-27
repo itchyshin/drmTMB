@@ -129,6 +129,14 @@ drm_family_dpq <- function(object) {
 # ---- gaussian (reference) --------------------------------------------------
 
 drm_family_dpq_gaussian <- function() {
+  # Match DRModels._fitted_normal_map instead of silently recycling rows.
+  check_rows <- function(x, params) {
+    n <- length(params$mu)
+    if (length(x) != 1L && length(x) != n) {
+      cli::cli_abort("Expected a scalar or one value for each of {n} fitted rows.")
+    }
+  }
+
   list(
     dpars = c("mu", "sigma"),
     discrete = FALSE,
@@ -136,12 +144,15 @@ drm_family_dpq_gaussian <- function() {
     atoms = numeric(0),
     status = "reference",
     d = function(y, params) {
+      check_rows(y, params)
       stats::dnorm(y, mean = params$mu, sd = drm_gaussian_obs_sigma(params))
     },
     p = function(y, params) {
+      check_rows(y, params)
       stats::pnorm(y, mean = params$mu, sd = drm_gaussian_obs_sigma(params))
     },
     q = function(u, params) {
+      check_rows(u, params)
       stats::qnorm(u, mean = params$mu, sd = drm_gaussian_obs_sigma(params))
     }
   )
@@ -1019,18 +1030,36 @@ drm_family_dpq_nbinom2 <- function() {
 # unchanged -- `F(0) = 0` below the truncated support, so `F(1 - 1) = F(0) =
 # 0` is the correct left limit at the smallest supported value `y = 1`.
 #
-# CDF: `F(y) = (pnbinom(y, size, mu) - p0) / (1 - p0)` for `y >= 1`, `F(y) =
-# 0` for `y < 1` (`d()` similarly floors at 0 below the support). Quantile:
-# `q(u) = qnbinom(p0 + u * (1 - p0), size, mu)` -- the SAME transform
-# `simulate.drmTMB()`'s truncated_nbinom2 branch already draws with (methods.R:
-# `u <- p0 + pmax(runif, eps) * (1 - p0); qnbinom(u, ...)`), here as the
-# deterministic right-inverse rather than a random draw.
+# Work with P(Y > 0) directly. When P(Y = 0) rounds to one, subtracting
+# lower tails loses the whole conditional distribution. At mu = 0 use
+# the limiting point mass at one, as in DRModels._ztnb2_pit_interval.
+
+drm_truncated_nbinom2_cdf <- function(y, size, mu) {
+  log_p0 <- stats::dnbinom(0, size = size, mu = mu, log = TRUE)
+  positive <- rep_len(-expm1(log_p0), length(y))
+  # Retain small lower tails when truncation removes little mass.
+  cdf <- ifelse(
+    positive < 0.5,
+    1 - stats::pnbinom(y, size = size, mu = mu, lower.tail = FALSE) / positive,
+    (stats::pnbinom(y, size = size, mu = mu) - exp(log_p0)) / positive
+  )
+  ifelse(y < 1, 0, ifelse(positive == 0, 1, pmax(0, cdf)))
+}
+
+drm_truncated_nbinom2_quantile <- function(u, size, mu) {
+  log_p0 <- stats::dnbinom(0, size = size, mu = mu, log = TRUE)
+  # Map the conditional upper tail back to the untruncated log scale.
+  log_tail <- log1p(-u) + log(-expm1(log_p0))
+  q <- stats::qnbinom(log_tail, size = size, mu = mu, lower.tail = FALSE, log.p = TRUE)
+  ifelse(rep_len(log_p0 == 0, length(q)) & !is.na(u), 1, pmax(1, q))
+}
 
 drm_truncated_nbinom2_density <- function(y, size, mu) {
   log_p0 <- stats::dnbinom(0, size = size, mu = mu, log = TRUE)
   log_mass <- stats::dnbinom(y, size = size, mu = mu, log = TRUE)
   # P(Y = 0) can round to one even when P(Y > 0) is representable.
-  ifelse(y < 1, 0, exp(log_mass - log(-expm1(log_p0))))
+  mass <- exp(log_mass - log(-expm1(log_p0)))
+  ifelse(y < 1, 0, ifelse(rep_len(log_p0 == 0, length(y)), as.numeric(y == 1), mass))
 }
 
 drm_family_dpq_truncated_nbinom2 <- function() {
@@ -1048,14 +1077,10 @@ drm_family_dpq_truncated_nbinom2 <- function() {
     p = function(y, params) {
       y <- drm_recycle_scalar_arg(y, params)
       size <- drm_nbinom2_size(params$sigma)
-      p0 <- stats::dnbinom(0, size = size, mu = params$mu)
-      cdf <- (stats::pnbinom(y, size = size, mu = params$mu) - p0) / (1 - p0)
-      ifelse(y < 1, 0, cdf)
+      drm_truncated_nbinom2_cdf(y, size, params$mu)
     },
     q = function(u, params) {
-      size <- drm_nbinom2_size(params$sigma)
-      p0 <- stats::dnbinom(0, size = size, mu = params$mu)
-      stats::qnbinom(p0 + u * (1 - p0), size = size, mu = params$mu)
+      drm_truncated_nbinom2_quantile(u, drm_nbinom2_size(params$sigma), params$mu)
     }
   )
 }
@@ -1074,12 +1099,8 @@ drm_family_dpq_truncated_nbinom2 <- function() {
 # applies unchanged.
 #
 # CDF: `F(0) = hu`; for `y >= 1`, `F(y) = hu + (1 - hu) * truncated_F(y)`
-# where `truncated_F(y) = (pnbinom(y, size, mu) - p0) / (1 - p0)` is the SAME
-# truncated-CDF "truncated_nbinom2" computes. Quantile: solving for the
-# smallest y with `F(y) >= u` gives `q(u) = qnbinom(p0 + (1 - p0) * frac,
-# size, mu)` where `frac = (u - hu) / (1 - hu)` clamped to `[0, 1]` -- the
-# same "fraction" transform as "zi_poisson"/"zi_nbinom2", composed with
-# "truncated_nbinom2"'s own `p0 + (1 - p0) * (...)` quantile transform.
+# The quantile is zero through the hurdle jump. Above it, invert the
+# conditional positive distribution at (u - hu) / (1 - hu).
 
 drm_family_dpq_hurdle_nbinom2 <- function() {
   list(
@@ -1098,20 +1119,14 @@ drm_family_dpq_hurdle_nbinom2 <- function() {
       y <- drm_recycle_scalar_arg(y, params)
       size <- drm_nbinom2_size(params$sigma)
       hu <- params$hu
-      p0 <- stats::dnbinom(0, size = size, mu = params$mu)
-      trunc_cdf <- pmax(
-        (stats::pnbinom(pmax(y, 0), size = size, mu = params$mu) - p0) /
-          (1 - p0),
-        0
-      )
+      trunc_cdf <- drm_truncated_nbinom2_cdf(y, size, params$mu)
       ifelse(y < 0, 0, hu + (1 - hu) * trunc_cdf)
     },
     q = function(u, params) {
       size <- drm_nbinom2_size(params$sigma)
       hu <- params$hu
-      p0 <- stats::dnbinom(0, size = size, mu = params$mu)
-      frac <- pmin(pmax((u - hu) / (1 - hu), 0), 1)
-      stats::qnbinom(p0 + (1 - p0) * frac, size = size, mu = params$mu)
+      frac <- ifelse(u <= hu, 0, (u - hu) / (1 - hu))
+      ifelse(u <= hu, 0, drm_truncated_nbinom2_quantile(frac, size, params$mu))
     }
   )
 }
