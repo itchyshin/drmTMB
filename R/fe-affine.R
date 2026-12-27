@@ -139,6 +139,13 @@ drm_condition_mu_prefit <- function(spec, control, REML, priors, rescaled) {
   }
   spec_c <- spec
   spec_c$tmb_data$X_mu <- drm_condition_mu_matrix(spec$tmb_data$X_mu, meta)
+  # As in DRModels.jl's correlated Gaussian fit, keep the original design
+  # for aliased effects. Check after scaling so predictor units alone do
+  # not disqualify the designs this option is meant to help.
+  if (qr(spec_c$tmb_data$X_mu, tol = 1e-10)$rank < ncol(spec$X$mu)) {
+    drm_warn_condition_mu_not_applied("the mu fixed-effect design is rank-deficient")
+    return(NULL)
+  }
   spec_c$start <- drm_condition_mu_map_par(spec$start, meta, to = "internal")
   res <- tryCatch({
     obj <- TMB::MakeADFun(
