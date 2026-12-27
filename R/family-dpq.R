@@ -380,12 +380,12 @@ drm_skew_normal_quantile <- function(u, params) {
     xi_i <- rep(native$xi, length.out = n)[i]
     omega_i <- rep(native$omega, length.out = n)[i]
     alpha_i <- rep(native$alpha, length.out = n)[i]
-    target <- function(t) {
-      drm_skew_normal_cdf_native(t, xi_i, omega_i, alpha_i) - u[i]
+    # Standardize so the root tolerance is independent of the fitted scale.
+    target <- function(z) {
+      drm_skew_normal_cdf_native(z, 0, 1, alpha_i) - u[i]
     }
-    lo <- xi_i - 40 * omega_i
-    hi <- xi_i + 40 * omega_i
-    out[i] <- stats::uniroot(target, lower = lo, upper = hi, tol = 1e-8)$root
+    z <- stats::uniroot(target, lower = -40, upper = 40, tol = 1e-10)$root
+    out[i] <- xi_i + omega_i * z
   }
   out
 }
@@ -822,7 +822,7 @@ drm_cumulative_logit_cutpoints <- function(params) {
 drm_cumulative_logit_p <- function(y, params) {
   cp <- drm_cumulative_logit_cutpoints(params)
   n_categories <- ncol(cp) + 1L
-  k <- round(y)
+  k <- floor(y)
   k_idx <- pmin(pmax(k, 1L), ncol(cp))
   cp_at_k <- cp[cbind(seq_along(k), k_idx)]
   ifelse(
@@ -864,8 +864,13 @@ drm_family_dpq_cumulative_logit <- function() {
     has_atom = FALSE,
     atoms = numeric(0),
     status = "reference",
-    d = function(y, params) {
-      drm_cumulative_logit_p(y, params) - drm_cumulative_logit_p(y - 1, params)
+    d = function(y, params, log = FALSE) {
+      n_categories <- ncol(drm_cumulative_logit_cutpoints(params)) + 1L
+      off_support <- !is.na(y) & (y < 1 | y > n_categories | y != floor(y))
+      mass <- drm_cumulative_logit_p(y, params) - drm_cumulative_logit_p(y - 1, params)
+      mass[off_support] <- 0
+      mass[is.na(y)] <- y[is.na(y)]
+      if (log) base::log(mass) else mass
     },
     p = function(y, params) drm_cumulative_logit_p(y, params),
     q = function(u, params) drm_cumulative_logit_q(u, params)

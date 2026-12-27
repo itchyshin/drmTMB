@@ -256,6 +256,96 @@ Other shapes (structured, random effects on `sigma`, known V, priors, REML, aggr
 included: scaling `y` only shifts `log y`, leaving `sigma` and the clamp
 unchanged.
 
+### Fits not made on `y / sd(y)`: the band, the inner solve and the Hessian step
+
+A Gaussian REML fit integrates the mean coefficients out together with the
+random effects, so the optimizer and the finite-difference Hessian only see
+log standard deviations, correlations and `sigma` coefficients. For `y -> k y`
+(offsets and known sampling standard deviations times `k`):
+
+| Quantity | After `y -> k y` |
+|---|---|
+| mean coefficients, random-effect SDs, `sigma()` and their standard errors | times `k` |
+| `sigma` intercept and log SDs | `+ log(k)`; standard errors unchanged |
+| `sigma` slopes, correlations, `rho12` | unchanged |
+| restricted log-likelihood | `- (sum(w) - p) log(k)`, `p` = number of integrated mean coefficients |
+
+The last row differs from the ML shift `- sum(w) log(k)`: the restricted
+likelihood is the integral of the likelihood over the `p` mean coefficients,
+and each of them scales with `k`. A bivariate fit with factors `k1` and `k2`
+shifts by `- (sum(w) - p1) log(k1) - (sum(w) - p2) log(k2)`.
+
+Two quantities in the fit were absolute and broke this. Both are now set per
+response from `s = sd(y)` when `s` is outside [0.01, 100]; the first is set
+in the same way for every maximum-likelihood Gaussian, Student-t, skew-normal
+or bivariate fit that `drm_rescale_plan()` leaves out (a plan that applies
+takes the band as set and shifts it, as before)
+(`R/rescale-response.R`, `drm_reml_response_log_scale()`); no fit on `y / s`
+is made. A response of a bivariate fit that is constant or has fewer than
+three usable values is left out, and the other one is still treated.
+
+1. The `logsigma_clamp` band `c(lo, hi)`. It becomes
+   `c(min(lo, lo + log s), max(hi, hi + log s))`, taken over the responses
+   (`drm_reml_clamp_band()`, stored as `fit$model$reml_clamp_band`). The band
+   is only widened, for the default and for a user-set band alike. A moved
+   band would be wrong: `sd(y)` is not the residual scale. With a strong
+   predictor, a large random-effect SD, unequal group variances or large
+   known sampling variances, `sd(y)` is large while a true `sigma` is of
+   order one or smaller, and a raised floor cut such a `sigma` off with the
+   fit still reading "converged". The widened side is the side the response
+   can need; the other side stays where it was.
+2. The gradient tolerance of TMB's inner Newton solve (1e-8). The gradient in
+   a mean coefficient is proportional to `1 / k`, so for a large `k` the solve
+   stopped at the least-squares start. For a coefficient with inner curvature
+   `h`, a gradient `g` leaves an error of `g / sqrt(h)` standard errors, so
+   when some `s > 100` the tolerance is `1e-5 * sqrt(min h)`, read from the
+   inner Hessian at the start values, and it replaces 1e-8 only when it is
+   smaller (`drm_reml_inner_tolerance()`, kept in
+   `fit$obj$env$inner.control`). The rule uses the curvature and not `s`: a
+   response with a random-intercept SD of 3e4 and a residual SD of 0.5 has a
+   large `sd(y)` and an ordinary gradient, and a tolerance of `1e-8 / s`
+   could not be met there, so that fit read "not_converged".
+
+Start values: the Gaussian start builders floored every SD at 1e-4. Below
+`sd(y) = 0.01` the floor is `0.01 sd(y)` (`drm_start_sd_floor()`); at
+`sd(y) >= 0.01` it is 1e-4 as before. This also changes the start, not the
+optimum, of an ML fit of a response in small units.
+
+Hessian step (ML): `drm_hessian_step_scale()` multiplies the
+finite-difference step 0.001 of identity-link location coefficients
+(`beta_mu`; `beta_mu1` and `beta_mu2` each by their own response) by
+`m / 0.1` when `m < 0.1`, where `m = 1 / sqrt(mean(1 / sigma_i^2))` over the
+rows at the optimum (`sigma1`, `sigma2` for two responses; a known sampling
+variance is added to `sigma_i^2`), for Gaussian, Student-t,
+skew-normal and bivariate Gaussian and Student-t fits
+(`drm_hessian_response_scale()`). So the step is 1% of the residual scale
+below 0.1 and 0.001 from there on; the factor is continuous at 0.1. `m` is
+the scale of the most precise rows: an intercept has a standard error of
+`m / sqrt(n)`, so the step is `0.01 sqrt(n)` standard errors or less. A
+median `sigma` was not enough when `sigma` varies over orders of magnitude
+(`sigma ~ z` with a slope of 4: intercept SE 1.05e-6 against 1.65e-7). The
+scale is the fitted `sigma` and not `sd(y)`: `y = 0.11 (z + 0.001 r)` has
+`sd(y) = 0.11` and a residual SD of 1e-4, and a rule on `sd(y)` left its
+intercept standard error at 0.428 against 0.0647 (in units of the residual
+SD). With the absolute step the relative error of a mean-coefficient
+standard error grows as `1 / sigma^2`: 1.6e-4 at 0.1, 1.6% at 0.01, 1.7 times
+at 1e-3 and 10 times at 1e-4 for a random effect on `sigma`. A step that is
+too short did no measurable harm (2e-6 at 1e9), so a large residual scale
+keeps the step. REML fits have no mean coefficient among the outer
+parameters and are not affected.
+
+Not unit-free yet: maximum-likelihood fits outside the first slice above
+(known V, structured terms, `sd()` formulas, random effects on `sigma`,
+bivariate) keep the mean coefficients among the outer parameters in the
+units of the response, and the optimizer fails for `sd(y)` of about 1e-7 or
+less and about 1e4 or more; those fits read "not_converged" or "degenerate".
+Under REML a residual SD below about 6e-6, or below `6e-6 * sd(y)` when
+`sd(y) < 0.01`, meets the lower arm of the band with a `check_drm()` note
+only. The absolute random-effect SD cut-offs behind `convergence_status()`
+for bivariate and `sd()`-on-phylogeny fits and behind the `wald_at_boundary`
+label of `confint()`, and the absolute gradient check of `check_drm()`, are
+unchanged.
+
 ## Implemented TMB Routing
 
 The R builders use descriptive model labels, such as `"gaussian"`,
@@ -288,7 +378,7 @@ is the current routing contract:
 | `11` | `family = truncated_nbinom2()` | `drm_build_truncated_nbinom2_spec()` | Univariate zero-truncated negative-binomial 2 models for positive counts, with `mu` and `sigma` describing the untruncated NB2 component and ordinary `mu` random intercepts or independent numeric slopes. A separate complete-response direct-SD slice admits one ordinary `mu` intercept with `sd(group) ~ predictors`; hurdle models, other random effects, and interval-calibration claims are excluded. The group-specific effect enters both the NB2 count likelihood and its zero-truncation normalizer. |
 | `12` | `family = truncated_nbinom2()` plus `hu ~ ...` | `drm_build_truncated_nbinom2_spec()` | Univariate hurdle negative-binomial 2 models, with fixed-effect `sigma` and `hu`, plus the exact diagnostic-only q1 `hu ~ relmat(1 | id, K/Q = ...)` intercept; nonzero counts follow the zero-truncated NB2 component. Complete-response count-side `mu` direct-SD routes admit one ordinary intercept or one independent numeric slope with a matching `sd()` formula in native TMB and the development Julia bridge. Correlated or structured count-side blocks, random `sigma` or `hu`, and interval-calibration claims remain unsupported or unverified. |
 | `13` | `family = cumulative_logit()` | `drm_build_cumulative_logit_spec()` | Univariate cumulative-logit ordinal location models, with ordered cutpoints, a latent logistic scale fixed at 1 or modelled by an intercept-free fixed-effect `disc ~ z` discrimination formula (#966; rides `X_sigma`/`beta_sigma`), ordinary recovery-grade `mu` random intercepts and independent numeric slopes, plus the exact local-fit q1 `mu ~ phylo(1 | id, tree = tree)` intercept. A separate complete-response direct-SD slice admits one ordinary `mu` intercept or one independent numeric slope selected by `sd(group, coef = "x") ~ predictors`; it does not combine with other random or structured effects. A seeded high-information fit recovers the SD slope and predicts increasing group SDs, but public interval calibration remains open. |
-| `14` | `family = beta_binomial()` | `drm_build_beta_binomial_spec()` | Univariate beta-binomial models for counted successes out of known trials, with `mu` as success probability, `sigma` as extra-binomial variation, and ordinary `mu` random intercepts or independent numeric slopes on the logit success-probability predictor. Its complete-response direct-SD routes include one ordinary `mu` intercept or one selected independent numeric slope, plus one q1 animal-pedigree intercept with `sd(id, level = "animal") ~ z` and fixed `sigma`. The animal route has synthetic recovery, prediction-name and founder checks, constant-SD equivalence, and marginal-simulation checks for pedigree input. Covariance `A` and precision `Ainv` inputs also pass recovery and group-prediction checks and match the pedigree likelihood under a joint matrix-label permutation. Julia parity and interval calibration remain open. |
+| `14` | `family = beta_binomial()` | `drm_build_beta_binomial_spec()` | Univariate beta-binomial models for counted successes out of known trials, with `mu` as success probability, `sigma` as extra-binomial variation, and ordinary `mu` random intercepts or independent numeric slopes on the logit success-probability predictor. Its complete-response direct-SD routes include one ordinary `mu` intercept or one selected independent numeric slope, plus one q1 animal-pedigree intercept with `sd(id, level = "animal") ~ z` and fixed `sigma`. The animal route has synthetic recovery, prediction-name and founder checks, constant-SD equivalence, and marginal-simulation checks for pedigree input. Covariance `A` and precision `Ainv` inputs also pass recovery and group-prediction checks and match the pedigree likelihood under a joint matrix-label permutation. One unlabelled q1 `phylo()` or `relmat()` `mu` intercept is also fitted through the same structured field (#1282). Julia parity and interval calibration remain open. |
 | `18` | `family = stats::binomial(link = "logit")` | `drm_build_binomial_spec()` | Univariate Bernoulli/binomial logit models for 0/1 responses or two-column `cbind(successes, failures)` responses, with `mu` as event probability and no public `sigma`, including ordinary random effects and supported q1 structured effects. Native TMB also admits a complete-response q1 `phylo_interaction()` location field with `sd(pair_id, level = "phylogenetic_interaction") ~ predictors`; pair IDs must map one-to-one to observed partner pairs and predictors must be pair-constant. Julia and R-to-Julia parity for this route remain open. Missing-predictor `mi()` cannot yet be combined with random effects. |
 | `93` | no public route | direct test construction only | Hidden q=4 phylogenetic precision-prior parity branch using `theta_phylo` and `log_sd_phylo`. |
 | `94` | no public route | direct test construction only | Hidden q=4 correlated phylogenetic precision-prior parity branch used to test the matrix-normal sparse augmented A-inverse objective in isolation. |
@@ -3013,8 +3103,16 @@ interval calibration remain unverified. Correlated slopes, labelled
 covariance blocks, known sampling covariance, other structured terms, bivariate
 or mixed beta-binomial models, and a possible successes/trials response alias
 are later phases. The structured animal exception described below is limited
-to one q1 `mu` intercept with pedigree input; it does not establish other
-structured providers or simultaneous random-effect types.
+to one q1 `mu` intercept with pedigree, `A`, or `Ainv` input. One unlabelled
+q1 `phylo()` or `relmat()` intercept is also admitted on `mu` (#1282).
+The field has prior covariance `sd^2 Q^{-1}` when its SD is constant, so it
+enters `eta_mu` without a second multiplication by the SD. With
+`sd(id, level = "animal") ~ z` the field has unit scale and is multiplied by
+the group's SD. `phylo()` combines with the ordinary `mu` terms, and `relmat()`
+with one ordinary intercept and complete responses. No SD formula is fitted
+next to `phylo()` or `relmat()`, including one for the ordinary effect.
+Structured slopes, labels, simultaneous providers, and spatial terms remain
+deferred.
 
 For the complete-data native TMB direct-SD slice, `temperature` must be
 constant within `tray`. The `sd(tray)` formula changes the latent intercept SD

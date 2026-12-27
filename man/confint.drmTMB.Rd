@@ -391,8 +391,11 @@ establish coverage. Treat any such
 The \code{wald_at_boundary} label and warning are also given to a \code{sigma}
 coefficient of a fixed-effect \code{nbinom2()} fit (default engine) that is at the
 Poisson limit, for example the coefficient of a group with no overdispersion,
-or the intercept of \code{sigma ~ 1}; see \code{\link[=convergence_status]{convergence_status()}}. The
-response-scale \code{sigma} row of a \code{sigma ~ 1} fit does not get this label.
+or the intercept of \code{sigma ~ 1}; see \code{\link[=convergence_status]{convergence_status()}}. The data do not
+determine such a coefficient, so its limits are \code{NA}, as is its standard
+error in \code{summary()} and \code{vcov()}. The response-scale \code{sigma} row of a
+\code{sigma ~ 1} fit is read from the same coefficient: its limits are \code{NA} with
+\code{conf.status = "wald_unavailable"}.
 
 A Wald row with a non-finite limit that carries no other flag is returned
 with \code{conf.status = "wald_nonfinite"} and a warning (class
