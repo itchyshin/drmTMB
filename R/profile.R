@@ -329,8 +329,11 @@
 #' The `wald_at_boundary` label and warning are also given to a `sigma`
 #' coefficient of a fixed-effect `nbinom2()` fit (default engine) that is at the
 #' Poisson limit, for example the coefficient of a group with no overdispersion,
-#' or the intercept of `sigma ~ 1`; see [convergence_status()]. The
-#' response-scale `sigma` row of a `sigma ~ 1` fit does not get this label.
+#' or the intercept of `sigma ~ 1`; see [convergence_status()]. The data do not
+#' determine such a coefficient, so its limits are `NA`, as is its standard
+#' error in `summary()` and `vcov()`. The response-scale `sigma` row of a
+#' `sigma ~ 1` fit is read from the same coefficient: its limits are `NA` with
+#' `conf.status = "wald_unavailable"`.
 #'
 #' A Wald row with a non-finite limit that carries no other flag is returned
 #' with `conf.status = "wald_nonfinite"` and a warning (class
@@ -1486,8 +1489,17 @@ profile_correlation_guard <- function(tmb_parameter) {
 }
 
 profile_transform_values <- function(values, target) {
+  transformation <- target$transformation
+  if (is.factor(transformation) && is.null(dim(transformation))) {
+    transformation <- as.character(transformation)
+  }
+  if (!is.character(transformation) || !is.null(dim(transformation)) ||
+      length(transformation) != 1L || is.na(transformation) ||
+      !nzchar(transformation)) {
+    cli::cli_abort("{.arg transformation} must be a non-missing character value.")
+  }
   switch(
-    target$transformation,
+    transformation,
     linear_predictor = values,
     ordered_cutpoint = values,
     exp = exp(values),
@@ -1562,10 +1574,13 @@ validate_profile_plot_data <- function(data) {
     "conf.low",
     "conf.high"
   )
+  if (anyDuplicated(names(data)[names(data) %in% required])) {
+    cli::cli_abort("{.arg x} must have unique profile column names.")
+  }
   bad_numeric <- numeric_columns[
     !vapply(
       data[numeric_columns],
-      is.numeric,
+      function(x) is.numeric(x) && is.null(dim(x)),
       logical(1)
     )
   ]
@@ -1574,11 +1589,14 @@ validate_profile_plot_data <- function(data) {
       "{.arg x} profile column{?s} must be numeric: {.val {bad_numeric}}."
     )
   }
+  if (any(!is.finite(data$level) | data$level <= 0 | data$level >= 1)) {
+    cli::cli_abort("{.arg x} profile column {.val level} must contain finite values between 0 and 1.")
+  }
   invisible(data)
 }
 
 validate_profile_plot_flag <- function(x, argument) {
-  if (!is.logical(x) || length(x) != 1L || is.na(x)) {
+  if (!is.logical(x) || length(x) != 1L || !is.null(dim(x)) || is.na(x)) {
     cli::cli_abort(
       "{.arg {argument}} must be a single {.code TRUE} or {.code FALSE}."
     )
@@ -1589,6 +1607,7 @@ validate_profile_plot_flag <- function(x, argument) {
 validate_interval_method <- function(method, choices, caller) {
   if (
     !is.character(method) ||
+      !is.null(dim(method)) ||
       length(method) < 1L ||
       anyNA(method) ||
       !all(nzchar(method))
@@ -1645,8 +1664,10 @@ validate_profile_maxit <- function(profile_maxit) {
       length(profile_maxit) != 1L ||
       is.na(profile_maxit) ||
       !is.finite(profile_maxit) ||
+      !is.null(dim(profile_maxit)) ||
       profile_maxit < 1L ||
-      profile_maxit != as.integer(profile_maxit)
+      profile_maxit > .Machine$integer.max ||
+      profile_maxit != floor(profile_maxit)
   ) {
     cli::cli_abort(
       "{.arg profile_maxit} must be {.code NULL} or a positive whole number."
@@ -1664,8 +1685,10 @@ validate_profile_endpoint_max_eval <- function(profile_endpoint_max_eval) {
       length(profile_endpoint_max_eval) != 1L ||
       is.na(profile_endpoint_max_eval) ||
       !is.finite(profile_endpoint_max_eval) ||
+      !is.null(dim(profile_endpoint_max_eval)) ||
       profile_endpoint_max_eval < 1L ||
-      profile_endpoint_max_eval != as.integer(profile_endpoint_max_eval)
+      profile_endpoint_max_eval > .Machine$integer.max ||
+      profile_endpoint_max_eval != floor(profile_endpoint_max_eval)
   ) {
     cli::cli_abort(
       "{.arg profile_endpoint_max_eval} must be a positive whole number or NULL."
@@ -1698,7 +1721,10 @@ profile_precision_args <- function(
         x = "Use either {.arg profile_maxit} or {.arg maxit} in {.arg ...}, not both."
       ))
     }
+    validate_profile_maxit(profile_maxit)
     dots$maxit <- profile_maxit
+  } else if ("maxit" %in% names(dots)) {
+    validate_profile_maxit(dots[["maxit"]])
   }
   if (identical(profile_precision, "default")) {
     return(dots)
@@ -2624,22 +2650,23 @@ drm_wald_confint <- function(
   }
 
   # A sigma coefficient of an nbinom2 fit at the Poisson limit is on a
-  # boundary too (#1496): the likelihood is flat in it, so its Wald interval
-  # is only as wide as a near-zero curvature makes it.
-  # For sigma ~ 1 the limit is named "sigma"; its coefficient row is the only
-  # fixed-effect sigma target. The response-scale "sigma" row is left alone.
-  dispersion_limit <- drm_nb2_poisson_limit_params(object)
-  at_dispersion_limit <- interval_ready & !bias_applied &
-    (targets$parm %in% paste0("fixef:", dispersion_limit) |
-      ("sigma" %in% dispersion_limit &
-        targets$target_class == "fixed-effect" & targets$dpar == "sigma"))
+  # boundary too (#1496): the likelihood is flat in it, so its curvature gives
+  # neither a standard error nor a Wald interval, and the limits are NA
+  # (#1535). For sigma ~ 1 the response-scale "sigma" row is read from the same
+  # coefficient, so it has no limits either.
+  dispersion_limit <- drm_nb2_poisson_limit_targets(object, targets)
+  out$lower[dispersion_limit] <- NA_real_
+  out$upper[dispersion_limit] <- NA_real_
+  at_dispersion_limit <- interval_ready & dispersion_limit &
+    targets$target_class == "fixed-effect"
+  out$conf.status[dispersion_limit] <- "wald_unavailable"
   if (any(at_dispersion_limit)) {
     out$conf.status[at_dispersion_limit] <- "wald_at_boundary"
     n_boundary <- sum(at_dispersion_limit)
     cli::cli_warn(
       c(
-        "{cli::qty(n_boundary)}Wald interval{?s} for {.val {targets$parm[at_dispersion_limit]}} {?is/are} for {?a/} {.code sigma} coefficient{?s} at the Poisson limit of {.fn nbinom2}.",
-        "i" = "{cli::qty(n_boundary)}The data do not determine {?this coefficient/these coefficients}, so the Wald interval{?s} {?is/are} not reliable; read {.field conf.status} and {.code convergence_info(fit)$boundary_params}."
+        "{cli::qty(n_boundary)}No Wald interval{?s} for {.val {targets$parm[at_dispersion_limit]}}: the {.code sigma} coefficient{?s} {?is/are} at the Poisson limit of {.fn nbinom2}.",
+        "i" = "{cli::qty(n_boundary)}The data do not determine {?this coefficient/these coefficients}, so the limits are {.code NA}; read {.field conf.status} on the returned table and see {.code ?convergence_status}."
       ),
       class = "drmTMB_wald_boundary_warning"
     )
@@ -3312,8 +3339,10 @@ validate_bootstrap_replicates <- function(R) {
       length(R) != 1L ||
       is.na(R) ||
       !is.finite(R) ||
+      !is.null(dim(R)) ||
       R < 1L ||
-      R != as.integer(R)
+      R > .Machine$integer.max ||
+      R != floor(R)
   ) {
     cli::cli_abort("{.arg R} must be a positive whole number.")
   }
@@ -3331,6 +3360,7 @@ bootstrap_parallel_plan <- function(R, parallel, workers) {
   if (
     !is.character(parallel) ||
       length(parallel) != 1L ||
+      !is.null(dim(parallel)) ||
       is.na(parallel) ||
       !parallel %in% c("none", "multicore", "cluster")
   ) {
@@ -3338,6 +3368,8 @@ bootstrap_parallel_plan <- function(R, parallel, workers) {
       "{.arg parallel} must be one of {.val none}, {.val multicore}, or {.val cluster}."
     )
   }
+  R <- validate_bootstrap_replicates(R)
+  parallel <- unname(parallel)
   workers <- resolve_parallel_workers(workers, parallel)
   if (identical(parallel, "multicore") && .Platform$OS.type == "windows") {
     cli::cli_abort(c(
@@ -3358,11 +3390,22 @@ resolve_parallel_workers <- function(workers, parallel) {
     if (identical(parallel, "none")) {
       return(1L)
     }
-    cores <- suppressWarnings(parallel::detectCores(logical = FALSE))
-    if (!is.finite(cores) || is.na(cores) || cores < 1L) {
-      cores <- suppressWarnings(parallel::detectCores(logical = TRUE))
+    detect_cores <- function(logical) {
+      cores <- tryCatch(
+        suppressWarnings(parallel::detectCores(logical = logical)),
+        error = function(e) NA_integer_
+      )
+      if (!is.numeric(cores) || length(cores) != 1L ||
+          !is.finite(cores) || cores < 1L || cores > .Machine$integer.max) {
+        return(NA_integer_)
+      }
+      cores
     }
-    if (!is.finite(cores) || is.na(cores) || cores < 1L) {
+    cores <- detect_cores(FALSE)
+    if (is.na(cores)) {
+      cores <- detect_cores(TRUE)
+    }
+    if (is.na(cores)) {
       cores <- 2L
     }
     return(max(1L, as.integer(floor(cores / 2))))
@@ -3372,8 +3415,10 @@ resolve_parallel_workers <- function(workers, parallel) {
       length(workers) != 1L ||
       is.na(workers) ||
       !is.finite(workers) ||
+      !is.null(dim(workers)) ||
       workers < 1L ||
-      workers != as.integer(workers)
+      workers > .Machine$integer.max ||
+      workers != floor(workers)
   ) {
     cli::cli_abort("{.arg workers} must be a positive whole number or NULL.")
   }
@@ -3598,11 +3643,15 @@ bootstrap_refit_one <- function(
         arguments$missing <- refit_missing
       }
       # The original fit already warned about zero known sampling variances.
-      # A degenerate replicate is recorded in `refit_convergence_status`, so
-      # the fit-time degenerate warning is not repeated per replicate (#1996).
+      # A replicate's status is recorded in `refit_convergence_status`, so the
+      # fit-time degenerate and gradient warnings are not repeated per
+      # replicate (#1996, #1452).
       withCallingHandlers(
         do.call(drmTMB, arguments),
         drmTMB_meta_v_zero_sampling_variance_warning = function(w) {
+          invokeRestart("muffleWarning")
+        },
+        drmTMB_gradient_not_small_warning = function(w) {
           invokeRestart("muffleWarning")
         },
         drmTMB_degenerate_status_warning = function(w) {

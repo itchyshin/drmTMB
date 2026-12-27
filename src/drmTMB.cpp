@@ -4557,7 +4557,7 @@ Type objective_function<Type>::operator()()
     if (has_phylo_mu == 1) {
       int n_phylo = Q_phylo.rows();
       if (log_sd_phylo.size() != 1 || u_phylo.size() != n_phylo) {
-        error("beta_binomial animal effects require one q1 field");
+        error("beta_binomial structured effects require one q1 field");
       }
       vector<Type> log_sd_phylo_group(X_sd_phylo.rows());
       vector<Type> sd_phylo_group(X_sd_phylo.rows());
@@ -4577,12 +4577,12 @@ Type objective_function<Type>::operator()()
       }
       for (int i = 0; i < y.size(); ++i) {
         int node = phylo_mu_node_index(i);
+        // With one constant SD the prior below already gives u_phylo variance
+        // sd^2 * Q^{-1}, so only the unit-scale direct-SD field is multiplied.
         Type field = u_phylo(node);
         if (has_sd_phylo_model == 1) {
           int sd_row = phylo_mu_sd_row(i);
           if (sd_row >= 0) field *= sd_phylo_group(sd_row);
-        } else {
-          field *= exp(log_sd_phylo(0));
         }
         eta_mu(i) += phylo_mu_value(i, 0) * field;
       }
@@ -4607,6 +4607,9 @@ Type objective_function<Type>::operator()()
       REPORT(log_sd_phylo);
       REPORT(quadratic);
       ADREPORT(log_sd_phylo);
+      vector<Type> sd_phylo = exp(log_sd_phylo);
+      REPORT(sd_phylo);
+      ADREPORT(sd_phylo);
       if (has_sd_phylo_model == 1) {
         REPORT(beta_sd_mu);
         REPORT(log_sd_phylo_group);

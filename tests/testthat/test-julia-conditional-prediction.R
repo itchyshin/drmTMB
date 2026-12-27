@@ -91,7 +91,7 @@ test_that("conditional Gaussian payload must match the training group map", {
 
 test_that("conditional payload does not change Gaussian random-effect newdata", {
   fit <- conditional_gaussian_ri_fixture()
-  newdata <- data.frame(x = c(-1, 3), g = factor(c("a", "new")))
+  newdata <- data.frame(x = c(-1, 3), g = factor(c("a", "b")))
 
   expect_equal(
     predict(fit, newdata = newdata, dpar = "mu", type = "link"),

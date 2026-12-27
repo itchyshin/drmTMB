@@ -2496,6 +2496,14 @@ vcov.drmTMB <- function(object, ..., dpar = NULL, type = "model", robust = FALSE
     mean_labels <- labels[startsWith(labels, "mu:")]
     out <- out[mean_labels, mean_labels, drop = FALSE]
   }
+  # A sigma coefficient of an nbinom2 fit at the Poisson limit has a flat
+  # likelihood, so its curvature gives no standard error (#1535).
+  at_limit <- drm_nb2_poisson_limit_design(object)$undetermined
+  if (any(at_limit)) {
+    blank <- which(startsWith(labels, "sigma:"))[at_limit]
+    out[blank, ] <- NA_real_
+    out[, blank] <- NA_real_
+  }
   if (!is.null(dpar)) {
     out <- drm_vcov_subset_dpar(object, out, dpar)
   }
@@ -2528,7 +2536,7 @@ drm_vcov_allow_nan <- function(object) {
 
 drm_vcov_subset_dpar <- function(object, vcov, dpar) {
   dpar <- drm_resolve_fitted_dpar_name(dpar, names(object$coefficients))
-  keep <- paste0(dpar, ":", names(object$coefficients[[dpar]]))
+  keep <- drm_dpar_coefficient_labels(dpar, object$coefficients[[dpar]])
   if (!all(keep %in% rownames(vcov))) {
     cli::cli_abort(c(
       "No covariance rows are available for {.code dpar = {.val {dpar}}}.",
@@ -2905,10 +2913,7 @@ drm_stored_loglik <- function(object) {
     drm_abort_mspl_inference(object, "logLik")
     return(drm_loglik_object(object))
   }
-  if (
-    inherits(object, "drmTMB_julia") &&
-      !inherits(object, "drmTMB_julia_xfam")
-  ) {
+  if (inherits(object, c("drmTMB_julia", "drmTMB_julia_xfam"))) {
     return(drm_loglik_object(object))
   }
   stats::logLik(object)
@@ -3355,8 +3360,14 @@ model.frame.drmTMB_julia <- function(formula, ...) {
 #'   or date column that another `dpar` uses as a number. The rule also covers `spatial(coords = )`,
 #'   `phylo()`, `phylo_interaction()`, `animal()` and `relmat()` terms. A tree
 #'   tip without data is not in the fit, whereas an `animal()` or `relmat()`
-#'   level without data is in the fit when the matrix or pedigree lists it. The
-#'   grouping column of a `spatial(mesh = )` term is not checked. `newdata` rows always omit fitted
+#'   level without data is in the fit when the matrix or pedigree lists it. A
+#'   `spatial(mesh = )` term is different. Its field lives on the mesh vertices
+#'   and its grouping column only labels observations, so a label that is not
+#'   in the fit is not an error. The returned value is the fixed-effect
+#'   prediction without the spatial field, for fitted and new labels alike, and
+#'   a message says so when `newdata` holds a label the fit did not see;
+#'   `predict()` does not place new rows on the mesh from coordinates.
+#'   `newdata` rows always omit fitted
 #'   random effects; the first such request in a session emits a one-time
 #'   message when the fit includes random effects that `newdata = NULL` would
 #'   condition on. The check is per fit, not per `dpar`, so the message can also
@@ -5069,7 +5080,8 @@ round.drmTMB_biv_sigma <- function(x, digits = 0) {
 #' (measured on the rows the design uses), or a fit that carries a `sigma`
 #' random effect while the `log(sigma)` soft clamp bent the assembled
 #' predictor for at least one observation (`clamp_limited`; a clamp-active
-#' `sigma ~ 1` fit still returns its constant clamped scale), has no
+#' `sigma ~ 1` fit still returns its constant clamped scale), or for which
+#' that check could not be made (`clamp_check_unavailable`), has no
 #' closed-form marginal residual variance here and is
 #' refused (a `residual_variance.message` attribute on the empty result names
 #' the reason, and is also shown under the (empty) derived table when
@@ -5789,14 +5801,11 @@ drm_constant_residual_sigma <- function(object) {
   # hybrid, matching e86359fe2's conf.status = "clamp_limited" treatment of
   # the same defect in predict_parameters().
   if (isTRUE(object$model$model_type %in% drm_clamped_scale_families())) {
-    report <- tryCatch(
-      object$obj$report(object$tmb_state$last.par.best),
-      error = function(e) NULL
-    )
-    if (
-      !is.null(report) &&
-        !is.null(drm_logsigma_clamp_active(report, object$model$tmb_data))
-    ) {
+    clamp_active <- drm_sigma_clamp_active_at_optimum(object)
+    if (is.na(clamp_active)) {
+      return(structure(NA_real_, reason = "clamp_check_unavailable"))
+    }
+    if (clamp_active) {
       return(structure(NA_real_, reason = "clamp_limited"))
     }
   }
@@ -5805,6 +5814,30 @@ drm_constant_residual_sigma <- function(object) {
     return(structure(NA_real_, reason = attr(omega2_sum, "reason")))
   }
   exp(b0 + omega2_sum)
+}
+
+# Is the log(sigma) clamp active at the optimum? TRUE or FALSE from the TMB
+# report; without a report, the answer drm_apply_storage_control() recorded
+# before it removed the TMB object; NA when there is neither.
+drm_sigma_clamp_active_at_optimum <- function(object) {
+  report <- tryCatch(
+    object$obj$report(object$tmb_state$last.par.best),
+    error = function(e) NULL
+  )
+  if (!is.null(report)) {
+    return(!is.null(drm_logsigma_clamp_active(report, object$model$tmb_data)))
+  }
+  # A missing report cannot establish that the assembled predictor is
+  # inside the clamp band. Probe the band's configuration through the
+  # same diagnostic, rather than duplicating its disabled-band rules.
+  probe <- list(log_sigma = c(-.Machine$double.xmax, .Machine$double.xmax))
+  if (is.null(drm_logsigma_clamp_active(
+    probe, object$model$tmb_data, fields = "log_sigma"
+  ))) {
+    return(FALSE)
+  }
+  recorded <- object[["sigma_clamp_active"]]
+  if (is.null(recorded)) NA else recorded
 }
 
 # Sum of squared working-scale SDs (omega_k^2) across every random effect
@@ -5993,6 +6026,12 @@ drm_residual_sigma_na_reason_text <- function(reason) {
       "This fit has a structured sigma random effect whose correlation",
       "matrix's diagonal was not checked, so a single scalar residual",
       "variance is not defined."
+    ),
+    clamp_check_unavailable = paste(
+      "This fit has a log(sigma) soft clamp, but the TMB report is",
+      "unavailable, so clamp activity at the optimum could not be checked.",
+      "The closed-form marginal residual variance cannot be verified.",
+      "Refit the model."
     ),
     clamp_limited = paste(
       "This fit's log(sigma) soft clamp is active at the optimum, so the",
@@ -6203,10 +6242,11 @@ drm_summary_add_parameter_standard_errors <- function(object, parameters) {
   targets <- drm_profile_targets(object)
   matched <- match(parameters$parm, targets$parm)
   cov_fixed <- object$sdr$cov.fixed
+  at_dispersion_limit <- drm_nb2_poisson_limit_targets(object, targets)
 
   for (i in seq_len(nrow(parameters))) {
     target_row <- matched[[i]]
-    if (is.na(target_row)) {
+    if (is.na(target_row) || at_dispersion_limit[[target_row]]) {
       next
     }
     target <- targets[target_row, , drop = FALSE]
@@ -7068,6 +7108,38 @@ drm_check_newdata_group_levels <- function(object, newdata, dpar) {
       )
     }
   }
+  drm_inform_newdata_mesh_labels(object, newdata, dpar)
+  invisible(NULL)
+}
+
+# A `spatial(mesh = )` field is indexed by mesh vertex, and the fitted rows
+# reach it through their row names. Its grouping column only labels
+# observations, so a label the fit did not see is not an unknown level of the
+# field, and predict() adds no field value for fitted or new labels. The label
+# is therefore not refused, but the user is told what the value is (#1991).
+drm_inform_newdata_mesh_labels <- function(object, newdata, dpar) {
+  mesh <- object$model$structured$mesh_spatial_mu
+  if (
+    !isTRUE(mesh$has) || !identical(dpar, "mu") || is.null(mesh$group_levels) ||
+      !mesh$group %in% names(newdata)
+  ) {
+    return(invisible(NULL))
+  }
+  group <- mesh$group
+  unknown <- setdiff(
+    drm_id_labels(unique(newdata[[group]])),
+    mesh$group_levels
+  )
+  if (length(unknown) > 0L) {
+    cli::cli_inform(
+      c(
+        "{cli::qty(unknown)}{.arg newdata} has label{?s} in {.var {group}} that the mesh fit did not see: {.val {unknown}}.",
+        "i" = "A {.code spatial(mesh = )} field lives on the mesh vertices, and {.var {group}} only labels observations. The prediction is the fixed-effect value without the spatial field, for fitted and new labels alike.",
+        "i" = "Leave {.var {group}} out of {.arg newdata} to avoid this message."
+      ),
+      class = "drmTMB_newdata_mesh_label_message"
+    )
+  }
   invisible(NULL)
 }
 
@@ -7305,6 +7377,15 @@ validate_fixed_effect_basis_covariance <- function(covariance) {
 }
 
 drm_fixed_effect_basis_covariance <- function(object, dpar, terms) {
+  if (identical(dpar, "sigma") && drm_nb2_poisson_limit(object)) {
+    # vcov() is NA for the coefficients at the Poisson limit. A prediction row
+    # away from the limit is still determined, so keep the raw block here;
+    # predict_parameters_link_se() gives NA for the rows at the limit (#1535).
+    at_sigma <- which(names(object$opt$par) == "beta_sigma")
+    out <- drm_sdreport_cov_fixed(object)[at_sigma, at_sigma, drop = FALSE]
+    dimnames(out) <- list(terms, terms)
+    return(out)
+  }
   labels <- paste0(dpar, ":", terms)
   V <- drm_vcov_allow_nan(object)
   missing <- setdiff(labels, row.names(V))
@@ -7811,10 +7892,19 @@ rho_response <- function(eta, guard = 0.999999) {
   guard * tanh(eta)
 }
 
+# `dpar:name` labels of one coefficient block. A parameter without
+# coefficients (`sigma ~ 0`) gets no label; paste0() alone would give "sigma:".
+drm_dpar_coefficient_labels <- function(dpar, coefficients) {
+  if (length(coefficients) == 0L) {
+    return(character())
+  }
+  paste0(dpar, ":", names(coefficients))
+}
+
 coefficient_labels <- function(object) {
   unlist(
     lapply(names(object$coefficients), function(dpar) {
-      paste0(dpar, ":", names(object$coefficients[[dpar]]))
+      drm_dpar_coefficient_labels(dpar, object$coefficients[[dpar]])
     }),
     use.names = FALSE
   )
@@ -7839,8 +7929,8 @@ has_mu_random_intercepts <- has_mu_random_effects
 has_phylo_mu_effect <- function(object) {
   object$model$model_type %in%
     c(
-      "gaussian", "biv_gaussian", "poisson", "nbinom2", "zi_nbinom2", "lognormal",
-      "gamma", "beta", "zero_one_beta"
+      "gaussian", "biv_gaussian", "beta_binomial", "poisson", "nbinom2",
+      "zi_nbinom2", "lognormal", "gamma", "beta", "zero_one_beta"
     ) &&
     isTRUE(object$model$structured$phylo_mu$has) &&
     identical(structured_mu_type(object$model$structured$phylo_mu), "phylo")
@@ -7856,8 +7946,8 @@ has_spatial_mu_effect <- function(object) {
 has_structured_mu_effect <- function(object) {
   object$model$model_type %in%
     c(
-      "gaussian", "biv_gaussian", "binomial", "poisson", "nbinom2", "lognormal",
-      "gamma", "beta", "zero_one_beta"
+      "gaussian", "biv_gaussian", "binomial", "beta_binomial", "poisson",
+      "nbinom2", "lognormal", "gamma", "beta", "zero_one_beta"
     ) &&
     (isTRUE(object$model$structured$phylo_mu$has) ||
       isTRUE(object$model$structured$phylo_mu2$has))
@@ -8085,7 +8175,11 @@ phylo_mu_primary_contribution <- function(object, dpar = NULL) {
   if (identical(object$model$model_type, "biv_gaussian")) {
     dpars <- phylo_mu_endpoint_dpars(phylo_mu)
     q <- structured_mu_q(phylo_mu)
-    dpar <- match.arg(dpar, unique(dpars))
+    choices <- unique(dpars)
+    if (is.null(dpar) && length(choices) > 0L) {
+      dpar <- choices[[1L]]
+    }
+    dpar <- drm_resolve_fitted_dpar_name(dpar, choices)
     endpoint <- which(dpars %in% dpar)
     value_matrix <- matrix(
       unname(values[seq_len(q * phylo_mu$n_re)]),
@@ -8143,7 +8237,7 @@ sigma_random_effect_contribution <- function(object, dpar = NULL) {
 }
 
 atom_probability_random_effect_contribution <- function(object, dpar) {
-  dpar <- match.arg(dpar, c("zoi", "coi"))
+  dpar <- drm_resolve_fitted_dpar_name(dpar, c("zoi", "coi"))
   values <- object$random_effects[[dpar]]$values
   re <- object$model$random[[dpar]]
   rowSums(
