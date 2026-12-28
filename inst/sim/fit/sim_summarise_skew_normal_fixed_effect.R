@@ -1,6 +1,22 @@
 phase18_skew_fe_fit_check <- function(fit) {
-  if (!is.list(fit) || is.data.frame(fit) || !inherits(fit, 'drmTMB')) {
+  if (!is.list(fit) || is.data.frame(fit) ||
+      !inherits(fit, c('drmTMB', 'drmTMB_julia'))) {
     stop('`fit` must be a drmTMB fit object.', call. = FALSE)
+  }
+  if ((inherits(fit, 'drmTMB_julia') || !is.null(fit$model$model_type)) &&
+      !identical(fit$model$model_type, 'skew_normal')) {
+    stop('Use a skew_normal() fit for this simulation.', call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+phase18_skew_fe_check_engine <- function(engine, profile_parameters, bootstrap_nsim) {
+  if (!identical(engine, 'tmb') && !identical(engine, 'julia')) {
+    stop('`engine` must be "tmb" or "julia".', call. = FALSE)
+  }
+  if (engine == 'julia' && (length(profile_parameters) || bootstrap_nsim > 0L)) {
+    stop('The Julia skew-normal grid supports Wald intervals only. ',
+         'Use engine = "tmb" for profile or bootstrap intervals.', call. = FALSE)
   }
   invisible(TRUE)
 }
@@ -58,7 +74,7 @@ phase18_skew_fe_coef <- function(fit, dpar) {
   term <- c(mu = 'x', sigma = 'z', nu = 'w')[[dpar]]
   if (!is.numeric(b) || is.object(b) || !is.null(dim(b)) || anyNA(names(b)) ||
       anyDuplicated(names(b)) || any(!nzchar(names(b))) ||
-      !all(c('(Intercept)', term) %in% names(b))) {
+      !setequal(c('(Intercept)', term), names(b))) {
     stop('`fit` must provide named ', dpar, ' coefficient estimates.', call. = FALSE)
   }
   b[!is.finite(b)] <- NA_real_
@@ -123,6 +139,9 @@ phase18_summarise_skew_normal_fe_fit <- function(
     if (profile_args[['ystep']] <= 0) stop('`profile_args$ystep` must be positive.', call. = FALSE)
   }
   phase18_skew_fe_count(bootstrap_nsim, 'bootstrap_nsim', minimum = 0L)
+  julia <- inherits(fit, 'drmTMB_julia')
+  engine <- if (julia) 'julia' else 'tmb'
+  phase18_skew_fe_check_engine(engine, profile_parameters, bootstrap_nsim)
   phase18_skew_fe_count(bootstrap_cores, 'bootstrap_cores')
   if (!is.null(bootstrap_seed)) phase18_skew_fe_count(bootstrap_seed, 'bootstrap_seed', minimum = 0L)
   if (!is.character(bootstrap_backend) || length(bootstrap_backend) != 1L ||
@@ -155,6 +174,9 @@ phase18_summarise_skew_normal_fe_fit <- function(
   }
   n_used <- tryCatch(stats::nobs(fit), error = function(e) NULL)
   phase18_skew_fe_count(n_used, 'fit nobs')
+  if (n_used != truth$n) {
+    stop('The fitted observation count differs from the simulated sample size.', call. = FALSE)
+  }
   estimate <- c(
     phase18_skew_fe_coef(fit, 'mu')[names(truth$beta_mu)],
     phase18_skew_fe_coef(fit, 'sigma')[names(truth$beta_sigma)],
@@ -164,6 +186,12 @@ phase18_summarise_skew_normal_fe_fit <- function(
   error <- estimate - truth_value
   error[!is.finite(error)] <- NA_real_
   std_error <- phase18_skew_normal_fe_fixed_effect_se(fit, names(estimate))
+  ll <- fit[['logLik']]
+  if (!is.null(ll) && (!is.numeric(ll) || length(ll) != 1L || !is.null(dim(ll)))) {
+    stop('Expected one log likelihood per fit.', call. = FALSE)
+  }
+  status <- if (is.null(ll)) NA_character_ else drmTMB::convergence_status(fit)
+  if (is.null(ll)) ll <- NA_real_
   dpar <- sub(':.*', '', names(estimate))
   term <- sub('^[^:]+:', '', names(estimate))
   out <- data.frame(
@@ -173,7 +201,12 @@ phase18_summarise_skew_normal_fe_fit <- function(
     parameter = names(estimate), dpar = dpar, term = term,
     truth = unname(truth_value), estimate = unname(estimate),
     std.error = unname(std_error), error = unname(error),
-    converged = isTRUE(convergence == 0), pdHess = isTRUE(pd), nobs = n_used,
+    engine = engine, logLik = as.numeric(ll),
+    # Keep the Phase 18 optimizer flag distinct from the public fit status.
+    # Julia has no TMB sdreport, so a missing pdHess is not a failed check.
+    converged = isTRUE(convergence == 0), pdHess = if (julia) NA else isTRUE(pd),
+    convergence_status = status,
+    nobs = n_used,
     elapsed = elapsed, warning_count = length(warnings),
     warnings = paste(warnings, collapse = ' | '), stringsAsFactors = FALSE
   )
@@ -231,9 +264,12 @@ phase18_skew_normal_fe_bootstrap_refit <- function(data) {
     }
     if (missing(fit)) stop('`fit` must be a drmTMB fit object.', call. = FALSE)
     phase18_skew_fe_fit_check(fit)
+    if (inherits(fit, 'drmTMB_julia')) {
+      stop('The skew-normal bootstrap refit requires a native TMB fit.', call. = FALSE)
+    }
     data$y <- response
     drmTMB(
-      bf(y ~ x, sigma ~ z, nu ~ w), family = skew_normal(), data = data,
+      bf(y ~ x, sigma ~ z, nu ~ w), family = skew_normal(), data = data, engine = 'tmb',
       control = drm_control(optimizer_preset = 'careful')
     )
   }
@@ -256,10 +292,19 @@ phase18_skew_normal_fe_fixed_effect_se <- function(fit, parameter) {
     }
   }, error = function(e) NULL)
   if (!is.data.frame(coefficients) || !nrow(coefficients) ||
-      sum(names(coefficients) == 'std_error', na.rm = TRUE) != 1L) return(out)
-  se <- coefficients[['std_error']]
+      anyDuplicated(names(coefficients))) return(out)
+  if (inherits(fit, 'drmTMB_julia')) {
+    if (!isTRUE(fit$uncertainty$se) ||
+        !all(c('dpar', 'term', 'std.error') %in% names(coefficients))) return(out)
+    keys <- paste(coefficients$dpar, coefficients$term, sep = ':')
+    if (anyDuplicated(keys)) return(out)
+    se <- coefficients[['std.error']]
+  } else {
+    keys <- row.names(coefficients)
+    se <- coefficients[['std_error']]
+  }
   if (!is.numeric(se) || is.object(se) || !is.null(dim(se))) return(out)
-  matched <- match(parameter, row.names(coefficients))
+  matched <- match(parameter, keys)
   available <- se[matched]
   ok <- is.finite(available) & available >= 0
   out[ok] <- available[ok]

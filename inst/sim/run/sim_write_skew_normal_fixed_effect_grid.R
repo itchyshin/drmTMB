@@ -18,7 +18,8 @@ phase18_write_skew_normal_fe_grid_outputs <- function(
   bootstrap_cores = 1L,
   bootstrap_backend = "none",
   cores = 1L,
-  backend = "none"
+  backend = "none",
+  engine = "tmb"
 ) {
   if (
     !is.character(output_dir) || length(output_dir) != 1L || !nzchar(output_dir)
@@ -33,6 +34,7 @@ phase18_write_skew_normal_fe_grid_outputs <- function(
   output_dir <- normalizePath(output_dir, mustWork = TRUE)
   result_dir <- file.path(output_dir, "results")
   table_dir <- file.path(output_dir, "tables")
+  if (identical(engine, "julia")) table_dir <- file.path(table_dir, "julia")
   dir.create(result_dir, recursive = TRUE, showWarnings = FALSE)
   dir.create(table_dir, recursive = TRUE, showWarnings = FALSE)
 
@@ -94,7 +96,8 @@ phase18_write_skew_normal_fe_grid_outputs <- function(
     bootstrap_cores = bootstrap_cores,
     bootstrap_backend = bootstrap_backend,
     cores = cores,
-    backend = backend
+    backend = backend,
+    engine = engine
   )
 
   utils::write.csv(summary$aggregate, paths$aggregate_csv, row.names = FALSE)
@@ -150,7 +153,7 @@ phase18_write_skew_normal_fe_grid_outputs <- function(
   list(
     surface = "skew_normal_fixed_effect_grid",
     output_dir = output_dir,
-    result_dir = result_dir,
+    result_dir = summary$run$result_dir,
     table_dir = table_dir,
     paths = paths,
     artifact_manifest = phase18_grid_artifact_manifest(
