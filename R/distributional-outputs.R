@@ -196,8 +196,10 @@ exceedance.drmTMB <- function(
   }
   threshold <- rep(threshold, length.out = n)
 
-  below <- fd$p(threshold)
-  out <- if (isTRUE(lower.tail)) below else 1 - below
+  # Route upper-tail survival directly through fd$p(..., lower.tail = FALSE)
+  # so continuous families preserve positive upper tails when the lower CDF
+  # rounds to 1 (Refs #2225).
+  out <- fd$p(threshold, lower.tail = lower.tail)
   attr(out, "calibrated") <- FALSE
   attr(out, "lower.tail") <- lower.tail
   attr(out, "threshold") <- threshold
