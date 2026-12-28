@@ -16,9 +16,19 @@ drm_unsupported_dpar_hint <- function() {
 }
 
 parse_drm_formula_entries <- function(calls, names) {
+  # When no explicit location argument (`mu=`, `mu1=`, `mu2=`) is supplied,
+  # an unnamed first positional two-sided formula is always the location (`mu`)
+  # formula even if its LHS symbol matches a distributional parameter name
+  # such as `shape` (datasets::rock), `sigma`, or `nu` (see #2236).
+  has_explicit_mu <- any(names %in% drm_location_dpars())
   entries <- vector("list", length(calls))
   for (i in seq_along(calls)) {
-    entries[[i]] <- parse_drm_formula_entry(calls[[i]], names[[i]], i)
+    entries[[i]] <- parse_drm_formula_entry(
+      calls[[i]],
+      names[[i]],
+      i,
+      treat_as_location = (i == 1L && !has_explicit_mu)
+    )
   }
   check_unique_plain_dpars(entries)
   class(entries) <- "drm_formula_entries"
@@ -68,7 +78,12 @@ is_random_scale_lhs_entry <- function(entry) {
   !is.null(entry$lhs) && is_random_scale_lhs(entry$lhs)
 }
 
-parse_drm_formula_entry <- function(expr, name, position) {
+parse_drm_formula_entry <- function(
+  expr,
+  name,
+  position,
+  treat_as_location = FALSE
+) {
   if (!is_formula_call(expr)) {
     cli::cli_abort(
       "{.fn drm_formula} inputs must be formulas; input {position} is not a formula."
@@ -106,7 +121,9 @@ parse_drm_formula_entry <- function(expr, name, position) {
     corpair_lhs <- parse_corpair_lhs(lhs)
     dpar <- corpair_lhs$dpar
     response <- NA_character_
-  } else if (has_lhs && is_nonlocation_dpar_lhs(lhs)) {
+  } else if (
+    has_lhs && !isTRUE(treat_as_location) && is_nonlocation_dpar_lhs(lhs)
+  ) {
     dpar <- deparse1(lhs)
     response <- NA_character_
   } else if (has_lhs) {
