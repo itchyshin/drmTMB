@@ -8,4 +8,5 @@
 - **Whole suite (commit 3045064d2):** 1,230 test files, 86,634 passes, 366 skips. Eight files failed because they expected the old refusals; they were updated and pass. Three more fail in the same way on main 01818d55f in this setup: `test-phase18-structured-workflow-registry.R` (installed path), `test-profile-parallel.R` (the worker processes appear to load another installed copy) and `test-reml-phylo-location.R` (optimiser code 1). `test-julia-tmb-parity.R` stops in the summary step of the run script on both.
 - **C17 receipt:** renewed on 3045064d2, 12 of 12 fits pass; `tau_hat` equals the previous receipt to about 12 digits (that one was run on another machine).
 - **Outputs tried by hand, per family:** `summary()`, `check_drm()`, `corpairs()`, Wald and profile intervals for the correlation, conditional and population `predict()`, save and reload, `simulate(re.form = NA)`.
+- **Package check (2e1b15d6a):** `R CMD check --no-tests --no-manual --ignore-vignettes` gave no errors, warnings or notes. The 90 test files that read docs, news or articles: 28,294 passes, 0 failures.
 - **Not run:** live Julia, Windows, macOS, vignette builds, any coverage study.

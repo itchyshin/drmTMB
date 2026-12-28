@@ -8,7 +8,7 @@ Bring the model types that existed only in an old uncommitted checkout to curren
 
 - `src/drmTMB.cpp`: conditional slope effect and correlation reports in model types 3, 5, 10, 14 and 15.
 - `R/drmTMB.R`, `R/mspl-estimator.R`: validators, one shared context check, data assembly, correlation extraction.
-- Tests: `test-correlated-slope-sd-families.R` and `test-same-group-slope-sd-regression.R` are new; 14 older files had expectations of the former refusals.
+- Tests: `test-correlated-slope-sd-families.R` and `test-same-group-slope-sd-regression.R` are new; 15 older files had expectations of the former refusals.
 - Docs: design 01, 02, 18 and 257, `known-limitations.md`, `README.md`, `vignettes/formula-grammar.Rmd`, `news/correlated-slopes-five-families.md`.
 - A renewed C17 receipt.
 
