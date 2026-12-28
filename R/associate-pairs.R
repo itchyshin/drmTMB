@@ -139,6 +139,10 @@ associate_pairs <- function(
   association_design <- drm_pair_association_design(
     association, fit_1$data, pair_class
   )
+  margin_status <- c(
+    fit_1 = drm_pair_validate_margin_convergence(fit_1, "fit_1"),
+    fit_2 = drm_pair_validate_margin_convergence(fit_2, "fit_2")
+  )
 
   fits <- list(fit_1, fit_2)
   descriptor <- if (identical(pair_class, "bernoulli_bernoulli")) NULL else {
@@ -226,6 +230,7 @@ associate_pairs <- function(
     }
   }
   fit_result <- drm_pair_fit_eta(components, association_design)
+  fit_result$diagnostics$margin_convergence_status <- margin_status
   snapshot_1 <- drm_pair_margin_snapshot(fit_1)
   snapshot_2 <- drm_pair_margin_snapshot(fit_2)
 
@@ -442,6 +447,12 @@ print.drm_pair_association <- function(x, ...) {
   cli::cli_text("<drmTMB frozen-margin pair association>")
   cli::cli_text("  kernel: {x$kernel$name}")
   cli::cli_text("  status: {x$status}")
+  margin_summary <- drm_pair_format_margin_status(
+    x$diagnostics$margin_convergence_status
+  )
+  if (!is.null(margin_summary)) {
+    cli::cli_text("  margin convergence: {margin_summary}")
+  }
   if (!identical(x$status, "boundary_unresolved")) {
     if (length(x$association_coefficients) == 1L) {
       cli::cli_text("  eta: {format(x$eta, digits = 4)}")
@@ -489,6 +500,12 @@ print.summary.drm_pair_association <- function(x, ...) {
     x$association$status[[1L]]
   }
   cli::cli_text("  status: {status}")
+  margin_summary <- drm_pair_format_margin_status(
+    x$diagnostics$margin_convergence_status
+  )
+  if (!is.null(margin_summary)) {
+    cli::cli_text("  margin convergence: {margin_summary}")
+  }
   cli::cli_text("  use vcov() / confint() for an admitted alpha interval")
   invisible(x)
 }
@@ -1190,6 +1207,43 @@ drm_pair_validate_fit <- function(fit, name) {
   }
 }
 
+drm_pair_validate_margin_convergence <- function(fit, name) {
+  info <- drm_convergence_info(fit)
+  status <- info$convergence_status
+  if (status %in% c("not_converged", "degenerate")) {
+    code_detail <- if (
+      identical(status, "not_converged") &&
+        length(info$optimizer_code) == 1L &&
+        !is.na(info$optimizer_code) &&
+        !identical(as.integer(info$optimizer_code), 0L)
+    ) {
+      paste0(" (optimizer code ", info$optimizer_code, ")")
+    } else {
+      ""
+    }
+    cli::cli_abort(
+      c(
+        "Marginal fit {.arg {name}} has {.fn convergence_status} {.val {status}}{code_detail} and cannot be frozen for staged association.",
+        i = "Stage-two association treats fitted margins as fixed maximum-likelihood estimates.",
+        i = "Inspect {.fn check_drm} or {.fn convergence_info} on {.arg {name}}, refit the margin until it converges (for example by adjusting {.fn drm_control}), and then refit the association."
+      ),
+      class = "drmTMB_unconverged_margin_error"
+    )
+  }
+  status
+}
+
+drm_pair_format_margin_status <- function(margin_status) {
+  if (!length(margin_status) || all(margin_status == "converged")) {
+    return(NULL)
+  }
+  labels <- names(margin_status)
+  if (is.null(labels) || length(labels) != length(margin_status)) {
+    labels <- paste0("fit_", seq_along(margin_status))
+  }
+  paste(paste0(labels, "=", unname(margin_status)), collapse = ", ")
+}
+
 drm_pair_validate_shared_data <- function(fit_1, fit_2) {
   if (
     !identical(fit_1$data, fit_2$data) ||
@@ -1287,6 +1341,7 @@ drm_pair_margin_snapshot <- function(fit) {
     formula = fit$formula$calls,
     family = fit$family[c("family", "link")],
     coefficients = fit$coefficients,
+    convergence_status = drm_convergence_info(fit)$convergence_status,
     response_name = drm_pair_response_name(fit),
     response = fit$model$y,
     fitted = list(
