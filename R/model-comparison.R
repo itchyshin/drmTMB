@@ -997,6 +997,396 @@ drm_anova_vc_labels <- function(object, slot) {
   ))
 }
 
+drm_anova_numeric_equal <- function(a, b, tolerance = 1e-10) {
+  if (identical(a, b)) {
+    return(TRUE)
+  }
+  if (is.null(a) || is.null(b) || length(a) != length(b)) {
+    return(FALSE)
+  }
+  if (length(a) == 0L) {
+    return(TRUE)
+  }
+  m <- max(abs(as.numeric(a) - as.numeric(b)))
+  is.finite(m) && m <= tolerance
+}
+
+drm_anova_matrix_equal <- function(a, b, tolerance = 1e-10) {
+  if (identical(a, b)) {
+    return(TRUE)
+  }
+  if (is.null(a) || is.null(b)) {
+    return(FALSE)
+  }
+  if (is.null(dim(a)) || is.null(dim(b)) || !identical(dim(a), dim(b))) {
+    return(FALSE)
+  }
+  if (length(a) == 0L) {
+    return(TRUE)
+  }
+  m <- max(abs(a - b))
+  is.finite(m) && m <= tolerance
+}
+
+drm_anova_iid_sd_axis <- function(re, idx, label) {
+  dpar <- if (is.character(re$dpars) && length(re$dpars) >= idx) {
+    re$dpars[[idx]]
+  } else {
+    NA_character_
+  }
+  coef <- if (is.character(re$coef_names) && length(re$coef_names) >= idx) {
+    re$coef_names[[idx]]
+  } else {
+    NA_character_
+  }
+  group <- if (is.character(re$group_names) && length(re$group_names) >= idx) {
+    re$group_names[[idx]]
+  } else {
+    NA_character_
+  }
+  if (is.na(dpar) || is.na(coef) || is.na(group)) {
+    return(list(kind = "label", label = label))
+  }
+  group_levels <- if (
+    is.list(re$groups) && length(re$groups) >= idx && !is.null(re$groups[[idx]])
+  ) {
+    as.character(re$groups[[idx]])
+  } else {
+    NULL
+  }
+  design_value <- if (is.matrix(re$value) && ncol(re$value) >= idx) {
+    unname(as.numeric(re$value[, idx]))
+  } else {
+    NULL
+  }
+  list(
+    kind = "iid",
+    label = label,
+    dpar = dpar,
+    coef = coef,
+    group = group,
+    group_levels = group_levels,
+    design_value = design_value
+  )
+}
+
+drm_anova_qgt2_sd_axis <- function(member, label) {
+  dpar <- if ("dpar" %in% names(member)) as.character(member$dpar[[1L]]) else NA_character_
+  coef <- if ("coef" %in% names(member)) as.character(member$coef[[1L]]) else NA_character_
+  group <- if ("group" %in% names(member)) as.character(member$group[[1L]]) else NA_character_
+  if (is.na(dpar) || is.na(coef) || is.na(group)) {
+    return(list(kind = "label", label = label))
+  }
+  group_levels <- if (
+    "group_levels" %in% names(member) && !is.null(member$group_levels[[1L]])
+  ) {
+    as.character(member$group_levels[[1L]])
+  } else {
+    NULL
+  }
+  design_value <- if (
+    "design_value" %in% names(member) && !is.null(member$design_value[[1L]])
+  ) {
+    unname(as.numeric(member$design_value[[1L]]))
+  } else {
+    NULL
+  }
+  list(
+    kind = "iid",
+    label = label,
+    dpar = dpar,
+    coef = coef,
+    group = group,
+    group_levels = group_levels,
+    design_value = design_value
+  )
+}
+
+drm_anova_structured_sd_axis <- function(structured, idx, label) {
+  dpars <- phylo_mu_endpoint_dpars(structured)
+  coef_names <- structured_mu_endpoint_coef_names(structured)
+  dpar <- if (length(dpars) >= idx) as.character(dpars[[idx]]) else NA_character_
+  coef <- if (length(coef_names) >= idx) as.character(coef_names[[idx]]) else NA_character_
+  group <- if (is.character(structured$group) && length(structured$group) == 1L) {
+    structured$group
+  } else {
+    NA_character_
+  }
+  if (is.na(dpar) || is.na(coef) || is.na(group)) {
+    return(list(kind = "label", label = label))
+  }
+  precision_mat <- if (is.list(structured$precision)) {
+    structured$precision$precision
+  } else {
+    NULL
+  }
+  design_value <- if (is.matrix(structured$value) && ncol(structured$value) >= idx) {
+    unname(as.numeric(structured$value[, idx]))
+  } else {
+    NULL
+  }
+  list(
+    kind = "structured",
+    label = label,
+    type = structured_mu_type(structured),
+    paired_temporal_ou = isTRUE(structured$paired_temporal_ou),
+    dpar = dpar,
+    coef = coef,
+    group = group,
+    group1 = structured$group1,
+    group2 = structured$group2,
+    tree = structured$tree,
+    tree1 = structured$tree1,
+    tree2 = structured$tree2,
+    structure = structured$structure,
+    object = structured$object,
+    precision = precision_mat,
+    node_labels = structured$node_labels,
+    observation_node_index = structured$observation_node_index,
+    design_value = design_value
+  )
+}
+
+# Build axis-and-provider descriptors mirroring split_tmb_sdpars() so
+# covariance-block relabeling (e.g., split-to-full q=4 blocks) does not look
+# like added variance axes when the fitted axes and providers are shared.
+drm_anova_model_sd_axes <- function(spec) {
+  if (!is.list(spec)) {
+    return(list())
+  }
+  out <- list()
+  add_axis <- function(axis) {
+    out[[length(out) + 1L]] <<- axis
+  }
+
+  re_cov_sd <- is.list(spec$random_scale) &&
+    is.list(spec$random_scale$mu) &&
+    !is.null(spec$random_scale$mu$re_cov_sd_row0)
+
+  re_mu <- if (is.list(spec$random)) spec$random$mu else NULL
+  if (is.list(re_mu) && isTRUE(re_mu$n_re > 0L) && isTRUE(re_mu$n_terms > 0L)) {
+    unmodelled <- seq_len(re_mu$n_terms)
+    if (
+      is.list(spec$random_scale) &&
+        is.list(spec$random_scale$mu) &&
+        isTRUE(spec$random_scale$mu$n_models > 0L) &&
+        !re_cov_sd
+    ) {
+      unmodelled <- setdiff(unmodelled, unname(spec$random_scale$mu$target_coef))
+    }
+    for (idx in unmodelled) {
+      if (is.character(re_mu$labels) && length(re_mu$labels) >= idx) {
+        add_axis(drm_anova_iid_sd_axis(re_mu, idx, paste0("mu:", re_mu$labels[[idx]])))
+      }
+    }
+  }
+
+  re_sigma <- if (is.list(spec$random)) spec$random$sigma else NULL
+  if (is.list(re_sigma) && isTRUE(re_sigma$n_re > 0L) && isTRUE(re_sigma$n_terms > 0L)) {
+    unmodelled <- seq_len(re_sigma$n_terms)
+    if (
+      is.list(spec$random_scale) &&
+        is.list(spec$random_scale$sigma) &&
+        isTRUE(spec$random_scale$sigma$n_models > 0L)
+    ) {
+      unmodelled <- setdiff(unmodelled, unname(spec$random_scale$sigma$target_coef))
+    }
+    for (idx in unmodelled) {
+      if (is.character(re_sigma$labels) && length(re_sigma$labels) >= idx) {
+        add_axis(drm_anova_iid_sd_axis(re_sigma, idx, paste0("sigma:", re_sigma$labels[[idx]])))
+      }
+    }
+  }
+
+  if (identical(spec$model_type, "zero_one_beta") && is.list(spec$random)) {
+    re_zoi <- spec$random$zoi
+    if (is.list(re_zoi) && isTRUE(re_zoi$n_re > 0L) && isTRUE(re_zoi$n_terms > 0L)) {
+      for (idx in seq_len(re_zoi$n_terms)) {
+        if (is.character(re_zoi$labels) && length(re_zoi$labels) >= idx) {
+          add_axis(drm_anova_iid_sd_axis(re_zoi, idx, paste0("zoi:", re_zoi$labels[[idx]])))
+        }
+      }
+    }
+    re_coi <- spec$random$coi
+    if (is.list(re_coi) && isTRUE(re_coi$n_re > 0L) && isTRUE(re_coi$n_terms > 0L)) {
+      for (idx in seq_len(re_coi$n_terms)) {
+        if (is.character(re_coi$labels) && length(re_coi$labels) >= idx) {
+          add_axis(drm_anova_iid_sd_axis(re_coi, idx, paste0("coi:", re_coi$labels[[idx]])))
+        }
+      }
+    }
+  }
+
+  cov_blocks <- if (is.list(spec$random)) spec$random$covariance_blocks else NULL
+  if (is.list(cov_blocks) && isTRUE(cov_blocks$n_blocks > 0L)) {
+    qgt2_members <- qgt2_covariance_members(cov_blocks)
+    if (is.data.frame(qgt2_members) && nrow(qgt2_members) > 0L) {
+      for (i in seq_len(nrow(qgt2_members))) {
+        if (
+          re_cov_sd &&
+            qgt2_members$source_term_id0[[i]] %in%
+              (unname(spec$random_scale$mu$target_coef) - 1L)
+        ) {
+          next
+        }
+        member <- qgt2_members[i, , drop = FALSE]
+        key <- covariance_registry_member_sd_key(member)
+        add_axis(drm_anova_qgt2_sd_axis(member, paste0(key, ":", member$label[[1L]])))
+      }
+    }
+  }
+
+  phylo_mu <- if (is.list(spec$structured)) spec$structured$phylo_mu else NULL
+  if (is.list(phylo_mu) && isTRUE(phylo_mu$has)) {
+    phylo_names <- phylo_mu_sd_labels(phylo_mu, spec$model_type)
+    phylo_dpars <- phylo_mu_endpoint_dpars(phylo_mu)
+    if (
+      is.list(spec$random_scale) &&
+        is.list(spec$random_scale$phylo) &&
+        isTRUE(spec$random_scale$phylo$n_models > 0L)
+    ) {
+      indices <- setdiff(
+        seq_along(phylo_names),
+        unname(spec$random_scale$phylo$target_endpoint)
+      )
+      slots <- rep("mu", length(indices))
+    } else if (identical(spec$model_type, "biv_gaussian")) {
+      indices <- seq_along(phylo_names)
+      slots <- rep("mu", length(indices))
+    } else {
+      indices <- seq_along(phylo_names)
+      slots <- phylo_dpars[indices]
+    }
+    for (k in seq_along(indices)) {
+      i <- indices[[k]]
+      add_axis(drm_anova_structured_sd_axis(
+        phylo_mu,
+        i,
+        paste0(slots[[k]], ":", phylo_names[[i]])
+      ))
+    }
+  }
+
+  phylo_mu2 <- if (is.list(spec$structured)) spec$structured$phylo_mu2 else NULL
+  if (is.list(phylo_mu2) && isTRUE(phylo_mu2$has)) {
+    if (
+      !(is.list(spec$random_scale) &&
+        is.list(spec$random_scale$phylo2) &&
+        isTRUE(spec$random_scale$phylo2$n_models > 0L))
+    ) {
+      phylo2_names <- phylo_mu_sd_labels(phylo_mu2, spec$model_type)
+      for (i in seq_along(phylo2_names)) {
+        add_axis(drm_anova_structured_sd_axis(
+          phylo_mu2,
+          i,
+          paste0("mu:", phylo2_names[[i]])
+        ))
+      }
+    }
+  }
+
+  out
+}
+
+drm_anova_sd_axes <- function(object) {
+  vc_labels <- drm_anova_vc_labels(object, "sdpars")
+  if (length(vc_labels) == 0L) {
+    return(list())
+  }
+  model_axes <- if (is.list(object$model)) {
+    drm_anova_model_sd_axes(object$model)
+  } else {
+    list()
+  }
+  used <- rep(FALSE, length(model_axes))
+  model_labels <- if (length(model_axes) > 0L) {
+    vapply(model_axes, `[[`, character(1L), "label")
+  } else {
+    character()
+  }
+  lapply(vc_labels, function(lbl) {
+    hits <- which(!used & model_labels == lbl)
+    if (length(hits) > 0L) {
+      idx <- hits[[1L]]
+      used[[idx]] <<- TRUE
+      return(model_axes[[idx]])
+    }
+    list(kind = "label", label = lbl)
+  })
+}
+
+drm_anova_structured_provider_equal <- function(a, b) {
+  if (!identical(a$node_labels, b$node_labels) ||
+      !identical(a$observation_node_index, b$observation_node_index)) {
+    return(FALSE)
+  }
+  has_a <- !is.null(a$precision)
+  has_b <- !is.null(b$precision)
+  if (has_a && has_b) {
+    return(drm_anova_matrix_equal(a$precision, b$precision))
+  }
+  if (has_a || has_b) {
+    return(FALSE)
+  }
+  identical(a$tree, b$tree) &&
+    identical(a$tree1, b$tree1) &&
+    identical(a$tree2, b$tree2) &&
+    identical(a$structure, b$structure) &&
+    identical(a$object, b$object)
+}
+
+drm_anova_sd_axis_equal <- function(a, b) {
+  if (!identical(a$kind, b$kind)) {
+    return(FALSE)
+  }
+  if (identical(a$kind, "label")) {
+    return(identical(a$label, b$label))
+  }
+  if (identical(a$kind, "iid")) {
+    return(
+      identical(a$dpar, b$dpar) &&
+        identical(a$coef, b$coef) &&
+        identical(a$group, b$group) &&
+        identical(a$group_levels, b$group_levels) &&
+        drm_anova_numeric_equal(a$design_value, b$design_value)
+    )
+  }
+  if (identical(a$kind, "structured")) {
+    return(
+      identical(a$type, b$type) &&
+        identical(a$paired_temporal_ou, b$paired_temporal_ou) &&
+        identical(a$dpar, b$dpar) &&
+        identical(a$coef, b$coef) &&
+        identical(a$group, b$group) &&
+        identical(a$group1, b$group1) &&
+        identical(a$group2, b$group2) &&
+        drm_anova_structured_provider_equal(a, b) &&
+        drm_anova_numeric_equal(a$design_value, b$design_value)
+    )
+  }
+  FALSE
+}
+
+drm_anova_sd_diff <- function(reduced, full) {
+  red_axes <- drm_anova_sd_axes(reduced)
+  full_axes <- drm_anova_sd_axes(full)
+  red_matched <- rep(FALSE, length(red_axes))
+  full_matched <- rep(FALSE, length(full_axes))
+  for (i in seq_along(full_axes)) {
+    for (j in seq_along(red_axes)) {
+      if (!red_matched[[j]] && drm_anova_sd_axis_equal(full_axes[[i]], red_axes[[j]])) {
+        full_matched[[i]] <- TRUE
+        red_matched[[j]] <- TRUE
+        break
+      }
+    }
+  }
+  list(
+    added = vapply(full_axes[!full_matched], `[[`, character(1L), "label"),
+    removed = vapply(red_axes[!red_matched], `[[`, character(1L), "label")
+  )
+}
+
 drm_anova_family_type <- function(object) {
   mt <- object$model$model_type
   if (is.null(mt) || length(mt) == 0L) {
@@ -1024,14 +1414,7 @@ drm_anova_family_boundary <- function(reduced, full) {
     drm_anova_family_type(reduced),
     drm_anova_family_type(full)
   )
-  added_sd <- setdiff(
-    drm_anova_vc_labels(full, "sdpars"),
-    drm_anova_vc_labels(reduced, "sdpars")
-  )
-  removed_sd <- setdiff(
-    drm_anova_vc_labels(reduced, "sdpars"),
-    drm_anova_vc_labels(full, "sdpars")
-  )
+  sd_diff <- drm_anova_sd_diff(reduced, full)
   changed_cor <- c(
     setdiff(
       drm_anova_vc_labels(full, "corpars"),
@@ -1047,8 +1430,8 @@ drm_anova_family_boundary <- function(reduced, full) {
     added_dpar = if (is.null(nest)) character() else nest$added,
     q = if (is.null(nest)) 0L else nest$q,
     applies = !is.null(nest) &&
-      length(added_sd) == 0L &&
-      length(removed_sd) == 0L &&
+      length(sd_diff$added) == 0L &&
+      length(sd_diff$removed) == 0L &&
       length(changed_cor) == 0L &&
       isTRUE(df == nest$q)
   )
@@ -1058,14 +1441,9 @@ drm_anova_family_boundary <- function(reduced, full) {
 # mixture needs exactly q = 1 or 2 added SDs, no added or removed correlation,
 # and an extra-parameter count equal to q (so every other parameter is shared).
 drm_anova_boundary <- function(reduced, full) {
-  added_sd <- setdiff(
-    drm_anova_vc_labels(full, "sdpars"),
-    drm_anova_vc_labels(reduced, "sdpars")
-  )
-  removed_sd <- setdiff(
-    drm_anova_vc_labels(reduced, "sdpars"),
-    drm_anova_vc_labels(full, "sdpars")
-  )
+  sd_diff <- drm_anova_sd_diff(reduced, full)
+  added_sd <- sd_diff$added
+  removed_sd <- sd_diff$removed
   changed_cor <- c(
     setdiff(
       drm_anova_vc_labels(full, "corpars"),
