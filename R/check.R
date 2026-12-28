@@ -198,7 +198,10 @@
 #'
 #' @param object A `drmTMB` fit.
 #' @param gradient_tolerance Maximum absolute fixed-parameter gradient treated
-#'   as acceptable.
+#'   as acceptable. For Gaussian, Student-t (univariate or bivariate) and
+#'   skew-normal fits with `sd(y)` below 0.01 or above 100, the gradients of the
+#'   location coefficients are first multiplied by `sd(y)`, and a gradient above the tolerance still passes when one more Newton step would
+#'   move no estimate by more than 0.001 standard errors.
 #' @param rho_boundary Absolute residual or structured correlation value above
 #'   which a bivariate Gaussian fit receives a warning.
 #' @param sd_boundary Random-effect standard deviation below which a fit
@@ -1892,6 +1895,10 @@ check_fixed_gradient <- function(object, gradient_tolerance) {
       "At least one fixed-parameter gradient is not finite."
     ))
   }
+  scaled <- drm_gradient_per_response_sd(object, gradient)
+  off_scale <- !is.null(scaled)
+  raw_gradient <- gradient
+  if (off_scale) gradient <- scaled
   max_abs <- max(abs(gradient), 0)
   max_index <- if (length(gradient) > 0L) {
     which.max(abs(gradient))
@@ -1900,6 +1907,39 @@ check_fixed_gradient <- function(object, gradient_tolerance) {
   }
   max_component <- fixed_gradient_component_label(object, gradient, max_index)
   ok <- max_abs <= gradient_tolerance
+  # Outside the response window the optimizer may have run on the raw units and
+  # stopped short of `gradient_tolerance` while being at the optimum to well
+  # within a standard error. Judge that case as convergence_status() does.
+  step_ok <- FALSE
+  if (!ok && off_scale) {
+    step <- drm_fixed_gradient_newton_step(object, raw_gradient, scaled)
+    step_ok <- is.finite(step) && step <= drm_newton_step_se_tol
+  }
+  units_note <- if (off_scale) {
+    " Location gradients are per sd(y), so they do not depend on the units of y."
+  } else {
+    ""
+  }
+  if (step_ok) {
+    return(check_row(
+      "fixed_gradient",
+      "ok",
+      paste0(
+        "max=",
+        format_check_number(max_abs),
+        "; component=",
+        max_component
+      ),
+      paste0(
+        "Maximum absolute fixed gradient is > ",
+        gradient_tolerance,
+        ", but one more Newton step would move no estimate by more than ",
+        drm_newton_step_se_tol,
+        " standard errors.",
+        units_note
+      )
+    ))
+  }
   check_row(
     "fixed_gradient",
     if (ok) "ok" else "warning",
@@ -1915,7 +1955,8 @@ check_fixed_gradient <- function(object, gradient_tolerance) {
         gradient_tolerance,
         "; largest component is ",
         max_component,
-        "."
+        ".",
+        units_note
       )
     } else {
       paste0(
@@ -1923,10 +1964,53 @@ check_fixed_gradient <- function(object, gradient_tolerance) {
         gradient_tolerance,
         "; largest component is ",
         max_component,
-        "."
+        ".",
+        units_note
       )
     }
   )
+}
+
+# A location coefficient has the units of y, so its gradient has units 1 / y.
+# For a response outside `drm_rescale_window`, return the gradient with the
+# location entries multiplied by sd(y) (the gradient of a fit to y / sd(y)).
+# NULL inside the window, and for families without an identity-link location.
+drm_gradient_per_response_sd <- function(object, gradient) {
+  if (is.null(object$model$tmb_data)) {
+    return(NULL)
+  }
+  log_scale <- drm_reml_response_log_scale(object$model)
+  if (is.null(log_scale)) {
+    return(NULL)
+  }
+  blocks <- if (length(log_scale) == 1L) "beta_mu" else c("beta_mu1", "beta_mu2")
+  window <- log(drm_rescale_window)
+  for (j in which(log_scale < window[[1L]] | log_scale > window[[2L]])) {
+    hits <- names(object$opt$par) == blocks[[j]]
+    gradient[hits] <- gradient[hits] * exp(log_scale[[j]])
+  }
+  gradient
+}
+
+# Newton step in SE units for the live gradient, with the gradient and the
+# covariance in the same parameter basis. NA when they cannot be paired.
+drm_fixed_gradient_newton_step <- function(object, gradient, scaled) {
+  # A conditioned design stores its covariance in the conditioned basis.
+  if (!is.null(object$model$condition_mu_fe)) {
+    return(NA_real_)
+  }
+  # A rescaled fit stores the covariance of the fit to y / sd(y).
+  if (!is.null(object$model$rescale_y)) {
+    if (is.null(object[["convergence_covariance"]])) {
+      return(NA_real_)
+    }
+    gradient <- scaled
+  }
+  drm_newton_step_se(list(
+    gradient = gradient,
+    sdr = object[["sdr"]],
+    convergence_covariance = object[["convergence_covariance"]]
+  ))
 }
 
 fixed_gradient_component_label <- function(object, gradient, index) {
