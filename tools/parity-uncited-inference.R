@@ -1,7 +1,6 @@
 # The three inference capabilities of docs/design/parity-matrix.md, measured on
 # both engines in one run: Wald SEs/CIs, profile-likelihood CIs, parametric
-# bootstrap CIs -- plus the bivariate boundary that fences profile and bootstrap
-# out of every bivariate Julia fit.
+# bootstrap CIs, plus a bivariate profile and bootstrap probe.
 #
 # This script MEASURES; it promotes nothing and writes no TSV. Its output is
 # the receipt at
@@ -14,8 +13,8 @@
 # D-181 #2, and capability parity is a different question from calibration.
 #
 # Sections: G1 coef + logLik | G2 SE | G3 Wald CI | G4 profile CI |
-# G5 bootstrap CI (R = 99) | G6 red control (the same profile deltas must FAIL
-# a 1e-9 bar) | G7 the bivariate profile/bootstrap boundary, measured.
+# G5 bootstrap CI (R = 99) | G6 red control on the measured Wald and profile
+# deltas at 1e-9 | G7 the bivariate profile/bootstrap boundary, measured.
 #
 #   OPENBLAS_NUM_THREADS=1 DRMTMB_JULIA_TESTS=true \
 #     DRMTMB_WT=<drmTMB worktree> \
@@ -25,6 +24,8 @@
 # DRM.jl is read at its HEAD and that sha is printed first: an interval number
 # without its commit is not evidence.
 
+script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
+source(file.path(dirname(script), "parity-estimator.R"), local = TRUE)
 suppressMessages(pkgload::load_all(Sys.getenv("DRMTMB_WT"), quiet = TRUE))
 
 drmjl <- Sys.getenv("DRM_JL_PATH")
@@ -40,6 +41,17 @@ cat("fixture=gaussian-locscale n=", nrow(dat), "\n", sep = "")
 
 ft <- drmTMB(bf(y ~ x, sigma ~ x), family = gaussian(), data = dat, engine = "tmb")
 fj <- drmTMB(bf(y ~ x, sigma ~ x), family = gaussian(), data = dat, engine = "julia")
+parity_validate_fit(ft, "tmb", "ML", "base_gaussian_location_scale", dat)
+parity_validate_fit(fj, "julia", "ML", "base_gaussian_location_scale", dat)
+
+# Keep the interval comparisons below on ML. The same design under REML
+# gives a second, independently normalized objective for both engines.
+rt <- drmTMB(bf(y ~ x, sigma ~ x), data = dat, engine = "tmb", REML = TRUE)
+rj <- drmTMB(bf(y ~ x, sigma ~ x), data = dat, engine = "julia", REML = TRUE)
+parity_validate_fit(rt, "tmb", "REML", "base_gaussian_location_scale", dat)
+parity_validate_fit(rj, "julia", "REML", "base_gaussian_location_scale", dat)
+cat("Gaussian REML logLik, TMB and Julia:", fmt(rt$logLik), fmt(rj$logLik), "\n")
+stopifnot(abs(rt$logLik - rj$logLik) <= 1e-6, abs(ft$logLik - fj$logLik) <= 1e-6)
 
 cat("\n## G1 coef + logLik, same target, name-matched\n")
 ct <- unlist(coef(ft)); cj <- unlist(coef(fj))
@@ -79,17 +91,19 @@ wt <- confint(ft, parm = target, method = "wald")
 wj <- confint(fj, parm = target, method = "wald")
 cat("  tmb   [", fmt(wt$lower[[1]]), ",", fmt(wt$upper[[1]]), "]\n")
 cat("  julia [", fmt(wj$lower[[1]]), ",", fmt(wj$upper[[1]]), "]\n")
-d_w <- c(abs(wt$lower[[1]] - wj$lower[[1]]), abs(wt$upper[[1]] - wj$upper[[1]]))
-cat("  delta =", format(d_w, digits = 6), "\n")
+wald <- parity_compare_interval(wt, wj)
+cat("  delta =", format(wald$delta, digits = 6), "\n")
+cat("  PASS(tol=1e-4) =", wald$pass, "\n")
 
 cat("\n## G4 profile-likelihood CI, target", target, "\n")
 pt <- confint(ft, parm = target, method = "profile")
 pj <- confint(fj, parm = target, method = "profile")
 cat("  tmb   [", fmt(pt$lower[[1]]), ",", fmt(pt$upper[[1]]), "] status=", pt$conf.status[[1]], "\n")
 cat("  julia [", fmt(pj$lower[[1]]), ",", fmt(pj$upper[[1]]), "] status=", pj$conf.status[[1]], "\n")
-d_p <- c(abs(pt$lower[[1]] - pj$lower[[1]]), abs(pt$upper[[1]] - pj$upper[[1]]))
-cat("  delta =", format(d_p, digits = 6), "\n")
-cat("  PASS(tol=1e-4) =", all(d_p <= 1e-4) && all(is.finite(c(pt$lower[[1]], pt$upper[[1]], pj$lower[[1]], pj$upper[[1]]))), "\n")
+prof <- parity_compare_interval(pt, pj)
+cat("  delta =", format(prof$delta, digits = 6), "\n")
+cat("  PASS(tol=1e-4) =", prof$pass, "\n")
+if (!wald$pass || !prof$pass) stop("Wald or profile bounds differ by more than 1e-4.")
 
 cat("\n## G5 parametric bootstrap CI R=99 seed=20260905, target", target, "\n")
 bt <- tryCatch(confint(ft, parm = target, method = "bootstrap", R = 99L, seed = 20260905L), error = function(e) e)
@@ -102,29 +116,31 @@ rep_ci <- function(b, lab) {
 }
 bt <- rep_ci(bt, "tmb"); bj <- rep_ci(bj, "julia")
 if (!is.null(bt) && !is.null(bj)) {
-  ov <- max(bt$lower[[1]], bj$lower[[1]]) <= min(bt$upper[[1]], bj$upper[[1]])
+  ov <- parity_bootstrap_overlap(bt, bj)
   cat("  OVERLAP =", ov, "\n")
 }
 
-cat("\n## G6 RED CONTROL -- same profile deltas at a tightened 1e-9 bar\n")
-cat("  d_profile =", format(d_p, digits = 6), "\n")
-cat("  PASS(tol=1e-9) =", all(d_p <= 1e-9), " (expected FALSE: the check can fail)\n")
-if (all(d_p <= 1e-9)) stop("RED CONTROL VACUOUS: profile deltas passed the 1e-9 bar")
+cat("\n## G6 RED CONTROL -- Wald and profile differences at 1e-9\n")
+cat("  Exceeds 1e-9 for Wald =", wald$fail_tight, "and profile =", prof$fail_tight, "\n")
+if (!wald$fail_tight && !prof$fail_tight) {
+  stop("All Wald and profile differences passed the 1e-9 control.")
+}
 
 cat("\n## G7 biv_gaussian_residual -- the structural profile boundary\n")
 bdat <- fx("gaussian-bivariate-rho12")
 fbj <- drmTMB(bf(mu1 = y1 ~ x, mu2 = y2 ~ x, sigma1 = ~1, sigma2 = ~1, rho12 = ~1),
               family = biv_gaussian(), data = bdat, engine = "julia")
+parity_validate_fit(fbj, "julia", "ML", "biv_gaussian_residual", bdat)
 tg <- profile_targets(fbj)
 cat("  model_type =", fbj$model$model_type, "\n")
 cat("  inventory rows =", nrow(tg), "; profile_ready TRUE count =", sum(tg$profile_ready), "\n")
 print(tg[, c("parm", "profile_ready", "profile_note")], row.names = FALSE)
-msg <- tryCatch({ confint(fbj, parm = "fixef:mu1:x", method = "profile"); NA_character_ },
+msg <- tryCatch({ confint(fbj, parm = "fixef:mu1:x", method = "profile"); "returned" },
                 error = function(e) conditionMessage(e))
-cat("  confint(method='profile') refusal verbatim:\n")
+cat("  profile result (error text if refused):\n")
 cat(paste0("    ", strsplit(msg, "\n")[[1]], collapse = "\n"), "\n")
-bmsg <- tryCatch({ confint(fbj, parm = "fixef:mu1:x", method = "bootstrap", R = 5L, seed = 1L); NA_character_ },
+bmsg <- tryCatch({ confint(fbj, parm = "fixef:mu1:x", method = "bootstrap", R = 5L, seed = 1L); "returned" },
                  error = function(e) conditionMessage(e))
-cat("  confint(method='bootstrap') refusal verbatim:\n")
+cat("  bootstrap result (error text if refused):\n")
 cat(paste0("    ", strsplit(bmsg, "\n")[[1]], collapse = "\n"), "\n")
 cat("\nDONE\n")
