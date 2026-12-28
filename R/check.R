@@ -1851,6 +1851,88 @@ check_logsigma_clamp_active <- function(object) {
   )
 }
 
+# Scale-invariant outer gradient vector for the gradient check.
+# Refs #2231.
+# When a fit was optimized on internally standardized response units
+# (`model$rescale_y`) or a conditioned mu design (`model$condition_mu_fe`),
+# `object$gradient` already stores the exact internal-unit gradient the
+# optimizer drove to zero, avoiding 1/s inflation (and original-scale numeric
+# noise) on `beta_mu`. For legacy/synthetic rescaled objects without a stored
+# gradient, or non-rescaled identity-link fits whose response sd(y) lies
+# outside `drm_rescale_window`, apply the chain-rule factor `s` to the
+# location block (`d(nll)/d(beta_mu*) = s * d(nll)/d(beta_mu)`).
+drm_scale_fixed_gradient_for_response <- function(object, gradient) {
+  par_names <- names(object$opt$par)
+  if (is.null(par_names) || length(par_names) != length(gradient)) {
+    return(gradient)
+  }
+  model <- object[["model"]]
+  rescale_y <- if (is.list(model)) model[["rescale_y"]] else NULL
+  if (
+    is.list(rescale_y) &&
+      is.numeric(rescale_y$scale) &&
+      length(rescale_y$scale) == 1L &&
+      is.finite(rescale_y$scale) &&
+      rescale_y$scale > 0
+  ) {
+    hits <- par_names == "beta_mu"
+    if (any(hits)) {
+      gradient[hits] <- gradient[hits] * rescale_y$scale
+    }
+    return(gradient)
+  }
+  if (!is.list(model) || !is.list(model$tmb_data)) {
+    return(gradient)
+  }
+  log_scale <- tryCatch(
+    drm_reml_response_log_scale(model),
+    error = function(e) NULL
+  )
+  if (is.null(log_scale)) {
+    return(gradient)
+  }
+  window <- log(drm_rescale_window)
+  blocks <- if (length(log_scale) == 1L) {
+    "beta_mu"
+  } else if (length(log_scale) == 2L) {
+    c("beta_mu1", "beta_mu2")
+  } else {
+    character()
+  }
+  for (j in seq_along(blocks)) {
+    ls <- log_scale[[j]]
+    if (is.finite(ls) && (ls < window[[1L]] || ls > window[[2L]])) {
+      hits <- par_names == blocks[[j]]
+      if (any(hits)) {
+        gradient[hits] <- gradient[hits] * exp(ls)
+      }
+    }
+  }
+  gradient
+}
+
+drm_check_fixed_gradient_vector <- function(object) {
+  model <- object[["model"]]
+  is_internal_scale <- is.list(model) &&
+    (!is.null(model[["rescale_y"]]) || !is.null(model[["condition_mu_fe"]]))
+  stored <- object[["gradient"]]
+  if (
+    is_internal_scale &&
+      is.numeric(stored) &&
+      length(stored) == length(object$opt$par)
+  ) {
+    return(as.numeric(stored))
+  }
+  gradient <- tryCatch(
+    as.numeric(object$obj$gr(object$opt$par)),
+    error = function(e) e
+  )
+  if (inherits(gradient, "error") || !all(is.finite(gradient))) {
+    return(gradient)
+  }
+  drm_scale_fixed_gradient_for_response(object, gradient)
+}
+
 check_fixed_gradient <- function(object, gradient_tolerance) {
   gradient_error <- object[["fixed_gradient_error"]]
   if (!is.null(gradient_error)) {
@@ -1872,10 +1954,7 @@ check_fixed_gradient <- function(object, gradient_tolerance) {
       )
     ))
   }
-  gradient <- tryCatch(
-    as.numeric(object$obj$gr(object$opt$par)),
-    error = function(e) e
-  )
+  gradient <- drm_check_fixed_gradient_vector(object)
   if (inherits(gradient, "error")) {
     return(check_row(
       "fixed_gradient",

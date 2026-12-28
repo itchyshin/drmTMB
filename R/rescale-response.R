@@ -2,9 +2,9 @@
 #
 # The soft clamp on log(sigma) acts on an ABSOLUTE band, so a fit whose response
 # is measured in other units (y -> c * y shifts log(sigma) by log(c)) saw a
-# different, clamped problem. For Gaussian and Student-t location-scale models
-# whose random effects, if any, are ordinary mean terms, the optimizer runs on
-# y / s (s = sd(y)), where the
+# different, clamped problem. For Gaussian, Student-t and skew-normal
+# location-scale models whose random effects, if any, are ordinary mean terms,
+# the optimizer runs on y / s (s = sd(y)), where the
 # clamp is inactive at any sane optimum, and the optimum is mapped back to the
 # original units. The final TMB object, standard errors, logLik, predictions,
 # simulations and residuals are then computed on the ORIGINAL data, so no
@@ -19,7 +19,7 @@
 #   log_sd_mu    = log_sd_mu* + log(s)      (ordinary mean intercepts and slopes)
 #   eta_cor_mu   = eta_cor_mu*              (correlations are unit-free)
 #   u_mu         = u_mu*                    (unit-normal latent; mu adds sd * u)
-#   beta_nu      = beta_nu*                 (Student df is unit-free)
+#   beta_nu      = beta_nu*                 (Student df or skew-normal slant; unit-free)
 #   logLik       = logLik* - sum(w) * log(s) (original-scale density; equals the
 #                  value an un-rescaled fit with an inactive clamp reports)
 
@@ -28,7 +28,9 @@
 drm_rescale_window <- c(1e-2, 1e2)
 
 drm_rescale_plan <- function(spec, control, REML, estimator, priors, penalty) {
-  if (!spec$model_type %in% c("gaussian", "student")) return(NULL)
+  # Refs #2231: skew_normal shares the same location-scale equivariance under
+  # y = s * y* with unit-free slant beta_nu.
+  if (!spec$model_type %in% c("gaussian", "student", "skew_normal")) return(NULL)
   if (isTRUE(REML) || !identical(toupper(spec$estimator), "ML")) return(NULL)
   if (!is.null(priors) || !is.null(penalty)) return(NULL)
   if (is.null(control$logsigma_clamp)) return(NULL)
