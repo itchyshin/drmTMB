@@ -866,6 +866,45 @@ drm_re_sd_reference_scale <- function(object, dpar) {
   if (is.finite(response_sd) && response_sd > 0) response_sd else 1
 }
 
+# Bivariate location random-effect SDs live under the outer `sdpars$mu` key,
+# with names such as `mu1:(1 | p | taxon)` and `mu2:(1 | p | taxon)`. The
+# reference scale follows that stored axis, not the outer key (drmTMB #2211).
+drm_re_sd_axis_dpar <- function(sd_name, outer_dpar) {
+  if (length(sd_name) != 1L || is.na(sd_name) || !nzchar(sd_name)) {
+    return(outer_dpar)
+  }
+  if (!grepl(":", sd_name, fixed = TRUE)) {
+    return(outer_dpar)
+  }
+  prefix <- sub(":.*$", "", sd_name)
+  if (prefix %in% c("mu1", "mu2")) {
+    return(prefix)
+  }
+  outer_dpar
+}
+
+drm_re_sd_reference_scales <- function(object, dpar, values) {
+  n <- length(values)
+  if (n == 0L) {
+    return(numeric())
+  }
+  value_names <- names(values)
+  if (is.null(value_names)) {
+    value_names <- rep("", n)
+  }
+  vapply(
+    seq_len(n),
+    function(i) {
+      drm_re_sd_reference_scale(
+        object,
+        drm_re_sd_axis_dpar(value_names[[i]], dpar)
+      )
+    },
+    numeric(1),
+    USE.NAMES = FALSE
+  )
+}
+
 drm_native_boundary_params <- function(object) {
   out <- drm_empty_boundary_params()
   sd_values <- numeric()
@@ -879,7 +918,7 @@ drm_native_boundary_params <- function(object) {
       names(values) <- paste0(dpar, ":sd", seq_along(values))
     }
     sd_values <- c(sd_values, values)
-    sd_scale <- c(sd_scale, rep(drm_re_sd_reference_scale(object, dpar), length(values)))
+    sd_scale <- c(sd_scale, drm_re_sd_reference_scales(object, dpar, values))
   }
   # Temporal correlations have their own boundary findings below (#2083).
   cor_values <- numeric()
@@ -3059,13 +3098,12 @@ check_random_effect_sd_boundary <- function(object, sd_boundary) {
 
   # Unit-free: identity-link location SDs are compared as a fraction of the
   # response SD (other SDs are already on the link scale), so the cut-off does
-  # not change with the units of y (drmTMB #1751).
+  # not change with the units of y (drmTMB #1751). Bivariate mean SDs stored
+  # under `sdpars$mu` are resolved to `mu1` or `mu2` before that division
+  # (drmTMB #2211).
   sd_scale <- unlist(
     lapply(names(object$sdpars), function(dpar) {
-      rep(
-        drm_re_sd_reference_scale(object, dpar),
-        length(object$sdpars[[dpar]])
-      )
+      drm_re_sd_reference_scales(object, dpar, object$sdpars[[dpar]])
     }),
     use.names = FALSE
   )
