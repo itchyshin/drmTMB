@@ -28686,6 +28686,17 @@ transform_mu_random_effects <- function(
   } else {
     numeric()
   }
+  cor_model <- re_mu$cor_model
+  has_group_cor_model <- corpair_model_is_group(cor_model)
+  rho_group <- if (has_group_cor_model) {
+    X_cor <- cor_model$X
+    eta_cor <- as.vector(
+      X_cor %*% unname(par$beta_cor_mu[seq_len(ncol(X_cor))])
+    )
+    DRM_RE_CORR_GUARD * tanh(eta_cor)
+  } else {
+    numeric()
+  }
   values <- numeric(re_mu$n_re)
   for (idx in seq_len(re_mu$n_re)) {
     term <- re_mu$term_id0[[idx]] + 1L
@@ -28717,7 +28728,15 @@ transform_mu_random_effects <- function(
         (row_value + row_scale * latent[[idx]])
     } else if (is_cor_slope) {
       pair <- re_mu$re_pair_index0[[idx]] + 1L
-      rho_i <- rho[[cor_id]]
+      rho_i <- if (
+        has_group_cor_model &&
+          pair >= 1L &&
+          cor_id %in% cor_model$target_cor
+      ) {
+        rho_group[[pair]]
+      } else {
+        rho[[cor_id]]
+      }
       if (isTRUE(binomial_q2)) {
         eta_i <- unname(par$eta_cor_mu[[cor_id]])
         logsech_i <- log(2) - abs(eta_i) - log1p(exp(-2 * abs(eta_i)))
