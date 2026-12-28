@@ -763,6 +763,57 @@ drm_lrt_bootstrap_fit_ok <- function(fit) {
   !identical(status, "not_converged")
 }
 
+# The ordinary likelihood comparison accepts a permutation of the rows.
+# A bootstrap instead writes the two simulated traits back by position.
+drm_check_coevolution_comparison <- function(reduced, full) {
+  responses <- bivariate_response_names(reduced)
+  for (fit in list(reduced, full)) {
+    rhs <- lapply(fit$formula$entries, function(entry) entry$rhs)
+    if (anyDuplicated(responses) ||
+        !identical(responses, bivariate_response_names(fit)) ||
+        !all(responses %in% names(fit$data)) ||
+        any(responses %in% unlist(lapply(rhs, all.vars)))) {
+      cli::cli_abort(c(
+        "Paired phylogenetic bootstraps need two distinct response columns in both fits.",
+        i = "Use the same two trait names and keep both traits out of the predictors."
+      ))
+    }
+  }
+  group <- reduced$model$structured$phylo_mu$group
+  variables <- c(responses, group)
+  if (!all(vapply(variables, function(x) {
+    identical(reduced$data[[x]], full$data[[x]])
+  }, logical(1)))) {
+    cli::cli_abort(c(
+      "Paired phylogenetic bootstraps require the same row order.",
+      i = "Fit both models to the same data frame with one column per trait."
+    ), class = "drmTMB_lrt_row_mismatch")
+  }
+  axes <- c("mu1", "mu2", "sigma1", "sigma2")
+  if (!drm_is_coevolution_pair(full) ||
+      !identical(group, full$model$structured$phylo_mu$group) ||
+      !identical(reduced$model$X[axes], full$model$X[axes]) ||
+      !isTRUE(ncol(full$model$X$rho12) > 0L)) {
+    cli::cli_abort(c(
+      "Use the same mean, scale and phylogenetic terms in both models.",
+      i = "Change only {.code rho12 = ~0} to a residual correlation formula such as {.code rho12 = ~1}."
+    ))
+  }
+  invisible(NULL)
+}
+
+# A formula can still refer to a tree that was reassigned after the fit.
+drm_check_coevolution_refit <- function(object, refit) {
+  original <- object$model$structured$phylo_mu
+  current <- refit$model$structured$phylo_mu
+  if (!isTRUE(drm_same_known_structure(original, current))) {
+    cli::cli_abort(c(
+      "The phylogenetic tree changed during the bootstrap refit.",
+      i = "Restore the original tree or fit both models again with the new tree."
+    ))
+  }
+}
+
 # Parametric bootstrap under the reduced (null) fit: simulate new responses,
 # refit both models, and return the Davison–Hinkley p-value
 #   (1 + #{T* >= T_obs}) / (1 + n_ok)
@@ -789,7 +840,13 @@ drm_lrt_bootstrap <- function(
     ))
   }
   refit_control <- bootstrap_refit_control(refit_control)
-  simulations <- stats::simulate(reduced, nsim = nsim, seed = seed)
+  paired <- drm_is_coevolution_null(reduced)
+  simulations <- if (paired) {
+    drm_check_coevolution_comparison(reduced, full)
+    drm_simulate_coevolution(reduced, nsim, seed)
+  } else {
+    stats::simulate(reduced, nsim = nsim, seed = seed)
+  }
   stats_star <- rep(NA_real_, nsim)
   ok <- logical(nsim)
   for (i in seq_len(nsim)) {
@@ -800,6 +857,10 @@ drm_lrt_bootstrap <- function(
     if (!drm_lrt_bootstrap_fit_ok(fit_reduced) ||
         !drm_lrt_bootstrap_fit_ok(fit_full)) {
       next
+    }
+    if (paired) {
+      drm_check_coevolution_refit(reduced, fit_reduced)
+      drm_check_coevolution_refit(full, fit_full)
     }
     ll_r <- tryCatch(as.numeric(drm_stored_loglik(fit_reduced)), error = function(e) NA_real_)
     ll_f <- tryCatch(as.numeric(drm_stored_loglik(fit_full)), error = function(e) NA_real_)
