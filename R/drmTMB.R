@@ -7033,6 +7033,11 @@ drm_build_student_ls_spec <- function(
   sigma_re <- extract_random_sigma_terms(sigma_entry$rhs, "sigma")
   sigma_entry$rhs <- sigma_re$rhs
   validate_student_sigma_random_terms(sigma_re$terms)
+  drm_validate_lone_correlated_slope_context(
+    mu_re$terms, "Student-t", include_missing_response,
+    other_terms = length(sigma_re$terms) > 0L || !is.null(mu_spatial$term) ||
+      !is.null(nu_phylo$term)
+  )
   if (length(sd_mu_entries) > 0L && length(sigma_re$terms) > 0L) {
     cli::cli_abort(
       "Student-t SD regression does not yet allow random effects on {.code sigma}."
@@ -7228,7 +7233,8 @@ drm_build_student_ls_spec <- function(
     mu_re$terms,
     re_mu,
     family_label = "Student-t",
-    allow_slopes = TRUE
+    allow_slopes = TRUE,
+    allow_correlated_q2 = TRUE
   )
   sd_mu <- build_sd_mu_structure(sd_mu_entries, sd_mu_targets, re_mu, data_model)
   student_structured_term <- if (!is.null(nu_phylo$term)) {
@@ -7985,7 +7991,8 @@ drm_build_lognormal_ls_spec <- function(
     re_mu,
     family_label = "lognormal",
     allow_slopes = TRUE,
-    allow_correlated_q2 = TRUE
+    allow_correlated_q2 = TRUE,
+    allow_independent_same_group = TRUE
   )
   sd_mu <- build_sd_mu_structure(sd_mu_entries, sd_mu_targets, re_mu, data_model)
   re_sigma <- build_random_sigma_structure(sigma_re$terms, data_model)
@@ -8229,6 +8236,10 @@ drm_build_gamma_ls_spec <- function(
   validate_positive_continuous_mu_random_terms(mu_re$terms, "{.fn Gamma}")
   sigma_re <- extract_random_sigma_terms(sigma_entry$rhs, "sigma")
   sigma_entry$rhs <- sigma_re$rhs
+  drm_validate_lone_correlated_slope_context(
+    mu_re$terms, "Gamma", include_missing_response,
+    other_terms = length(sigma_re$terms) > 0L || !is.null(mu_structured_term)
+  )
   # Joint ordinary mu + sigma random intercepts are admitted only when BOTH
   # carry their own SD formula (model_type 5 builds both blocks independently).
   gamma_joint_ordinary_sd <- length(sd_mu_entries) > 0L &&
@@ -8521,6 +8532,7 @@ drm_build_gamma_ls_spec <- function(
     re_mu,
     family_label = "Gamma",
     allow_slopes = TRUE,
+    allow_correlated_q2 = TRUE,
     allow_independent_same_group = TRUE
   )
   sd_mu <- build_sd_mu_structure(sd_mu_entries, sd_mu_targets, re_mu, data_model)
@@ -9281,6 +9293,11 @@ drm_build_beta_ls_spec <- function(
   sigma_re <- extract_random_sigma_terms(sigma_entry$rhs, "sigma")
   sigma_entry$rhs <- sigma_re$rhs
   validate_beta_sigma_random_terms(sigma_re$terms)
+  drm_validate_lone_correlated_slope_context(
+    mu_re$terms, "Beta", include_missing_response,
+    other_terms = length(sigma_re$terms) > 0L || !is.null(beta_mu_structured_term) ||
+      !is.null(sigma_animal$term)
+  )
   if ((allow_beta_structured_q2_sd || beta_phylo_q2 ||
        !is.null(mu_relmat$term) || !is.null(mu_spatial$term)) &&
       (length(mu_re$terms) > 0L || length(sigma_re$terms) > 0L)) {
@@ -9523,7 +9540,8 @@ drm_build_beta_ls_spec <- function(
     mu_re$terms,
     re_mu,
     family_label = "Beta",
-    allow_slopes = TRUE
+    allow_slopes = TRUE,
+    allow_correlated_q2 = TRUE
   )
   sd_mu <- build_sd_mu_structure(
     sd_mu_entries,
@@ -9865,6 +9883,11 @@ drm_build_zero_one_beta_spec <- function(
     cli::cli_abort("A zero-one-beta coi random effect cannot be combined with a structured mu effect in this q1 gate.")
   }
 
+  drm_validate_lone_correlated_slope_context(
+    mu_re$terms, "zero-one-beta", include_missing_response,
+    other_terms = !is.null(sigma_structured)
+  )
+
   zoi_phylo <- extract_gaussian_mu_phylo_term(zoi_entry, dpar = "zoi")
   zoi_entry$rhs <- zoi_phylo$rhs
   zoi_animal <- extract_gaussian_mu_known_term(zoi_entry, "animal", dpar = "zoi")
@@ -9964,12 +9987,13 @@ drm_build_zero_one_beta_spec <- function(
       )
     }
     if (
-      length(sd_mu_entries) != 1L ||
-        length(mu_re$terms) != 1L ||
-        !(mu_re$terms[[1L]]$type %in% c("intercept", "slope"))
+      !drm_is_lone_correlated_slope(mu_re$terms) &&
+        (length(sd_mu_entries) != 1L ||
+          length(mu_re$terms) != 1L ||
+          !(mu_re$terms[[1L]]$type %in% c("intercept", "slope")))
     ) {
       cli::cli_abort(c(
-        "Zero-one beta random-effect SD regression requires one ordinary {.code mu} intercept or independent slope.",
+        "Zero-one beta random-effect SD regression requires one ordinary {.code mu} intercept or independent slope, or one correlated {.code (1 + x | group)} block.",
         "i" = "Remove additional random-effect terms and select the coefficient with {.code sd(group, coef = \"name\") ~ predictors}."
       ))
     }
@@ -10139,7 +10163,8 @@ drm_build_zero_one_beta_spec <- function(
     mu_re$terms,
     re_mu,
     family_label = "Zero-one beta",
-    allow_slopes = TRUE
+    allow_slopes = TRUE,
+    allow_correlated_q2 = TRUE
   )
   sd_mu <- build_sd_mu_structure(sd_mu_entries, sd_mu_targets, re_mu, data_model)
   re_sigma <- build_random_sigma_structure(sigma_re$terms, data_model)
@@ -10430,6 +10455,11 @@ drm_build_beta_binomial_spec <- function(
   sigma_re <- extract_random_sigma_terms(sigma_entry$rhs, "sigma")
   sigma_entry$rhs <- sigma_re$rhs
   validate_beta_binomial_sigma_random_terms(sigma_re$terms)
+  drm_validate_lone_correlated_slope_context(
+    mu_re$terms, "beta-binomial", include_missing_response,
+    other_terms = length(sigma_re$terms) > 0L ||
+      !is.null(beta_binomial_mu_structured_term)
+  )
   if (length(sigma_re$terms) > 0L &&
       (include_missing_response || !is.null(impute))) {
     cli::cli_abort(
@@ -10630,7 +10660,8 @@ drm_build_beta_binomial_spec <- function(
     mu_re$terms,
     re_mu,
     family_label = "Beta-binomial",
-    allow_slopes = TRUE
+    allow_slopes = TRUE,
+    allow_correlated_q2 = TRUE
   )
   sd_mu <- build_sd_mu_structure(sd_mu_entries, sd_mu_targets, re_mu, data_model)
   sd_sigma_targets <- drm_scalar_sd_mu_targets(
@@ -13514,14 +13545,19 @@ drm_build_truncated_nbinom2_spec <- function(
         "Truncated NB2 random-effect SD regression currently requires complete responses."
       )
     }
+    # One scalar term, or an independent intercept and slope on one group.
+    # Hurdle models keep the one-term limit set by the validator above.
+    n_groups <- length(unique(vapply(
+      mu_re$terms, function(term) as.character(term$group)[[1L]], character(1L)
+    )))
     if (
-      length(sd_mu_entries) != 1L ||
-        length(mu_re$terms) != 1L ||
-        !mu_re$terms[[1L]]$type %in% c("intercept", "slope")
+      !length(mu_re$terms) %in% 1:2 || n_groups != 1L ||
+        !all(vapply(mu_re$terms, `[[`, character(1L), "type") %in%
+          c("intercept", "slope"))
     ) {
       cli::cli_abort(c(
-        "Random-effect scale formulae for the first truncated NB2 SD slice require one ordinary {.code mu} intercept or one independent {.code mu} slope with a matching {.code sd()} target.",
-        "i" = "Remove additional random-effect terms and target one coefficient with {.code sd(group, coef = \"x\") ~ predictors}."
+        "Random-effect scale formulae for truncated NB2 require one ordinary {.code mu} intercept, one independent {.code mu} slope, or both on the same group.",
+        "i" = "Use {.code (1 | group) + (0 + x | group)} and select each coefficient with {.code sd(group, dpar = \"mu\", coef = \"x\") ~ predictors}."
       ))
     }
   }
@@ -13688,7 +13724,8 @@ drm_build_truncated_nbinom2_spec <- function(
     mu_re$terms,
     re_mu,
     family_label = "truncated NB2",
-    allow_slopes = TRUE
+    allow_slopes = TRUE,
+    allow_independent_same_group = TRUE
   )
   sd_mu <- build_sd_mu_structure(sd_mu_entries, sd_mu_targets, re_mu, data_model)
   if (has_hu && length(sd_mu_entries) > 0L) {
@@ -15677,8 +15714,42 @@ validate_truncated_nbinom2_sigma_random_terms <- function(terms) {
   ))
 }
 
+# Exactly one unlabelled `(1 + x | group)` block and no other ordinary term.
+drm_is_lone_correlated_slope <- function(terms) {
+  length(terms) == 1L &&
+    identical(terms[[1L]]$type, "correlated_slope") &&
+    is.null(terms[[1L]]$covariance_label)
+}
+
+# The correlated block is admitted for complete responses and as the model's
+# only random effect. `other_terms` is TRUE when any other one is present.
+drm_validate_lone_correlated_slope_context <- function(
+  terms,
+  family_label,
+  include_missing_response = FALSE,
+  other_terms = FALSE
+) {
+  if (!drm_is_lone_correlated_slope(terms)) {
+    return(invisible(terms))
+  }
+  if (isTRUE(include_missing_response)) {
+    cli::cli_abort(c(
+      "Correlated {family_label} {.code (1 + x | group)} blocks are not implemented with missing-response integration.",
+      "i" = "Use complete data, or the independent form {.code (1 | group) + (0 + x | group)}."
+    ))
+  }
+  if (isTRUE(other_terms)) {
+    cli::cli_abort(c(
+      "A correlated {family_label} {.code (1 + x | group)} block cannot yet be combined with another random or structured effect.",
+      "x" = "The {.code mu} formula contains {.code {terms[[1L]]$label}}.",
+      "i" = "Remove the other effect, or use the independent form {.code (1 | group) + (0 + x | group)} where the family admits it."
+    ))
+  }
+  invisible(terms)
+}
+
 validate_student_mu_random_terms <- function(terms) {
-  if (length(terms) == 0L) {
+  if (length(terms) == 0L || drm_is_lone_correlated_slope(terms)) {
     return(invisible(terms))
   }
   unsupported <- vapply(
@@ -15695,7 +15766,7 @@ validate_student_mu_random_terms <- function(terms) {
       "Only independent {.fn student} {.code mu} random intercepts and slopes are implemented in this slice.",
       "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
       "i" = "Use syntax like {.code bf(y ~ x + (1 | id) + (0 + x | id), sigma ~ z, nu ~ 1)}.",
-      "i" = "The only structured Student-t gate is the row-specific {.code spatial(1 | id, coords = coords)} {.code mu} route; correlated Student-t slopes, labelled covariance blocks, other structured effects, scale random effects, and shape random effects remain planned until separate recovery tests exist."
+      "i" = "The only structured Student-t gate is the row-specific {.code spatial(1 | id, coords = coords)} {.code mu} route; one unlabelled {.code (1 + x | id)} block is admitted on its own; labelled or larger covariance blocks, other structured effects, scale random effects, and shape random effects remain planned until separate recovery tests exist."
     ))
   }
   invisible(terms)
@@ -15841,7 +15912,7 @@ validate_skew_normal_random_terms <- function(terms, dpar) {
 }
 
 validate_zero_one_beta_mu_random_terms <- function(terms) {
-  if (length(terms) == 0L) {
+  if (length(terms) == 0L || drm_is_lone_correlated_slope(terms)) {
     return(invisible(terms))
   }
   unsupported <- vapply(
@@ -15858,7 +15929,7 @@ validate_zero_one_beta_mu_random_terms <- function(terms) {
       "Only independent {.fn zero_one_beta} {.code mu} random intercepts and slopes are implemented in this slice.",
       "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
       "i" = "Use {.code bf(y ~ x + (1 | id) + (0 + x | id), sigma ~ z)}.",
-      "i" = "Correlated zero-one-beta slopes, scale/inflation random effects, and labelled covariance blocks remain planned until separate recovery tests exist."
+      "i" = "One unlabelled {.code (1 + x | id)} block is also admitted on its own; scale/inflation random effects beside it and labelled or larger covariance blocks remain planned until separate recovery tests exist."
     ))
   }
   invisible(terms)
@@ -16259,31 +16330,7 @@ validate_binomial_mu_random_terms <- function(terms) {
 }
 
 validate_positive_continuous_mu_random_terms <- function(terms, family_label) {
-  if (length(terms) == 0L) {
-    return(invisible(terms))
-  }
-  has_correlated_block <- vapply(
-    terms,
-    function(term) term$type %in% c("correlated_slope", "correlated_block"),
-    logical(1L)
-  )
-  if (any(has_correlated_block)) {
-    # Wave 3 admits exactly one complete-data unlabelled lognormal (1 + x | g)
-    # block. Gamma and every other positive-continuous neighbour stay rejected.
-    lognormal_wedge <-
-      identical(family_label, "{.fn lognormal}") &&
-      length(terms) == 1L &&
-      identical(terms[[1L]]$type, "correlated_slope") &&
-      is.null(terms[[1L]]$covariance_label)
-    if (!lognormal_wedge) {
-      labels <- vapply(terms, `[[`, character(1L), "label")
-      cli::cli_abort(c(
-        "Only independent {family_label} {.code mu} random intercepts and slopes are implemented in this slice.",
-        "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
-        "i" = "Use syntax like {.code bf(y ~ x + (1 | id) + (0 + x | id), sigma ~ z)}.",
-        "i" = "Ordinary {.fn lognormal} also admits one complete-data unlabelled {.code (1 + x | id)} block; Gamma and labelled covariance blocks remain rejected."
-      ))
-    }
+  if (length(terms) == 0L || drm_is_lone_correlated_slope(terms)) {
     return(invisible(terms))
   }
   unsupported <- vapply(
@@ -16300,7 +16347,7 @@ validate_positive_continuous_mu_random_terms <- function(terms, family_label) {
       "Only independent {family_label} {.code mu} random intercepts and slopes are implemented in this slice.",
       "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
       "i" = "Use syntax like {.code bf(y ~ x + (1 | id) + (0 + x | id), sigma ~ z)}.",
-      "i" = "Ordinary {.fn lognormal} also admits one complete-data unlabelled {.code (1 + x | id)} block; correlated Gamma slopes, labelled covariance blocks, structured effects, and scale random effects remain planned until separate recovery tests exist."
+      "i" = "One complete-data unlabelled {.code (1 + x | id)} block is also admitted on its own; labelled or larger covariance blocks, structured effects, and scale random effects remain planned until separate recovery tests exist."
     ))
   }
   invisible(terms)
@@ -16388,7 +16435,7 @@ validate_tweedie_random_terms <- function(terms, dpar) {
 }
 
 validate_beta_mu_random_terms <- function(terms) {
-  if (length(terms) == 0L) {
+  if (length(terms) == 0L || drm_is_lone_correlated_slope(terms)) {
     return(invisible(terms))
   }
   unsupported <- vapply(
@@ -16405,7 +16452,7 @@ validate_beta_mu_random_terms <- function(terms) {
       "Only independent {.fn beta} {.code mu} random intercepts and slopes are implemented in this slice.",
       "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
       "i" = "Use syntax like {.code bf(prop ~ x + (1 | id) + (0 + x | id), sigma ~ z)} for strict {.code (0, 1)} responses.",
-      "i" = "The row-specific structured beta gates are the unlabelled {.fn animal} routes, one exact unlabelled q1 {.fn phylo} intercept, and one exact unlabelled q1 {.fn relmat} intercept in {.code mu}, with family {.code sigma} fixed-effect-only for these structured routes; correlated beta slopes, labelled covariance blocks, other structured effects, exact-boundary mass, and mixed bounded-response models remain planned until separate recovery tests exist."
+      "i" = "The row-specific structured beta gates are the unlabelled {.fn animal} routes, one exact unlabelled q1 {.fn phylo} intercept, and one exact unlabelled q1 {.fn relmat} intercept in {.code mu}, with family {.code sigma} fixed-effect-only for these structured routes. One unlabelled {.code (1 + x | id)} block is also admitted on its own; labelled or larger covariance blocks, other structured effects, exact-boundary mass, and mixed bounded-response models remain planned until separate recovery tests exist."
     ))
   }
   invisible(terms)
@@ -16931,7 +16978,7 @@ validate_beta_sigma_random_terms <- function(terms) {
 }
 
 validate_beta_binomial_mu_random_terms <- function(terms) {
-  if (length(terms) == 0L) {
+  if (length(terms) == 0L || drm_is_lone_correlated_slope(terms)) {
     return(invisible(terms))
   }
   unsupported <- vapply(
@@ -16948,7 +16995,7 @@ validate_beta_binomial_mu_random_terms <- function(terms) {
       "Only independent {.fn beta_binomial} {.code mu} random intercepts and slopes are implemented in this slice.",
       "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
       "i" = "Use syntax like {.code bf(cbind(success, failure) ~ x + (1 | id) + (0 + x | id), sigma ~ z)} for counted successes out of known trials.",
-      "i" = "Correlated beta-binomial slopes, labelled covariance blocks, structured slopes, {.code sigma} random effects next to {.code mu} random effects, zero-one inflation, and mixed bounded-response models remain planned until separate recovery tests exist."
+      "i" = "One unlabelled {.code (1 + x | id)} block is also admitted on its own; labelled or larger covariance blocks, structured slopes, {.code sigma} random effects next to {.code mu} random effects, zero-one inflation, and mixed bounded-response models remain planned until separate recovery tests exist."
     ))
   }
   invisible(terms)
@@ -26812,7 +26859,8 @@ make_tmb_data_core <- function(spec) {
       phylo_block,
       model_type = 3L,
       X_nu = spec$X$nu,
-      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L)
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+      n_mu_re_cors = spec$random$mu$n_cors
     ))
   }
   if (identical(spec$model_type, "skew_normal")) {
@@ -26849,6 +26897,7 @@ make_tmb_data_core <- function(spec) {
       phylo_block,
       model_type = 5L,
       has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+      n_mu_re_cors = spec$random$mu$n_cors,
       X_sd_phylo = sd_phylo$X,
       has_sd_phylo_model = as.integer(sd_phylo$n_models > 0L),
       sd_phylo_beta_offset = sd_phylo_beta_offset(spec),
@@ -26890,6 +26939,7 @@ make_tmb_data_core <- function(spec) {
       phylo_block,
       model_type = 10L,
       has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+      n_mu_re_cors = spec$random$mu$n_cors,
       X_sd_phylo = sd_phylo$X,
       has_sd_phylo_model = as.integer(sd_phylo$n_models > 0L),
       phylo_mu_sd_row = if (sd_phylo$n_models > 0L) {
@@ -26941,6 +26991,7 @@ make_tmb_data_core <- function(spec) {
       phylo_block,
       model_type = 14L,
       has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+      n_mu_re_cors = spec$random$mu$n_cors,
       X_sd_phylo = if (sd_phylo$n_models > 0L) {
         sd_phylo$X
       } else {
@@ -27952,7 +28003,8 @@ split_tmb_corpars <- function(par, spec) {
       "nbinom2",
       "lognormal"
     ) &&
-      !count_phylo_q2
+      !count_phylo_q2 &&
+      !isTRUE(spec$random$mu$n_cors > 0L)
   ) {
     return(list())
   }
