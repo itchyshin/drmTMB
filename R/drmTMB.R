@@ -3030,7 +3030,17 @@ drm_resolve_public_start_target <- function(spec, parsed, value, label) {
     component <- paste0("beta_", dpar)
     baseline <- spec$start[[component]]
     target_names <- names(baseline)
-    if (is.null(baseline) || is.null(target_names) || !(target %in% target_names)) {
+    if (is.null(target_names) && !is.null(baseline) && length(baseline) > 0L) {
+      target_names <- colnames(spec$X[[dpar]])
+    }
+    if (
+      (is.null(baseline) || length(baseline) == 0L) &&
+        !is.null(spec$X[[dpar]]) &&
+        ncol(spec$X[[dpar]]) > 0L
+    ) {
+      target_names <- colnames(spec$X[[dpar]])
+    }
+    if (is.null(target_names) || !(target %in% target_names)) {
       cli::cli_abort(c(
         "Unknown public start label {.val {label}}.",
         "x" = "{.val {target}} is not a fixed-effect coefficient of {.val {dpar}} in this model."
@@ -24023,6 +24033,7 @@ student_nu_start <- function(
   }
   nu0 <- max(min(nu0, 30), 3)
   beta_nu <- numeric(ncol(X_nu))
+  names(beta_nu) <- colnames(X_nu)
   beta_nu <- drm_start_first(beta_nu, log(nu0 - 2))
   beta_nu
 }
@@ -24092,6 +24103,7 @@ skew_normal_nu_start <- function(
   observed_y = rep(TRUE, length(y))
 ) {
   beta_nu <- numeric(ncol(X_nu))
+  names(beta_nu) <- colnames(X_nu)
   if (length(beta_nu) == 0L) {
     return(beta_nu)
   }
