@@ -124,26 +124,28 @@ plot_corpairs <- function(
           )
       } else {
         eye_data <- plot_corpairs_eye_data(interval_data)
-        if (!is.null(colour)) {
-          out <- out +
-            ggplot2::geom_ribbon(
-              data = eye_data,
-              mapping = plot_corpairs_eye_mapping(has_fill = TRUE),
-              inherit.aes = FALSE,
-              alpha = 0.24,
-              colour = NA,
-              show.legend = FALSE
-            )
-        } else {
-          out <- out +
-            ggplot2::geom_ribbon(
-              data = eye_data,
-              mapping = plot_corpairs_eye_mapping(has_fill = FALSE),
-              inherit.aes = FALSE,
-              fill = "grey75",
-              alpha = 0.35,
-              colour = NA
-            )
+        if (nrow(eye_data) > 0L) {
+          if (!is.null(colour)) {
+            out <- out +
+              ggplot2::geom_ribbon(
+                data = eye_data,
+                mapping = plot_corpairs_eye_mapping(has_fill = TRUE),
+                inherit.aes = FALSE,
+                alpha = 0.24,
+                colour = NA,
+                show.legend = FALSE
+              )
+          } else {
+            out <- out +
+              ggplot2::geom_ribbon(
+                data = eye_data,
+                mapping = plot_corpairs_eye_mapping(has_fill = FALSE),
+                inherit.aes = FALSE,
+                fill = "grey75",
+                alpha = 0.35,
+                colour = NA
+              )
+          }
         }
       }
     }
@@ -326,6 +328,13 @@ plot_corpairs_eye_data <- function(data, level = 0.95, n = 160, height = 0.17) {
   if (nrow(data) == 0L) {
     return(data.frame())
   }
+  keep <- is.finite(data$estimate) &
+    is.finite(data$conf.low) &
+    is.finite(data$conf.high)
+  data <- data[keep, , drop = FALSE]
+  if (nrow(data) == 0L) {
+    return(data.frame())
+  }
   do.call(
     rbind,
     lapply(seq_len(nrow(data)), function(i) {
@@ -360,6 +369,9 @@ plot_corpairs_eye_row <- function(row, level, n, height) {
   )
   if (".drmTMB_plot_colour" %in% names(row)) {
     out$.drmTMB_plot_colour <- row$.drmTMB_plot_colour
+  }
+  if (".drmTMB_plot_facet" %in% names(row)) {
+    out$.drmTMB_plot_facet <- row$.drmTMB_plot_facet
   }
   out
 }
