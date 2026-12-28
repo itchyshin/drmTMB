@@ -28438,6 +28438,39 @@ split_tmb_random_effects <- function(par, spec) {
       } else if (
         isTRUE(as.integer(spec$tmb_data$model_type) == 2L) &&
           length(par$log_sd_phylo) == 2L &&
+          isTRUE(as.integer(spec$tmb_data$has_cor_mu_model) == 2L) &&
+          isTRUE(as.integer(spec$tmb_data$has_sd_phylo_model) == 0L) &&
+          has_modelled_phylo_correlation(spec) &&
+          !is.null(par$beta_cor_mu)
+      ) {
+        # Match src/drmTMB.cpp tip-specific loadings for phylogenetic corpair
+        # regression (Refs #2219); non-tip nodes carry no species predictor.
+        species_labels <- rownames(spec$random$mu$cor_model$X)
+        if (is.null(species_labels)) {
+          species_labels <- spec$structured$phylo_mu$species_levels
+        }
+        tip_nodes <- match(species_labels, spec$structured$phylo_mu$node_labels)
+        rho_tip <- modelled_corpair_values(par, spec)
+        if (length(tip_nodes) != length(rho_tip) || anyNA(tip_nodes)) {
+          cli::cli_abort(
+            "Internal error: failed to align {.fn corpair} species rows with phylogenetic tip nodes."
+          )
+        }
+        rho_node <- rep(NA_real_, n_phylo)
+        rho_node[tip_nodes] <- rho_tip
+        c_node <- sqrt((1 + rho_node) / 2)
+        d_node <- sqrt((1 - rho_node) / 2)
+        sd_q2 <- exp(as.numeric(par$log_sd_phylo[seq_len(2L)]))
+        z1 <- latent[seq_len(n_phylo)]
+        z2 <- latent[n_phylo + seq_len(n_phylo)]
+        values <- c(
+          sd_q2[1L] * (c_node * z1 + d_node * z2),
+          sd_q2[2L] * (c_node * z1 - d_node * z2)
+        )
+        names(values) <- names(latent)
+      } else if (
+        isTRUE(as.integer(spec$tmb_data$model_type) == 2L) &&
+          length(par$log_sd_phylo) == 2L &&
           !isTRUE(as.integer(spec$tmb_data$has_cor_mu_model) == 2L) &&
           isTRUE(as.integer(spec$tmb_data$has_sd_phylo_model) == 0L) &&
           !is.null(par$eta_cor_phylo)

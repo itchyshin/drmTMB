@@ -1103,6 +1103,323 @@ test_that("bivariate phylogenetic corpair regression recovers broad correlation 
   expect_lt(max(abs(rho_hat)), 0.85)
 })
 
+test_that("bivariate phylogenetic corpair ranef and fitted apply tip-specific loadings (Refs #2219)", {
+  sim <- new_biv_phylo_corpair_gaussian_data(
+    seed = 20260931,
+    n_tip = 16L,
+    n_each = 10L,
+    sd_phylo = c(0.80, 0.75),
+    sigma = c(0.12, 0.12),
+    alpha_cor = c(`(Intercept)` = 0, z_species = 0.40)
+  )
+  dat <- sim$data
+  tree <- sim$tree
+
+  fit <- drmTMB(
+    bf(
+      mu1 = y1 ~ x + phylo(1 | p | species, tree = tree),
+      mu2 = y2 ~ x + phylo(1 | p | species, tree = tree),
+      sigma1 = ~1,
+      sigma2 = ~1,
+      rho12 = ~1,
+      corpair(
+        species,
+        level = "phylogenetic",
+        block = "p",
+        from = "mu1",
+        to = "mu2"
+      ) ~ z_species
+    ),
+    family = c(gaussian(), gaussian()),
+    data = dat,
+    control = drm_control(
+      optimizer = list(eval.max = 800, iter.max = 800),
+      keep_tmb_object = TRUE
+    )
+  )
+
+  expect_equal(fit$opt$convergence, 0)
+  cor_dpar <- grep("^corpair\\(", names(fit$coefficients), value = TRUE)
+  rho_hat <- unname(predict(fit, dpar = cor_dpar, type = "response"))
+  structured <- fit$model$structured$phylo_mu
+  n_phylo <- structured$n_re
+  species_levels <- rownames(fit$model$random$mu$cor_model$X)
+  tip_nodes <- match(species_levels, structured$node_labels)
+  internal_nodes <- setdiff(seq_len(n_phylo), tip_nodes)
+  re <- ranef(fit, "phylo_mu")
+  par_best <- fit$obj$env$parList(fit$opt$par, par = fit$tmb_state$last.par.best)
+  report <- fit$obj$report(fit$tmb_state$last.par.best)
+
+  # Raw whitened latent axes remain intact for all augmented tree nodes.
+  expect_equal(length(re$latent), 2L * n_phylo)
+  expect_true(all(is.finite(re$latent)))
+  expect_equal(unname(re$latent), unname(par_best$u_phylo), tolerance = 1e-12)
+
+  # Tip-level values apply sd * (c * z1 +/- d * z2) using tip-specific rho.
+  sd_phylo <- unname(fit$sdpars$mu)
+  c_tip <- sqrt((1 + rho_hat) / 2)
+  d_tip <- sqrt((1 - rho_hat) / 2)
+  z1_tip <- unname(re$latent[tip_nodes])
+  z2_tip <- unname(re$latent[n_phylo + tip_nodes])
+  expected_tip_mu1 <- sd_phylo[[1L]] * (c_tip * z1_tip + d_tip * z2_tip)
+  expected_tip_mu2 <- sd_phylo[[2L]] * (c_tip * z1_tip - d_tip * z2_tip)
+
+  expect_equal(unname(re$values[tip_nodes]), expected_tip_mu1, tolerance = 1e-12)
+  expect_equal(
+    unname(re$values[n_phylo + tip_nodes]),
+    expected_tip_mu2,
+    tolerance = 1e-12
+  )
+  expect_gt(max(abs(re$values[tip_nodes] - re$latent[tip_nodes])), 0.1)
+  expect_gt(
+    max(abs(re$values[n_phylo + tip_nodes] - re$latent[n_phylo + tip_nodes])),
+    0.1
+  )
+  expect_true(all(is.na(re$values[internal_nodes])))
+  expect_true(all(is.na(re$values[n_phylo + internal_nodes])))
+  expect_equal(re$terms[[1L]], re$values[seq_len(n_phylo)])
+  expect_equal(re$terms[[2L]], re$values[n_phylo + seq_len(n_phylo)])
+
+  # Conditional means match fixed effects + transformed tip effects and TMB report.
+  fixed_mu1 <- as.vector(stats::model.matrix(~x, dat) %*% coef(fit, "mu1"))
+  fixed_mu2 <- as.vector(stats::model.matrix(~x, dat) %*% coef(fit, "mu2"))
+  obs_node <- structured$observation_node_index
+  fitted_mat <- stats::fitted(fit)
+
+  expect_equal(
+    unname(fitted_mat[, "mu1"]),
+    fixed_mu1 + unname(re$values[obs_node]),
+    tolerance = 1e-12
+  )
+  expect_equal(
+    unname(fitted_mat[, "mu2"]),
+    fixed_mu2 + unname(re$values[n_phylo + obs_node]),
+    tolerance = 1e-12
+  )
+  expect_equal(unname(fitted_mat[, "mu1"]), unname(report$mu1), tolerance = 1e-12)
+  expect_equal(unname(fitted_mat[, "mu2"]), unname(report$mu2), tolerance = 1e-12)
+  expect_equal(
+    unname(predict(fit, dpar = "mu1")),
+    unname(report$mu1),
+    tolerance = 1e-12
+  )
+  expect_equal(
+    unname(predict(fit, dpar = "mu2")),
+    unname(report$mu2),
+    tolerance = 1e-12
+  )
+
+  # Independent dense Gaussian conditional-mode check at the fitted parameters.
+  m <- length(species_levels)
+  n <- nrow(dat)
+  A <- drmTMB:::drm_phylo_tip_covariance(tree, species = species_levels)
+  L <- rbind(
+    cbind(diag(sd_phylo[[1L]] * c_tip), diag(sd_phylo[[1L]] * d_tip)),
+    cbind(diag(sd_phylo[[2L]] * c_tip), diag(-sd_phylo[[2L]] * d_tip))
+  )
+  A_blk <- rbind(
+    cbind(A, matrix(0, nrow = m, ncol = m)),
+    cbind(matrix(0, nrow = m, ncol = m), A)
+  )
+  G <- L %*% A_blk %*% t(L)
+  Z_tip <- matrix(0, nrow = n, ncol = m)
+  Z_tip[cbind(seq_len(n), match(as.character(dat$species), species_levels))] <- 1
+  Z <- rbind(
+    cbind(Z_tip, matrix(0, nrow = n, ncol = m)),
+    cbind(matrix(0, nrow = n, ncol = m), Z_tip)
+  )
+  s1 <- stats::sigma(fit)$sigma1[[1L]]
+  s2 <- stats::sigma(fit)$sigma2[[1L]]
+  r12 <- rho12(fit)[[1L]]
+  R <- rbind(
+    cbind(diag(s1^2, n), diag(s1 * s2 * r12, n)),
+    cbind(diag(s1 * s2 * r12, n), diag(s2^2, n))
+  )
+  V <- Z %*% G %*% t(Z) + R
+  resid_fixed <- c(dat$y1 - fixed_mu1, dat$y2 - fixed_mu2)
+  a_blup <- as.vector(G %*% t(Z) %*% solve(V, resid_fixed))
+
+  expect_equal(
+    unname(re$values[tip_nodes]),
+    a_blup[seq_len(m)],
+    tolerance = 1e-10
+  )
+  expect_equal(
+    unname(re$values[n_phylo + tip_nodes]),
+    a_blup[m + seq_len(m)],
+    tolerance = 1e-10
+  )
+  expect_equal(
+    c(unname(fitted_mat[, "mu1"]), unname(fitted_mat[, "mu2"])),
+    c(fixed_mu1, fixed_mu2) + as.vector(Z %*% a_blup),
+    tolerance = 1e-10
+  )
+})
+
+test_that("bivariate phylogenetic corpair ranef handles intercept-only, reversed endpoints, and unobserved tips (Refs #2219)", {
+  sim <- new_biv_phylo_corpair_gaussian_data(
+    seed = 20260932,
+    n_tip = 8L,
+    n_each = 6L,
+    sd_phylo = c(0.65, 0.55),
+    sigma = c(0.15, 0.15),
+    alpha_cor = c(`(Intercept)` = 0.50, z_species = 0)
+  )
+  dat <- sim$data
+  tree <- sim$tree
+
+  fit_const <- drmTMB(
+    bf(
+      mu1 = y1 ~ x + phylo(1 | p | species, tree = tree),
+      mu2 = y2 ~ x + phylo(1 | p | species, tree = tree),
+      sigma1 = ~1,
+      sigma2 = ~1,
+      rho12 = ~1
+    ),
+    family = biv_gaussian(),
+    data = dat,
+    control = list(eval.max = 600, iter.max = 600)
+  )
+  fit_int <- drmTMB(
+    bf(
+      mu1 = y1 ~ x + phylo(1 | p | species, tree = tree),
+      mu2 = y2 ~ x + phylo(1 | p | species, tree = tree),
+      sigma1 = ~1,
+      sigma2 = ~1,
+      rho12 = ~1,
+      corpair(
+        species,
+        level = "phylogenetic",
+        block = "p",
+        from = "mu2",
+        to = "mu1"
+      ) ~ 1
+    ),
+    family = biv_gaussian(),
+    data = dat,
+    control = drm_control(
+      optimizer = list(eval.max = 600, iter.max = 600),
+      keep_tmb_object = TRUE
+    )
+  )
+
+  expect_equal(fit_const$opt$convergence, 0)
+  expect_equal(fit_int$opt$convergence, 0)
+  structured <- fit_int$model$structured$phylo_mu
+  n_phylo <- structured$n_re
+  tip_nodes <- match(
+    rownames(fit_int$model$random$mu$cor_model$X),
+    structured$node_labels
+  )
+  re_int <- ranef(fit_int, "phylo_mu")
+  re_const <- ranef(fit_const, "phylo_mu")
+  report_int <- fit_int$obj$report(fit_int$tmb_state$last.par.best)
+
+  expect_equal(
+    as.numeric(stats::logLik(fit_int)),
+    as.numeric(stats::logLik(fit_const)),
+    tolerance = 1e-4
+  )
+  expect_equal(
+    unname(stats::fitted(fit_int)[, "mu1"]),
+    unname(report_int$mu1),
+    tolerance = 1e-12
+  )
+  expect_equal(
+    unname(stats::fitted(fit_int)[, "mu2"]),
+    unname(report_int$mu2),
+    tolerance = 1e-12
+  )
+  expect_equal(
+    unname(re_int$values[tip_nodes]),
+    unname(re_const$values[tip_nodes]),
+    tolerance = 1e-3
+  )
+  expect_equal(
+    unname(re_int$values[n_phylo + tip_nodes]),
+    unname(re_const$values[n_phylo + tip_nodes]),
+    tolerance = 1e-3
+  )
+  expect_equal(
+    stats::fitted(fit_int),
+    stats::fitted(fit_const),
+    tolerance = 1e-3
+  )
+
+  # Unobserved tip in tree stays NA in $values alongside internal nodes.
+  dropped_species <- tree$tip.label[[1L]]
+  dat_sub <- dat[dat$species != dropped_species, , drop = FALSE]
+  fit_sub <- suppressMessages(drmTMB(
+    bf(
+      mu1 = y1 ~ x + phylo(1 | p | species, tree = tree),
+      mu2 = y2 ~ x + phylo(1 | p | species, tree = tree),
+      sigma1 = ~1,
+      sigma2 = ~1,
+      rho12 = ~1,
+      corpair(
+        species,
+        level = "phylogenetic",
+        block = "p",
+        from = "mu1",
+        to = "mu2"
+      ) ~ 1
+    ),
+    family = biv_gaussian(),
+    data = dat_sub,
+    control = drm_control(
+      optimizer = list(eval.max = 600, iter.max = 600),
+      keep_tmb_object = TRUE
+    )
+  ))
+
+  expect_equal(fit_sub$opt$convergence, 0)
+  struct_sub <- fit_sub$model$structured$phylo_mu
+  n_sub <- struct_sub$n_re
+  obs_tips <- match(
+    rownames(fit_sub$model$random$mu$cor_model$X),
+    struct_sub$node_labels
+  )
+  unobs_nodes <- setdiff(seq_len(n_sub), obs_tips)
+  re_sub <- ranef(fit_sub, "phylo_mu")
+  report_sub <- fit_sub$obj$report(fit_sub$tmb_state$last.par.best)
+  cor_dpar_sub <- grep("^corpair\\(", names(fit_sub$coefficients), value = TRUE)
+  rho_sub <- unname(predict(fit_sub, dpar = cor_dpar_sub, type = "response"))
+  c_sub <- sqrt((1 + rho_sub) / 2)
+  d_sub <- sqrt((1 - rho_sub) / 2)
+  sd_sub <- unname(fit_sub$sdpars$mu)
+
+  expect_true(match(dropped_species, struct_sub$node_labels) %in% unobs_nodes)
+  expect_equal(
+    unname(re_sub$values[obs_tips]),
+    sd_sub[[1L]] * (
+      c_sub * unname(re_sub$latent[obs_tips]) +
+        d_sub * unname(re_sub$latent[n_sub + obs_tips])
+    ),
+    tolerance = 1e-12
+  )
+  expect_equal(
+    unname(re_sub$values[n_sub + obs_tips]),
+    sd_sub[[2L]] * (
+      c_sub * unname(re_sub$latent[obs_tips]) -
+        d_sub * unname(re_sub$latent[n_sub + obs_tips])
+    ),
+    tolerance = 1e-12
+  )
+  expect_true(all(is.na(re_sub$values[unobs_nodes])))
+  expect_true(all(is.na(re_sub$values[n_sub + unobs_nodes])))
+  expect_true(all(is.finite(re_sub$latent)))
+  expect_equal(
+    unname(stats::fitted(fit_sub)[, "mu1"]),
+    unname(report_sub$mu1),
+    tolerance = 1e-12
+  )
+  expect_equal(
+    unname(stats::fitted(fit_sub)[, "mu2"]),
+    unname(report_sub$mu2),
+    tolerance = 1e-12
+  )
+})
+
 test_that("bivariate phylogenetic location supports sd_phylo1 and sd_phylo2", {
   sim <- new_biv_sd_phylo_gaussian_data()
   dat <- sim$data
