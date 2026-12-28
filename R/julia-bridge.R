@@ -6266,10 +6266,17 @@ drm_julia_collect_marker_slope_terms <- function(formula) {
   )
 }
 
-# R's `offset()` needs a fixed (non-estimated) coefficient, which the formula
-# translation to DRM.jl cannot express; DRM.jl rejects it from Julia with an
-# error that does not name the drmTMB alternative (#1572). Refuse in R, before
-# Julia starts, for every dpar and every bridge route.
+# DRModels.jl adds offsets to the fixed lognormal location with coefficient 1.
+# Keep admission and reconstruction on the same set of formulas (#2177).
+drm_julia_lognormal_offset_supported <- function(formula, family_type) {
+  identical(family_type, "lognormal") &&
+    all(vapply(formula$entries, function(entry) {
+      entry$dpar %in% c("mu", "sigma") &&
+        !drm_julia_predict_has_random_effect(entry) &&
+        (identical(entry$dpar, "mu") || !formula_contains_call(entry$rhs, "offset"))
+    }, logical(1L)))
+}
+
 drm_julia_refuse_offset_unsupported <- function(formula, family_type = NULL) {
   entries <- formula$entries
   if (!is.list(entries) || length(entries) == 0L) {
@@ -6280,18 +6287,14 @@ drm_julia_refuse_offset_unsupported <- function(formula, family_type = NULL) {
     function(entry) formula_contains_call(entry$rhs, "offset"),
     logical(1L)
   )
-  if (!any(hit)) {
+  if (!any(hit) || drm_julia_lognormal_offset_supported(formula, family_type)) {
     return(invisible(FALSE))
   }
   dpars <- vapply(entries[hit], `[[`, character(1L), "dpar")
-  # No family is exempt: the DRM.jl bridge translator refuses `offset(...)` on
-  # every route, including Poisson SD regression, so an R-side exemption only
-  # moved the refusal into Julia with a less helpful message.
   cli::cli_abort(
     c(
-      "{.code engine = \"julia\"} does not support {.fn offset} in the {.field {dpars}} formula{?s}.",
-      x = "{.fn offset} fixes a coefficient at 1, and the R to Julia bridge cannot pass a fixed (non-estimated) coefficient to DRM.jl.",
-      i = "Use native {.code engine = \"tmb\"}, which supports {.fn offset} on the location formula and shifts the log-link intercept by exactly the offset."
+      "{.code engine = \"julia\"} does not support {.fn offset} in the {.field {dpars}} formula{?s} for this model.",
+      i = "The Julia bridge accepts offsets only in the location formula of fixed-effect lognormal models. For other location offsets, use {.code engine = \"tmb\"}."
     ),
     class = "drmTMB_julia_offset_unsupported"
   )
@@ -11800,9 +11803,9 @@ drm_julia_conditional_structured_fitted <- function(object, model_type) {
 #     includes the fitted modes.
 # These are recomputed here from the bridged dpars (the same path
 # predict.drmTMB_julia() uses), through the shared native helpers. Every other
-# route keeps the bridge slot. A fit whose dpars cannot be rebuilt R-side (a
-# random effect without a retained payload, or an offset) returns NULL here;
-# the callers then use the slot, except that non-Gaussian fits with an ordinary
+# route keeps the bridge slot. If a missing random-effect payload or an
+# unsupported offset prevents reconstruction, this function returns NULL.
+# The callers then use the slot, except that non-Gaussian fits with an ordinary
 # random-effect bar are refused (#1775, drm_julia_refuse_population_fitted()).
 # The relmat(), animal() and spatial() routes whose Julia fitter exports the
 # conditional field (drm_julia_conditional_structured_fitted(), above this
@@ -11827,7 +11830,8 @@ drm_julia_fitted_recomputed <- function(object) {
       if (
         entry$dpar %in% c("mu", "sigma") &&
           (drm_julia_predict_has_random_effect(entry) ||
-            formula_contains_call(entry$rhs, "offset"))
+            (formula_contains_call(entry$rhs, "offset") &&
+              !drm_julia_lognormal_offset_supported(object$formula, model_type)))
       ) {
         return(NULL)
       }
@@ -12389,7 +12393,22 @@ drm_julia_treatment_contrasts <- function(frame) {
 # `ordinal_mu_model_matrix()` (R/drmTMB.R) drops it -- scoped to this one
 # family and dpar so every other family's design is untouched.
 drm_julia_predict_design <- function(object, entry, newdata) {
-  rhs <- drm_strip_structured_terms(entry$rhs)
+  # Rebuilding from term.labels drops offsets. Keep the original fixed
+  # formula so model.offset() and model.matrix() use exactly the same rows.
+  has_offset <- formula_contains_call(entry$rhs, "offset")
+  if (has_offset) {
+    if (!drm_julia_lognormal_offset_supported(object$formula, object$model$model_type)) {
+      cli::cli_abort(
+        "{.fn predict} cannot reconstruct {.code {entry$dpar}} with an offset on this Julia bridge payload."
+      )
+    }
+    # Do not let model.frame() pick up a training offset from the workspace.
+    missing <- setdiff(all.vars(entry$rhs), names(newdata))
+    if (length(missing)) {
+      cli::cli_abort("{.arg newdata} is missing model variable{?s} {.val {missing}}.")
+    }
+  }
+  rhs <- if (has_offset) entry$rhs else drm_strip_structured_terms(entry$rhs)
   train <- object$data
   if (is.null(train)) {
     cli::cli_abort(
@@ -12416,6 +12435,9 @@ drm_julia_predict_design <- function(object, entry, newdata) {
     xlev = xlev,
     contrasts.arg = drm_julia_treatment_contrasts(newdata_frame)
   )
+  if (has_offset) {
+    attr(X, "offset") <- drm_model_offset(newdata_frame, entry$dpar)
+  }
   if (
     identical(object$model$model_type, "cumulative_logit") &&
       identical(entry$dpar, "mu")
@@ -12729,11 +12751,6 @@ drm_julia_check_newdata_group_levels <- function(object, newdata, entry) {
 # is also the population-level (`RE = 0`) newdata contract.
 drm_julia_predict_fixed_eta <- function(object, dpar, data, context) {
   entry <- drm_julia_predict_entry(object, dpar)
-  if (formula_contains_call(entry$rhs, "offset")) {
-    cli::cli_abort(
-      "{.fn predict} cannot reconstruct {.code {dpar}} with an offset on this Julia bridge payload."
-    )
-  }
   if (identical(context, "newdata")) {
     drm_julia_check_newdata_group_levels(object, data, entry)
   }
@@ -12765,7 +12782,10 @@ drm_julia_predict_fixed_eta <- function(object, dpar, data, context) {
       i = "{.arg {context}} must use the same predictors as the fitted model."
     ))
   }
-  list(entry = entry, eta = as.numeric(X[, common, drop = FALSE] %*% beta[common]))
+  eta <- as.numeric(X[, common, drop = FALSE] %*% beta[common])
+  offset <- attr(X, "offset", exact = TRUE)
+  if (!is.null(offset)) eta <- eta + offset
+  list(entry = entry, eta = eta)
 }
 
 drm_julia_predict_check_dpar <- function(object, dpar) {
