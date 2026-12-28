@@ -113,7 +113,10 @@ drm_biv_gaussian_response_index <- function(dpar) {
 #' `Pr(Y <= threshold | x)`) at a fitted model's per-row conditional
 #' distribution. It is a thin wrapper over the shared CDF exposed by
 #' [fitted_distribution()]: `1 - fitted_distribution(object, newdata)$p(threshold)`
-#' (or the `p(threshold)` complement for `lower.tail = TRUE`).
+#' for most families (or `fitted_distribution(...)$p(threshold)` when
+#' `lower.tail = TRUE`). Gaussian and `biv_gaussian` upper-tail probabilities
+#' call `stats::pnorm()` with `lower.tail = FALSE` directly so extreme tails are
+#' not lost when the lower CDF has rounded to one (#2225).
 #'
 #' `threshold` is evaluated with the standard CDF convention `F(c) = Pr(Y <=
 #' c)`, so for atom-bearing families (e.g. Tweedie's point mass at `y = 0`) a
@@ -196,12 +199,30 @@ exceedance.drmTMB <- function(
   }
   threshold <- rep(threshold, length.out = n)
 
-  below <- fd$p(threshold)
-  out <- if (isTRUE(lower.tail)) below else 1 - below
+  out <- drm_exceedance_probability(fd, threshold, lower.tail)
   attr(out, "calibrated") <- FALSE
   attr(out, "lower.tail") <- lower.tail
   attr(out, "threshold") <- threshold
   out
+}
+
+# Upper-tail exceedance uses `1 - F(c)` except on Gaussian routes, where a
+# lower-tail CDF that has rounded to 1 would erase a positive survival
+# probability (#2225). `lower.tail = TRUE` always uses the shared lower CDF.
+drm_exceedance_probability <- function(fd, threshold, lower.tail) {
+  if (isTRUE(lower.tail)) {
+    return(fd$p(threshold))
+  }
+  if (fd$model_type %in% c("gaussian", "biv_gaussian")) {
+    params <- fd$params
+    return(stats::pnorm(
+      threshold,
+      mean = params$mu,
+      sd = drm_gaussian_obs_sigma(params),
+      lower.tail = FALSE
+    ))
+  }
+  1 - fd$p(threshold)
 }
 
 # ---- centile_chart() --------------------------------------------------------
