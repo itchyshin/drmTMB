@@ -38,7 +38,9 @@ distributional parameter.}
 A data frame with one row per distributional parameter and grouping
 combination. The returned columns are \code{dpar}, \code{component}, \code{type},
 optional \code{by} columns, \code{estimate}, \code{n}, \code{conf.status}, and
-\code{interval_source}.
+\code{interval_source}. Grouping columns that collide with reserved output
+columns (such as \code{n} or \code{estimate}) are renamed with a \code{newdata_} prefix
+and, when needed, a uniqueness suffix.
 }
 \description{
 \code{marginal_parameters()} averages predicted distributional parameters over

@@ -717,9 +717,8 @@ predict_parameters_random_scale_group_labels <- function(object, dpar, n) {
   as.character(labels)
 }
 
-predict_parameters_newdata_columns <- function(newdata, n_dpar) {
-  out <- newdata[rep(seq_len(nrow(newdata)), times = n_dpar), , drop = FALSE]
-  reserved <- c(
+predict_parameters_newdata_reserved <- function() {
+  c(
     "row",
     "row_label",
     "dpar",
@@ -733,12 +732,24 @@ predict_parameters_newdata_columns <- function(newdata, n_dpar) {
     "conf.status",
     "interval_source"
   )
+}
+
+predict_parameters_newdata_names <- function(newdata_names) {
+  if (length(newdata_names) == 0L) {
+    return(character())
+  }
+  reserved <- predict_parameters_newdata_reserved()
   output_names <- ifelse(
-    names(out) %in% reserved,
-    paste0("newdata_", names(out)),
-    names(out)
+    newdata_names %in% reserved,
+    paste0("newdata_", newdata_names),
+    newdata_names
   )
-  names(out) <- make.unique(output_names, sep = "_")
+  make.unique(output_names, sep = "_")
+}
+
+predict_parameters_newdata_columns <- function(newdata, n_dpar) {
+  out <- newdata[rep(seq_len(nrow(newdata)), times = n_dpar), , drop = FALSE]
+  names(out) <- predict_parameters_newdata_names(names(out))
   row.names(out) <- NULL
   out
 }

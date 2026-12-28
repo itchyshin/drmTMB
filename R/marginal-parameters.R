@@ -42,7 +42,9 @@
 #' @return A data frame with one row per distributional parameter and grouping
 #'   combination. The returned columns are `dpar`, `component`, `type`,
 #'   optional `by` columns, `estimate`, `n`, `conf.status`, and
-#'   `interval_source`.
+#'   `interval_source`. Grouping columns that collide with reserved output
+#'   columns (such as `n` or `estimate`) are renamed with a `newdata_` prefix
+#'   and, when needed, a uniqueness suffix.
 #'
 #' @examples
 #' set.seed(20260523)
@@ -82,15 +84,20 @@ marginal_parameters.drmTMB <- function(
   type <- match.arg(type)
   validate_marginal_parameters_newdata(newdata)
   by_info <- marginal_parameters_by_columns(newdata, by)
+  pred_by <- marginal_parameters_pred_by_columns(newdata, by_info$input)
 
   pred <- predict_parameters(
     object,
     newdata = newdata,
     dpar = dpar,
     type = type,
-    include_newdata = length(by_info$output) > 0L
+    include_newdata = length(pred_by) > 0L
   )
-  marginalise_parameter_predictions(pred, by = by_info$output)
+  marginalise_parameter_predictions(
+    pred,
+    by = pred_by,
+    output_by = by_info$output
+  )
 }
 
 validate_marginal_parameters_newdata <- function(newdata) {
@@ -98,6 +105,35 @@ validate_marginal_parameters_newdata <- function(newdata) {
     cli::cli_abort("{.arg newdata} must be a data frame.")
   }
   invisible(newdata)
+}
+
+marginal_parameters_pred_by_columns <- function(newdata, by) {
+  if (length(by) == 0L) {
+    return(character())
+  }
+  pred_names <- predict_parameters_newdata_names(names(newdata))
+  pred_names[match(by, names(newdata))]
+}
+
+marginal_parameters_output_names <- function(pred_by) {
+  if (length(pred_by) == 0L) {
+    return(character())
+  }
+  reserved <- c(
+    "dpar",
+    "component",
+    "type",
+    "estimate",
+    "n",
+    "conf.status",
+    "interval_source"
+  )
+  output <- ifelse(
+    pred_by %in% reserved,
+    paste0("newdata_", pred_by),
+    pred_by
+  )
+  make.unique(output, sep = "_")
 }
 
 marginal_parameters_by_columns <- function(newdata, by) {
@@ -119,22 +155,17 @@ marginal_parameters_by_columns <- function(newdata, by) {
       i = "Available columns: {.val {names(newdata)}}."
     ))
   }
-  reserved <- c(
-    "row",
-    "row_label",
-    "dpar",
-    "component",
-    "type",
-    "estimate",
-    "conf.status",
-    "interval_source"
-  )
-  output <- ifelse(by %in% reserved, paste0("newdata_", by), by)
+  pred_by <- marginal_parameters_pred_by_columns(newdata, by)
+  output <- marginal_parameters_output_names(pred_by)
   list(input = by, output = output)
 }
 
-marginalise_parameter_predictions <- function(pred, by) {
-  group_cols <- c("dpar", "component", "type", by)
+marginalise_parameter_predictions <- function(pred, by, output_by = NULL) {
+  core_cols <- c("dpar", "component", "type")
+  if (is.null(output_by)) {
+    output_by <- marginal_parameters_output_names(by)
+  }
+  group_cols <- c(core_cols, by)
   keys <- do.call(
     paste,
     c(pred[group_cols], sep = "\r")
@@ -144,6 +175,10 @@ marginalise_parameter_predictions <- function(pred, by) {
     idx <- which(keys == key)
     first <- idx[[1L]]
     out <- pred[first, group_cols, drop = FALSE]
+    if (length(by) > 0L) {
+      names(out)[seq.int(length(core_cols) + 1L, length(group_cols))] <-
+        output_by
+    }
     out$estimate <- marginal_parameter_group_mean(
       pred$estimate[idx],
       component = pred$component[[first]],
