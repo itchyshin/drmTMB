@@ -270,11 +270,15 @@ drmTMB(
 )
 ```
 
-Student `mu` random intercepts and independent slopes, a spatial `mu` term
+Student `mu` random intercepts and independent slopes, one complete-data
+unlabelled correlated `(1 + x | id)` block in `mu` as the only random or
+structured effect (with optional `sd(id, dpar = "mu", coef = "x") ~ w` formulas
+for either or both standard deviations; labels, more than one slope,
+`REML = TRUE`, and `engine = "julia"` are refused), a spatial `mu` term
 (`spatial(1 | id, coords = coords)`), and a phylogenetic `nu` term are
 implemented, but only as point-estimate-only or diagnostic-only routes: they
 fit as point estimates and are not coverage-validated, so trust the point
-estimate, not the interval, and treat them as exploratory. Correlated slopes, labelled covariance
+estimate, not the interval, and treat them as exploratory. Other correlated slopes, labelled covariance
 blocks, scale (`sigma`) and shape (`nu`) random effects, known sampling
 covariance (`meta_V`), other structured terms, and bivariate Student-t models
 remain planned extensions. Start with this fixed-effect path when you need a

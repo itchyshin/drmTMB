@@ -25,7 +25,12 @@ The implemented contract is
 the mean, not more precision.
 Ordinary unlabelled random intercepts and independent numeric slopes such as
 \code{(1 | id)} and \code{(0 + x | id)} may enter the logit-\code{mu} predictor; \code{sigma}
-remains fixed-effect in this first slice.
+remains fixed-effect in this first slice. One complete-data unlabelled
+correlated intercept-slope block \code{(1 + x | id)} in \code{mu} is also supported as
+the only random or structured effect (point fit only; interval coverage has
+not been studied), with an optional \code{sd(id, dpar = "mu", coef = "x") ~ w}
+formula for either or both standard deviations; labels, more than one slope,
+\code{REML = TRUE}, and \code{engine = "julia"} are refused.
 }
 \section{Functions}{
 \itemize{

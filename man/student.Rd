@@ -33,7 +33,12 @@ the floor, which is not implemented. \code{check_drm()} warns when the fitted \c
 approaches the boundary at 2, where the slant of the likelihood in \code{nu} is
 weakly identified.
 Ordinary \code{mu} random intercepts and independent numeric slopes such as
-\code{(1 | id)} and \code{(0 + x | id)} are supported. Correlated slopes,
+\code{(1 | id)} and \code{(0 + x | id)} are supported. One complete-data unlabelled
+correlated intercept-slope block \code{(1 + x | id)} in \code{mu} is also supported as
+the only random or structured effect (point fit only; interval coverage has
+not been studied), with an optional \code{sd(id, dpar = "mu", coef = "x") ~ w}
+formula for either or both standard deviations; labels, more than one slope,
+\code{REML = TRUE}, and \code{engine = "julia"} are refused. Other correlated slopes,
 \code{sigma} random effects, and \code{nu} random effects are not supported.
 }
 \examples{

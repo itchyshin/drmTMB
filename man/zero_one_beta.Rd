@@ -26,7 +26,12 @@ the same beta mean-scale contract as \code{\link[=beta_family]{beta_family()}}, 
 \code{fitted()} returns the unconditional response mean
 \code{(1 - zoi) * mu + zoi * coi}. Ordinary unlabelled random intercepts and
 independent numeric slopes such as \code{(1 | id)} and \code{(0 + x | id)} may enter
-\code{mu}. Point-estimate-only support additionally includes one ordinary
+\code{mu}. One complete-data unlabelled correlated intercept-slope block
+\code{(1 + x | id)} in \code{mu} is also supported as the only random or structured
+effect (point fit only; interval coverage has not been studied), with an
+optional \code{sd(id, dpar = "mu", coef = "x") ~ w} formula for either or both
+standard deviations; labels, more than one slope, \code{REML = TRUE}, and
+\code{engine = "julia"} are refused. Point-estimate-only support additionally includes one ordinary
 intercept-only random effect in \code{sigma}, \code{zoi}, or \code{coi}, separately, plus
 one ordinary slope-only effect in any one of those parameters when the fixed
 and random terms use the same raw symbol. Examples are
@@ -42,10 +47,10 @@ unavailable. In the retained \code{coi} recovery rung (\code{M = 64}, 50 observa
 per group), population-level point recovery remained stable when a few groups
 had fewer than two observed zeroes or ones, but those groups can have weakly
 identified conditional modes; inspect the within-group atom counts before
-interpreting individual modes. Correlated or labelled effects,
+interpreting individual modes. Other correlated or labelled effects,
 intercept-plus-slope atom effects, transformed or mismatched \code{zoi} or \code{coi}
 slope symbols, structured atom effects,
-covariance blocks, and denominator syntax remain unsupported. One further
+other covariance blocks, and denominator syntax remain unsupported. One further
 point-fit-only structured route is
 available: an unlabelled q1 \code{phylo(1 | group, tree = tree)} intercept in
 \code{mu}. It does not license other providers, slopes, labels, covariance,
