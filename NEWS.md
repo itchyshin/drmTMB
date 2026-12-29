@@ -1,5 +1,6 @@
 # drmTMB 0.9.0
 
+* `ranef()` and conditional `predict()` on `phylo()` correlated-pair random effects now transform the whitened modes back to the original trait scale (refs #2219).
 * With `engine = "julia"`, rows are no longer recycled in the two-predictor
   payload, the family check now holds for a family given by name, and error
   messages print labels containing braces correctly (refs #2105).
