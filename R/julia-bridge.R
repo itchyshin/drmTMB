@@ -749,6 +749,15 @@ drmTMB_julia_bridge <- function(
       missing = missing, REML = REML, call = call
     ))
   }
+  # #2280: the routes below drop incomplete rows, so an explicit
+  # predictor = "fail" must be applied first, as native TMB does. `missing`
+  # holds the default control when omitted, hence the look at `call`.
+  if (
+    "missing" %in% names(as.list(call))[-1L] &&
+      drm_missing_explicit_predictor_fail(missing)
+  ) {
+    drm_validate_complete_predictors(formula, data)
+  }
   if (drm_julia_is_cross_family(family)) {
     drm_julia_refuse_reml_unsupported(REML, "cross-family")
     return(drmTMB_julia_xfam_bridge(
