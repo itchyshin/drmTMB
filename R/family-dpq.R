@@ -1295,6 +1295,7 @@ fitted_distribution.drmTMB <- function(object, newdata = NULL, response = NULL, 
 fitted_distribution.drmTMB_julia <- function(
   object, newdata = NULL, response = NULL, ...
 ) {
+  object <- drm_julia_fitted_distribution_object(object)
   fitted_distribution.drmTMB(
     object, newdata = newdata, response = response, ...
   )
