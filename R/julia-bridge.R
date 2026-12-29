@@ -1944,7 +1944,7 @@ drm_julia_nondefault_control_fields <- function(control) {
       return(character())
     }
     # A bare list is optimizer-only, the same reading `drm_parse_control()` uses.
-    control <- drm_control(optimizer = control)
+    control <- drm_control_julia_bare(control)
   }
   default <- drm_control()
   changed <- character()
@@ -2060,7 +2060,7 @@ drm_julia_translate_control <- function(control) {
     }
     # Bare optimizer list (e.g. `control = list(g_tol = 1e-6)`); reuse the
     # drm_control() constructor so the same optimizer-list parsing applies.
-    control <- drm_control(optimizer = control)
+    control <- drm_control_julia_bare(control)
   }
 
   default <- drm_control()
