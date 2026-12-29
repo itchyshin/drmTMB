@@ -304,10 +304,16 @@ drm_julia_family_registry_problems <- function() {
 # The `drm_family` object behind a registry row, or NULL when the row names a
 # stats family (gaussian / poisson / binomial / gamma) rather than a drmTMB
 # constructor. Looked up with `inherits = FALSE` so `gamma` resolves to nothing
-# instead of to `base::gamma`.
+# instead of to `base::gamma`. Internal family ID `"beta"` maps to
+# `beta_family()` rather than the unexported deprecated `beta()` alias.
 drm_julia_registry_family_object <- function(family) {
+  if (!is.character(family) || length(family) != 1L ||
+      is.na(family) || !nzchar(family)) {
+    return(NULL)
+  }
+  ctor_name <- if (identical(family, "beta")) "beta_family" else family
   ctor <- tryCatch(
-    get0(family, envir = asNamespace("drmTMB"), mode = "function",
+    get0(ctor_name, envir = asNamespace("drmTMB"), mode = "function",
          inherits = FALSE),
     error = function(e) NULL
   )
