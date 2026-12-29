@@ -138,8 +138,13 @@ drm_family_dpq_gaussian <- function() {
     d = function(y, params) {
       stats::dnorm(y, mean = params$mu, sd = drm_gaussian_obs_sigma(params))
     },
-    p = function(y, params) {
-      stats::pnorm(y, mean = params$mu, sd = drm_gaussian_obs_sigma(params))
+    p = function(y, params, lower.tail = TRUE) {
+      stats::pnorm(
+        y,
+        mean = params$mu,
+        sd = drm_gaussian_obs_sigma(params),
+        lower.tail = lower.tail
+      )
     },
     q = function(u, params) {
       stats::qnorm(u, mean = params$mu, sd = drm_gaussian_obs_sigma(params))
@@ -426,8 +431,12 @@ drm_family_dpq_student <- function() {
     d = function(y, params) {
       stats::dt((y - params$mu) / params$sigma, df = params$nu) / params$sigma
     },
-    p = function(y, params) {
-      stats::pt((y - params$mu) / params$sigma, df = params$nu)
+    p = function(y, params, lower.tail = TRUE) {
+      stats::pt(
+        (y - params$mu) / params$sigma,
+        df = params$nu,
+        lower.tail = lower.tail
+      )
     },
     q = function(u, params) {
       params$mu + params$sigma * stats::qt(u, df = params$nu)
@@ -458,8 +467,13 @@ drm_family_dpq_lognormal <- function() {
     d = function(y, params) {
       stats::dlnorm(y, meanlog = params$mu, sdlog = params$sigma)
     },
-    p = function(y, params) {
-      stats::plnorm(y, meanlog = params$mu, sdlog = params$sigma)
+    p = function(y, params, lower.tail = TRUE) {
+      stats::plnorm(
+        y,
+        meanlog = params$mu,
+        sdlog = params$sigma,
+        lower.tail = lower.tail
+      )
     },
     q = function(u, params) {
       stats::qlnorm(u, meanlog = params$mu, sdlog = params$sigma)
@@ -491,9 +505,14 @@ drm_family_dpq_gamma <- function() {
       native <- drm_gamma_shape_scale(params$mu, params$sigma)
       stats::dgamma(y, shape = native$shape, scale = native$scale)
     },
-    p = function(y, params) {
+    p = function(y, params, lower.tail = TRUE) {
       native <- drm_gamma_shape_scale(params$mu, params$sigma)
-      stats::pgamma(y, shape = native$shape, scale = native$scale)
+      stats::pgamma(
+        y,
+        shape = native$shape,
+        scale = native$scale,
+        lower.tail = lower.tail
+      )
     },
     q = function(u, params) {
       native <- drm_gamma_shape_scale(params$mu, params$sigma)
@@ -537,9 +556,14 @@ drm_family_dpq_beta <- function() {
       native <- drm_beta_shapes(params$mu, params$sigma)
       stats::dbeta(y, shape1 = native$shape1, shape2 = native$shape2)
     },
-    p = function(y, params) {
+    p = function(y, params, lower.tail = TRUE) {
       native <- drm_beta_shapes(params$mu, params$sigma)
-      stats::pbeta(y, shape1 = native$shape1, shape2 = native$shape2)
+      stats::pbeta(
+        y,
+        shape1 = native$shape1,
+        shape2 = native$shape2,
+        lower.tail = lower.tail
+      )
     },
     q = function(u, params) {
       native <- drm_beta_shapes(params$mu, params$sigma)
@@ -1283,7 +1307,21 @@ fitted_distribution.drmTMB <- function(object, newdata = NULL, response = NULL, 
       atoms = dpq$atoms,
       params = params,
       d = function(y) dpq$d(y, params),
-      p = function(y) dpq$p(y, params),
+      # Evaluate upper tails directly when the family's CDF supports
+      # `lower.tail = FALSE` so far-tail survival probabilities do not underflow
+      # to 0 via `1 - F(y)` rounding to 1 (Refs #2225).
+      p = function(y, lower.tail = TRUE) {
+        if (!is.logical(lower.tail) || length(lower.tail) != 1L || is.na(lower.tail)) {
+          cli::cli_abort("{.arg lower.tail} must be a single TRUE or FALSE value.")
+        }
+        if (isTRUE(lower.tail)) {
+          return(dpq$p(y, params))
+        }
+        if ("lower.tail" %in% names(formals(dpq$p))) {
+          return(dpq$p(y, params, lower.tail = FALSE))
+        }
+        1 - dpq$p(y, params)
+      },
       q = function(u) dpq$q(u, params)
     ),
     class = "drm_fitted_distribution"
