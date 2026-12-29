@@ -1,0 +1,1 @@
+* Profile intervals and curves now return `NA` limits with `conf.status = "profile_failed"` for fits that have no finite maximum likelihood estimate, such as count fits whose responses are all zero (Refs #2259).
