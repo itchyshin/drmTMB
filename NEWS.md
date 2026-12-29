@@ -1,6 +1,7 @@
 # drmTMB 0.9.0
 
 * `ranef()` and conditional `predict()` on `phylo()` correlated-pair random effects now transform the whitened modes back to the original trait scale (refs #2219).
+* `exceedance()` now computes upper-tail probabilities directly via `lower.tail = FALSE` for Gaussian and other continuous families, avoiding cancellation to 0 in extreme upper tails (refs #2225).
 * With `engine = "julia"`, rows are no longer recycled in the two-predictor
   payload, the family check now holds for a family given by name, and error
   messages print labels containing braces correctly (refs #2105).
