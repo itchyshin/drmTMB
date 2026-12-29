@@ -201,3 +201,58 @@ test_that("check_fixed_gradient() handles rescaled, conditioned, fallback, and n
   expect_identical(row_ord$status, "warning")
   expect_match(row_ord$value, "max=0.02", fixed = TRUE)
 })
+
+test_that("skew_normal() is equivariant under y -> 100 * y scaling", {
+  skip_on_cran()
+  set.seed(20261228)
+  n <- 240L
+  x <- stats::rnorm(n)
+  xi <- 1.2 + 1.2 * x
+  om <- 1.2
+  alpha <- 2.5
+  delta <- alpha / sqrt(1 + alpha^2)
+  y <- xi + om * (delta * abs(stats::rnorm(n)) + sqrt(1 - delta^2) * stats::rnorm(n))
+  c_scale <- 100
+
+  fit1 <- drmTMB(
+    bf(y ~ 1 + x, sigma ~ 1, nu ~ 1),
+    family = skew_normal(),
+    data = data.frame(y = y, x = x)
+  )
+  fit100 <- drmTMB(
+    bf(y ~ 1 + x, sigma ~ 1, nu ~ 1),
+    family = skew_normal(),
+    data = data.frame(y = c_scale * y, x = x)
+  )
+
+  expect_identical(convergence_status(fit1), "converged")
+  expect_identical(convergence_status(fit100), "converged")
+  expect_false(is.null(fit100$model$rescale_y))
+
+  # Location scales by c = 100
+  expect_equal(
+    unname(fit100$coefficients$mu),
+    unname(fit1$coefficients$mu) * c_scale,
+    tolerance = 1e-4
+  )
+  # Scale scales by c = 100 (log-scale intercept shifts by log(c))
+  expect_equal(
+    unname(exp(fit100$coefficients$sigma)),
+    unname(exp(fit1$coefficients$sigma)) * c_scale,
+    tolerance = 1e-4
+  )
+  # Skewness parameter is unchanged
+  expect_equal(
+    unname(fit100$coefficients$nu),
+    unname(fit1$coefficients$nu),
+    tolerance = 1e-4
+  )
+  # logLik shifts by -n * log(c)
+  expect_equal(
+    as.numeric(stats::logLik(fit100)),
+    as.numeric(stats::logLik(fit1)) - n * log(c_scale),
+    tolerance = 1e-5
+  )
+  chk100 <- check_drm(fit100)
+  expect_true(isTRUE(attr(chk100, "ok")))
+})

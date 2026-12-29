@@ -1,5 +1,6 @@
 # drmTMB 0.9.0
 
+* `check_drm()`'s `fixed_gradient` check is now scale-invariant for rescaled and extreme-scale fits, and `skew_normal()` now uses automatic response rescaling (refs #2231).
 * With `engine = "julia"`, rows are no longer recycled in the two-predictor
   payload, the family check now holds for a family given by name, and error
   messages print labels containing braces correctly (refs #2105).
