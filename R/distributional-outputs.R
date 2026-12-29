@@ -112,8 +112,9 @@ drm_biv_gaussian_response_index <- function(dpar) {
 #' `exceedance()` returns `Pr(Y > threshold | x)` (or, with `lower.tail = TRUE`,
 #' `Pr(Y <= threshold | x)`) at a fitted model's per-row conditional
 #' distribution. It is a thin wrapper over the shared CDF exposed by
-#' [fitted_distribution()]: `1 - fitted_distribution(object, newdata)$p(threshold)`
-#' (or the `p(threshold)` complement for `lower.tail = TRUE`).
+#' [fitted_distribution()]: `fitted_distribution(object, newdata)$p(threshold, lower.tail = lower.tail)`,
+#' routing upper-tail survival (`lower.tail = FALSE`) directly through the
+#' family CDF's upper tail to avoid `1 - F(c)` cancellation.
 #'
 #' `threshold` is evaluated with the standard CDF convention `F(c) = Pr(Y <=
 #' c)`, so for atom-bearing families (e.g. Tweedie's point mass at `y = 0`) a
