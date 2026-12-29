@@ -893,6 +893,30 @@ rho12.drmTMB <- function(
 #' intervals. Its `...` argument does not apply `conf.int`, `conf.level`,
 #' `method`, or `trace` to a Julia fit.
 #'
+#' For a constant residual correlation (`rho12 ~ 1`) in a profile-ready
+#' bivariate fit (such as bivariate Gaussian or exact bivariate lognormal),
+#' `rho12` is a direct scalar profile target (`modelled = FALSE`), so
+#' `corpairs(fit, level = "residual", conf.int = TRUE)` returns a
+#' profile-likelihood interval with `conf.status = "profile"` and
+#' `interval_source = "profile"`. For a covariate-dependent residual
+#' correlation (`rho12 ~ x`), `corpairs()` summarizes the fitted correlation
+#' vector as a single aggregate row (`estimate`, `min`, and `max` over the
+#' fitted rows, with `modelled = TRUE`) rather than a scalar parameter.
+#' `corpairs()` has no `newdata` argument (`...` forwards [TMB::tmbprofile()]
+#' controls only for profile-ready scalar targets): for a `rho12 ~ x` residual
+#' row, `corpairs(fit, level = "residual", conf.int = TRUE)` returns `NA`
+#' bounds with `conf.status = "derived_interval_unavailable"` and
+#' `interval_source = "not_available"`, even if `newdata` is passed through
+#' `...`. To compute row-specific intervals for `rho12 ~ x`, supply `newdata`
+#' to [confint.drmTMB()]
+#' (`confint(fit, parm = "rho12", newdata = grid, method = "profile")`) for
+#' profile-likelihood intervals or to [predict_parameters()]
+#' (`predict_parameters(fit, newdata = grid, dpar = "rho12", conf.int = TRUE)`)
+#' for Wald intervals. Neither constant `rho12 ~ 1` nor row-specific
+#' `rho12 ~ x` intervals have simulation-established coverage yet; treat them
+#' as computed, interval-feasible bounds rather than coverage-calibrated
+#' intervals.
+#'
 #' @usage corpairs(object, ...)
 #' \method{corpairs}{drmTMB_julia}(object, level = NULL, group = NULL,
 #'   block = NULL, class = NULL, ...)
@@ -910,9 +934,11 @@ rho12.drmTMB <- function(
 #'   `"location-location"` and `"location-scale"` are accepted as filters for
 #'   the current `"mean-mean"` and `"mean-scale"` rows.
 #' @param conf.int Logical; include profile-likelihood confidence intervals
-#'   where the correlation target is currently profile-ready. Unsupported
-#'   derived targets receive an explicit interval status instead of silent
-#'   missing bounds.
+#'   where the correlation target is currently profile-ready (for example,
+#'   constant `rho12 ~ 1`). Unsupported derived targets and modelled
+#'   correlation summaries such as `rho12 ~ x` receive an explicit interval
+#'   status (`"derived_interval_unavailable"`) and `NA` bounds instead of
+#'   silent missing bounds.
 #' @param conf.level Confidence level used when `conf.int = TRUE`. This is
 #'   named separately from the `level` filter to avoid ambiguity with
 #'   correlation levels such as `"phylogenetic"`.
