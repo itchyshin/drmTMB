@@ -30,7 +30,9 @@ check_drm(object, ...)
 as acceptable.}
 
 \item{rho_boundary}{Absolute residual or structured correlation value above
-which a bivariate Gaussian fit receives a warning.}
+which a fit receives a near-boundary warning, including residual \code{rho12}
+on bivariate families and random-effect covariance correlations (for
+example between \code{mu} and \code{sigma}) on univariate and bivariate fits.}
 
 \item{sd_boundary}{Random-effect standard deviation below which a fit
 receives a warning that the variance component is near the lower

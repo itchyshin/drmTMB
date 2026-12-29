@@ -3353,8 +3353,10 @@ model.frame.drmTMB_julia <- function(formula, ...) {
 #'   levels. Transformed predictor terms, such as `log(size)`, must also
 #'   evaluate to finite design-matrix values. If `newdata` includes the grouping
 #'   column of a random effect on the requested `dpar`, a missing value or a
-#'   level that is not in the fit is an error; leave the column out for a
-#'   population-level prediction. A column that the fixed-effect terms of that
+#'   level that was not in the fit is an error; omit the column when you need
+#'   predictions not tied to a specific fitted group. Rows that include a fitted
+#'   grouping level still omit random effects and return population-level values
+#'   (see `re.form` and Details). A column that the fixed-effect terms of that
 #'   `dpar` also use, as in `y ~ year + (1 | year)`, follows the predictor rules
 #'   instead, so a new numeric value is allowed; so is a new value of a numeric
 #'   or date column that another `dpar` uses as a number. The rule also covers `spatial(coords = )`,
@@ -5141,9 +5143,12 @@ round.drmTMB_biv_sigma <- function(x, digits = 0) {
 #'   fixed-effect profile targets are requested explicitly.
 #' @param trace Logical; passed to [TMB::tmbprofile()] for profile intervals.
 #' @param profile_precision Profile-control shortcut used with
-#'   `method = "profile"`. `"default"` leaves [TMB::tmbprofile()] controls
-#'   unchanged, while `"fast"` supplies `ystep = 0.5` and `ytol = 2` unless the
-#'   caller supplies those controls in `...`.
+#'   `method = "profile"`. `"default"` leaves the TMB profile step size unchanged
+#'   and sets `ytol` to at least 0.5 above the requested likelihood cutoff,
+#'   with a minimum of 2, when `ytol` is omitted (for example `2.42` at
+#'   `level = 0.95`). An explicit `ytol` in `...` remains in force. `"fast"`
+#'   supplies `ystep = 0.5` and `ytol = 2` unless the caller supplies those
+#'   controls in `...`.
 #' @param ... Additional arguments passed to [TMB::tmbprofile()] when
 #'   `conf.int = TRUE` and `method = "profile"`. When none are supplied and
 #'   `profile_precision` is `"default"`, each profile limit is solved on the

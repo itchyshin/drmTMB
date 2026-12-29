@@ -200,7 +200,9 @@
 #' @param gradient_tolerance Maximum absolute fixed-parameter gradient treated
 #'   as acceptable.
 #' @param rho_boundary Absolute residual or structured correlation value above
-#'   which a bivariate Gaussian fit receives a warning.
+#'   which a fit receives a near-boundary warning, including residual `rho12`
+#'   on bivariate families and random-effect covariance correlations (for
+#'   example between `mu` and `sigma`) on univariate and bivariate fits.
 #' @param sd_boundary Random-effect standard deviation below which a fit
 #'   receives a warning that the variance component is near the lower
 #'   boundary. For identity-link location terms the SD is compared as a

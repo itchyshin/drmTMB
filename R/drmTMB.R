@@ -9,8 +9,8 @@
 #' zero-one beta mean-scale-boundary models for continuous proportions with
 #' structural exact zeroes or ones,
 #' beta-binomial mean-overdispersion models for success counts,
-#' fixed-effect Bernoulli/binomial event-probability models,
-#' fixed-effect cumulative-logit ordinal location models, fixed-effect Poisson
+#' Bernoulli/binomial event-probability models,
+#' cumulative-logit ordinal location models, Poisson
 #' mean, zero-inflated Poisson, negative-binomial mean-dispersion,
 #' zero-inflated negative-binomial mean-dispersion, zero-truncated
 #' negative-binomial mean-dispersion, and hurdle negative-binomial
