@@ -544,3 +544,77 @@ test_that("ordinary missing predictors still use complete-case behaviour", {
   expect_equal(coef(fit_default, "mu"), coef(fit_cc, "mu"), tolerance = 1e-8)
   expect_equal(as.numeric(logLik(fit_default)), as.numeric(logLik(fit_cc)))
 })
+
+test_that("Gaussian mi() with response = 'drop' drops missing-response rows cleanly", {
+  i <- seq_len(32)
+  z <- seq(-1.2, 1.2, length.out = length(i))
+  x <- 0.15 + 0.65 * z + 0.15 * sin(i)
+  w <- 0.10 - 0.35 * z + 0.17 * cos(i / 2)
+  y <- 0.3 + 0.4 * z + 0.7 * x - 0.2 * w + 0.18 * cos(i)
+  d <- data.frame(y = y, x = x, z = z)
+  d$y[c(4, 24, 32)] <- NA_real_
+  d$x[c(8, 18, 24)] <- NA_real_
+  form <- bf(y ~ z + mi(x), sigma ~ 1)
+
+  fit <- drmTMB(
+    form,
+    data = d,
+    impute = list(x = x ~ z),
+    missing = miss_control(response = "drop", predictor = "model")
+  )
+  fit_obs <- drmTMB(
+    form,
+    data = d[!is.na(d$y), , drop = FALSE],
+    impute = list(x = x ~ z),
+    missing = miss_control(response = "drop", predictor = "model")
+  )
+
+  expect_equal(fit$opt$convergence, 0L)
+  expect_equal(nobs(fit), 29L)
+  expect_equal(sum(!fit$model$keep), 3L)
+  expect_equal(fit$missing_data$response_policy, "drop")
+  expect_equal(fit$missing_data$predictor_policy, "model")
+  expect_equal(
+    fit$missing_data$original_row,
+    setdiff(seq_len(32L), c(4L, 24L, 32L))
+  )
+  expect_equal(fit$missing_data$counts$retained_rows, 29L)
+  expect_equal(fit$missing_data$counts$observed_response, 29L)
+  expect_equal(fit$missing_data$counts$missing_response, 0L)
+  expect_equal(fit$missing_data$predictors$x$original_row, c(8L, 18L))
+  expect_equal(fit$missing_data$predictors$x$model_row, c(7L, 17L))
+  expect_equal(fit$missing_data$predictors$x$counts$observed, 27L)
+  expect_equal(fit$missing_data$predictors$x$counts$missing, 2L)
+  expect_length(fitted(fit), 29L)
+  expect_true(all(is.finite(fitted(fit))))
+  expect_true(all(is.finite(coef(fit, "mu"))))
+  expect_true(all(is.finite(coef(fit, "sigma"))))
+  expect_true(all(is.finite(coef(fit, "mi_x"))))
+  expect_true(all(is.finite(coef(fit, "sigma_mi_x"))))
+  expect_lt(max(abs(fit$obj$gr(fit$opt$par))), 1e-2)
+  expect_equal(
+    as.numeric(logLik(fit)),
+    as.numeric(logLik(fit_obs)),
+    tolerance = 1e-10
+  )
+  expect_equal(coef(fit, "mu"), coef(fit_obs, "mu"), tolerance = 1e-10)
+  expect_equal(coef(fit, "mi_x"), coef(fit_obs, "mi_x"), tolerance = 1e-10)
+
+  imp <- imputed(fit)
+  expect_equal(imp$original_row, c(8L, 18L))
+  expect_equal(imp$model_row, c(7L, 17L))
+  expect_true(all(is.finite(imp$estimate)))
+
+  d_missing_z <- d
+  d_missing_z$z[5] <- NA_real_
+  err <- expect_error(
+    drmTMB(
+      form,
+      data = d_missing_z,
+      impute = list(x = x ~ z),
+      missing = miss_control(response = "drop", predictor = "model")
+    ),
+    "outside explicit"
+  )
+  expect_match(conditionMessage(err), "1 data row")
+})

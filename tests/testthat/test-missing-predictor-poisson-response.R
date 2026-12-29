@@ -135,3 +135,48 @@ test_that("Poisson-response mi() validates the first non-Gaussian response bound
     "outside explicit"
   )
 })
+
+test_that("Poisson-response mi() with response = 'drop' drops missing-response rows cleanly", {
+  dat <- missing_predictor_poisson_response_data()
+  dat$y[c(4, 19, 60)] <- NA_real_
+
+  fit <- drmTMB(
+    bf(y ~ z + mi(treatment)),
+    data = dat,
+    family = poisson(),
+    impute = list(
+      treatment = impute_model(treatment ~ z, family = binomial())
+    ),
+    missing = miss_control(response = "drop", predictor = "model"),
+    control = drm_control(se = FALSE)
+  )
+
+  expect_equal(fit$opt$convergence, 0L)
+  expect_equal(nobs(fit), 61L)
+  expect_equal(sum(!fit$model$keep), 3L)
+  expect_equal(
+    fit$missing_data$original_row,
+    setdiff(seq_len(64L), c(4L, 19L, 60L))
+  )
+  expect_equal(
+    fit$missing_data$predictors$treatment$original_row,
+    c(8L, 31L, 46L, 57L)
+  )
+
+  dat_missing_z <- dat
+  dat_missing_z$z[5] <- NA_real_
+  err <- expect_error(
+    drmTMB(
+      bf(y ~ z + mi(treatment)),
+      data = dat_missing_z,
+      family = poisson(),
+      impute = list(
+        treatment = impute_model(treatment ~ z, family = binomial())
+      ),
+      missing = miss_control(response = "drop", predictor = "model"),
+      control = drm_control(se = FALSE)
+    ),
+    "outside explicit"
+  )
+  expect_match(conditionMessage(err), "1 data row")
+})
