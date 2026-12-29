@@ -60,12 +60,14 @@ independent targets in forked worker processes with
 \code{\link[parallel:mclapply]{parallel::mclapply()}} on Unix-alikes; \code{"cluster"} uses socket (PSOCK)
 workers on any platform. The returned curves are identical to the serial
 result because every target starts from the same pinned optimum. A single target is always profiled
-serially. Keep \code{TMB::openmp()} and BLAS threads at one when using
-\code{"multicore"}; see \link{drmTMB-parallel}.}
+serially. \code{drmTMB} does not pin thread counts automatically: keep
+\code{TMB::openmp(1L)}, OpenMP, and BLAS threads at one (\code{OMP_NUM_THREADS=1},
+\code{OPENBLAS_NUM_THREADS=1}, \code{MKL_NUM_THREADS=1}, \code{TMB_NTHREADS=1}) when
+using \code{"multicore"} or \code{"cluster"}; see \link{drmTMB-parallel}.}
 
-\item{workers}{Optional positive whole number of worker processes for
-\code{parallel = "multicore"}. \code{NULL} uses half the detected physical cores,
-capped at 10 and at the number of targets.}
+\item{workers}{Optional positive whole number of worker processes when
+\code{parallel} is \code{"multicore"} or \code{"cluster"}. \code{NULL} uses half the detected
+physical cores, capped at 10 and at the number of targets.}
 
 \item{...}{Additional arguments passed to \code{\link[TMB:tmbprofile]{TMB::tmbprofile()}}. \code{drmTMB}
 supplies the profiled \code{obj}, \code{name}, \code{lincomb}, and \code{trace} arguments

@@ -298,15 +298,50 @@ ci_profile_serial <- confint(
 )
 ```
 
-Parallel work in drmTMB comes from running separate profile searches or
-bootstrap refits at the same time, not from threading inside one fit: the
-package's TMB code is built without OpenMP, so raising `TMB_NTHREADS` or
-`OMP_NUM_THREADS` does not speed up a single native fit. When
-`parallel = "multicore"` workers run, keep the BLAS library at one thread (for
-example by starting R with `OPENBLAS_NUM_THREADS=1`) so the workers do not
-compete for the same cores. The help page `?drmTMB-parallel` states the full
-thread policy, including Windows; the
-[Julia engine guide](julia-engine.html) covers Julia threads.
+### Thread policy: outer workers or inner threads, not both
+
+Parallel work in `drmTMB` comes from running separate jobs at the same time
+(`parallel = "multicore"` or `"cluster"` in `confint()`, `profile()`, or
+`drm_control(multi_start = ...)`), or from launching independent R processes in
+a cluster array or batch job, not from threading inside one native fit. The
+package's compiled TMB code is built without OpenMP, so raising `TMB_NTHREADS`,
+`OMP_NUM_THREADS`, or `TMB::openmp()` does not speed up a single native fit.
+A multithreaded BLAS library can still use multiple threads during dense matrix
+work in `TMB::sdreport()` and large fixed-effect designs.
+
+Loading `drmTMB`, calling `drm_control()`, or selecting `parallel = "multicore"`
+or `"cluster"` does **not** pin BLAS, OpenMP, or TMB threads automatically.
+When you run outer parallel workers, pin every inner thread layer to one before
+starting R (because most BLAS libraries read thread environment variables only
+at library load time):
+
+```sh
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export TMB_NTHREADS=1
+```
+
+If you cannot set those variables in the shell or batch script, set them at the
+start of the R session and call `TMB::openmp(1L)` defensively (for example when
+other TMB-based packages in the same session are compiled with OpenMP):
+
+```{r, purl=FALSE}
+Sys.setenv(
+  OMP_NUM_THREADS = 1,
+  OPENBLAS_NUM_THREADS = 1,
+  MKL_NUM_THREADS = 1,
+  TMB_NTHREADS = 1
+)
+TMB::openmp(1L)
+```
+
+Native `engine = "tmb"` fits and interval tables do not record runtime BLAS or
+OpenMP thread counts, so batch scripts should log the active environment
+variables alongside their results. The help page `?drmTMB-parallel` states the
+full parallel and thread policy, including Windows; the
+[Julia engine guide](julia-engine.html) covers `JULIA_NUM_THREADS` and Julia
+thread provenance.
 
 Bootstrap intervals repeatedly simulate and refit the model, so they take more
 time and require the fitted model data. Do not combine them with
@@ -580,6 +615,10 @@ bivariate large-data readiness, or non-Gaussian large-data readiness.
 - Use `newdata` grids for interpretation instead of creating full-row
   predictions by default.
 - Run the benchmark script at 100k rows before trying million-row analyses.
+- Pin inner threads (`OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`,
+  `MKL_NUM_THREADS=1`, `TMB_NTHREADS=1`, and `TMB::openmp(1L)`) before running
+  outer parallel workers (`parallel = "multicore"`, `parallel = "cluster"`, or
+  batch arrays), because `drmTMB` does not pin thread counts automatically.
 - Treat a non-zero optimizer code as a diagnostic result, not as timing
   evidence.
 - Treat sparse fixed-effect matrices outside fixed-effect Gaussian `mu` models,

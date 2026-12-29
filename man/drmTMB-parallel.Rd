@@ -67,22 +67,45 @@ simple.
 
 \section{Do not nest parallel layers}{
 
-Use either outer jobs or inner threads, not both. When you run
-\code{parallel = "multicore"} or \code{"cluster"}, or run many fits at once from a
-cluster array or \code{mclapply()} loop, keep every inner layer at one thread so the worker count
-does not multiply:
+Use outer parallel workers or internal threads, not both. Loading \code{drmTMB},
+calling \code{\link[=drm_control]{drm_control()}}, or selecting \code{parallel = "multicore"} or
+\code{"cluster"} does not change BLAS, OpenMP, or TMB thread counts
+automatically; the installed package leaves your session's thread
+environment untouched. When you run \code{parallel = "multicore"} or \code{"cluster"},
+or launch many fits at once from a cluster array, batch job, or \code{mclapply()}
+loop, pin every inner layer to one thread so the worker count does not
+multiply.
+
+Set the environment variables before R starts (for example in a shell or
+batch job script), because most BLAS libraries read them only at load time:
+
+\if{html}{\out{<div class="sourceCode">}}\preformatted{export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export TMB_NTHREADS=1
+}\if{html}{\out{</div>}}
+
+When you cannot set them before R starts, set them at the start of the R
+session and call \code{TMB::openmp(1L)}:
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{Sys.setenv(
   OMP_NUM_THREADS = 1, OPENBLAS_NUM_THREADS = 1,
   MKL_NUM_THREADS = 1, TMB_NTHREADS = 1
 )
+TMB::openmp(1L)
 }\if{html}{\out{</div>}}
 
-Set these before R starts (for example in a job script) when your BLAS
-reads them only at load time. A multithreaded BLAS is the one inner layer
-that can matter for a single \code{drmTMB} fit, through dense matrix work in
-\code{\link[TMB:sdreport]{TMB::sdreport()}} and in large fixed-effect designs; it is the layer to pin
-when you parallelise across jobs.
+A multithreaded BLAS is the one inner layer that can matter for a single
+\code{drmTMB} fit, through dense matrix work in \code{\link[TMB:sdreport]{TMB::sdreport()}} and in large
+fixed-effect designs; it is the layer to pin when you parallelise across
+jobs. Calling \code{TMB::openmp(1L)} is defensive: \code{drmTMB}'s own compiled
+objective is built without OpenMP, but pinning TMB prevents nested OpenMP
+threads when another TMB-based package or compiled template in the same R
+session uses OpenMP. Native \code{engine = "tmb"} fits and interval tables do
+not record runtime BLAS or OpenMP thread counts (unlike \code{engine = "julia"},
+whose interval tables record \code{julia.threads} and \code{julia.blas_threads}), so
+batch scripts should log the active thread variables alongside their
+results.
 }
 
 \section{Dead forked workers}{

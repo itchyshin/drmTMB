@@ -53,23 +53,47 @@
 #' simple.
 #'
 #' @section Do not nest parallel layers:
-#' Use either outer jobs or inner threads, not both. When you run
-#' `parallel = "multicore"` or `"cluster"`, or run many fits at once from a
-#' cluster array or `mclapply()` loop, keep every inner layer at one thread so the worker count
-#' does not multiply:
+#' Use outer parallel workers or internal threads, not both. Loading `drmTMB`,
+#' calling [drm_control()], or selecting `parallel = "multicore"` or
+#' `"cluster"` does not change BLAS, OpenMP, or TMB thread counts
+#' automatically; the installed package leaves your session's thread
+#' environment untouched. When you run `parallel = "multicore"` or `"cluster"`,
+#' or launch many fits at once from a cluster array, batch job, or `mclapply()`
+#' loop, pin every inner layer to one thread so the worker count does not
+#' multiply.
+#'
+#' Set the environment variables before R starts (for example in a shell or
+#' batch job script), because most BLAS libraries read them only at load time:
+#'
+#' ```
+#' export OMP_NUM_THREADS=1
+#' export OPENBLAS_NUM_THREADS=1
+#' export MKL_NUM_THREADS=1
+#' export TMB_NTHREADS=1
+#' ```
+#'
+#' When you cannot set them before R starts, set them at the start of the R
+#' session and call `TMB::openmp(1L)`:
 #'
 #' ```
 #' Sys.setenv(
 #'   OMP_NUM_THREADS = 1, OPENBLAS_NUM_THREADS = 1,
 #'   MKL_NUM_THREADS = 1, TMB_NTHREADS = 1
 #' )
+#' TMB::openmp(1L)
 #' ```
 #'
-#' Set these before R starts (for example in a job script) when your BLAS
-#' reads them only at load time. A multithreaded BLAS is the one inner layer
-#' that can matter for a single `drmTMB` fit, through dense matrix work in
-#' [TMB::sdreport()] and in large fixed-effect designs; it is the layer to pin
-#' when you parallelise across jobs.
+#' A multithreaded BLAS is the one inner layer that can matter for a single
+#' `drmTMB` fit, through dense matrix work in [TMB::sdreport()] and in large
+#' fixed-effect designs; it is the layer to pin when you parallelise across
+#' jobs. Calling `TMB::openmp(1L)` is defensive: `drmTMB`'s own compiled
+#' objective is built without OpenMP, but pinning TMB prevents nested OpenMP
+#' threads when another TMB-based package or compiled template in the same R
+#' session uses OpenMP. Native `engine = "tmb"` fits and interval tables do
+#' not record runtime BLAS or OpenMP thread counts (unlike `engine = "julia"`,
+#' whose interval tables record `julia.threads` and `julia.blas_threads`), so
+#' batch scripts should log the active thread variables alongside their
+#' results.
 #'
 #' @section Dead forked workers:
 #' [parallel::mclapply()] returns `NULL` for a child that exits without a

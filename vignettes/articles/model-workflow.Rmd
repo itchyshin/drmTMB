@@ -365,9 +365,13 @@ Bootstrap rows record successful and failed refits in `bootstrap.n` and
 `bootstrap.failed`. The returned interval table also carries a
 `"bootstrap.diagnostics"` attribute with one row per refit and target, so
 failed or missing draws can be inspected without changing the printed interval
-table. On Unix-like systems, `parallel = "multicore"` and
-`workers = ...` can run refits in parallel; `drmTMB` caps bootstrap workers at
-10 to avoid accidental oversubscription.
+table. On Unix-like systems, `parallel = "multicore"` and `workers = ...` can
+run refits in parallel; `parallel = "cluster"` uses socket workers on any
+platform, including Windows. `drmTMB` caps parallel workers at 10, but it does
+not pin BLAS, OpenMP, or TMB threads automatically: keep inner threads at one
+(`OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`, `MKL_NUM_THREADS=1`,
+`TMB_NTHREADS=1`, and `TMB::openmp(1L)`) whenever outer workers run (see
+`?drmTMB-parallel`).
 
 Each distributional parameter has its own coefficient vector:
 
