@@ -705,9 +705,40 @@ drm_validate_lrt_nsim <- function(nsim) {
   as.integer(nsim)
 }
 
+drm_fit_has_missing_predictor <- function(object) {
+  model <- if (is.list(object)) object$model else NULL
+  missing_data <- if (is.list(object)) object$missing_data else NULL
+  (is.list(model) && (
+    isTRUE(model$missing_predictor$enabled) ||
+      isTRUE(model$missing_predictor2$enabled) ||
+      (is.list(model$missing_data) &&
+        identical(model$missing_data$predictor_policy, "model"))
+  )) ||
+    (is.list(missing_data) &&
+      identical(missing_data$predictor_policy, "model"))
+}
+
+# Joint missing-predictor bootstrap requires simulating the modelled
+# predictor(s) jointly with the response and refitting with the imputation
+# model and missingness masks intact, matching the confint(method = "bootstrap")
+# guard in R/profile.R.
+drm_abort_joint_lrt_bootstrap <- function(fits) {
+  if (any(vapply(fits, drm_fit_has_missing_predictor, logical(1L)))) {
+    cli::cli_abort(
+      c(
+        "Parametric bootstrap LRT for modelled missing predictors requires joint predictor simulation and missingness-preserving refits.",
+        "i" = "That workflow is not implemented; use the default likelihood-ratio test (omit {.arg test} or use {.code test = \"Chisq\"}) while joint bootstrap remains under development."
+      ),
+      class = "drmTMB_joint_bootstrap_unavailable"
+    )
+  }
+  invisible(NULL)
+}
+
 # Refit one model on a bootstrap data set. Follows bootstrap_refit_one(), but
 # returns the fit (or an error) so the likelihood ratio can be recomputed.
 drm_lrt_bootstrap_refit <- function(object, data, refit_control) {
+  drm_abort_joint_lrt_bootstrap(list(object))
   tryCatch(
     {
       arguments <- list(
@@ -776,6 +807,7 @@ drm_lrt_bootstrap <- function(
   refit_control = NULL
 ) {
   nsim <- drm_validate_lrt_nsim(nsim)
+  drm_abort_joint_lrt_bootstrap(list(reduced, full))
   if (is.null(reduced$data)) {
     cli::cli_abort(c(
       "Parametric bootstrap LRT requires the fitted model data on the reduced (null) fit.",
@@ -1152,6 +1184,10 @@ drm_anova_lrt <- function(fits, labels, test = NULL, nsim = 199L, seed = NULL) {
   }
 
   k <- length(fits)
+  if (identical(kind, "bootstrap")) {
+    drm_validate_lrt_nsim(nsim)
+    drm_abort_joint_lrt_bootstrap(fits)
+  }
   loglik <- vapply(fits, function(f) as.numeric(drm_stored_loglik(f)), numeric(1L))
   chisq <- df <- p <- rep(NA_real_, k)
   p_method <- rep(NA_character_, k)

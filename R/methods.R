@@ -3183,6 +3183,10 @@ BIC.drmTMB <- function(object, ...) {
 #' `"bootstrap.nsim"`, `"bootstrap.seed"`, and `"bootstrap.failed"` (the
 #' number of draws where either refit failed). The unexported
 #' `drm_lrtest()` accepts the same `test`, `nsim`, and `seed` arguments.
+#' Fits with modelled missing predictors (`mi()` and `impute`) are refused
+#' before simulation because parametric bootstrap requires joint predictor
+#' simulation and missingness-preserving refits; use the default
+#' likelihood-ratio reference for those models.
 #'
 #' The mixture is a large-sample reference, and with few groups the test is
 #' slightly conservative. In a simulation of 3000 Gaussian data sets with 25
