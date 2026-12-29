@@ -2178,6 +2178,9 @@ drm_profile_confint <- function(
     ))
   }
   targets <- profile_match_targets(drm_profile_targets(object), parm)
+  if (nrow(targets) == 0L) {
+    return(empty_confint_table(method = "profile"))
+  }
   endpoint_plan <- profile_endpoint_parallel_plan(
     targets = targets,
     parallel = parallel,
@@ -6213,6 +6216,9 @@ profile_expand_confint_target_sets <- function(targets, parm) {
   if (!is.character(parm)) {
     return(parm)
   }
+  if (length(parm) == 0L) {
+    return(character())
+  }
   alias_rows <- list(
     fixed_effects = targets$target_class == "fixed-effect",
     `fixed-effects` = targets$target_class == "fixed-effect",
@@ -6246,6 +6252,9 @@ profile_expand_confint_target_sets <- function(targets, parm) {
     }),
     use.names = FALSE
   )
+  if (is.null(expanded)) {
+    return(character())
+  }
   unique(expanded)
 }
 
