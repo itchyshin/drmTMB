@@ -43,8 +43,9 @@ A numeric vector, one value per row, with \code{attr(., "calibrated") == FALSE}.
 \code{exceedance()} returns \code{Pr(Y > threshold | x)} (or, with \code{lower.tail = TRUE},
 \code{Pr(Y <= threshold | x)}) at a fitted model's per-row conditional
 distribution. It is a thin wrapper over the shared CDF exposed by
-\code{\link[=fitted_distribution]{fitted_distribution()}}: \code{1 - fitted_distribution(object, newdata)$p(threshold)}
-(or the \code{p(threshold)} complement for \code{lower.tail = TRUE}).
+\code{\link[=fitted_distribution]{fitted_distribution()}}: \code{fitted_distribution(object, newdata)$p(threshold, lower.tail = lower.tail)},
+routing upper-tail survival (\code{lower.tail = FALSE}) directly through the
+family CDF's upper tail to avoid \code{1 - F(c)} cancellation.
 }
 \details{
 \code{threshold} is evaluated with the standard CDF convention \code{F(c) = Pr(Y <= c)}, so for atom-bearing families (e.g. Tweedie's point mass at \code{y = 0}) a
