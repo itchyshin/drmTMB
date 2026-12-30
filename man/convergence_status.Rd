@@ -60,8 +60,11 @@ below 1e-3, and the other rows do not determine it. A \code{student()} or
 \code{biv_student()} fit is a boundary fit when every fitted \code{nu} is above
 1000, the Gaussian limit, unless the fixed-effect design is aliased or
 the likelihood has no finite maximiser; with \code{nu ~ x}, a fit with only
-some rows above 1000 keeps its status. These two steps are not applied
-to \code{engine = "julia"} fits.}
+some rows above 1000 keeps its status. It is also a boundary fit, with
+the same exceptions, when every fitted \code{nu} is within 1e-6 of 2, where
+the t variance diverges. These three steps are not applied to
+\code{engine = "julia"} fits; there the status follows what DRModels.jl
+reports.}
 \item{\code{"degenerate"}}{The Hessian is singular, a standard error is
 non-finite or inflated, the fixed-effect design is aliased, or the
 likelihood has no finite maximiser (separation, Poisson / NB2 rays,
