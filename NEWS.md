@@ -1,5 +1,24 @@
 # drmTMB 0.9.0
 
+* New `truncated_poisson()` family. With an `hu ~ ...` formula it fits a
+  fixed-effect hurdle Poisson model (zero part Bernoulli(`hu`), positive part
+  zero-truncated Poisson), the Poisson analogue of `truncated_nbinom2()` plus
+  `hu`; without `hu` it fits the plain zero-truncated Poisson. `predict()`,
+  `fitted()`, `residuals()`, `simulate()`, `confint()` and
+  `fitted_distribution()` work. Random effects, structured terms, offsets,
+  missing-response masking, `mi()`, `emmeans` and `engine = "julia"` are
+  refused with a message. `poisson()` with `hu` stays refused, and the message
+  now points to `truncated_poisson()` (#1267).
+* `truncated_nbinom2()` now refuses `mi()` in the `mu` formula with a message
+  instead of silently fitting the complete cases (`truncated_poisson()` gets
+  the same refusal).
+* Zero-truncated and hurdle count quantiles (`fitted_distribution()$q`,
+  `predict(type = "quantile")`) and `simulate()` draws for
+  `truncated_nbinom2()` (with or without `hu`) no longer return 0 on the
+  positive part or `Inf` at very small `mu`. The quantile is the exact inverse
+  of the reported CDF, so `q(p(y))` returns `y` at every jump of the CDF, and
+  the CDF is evaluated in whichever tail keeps precision, so it no longer
+  returns `NaN` at very small `mu`.
 * `check_drm()`'s `fixed_gradient` check is now scale-invariant for rescaled and extreme-scale fits, and `skew_normal()` now uses automatic response rescaling (refs #2231).
 * `exceedance()` now computes upper-tail probabilities directly via `lower.tail = FALSE` for Gaussian and other continuous families, avoiding cancellation to 0 in extreme upper tails (refs #2225).
 * With `engine = "julia"`, rows are no longer recycled in the two-predictor
@@ -554,7 +573,8 @@
 
 * Two refusals now say what to use instead. `spatial(mesh = )` on a route that
   does not fit a mesh points to `relmat(K = )` or `spatial(coords = )`, and
-  `hu` on `poisson()` points to `truncated_nbinom2()` with `hu ~ ...`.
+  `hu` on `poisson()` points to `truncated_poisson()` with `hu ~ ...`, or
+  `truncated_nbinom2()` for overdispersed counts.
   `?cumulative_logit` now states that at least three ordered categories are
   needed. Fitted models are unchanged (#968, #1267, #1714).
 * `drmTMB()` now stops with a `drmTMB_formula_marker_dots_error` when

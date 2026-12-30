@@ -65,6 +65,7 @@ Suggests:
     testthat (>= 3.0.0),
     tibble,
     tweedie,
+    VGAM,
     withr,
     xml2
 Config/testthat/edition: 3
