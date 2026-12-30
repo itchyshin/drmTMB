@@ -5321,6 +5321,9 @@ drm_julia_bridge_payload_coef_labels <- function(formula, data, env, family_type
   # `resd_g` and `resd_g:x`. Echo them so the label check does not abort.
   same_group_ind <- drm_julia_gaussian_same_group_ind_resd_labels(formula, family_type)
   if (!is.null(same_group_ind)) labels[["resd"]] <- same_group_ind
+  # `relmat(1 | id) + (1 | h)` and the like: one SD per term, bars first.
+  marker_bar <- drm_julia_gaussian_marker_bar_resd(formula, family_type)
+  if (!is.null(marker_bar)) labels[["resd"]] <- names(marker_bar)
   ordinary_binomial_recov <- drm_julia_ordinary_binomial_recov_label(
     formula = formula,
     family_type = family_type
@@ -5367,6 +5370,52 @@ drm_julia_gaussian_same_group_ind_resd_labels <- function(formula, family_type) 
       cmp$group
     } else paste0(cmp$group, ":", cmp$loading_source)
   }, character(1L))
+}
+
+# One structured intercept on `mu` beside ordinary bars, Gaussian. DRModels.jl
+# returns one SD per term, the bars in formula order and the marker last. Names
+# are its labels (`h`, `h:x`, or `id_iid` when a bar shares the marker's group);
+# values are the labels `engine = "tmb"` uses. NULL for any other formula.
+drm_julia_gaussian_marker_bar_resd <- function(formula, family_type) {
+  if (!identical(family_type, "gaussian")) {
+    return(NULL)
+  }
+  terms <- unlist(
+    lapply(formula$entries, function(entry) entry$structured),
+    recursive = FALSE
+  )
+  if (length(terms) != 1L || !identical(terms[[1L]]$dpar, "mu") ||
+    !identical(terms[[1L]]$coef_names, "(Intercept)")) {
+    return(NULL)
+  }
+  dpars <- vapply(formula$entries, `[[`, character(1L), "dpar")
+  if (any(startsWith(dpars, "sd"))) {
+    return(NULL)
+  }
+  rhs <- flatten_plus_terms(formula$entries[[match("mu", dpars)]]$rhs)
+  bars <- lapply(rhs[vapply(rhs, is_random_bar_call, logical(1L))], strip_parens)
+  if (length(bars) == 0L) {
+    return(NULL)
+  }
+  marker <- terms[[1L]]
+  julia <- vapply(bars, function(bar) {
+    group <- deparse1(strip_parens(bar[[3L]]))
+    loading <- flatten_plus_terms(strip_parens(bar[[2L]]))
+    slope <- Filter(is.name, loading)
+    if (length(slope) == 0L) {
+      return(if (identical(group, marker$group)) paste0(group, "_iid") else group)
+    }
+    # A correlated block has no label here; DRModels.jl refuses that model.
+    if (length(slope) == 1L && any(vapply(loading, identical, logical(1L), 0))) {
+      return(paste0(group, ":", as.character(slope[[1L]])))
+    }
+    NA_character_
+  }, character(1L))
+  if (anyNA(julia)) {
+    return(NULL)
+  }
+  native <- vapply(bars, function(bar) paste0("(", deparse1(bar), ")"), character(1L))
+  stats::setNames(c(native, marker$label), c(julia, marker$group))
 }
 
 drm_julia_ordinary_nonmu_resd_map <- function(formula) {
@@ -9668,9 +9717,13 @@ drm_julia_structured_parameters <- function(
   )
   labels <- sub("^resd_", "", names(structured))
   dpars <- rep("mu", length(structured))
+  marker_bar <- drm_julia_gaussian_marker_bar_resd(formula, "gaussian")
   if (length(terms) == length(structured)) {
     labels <- vapply(terms, `[[`, character(1L), "label")
     dpars <- vapply(terms, `[[`, character(1L), "dpar")
+  } else if (!is.null(marker_bar) && setequal(labels, names(marker_bar))) {
+    # The marker's own label is also the key of its `sd_scales` entry.
+    labels <- unname(marker_bar[labels])
   } else {
     # N10 follow-up (2026-09-03): a bare `resd_<group>_<internal-name>` block
     # with no `entry$structured` counterpart at all (an ORDINARY, non-phylo

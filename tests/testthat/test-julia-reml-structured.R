@@ -70,6 +70,26 @@ test_that("the structured-mean REML gate admits measured shapes only", {
   expect_false(ok(drmTMB::bf(y ~ x + relmat(1 + x | id, K = K), sigma ~ 1)))
 })
 
+test_that("a marker beside ordinary bars gets one SD label per term", {
+  skip_if_not_installed("ape")
+  fx <- reml_structured_fixture()
+  forms <- reml_structured_forms(fx)
+  K <- fx$K
+  label <- function(f, family = "gaussian") {
+    drmTMB:::drm_julia_gaussian_marker_bar_resd(f, family)
+  }
+  expect_identical(names(label(forms$relmat_bar)), c("h", "id"))
+  expect_identical(unname(label(forms$relmat_bar))[1L], "(1 | h)")
+  expect_identical(names(label(forms$phylo_bar)), c("h", "id"))
+  more <- drmTMB::bf(
+    y ~ x + relmat(1 | id, K = K) + (1 | id) + (0 + x | h), sigma ~ 1
+  )
+  expect_identical(names(label(more)), c("id_iid", "h:x", "id"))
+  expect_null(label(forms$relmat))
+  expect_null(label(forms$crossed))
+  expect_null(label(forms$relmat_bar, "poisson"))
+})
+
 test_that("engine = julia REML matches engine = tmb REML on the wider models", {
   skip_if_not_installed("ape")
   drm_skip_live_julia()
@@ -106,5 +126,14 @@ test_that("engine = julia REML matches engine = tmb REML on the wider models", {
     names(cj) <- norm_names(names(cj))
     expect_true(all(names(ct) %in% names(cj)), info = nm)
     expect_lt(max(abs(ct - cj[names(ct)])), 1e-4)
+    sj <- fj$sdpars$mu
+    st <- ft$sdpars$mu
+    expect_length(sj, length(st))
+    # Terms with a marker carry the same names in both engines.
+    if (!nm %in% c("slope", "crossed")) {
+      expect_setequal(names(sj), names(st))
+      sj <- sj[names(st)]
+    }
+    expect_lt(max(abs(sort(unname(sj)) / sort(unname(st)) - 1)), 0.01)
   }
 })
