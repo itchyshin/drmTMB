@@ -356,3 +356,18 @@ test_that("joint Julia rejects lossy row identifiers and non-binary masks", {
     "TRUE/FALSE or 0/1"
   )
 })
+
+test_that("joint Julia predict_parameters() defaults to the response parameters (#2292)", {
+  fixture <- joint_methods_prepared()
+  fit <- drmTMB:::drm_julia_joint_result(
+    joint_methods_result(fixture$prepared), fixture$prepared, quote(joint_fit),
+    bf(y ~ mi(x_var) + habitat_type, sigma ~ z_score), gaussian()
+  )
+
+  fresh <- fixture$data[c(1L, 4L), , drop = FALSE]
+  fresh$x_var <- c(-0.2, 0.5)
+  expect_setequal(
+    predict_parameters(fit, newdata = fresh)$dpar,
+    c("mu", "sigma")
+  )
+})

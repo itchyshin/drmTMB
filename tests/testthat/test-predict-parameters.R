@@ -322,3 +322,64 @@ test_that("predict_parameters() validates arguments", {
   expect_true(all(is.na(unavailable$conf.low)))
   expect_true(all(is.na(unavailable$conf.high)))
 })
+
+test_that("predict_parameters() leaves mi() imputation submodels out (#2292)", {
+  i <- seq_len(48)
+  z <- seq(-1, 1, length.out = length(i))
+  x <- as.integer((7 * i) %% 17 < 8 + z)
+  y <- round(3 + z + x + 0.8 * cos(i))
+  x[c(8, 18, 24)] <- NA_integer_
+  d <- data.frame(y, x, z)
+  fit <- drmTMB(
+    bf(y ~ z + mi(x)),
+    family = poisson(),
+    data = d,
+    impute = list(x = impute_model(x ~ z, family = binomial())),
+    missing = miss_control(response = "drop", predictor = "model")
+  )
+  fresh <- d[c(3, 1, 3), c("x", "z")]
+
+  expect_identical(
+    predict_parameters(fit),
+    predict_parameters(fit, dpar = "mu")
+  )
+  expect_identical(
+    predict_parameters(fit, newdata = fresh, conf.int = TRUE),
+    predict_parameters(fit, newdata = fresh, dpar = "mu", conf.int = TRUE)
+  )
+  for (newdata in list(NULL, fresh)) {
+    expect_error(
+      predict_parameters(fit, newdata = newdata, dpar = "mi_x"),
+      "imputation submodel parameter"
+    )
+    expect_error(
+      predict(fit, newdata = newdata, dpar = "mi_x"),
+      "imputation submodel parameter"
+    )
+  }
+  # An unknown name must not advertise the imputation block as available.
+  unknown <- expect_error(predict_parameters(fit, dpar = "nope"))
+  expect_false(grepl("mi_x", conditionMessage(unknown), fixed = TRUE))
+})
+
+test_that("predict_parameters() leaves a Gaussian predictor's blocks out (#2292)", {
+  i <- seq_len(48)
+  z <- seq(-1, 1, length.out = length(i))
+  x <- z + sin(3 * i)
+  y <- z + 0.5 * x + cos(i) / 3
+  x[c(8, 18, 24)] <- NA_real_
+  d <- data.frame(y, x, z)
+  fit <- drmTMB(
+    bf(y ~ z + mi(x), sigma ~ 1),
+    family = gaussian(),
+    data = d,
+    impute = list(x = impute_model(x ~ z)),
+    missing = miss_control(response = "drop", predictor = "model")
+  )
+
+  expect_setequal(predict_parameters(fit)$dpar, c("mu", "sigma"))
+  expect_error(
+    predict_parameters(fit, dpar = "sigma_mi_x"),
+    "imputation submodel parameter"
+  )
+})
