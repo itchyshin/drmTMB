@@ -5360,9 +5360,30 @@ phylo_mu_diagnostic_sd_values <- function(object, phylo_mu) {
       return(list(values = values, is_surface = TRUE, count = length(values)))
     }
   }
-  sd_label <- phylo_mu_sd_labels(phylo_mu, object$model$model_type)
-  values <- unname(object$sdpars$mu[match(sd_label, names(object$sdpars$mu))])
-  list(values = values, is_surface = FALSE, count = length(sd_label))
+  structured_mu_sd_values(object, phylo_mu)
+}
+
+# Scalar SDs of a structured field, one per coefficient. Each fitted endpoint
+# stores its SD in its own block: a field on `sigma` is in
+# `object$sdpars$sigma`, not `object$sdpars$mu`.
+structured_mu_sd_values <- function(object, structured_mu) {
+  sd_label <- phylo_mu_sd_labels(structured_mu, object$model$model_type)
+  endpoint <- sub("[0-9]+$", "", phylo_mu_endpoint_dpars(structured_mu))
+  block <- rep_len(endpoint, length(sd_label))
+  values <- vapply(
+    seq_along(sd_label),
+    function(i) {
+      stored <- c(object$sdpars[[block[[i]]]], object$sdpars$mu)
+      unname(stored[match(sd_label[[i]], names(stored))])[1L]
+    },
+    numeric(1L)
+  )
+  list(
+    values = values,
+    is_surface = FALSE,
+    count = length(sd_label),
+    is_location = block == "mu"
+  )
 }
 
 check_phylo_mu_diagnostics <- function(object) {
@@ -5390,6 +5411,12 @@ check_phylo_mu_diagnostics <- function(object) {
     sd_values / residual_scale
   } else {
     NA_real_
+  }
+  # A ratio to the residual SD has a meaning only for a location field; an SD
+  # on the log-sigma scale is not compared with it.
+  if (!is.null(sd_summary$is_location) && finite_positive_sd) {
+    sd_ratios <- rep_len(sd_ratios, length(sd_values))
+    sd_ratios[!sd_summary$is_location] <- NA_real_
   }
   finite_sd_ratios <- sd_ratios[is.finite(sd_ratios)]
   has_scale_ratio <- length(finite_sd_ratios) > 0L
@@ -5528,10 +5555,8 @@ check_spatial_mu_diagnostics <- function(object) {
   weak_replication <- is.finite(min_count) && min_count < 2L
 
   sd_label <- phylo_mu_sd_labels(spatial_mu, object$model$model_type)
-  sd_values <- unname(object$sdpars$mu[match(
-    sd_label,
-    names(object$sdpars$mu)
-  )])
+  sd_summary <- structured_mu_sd_values(object, spatial_mu)
+  sd_values <- sd_summary$values
   finite_positive_sd <- length(sd_values) == length(sd_label) &&
     all(is.finite(sd_values)) &&
     all(sd_values > 0)
@@ -5541,6 +5566,11 @@ check_spatial_mu_diagnostics <- function(object) {
     sd_values / residual_scale
   } else {
     NA_real_
+  }
+  # A ratio to the residual SD has a meaning only for a location field.
+  if (finite_positive_sd) {
+    sd_ratios <- rep_len(sd_ratios, length(sd_values))
+    sd_ratios[!sd_summary$is_location] <- NA_real_
   }
   finite_sd_ratios <- sd_ratios[is.finite(sd_ratios)]
   has_scale_ratio <- length(finite_sd_ratios) > 0L
@@ -5697,10 +5727,8 @@ check_known_relatedness_mu_diagnostics <- function(object) {
   min_count <- if (length(counts) > 0L) min(counts) else NA_integer_
   weak_replication <- is.finite(min_count) && min_count < 2L
   sd_label <- phylo_mu_sd_labels(structured_mu, object$model$model_type)
-  sd_values <- unname(object$sdpars$mu[match(
-    sd_label,
-    names(object$sdpars$mu)
-  )])
+  sd_summary <- structured_mu_sd_values(object, structured_mu)
+  sd_values <- sd_summary$values
   finite_positive_sd <- length(sd_values) == length(sd_label) &&
     all(is.finite(sd_values)) &&
     all(sd_values > 0)
@@ -5709,6 +5737,11 @@ check_known_relatedness_mu_diagnostics <- function(object) {
     sd_values / residual_scale
   } else {
     NA_real_
+  }
+  # A ratio to the residual SD has a meaning only for a location field.
+  if (finite_positive_sd) {
+    sd_ratios <- rep_len(sd_ratios, length(sd_values))
+    sd_ratios[!sd_summary$is_location] <- NA_real_
   }
   finite_sd_ratios <- sd_ratios[is.finite(sd_ratios)]
   min_sd <- if (finite_positive_sd) min(sd_values) else NA_real_
