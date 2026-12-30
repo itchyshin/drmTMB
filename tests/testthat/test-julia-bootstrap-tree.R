@@ -279,8 +279,14 @@ test_that("coupled mean-scale phylo SD profile is refused with a clear message",
     class = "drmTMB_julia"
   )
 
-  expect_error(
+  err <- expect_error(
     confint(fit, parm = "sd:sigma:phylo(1 | g)", method = "profile"),
     "SD interval is not available"
+  )
+  # The native engine spells the target with the dpar twice.
+  expect_match(
+    gsub("[[:space:]]+", " ", conditionMessage(err)),
+    "sd:sigma:sigma:phylo(1 | g)",
+    fixed = TRUE
   )
 })

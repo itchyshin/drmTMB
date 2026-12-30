@@ -10530,8 +10530,9 @@ confint.drmTMB_julia <- function(
   }
 
   # drmTMB#2311: DRModels.jl cannot bootstrap the coupled mean-scale phylo
-  # block. Its refits drop `phylo_coupled`, so every replicate fails, and its
-  # simulator redraws only the `mu` phylo field. Refuse before Julia starts.
+  # block. Its refits drop `phylo_coupled`, so every replicate fails, and it
+  # cannot build a marginal simulator, so it would reuse the fitted random
+  # effects. Refuse before Julia starts.
   if (
     identical(method, "bootstrap") &&
       isTRUE(object$bridge_payload$options$phylo_coupled)
@@ -10583,9 +10584,12 @@ confint.drmTMB_julia <- function(
     isTRUE(object$bridge_payload$options$phylo_coupled) &&
       identical(targets$target_class[[1L]], "random-effect-sd")
   ) {
+    native <- paste0(
+      "sd:", targets$dpar[[1L]], ":", targets$dpar[[1L]], ":", targets$term[[1L]]
+    )
     cli::cli_abort(c(
       "A {.fn phylo} SD interval is not available for {.code engine = \"julia\"} fits with {.fn phylo} on both {.code mu} and {.code sigma}.",
-      i = "Refit with {.code engine = \"tmb\"} and use {.code method = \"profile\"}."
+      i = "Refit with {.code engine = \"tmb\"} and use {.code method = \"profile\"} with {.code parm = \"{native}\"}."
     ))
   }
 
