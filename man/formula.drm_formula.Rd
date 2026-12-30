@@ -9,7 +9,7 @@
 \arguments{
 \item{x}{A \code{drm_formula} object (not a fitted model).}
 
-\item{...}{Not used. \code{\link[stats:formula]{stats::as.formula()}} passes \code{env} here.}
+\item{...}{Supply \code{env} to choose the environment for variable lookup.}
 }
 \value{
 A two-sided \code{formula}.
@@ -18,7 +18,7 @@ A two-sided \code{formula}.
 Returns the primary location formula (\code{mu} or \code{mu1}) with the response on the
 left-hand side, suitable for \code{\link[stats:model.frame]{stats::model.frame()}} and related helpers.
 Random-effect terms are kept as written, and the formula keeps the
-environment in which \code{\link[=bf]{bf()}} was called. \code{\link[stats:formula]{stats::as.formula()}} gives the same
+environment in which \code{\link[=bf]{bf()}} was called by default. \code{\link[stats:formula]{stats::as.formula()}} gives the same
 result. \code{formula()} on a fitted model still returns the whole \code{drm_formula}
 object.
 }
