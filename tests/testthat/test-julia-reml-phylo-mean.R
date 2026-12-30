@@ -51,7 +51,7 @@ reml_phylo_mean_parity_fixture <- function(n_tip = 30L, n_each = 3L, seed = 7L,
   )
 }
 
-test_that("the REML gate admits mean-only phylo Gaussian and nothing adjacent", {
+test_that("the REML gate admits a phylo mean with ordinary bars or sigma predictors", {
   skip_if_not_installed("ape")
   tree <- ape::rcoal(6)
 
@@ -59,12 +59,12 @@ test_that("the REML gate admits mean-only phylo Gaussian and nothing adjacent", 
     y ~ x + phylo(1 | species, tree = tree),
     sigma ~ 1
   )
-  # sigma carries a predictor: DRM.jl's dense structured fitter, no REML there.
+  # sigma carries a predictor.
   mean_phylo_lss <- drmTMB::bf(
     y ~ x + phylo(1 | species, tree = tree),
     sigma ~ z
   )
-  # an ordinary (1 | g) bar alongside the phylo term: a different DRM.jl route.
+  # an ordinary (1 | g) bar alongside the phylo term.
   mean_phylo_plus_bar <- drmTMB::bf(
     y ~ x + phylo(1 | species, tree = tree) + (1 | g),
     sigma ~ 1
@@ -74,13 +74,13 @@ test_that("the REML gate admits mean-only phylo Gaussian and nothing adjacent", 
   mean_relmat <- drmTMB::bf(y ~ x + relmat(1 | id, K = K), sigma ~ 1)
 
   expect_true(drmTMB:::drm_julia_reml_phylo_mean_only(mean_only))
-  expect_false(drmTMB:::drm_julia_reml_phylo_mean_only(mean_phylo_lss))
-  expect_false(drmTMB:::drm_julia_reml_phylo_mean_only(mean_phylo_plus_bar))
+  expect_true(drmTMB:::drm_julia_reml_phylo_mean_only(mean_phylo_lss))
+  expect_true(drmTMB:::drm_julia_reml_phylo_mean_only(mean_phylo_plus_bar))
   expect_false(drmTMB:::drm_julia_reml_phylo_mean_only(mean_relmat))
 
   expect_true(drmTMB:::drm_julia_reml_supported(mean_only, "gaussian"))
-  expect_false(drmTMB:::drm_julia_reml_supported(mean_phylo_lss, "gaussian"))
-  expect_false(drmTMB:::drm_julia_reml_supported(mean_phylo_plus_bar, "gaussian"))
+  expect_true(drmTMB:::drm_julia_reml_supported(mean_phylo_lss, "gaussian"))
+  expect_true(drmTMB:::drm_julia_reml_supported(mean_phylo_plus_bar, "gaussian"))
   # relmat() carries no phylo() term, so it has ALWAYS satisfied this gate's
   # first disjunct (`!has_phylo`) -- a pre-existing width, unrelated to the
   # phylo-mean widening and deliberately left alone here. Pinned so a future
