@@ -7952,11 +7952,13 @@ drm_julia_phylo_payload <- function(formula, family_type, data, env) {
     seq_len(nrow(data))
   )
 
-  # DRModels.jl reports the SD of a Gaussian mean-only `phylo(1 | g)` at unit tree
-  # height already (DRModels.jl#979), so it is not rescaled here. The other
-  # phylogenetic routes report it per unit of branch length.
+  # From version 0.8.0 DRModels.jl reports the SD of a Gaussian mean-only
+  # `phylo(1 | g)` at unit tree height (DRModels.jl#979), so it is not rescaled
+  # here. Older versions, and the other phylogenetic routes, report it per unit
+  # of branch length.
   sd_scale <- if (identical(family_type, "gaussian") &&
-    identical(locscale_mode, "mean_only")) {
+    identical(locscale_mode, "mean_only") &&
+    !drm_julia_older_than("0.8.0")) {
     1
   } else {
     tree_payload$sd_scale
@@ -9141,6 +9143,17 @@ drm_julia_path <- function() {
     if (dir.exists(sibling)) return(sibling)
   }
   ""
+}
+
+# Is the DRModels.jl checkout older than `version`? FALSE when it cannot be read.
+drm_julia_older_than <- function(version, path = drm_julia_path()) {
+  file <- file.path(path, "Project.toml")
+  if (!nzchar(path) || !file.exists(file)) {
+    return(FALSE)
+  }
+  line <- grep("^version *=", readLines(file, warn = FALSE), value = TRUE)
+  found <- sub('^version *= *"([0-9]+[.][0-9]+[.][0-9]+).*$', "\\1", line[1L])
+  isTRUE(numeric_version(found, strict = FALSE) < version)
 }
 
 drm_julia_quote <- function(x) {
