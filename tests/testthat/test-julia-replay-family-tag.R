@@ -2,6 +2,7 @@
 # not the R-side `model_type` label (#2297).
 
 test_that("Julia refits reuse the fitted family tag", {
+  skip_if_not_installed("JuliaCall")
   seen <- character()
   testthat::local_mocked_bindings(
     julia_call = function(fun, formula, family, ...) {
