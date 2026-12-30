@@ -1,0 +1,1 @@
+* `engine = "julia"` with `REML = TRUE` and Gaussian `phylo()` terms on both `mu` and `sigma` now fits the same model as `engine = "tmb"`, including the correlation between the two phylogenetic effects. Before this fix the correlation was left out without a message, so the log-likelihood and estimates came from a smaller model; refit any such model (#2311).

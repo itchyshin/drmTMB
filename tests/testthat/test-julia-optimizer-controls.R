@@ -118,7 +118,7 @@ test_that("g_tol override coexists with REML on the sigma-phylo path", {
     method = "REML",
     control_overrides = list(g_tol = 1e-7)
   )
-  expect_equal(opts, list(g_tol = 1e-7, method = "REML"))
+  expect_equal(opts, list(g_tol = 1e-7, method = "REML", phylo_coupled = TRUE))
 })
 
 test_that("unsupported TMB-only controls abort with a clear message", {
