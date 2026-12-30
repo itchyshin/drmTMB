@@ -1,5 +1,9 @@
 # drmTMB 0.9.0
 
+* `engine = "julia"`: a probit or cloglog binomial model with `(1 | g)` and
+  `sd(g)` no longer stops in DRModels.jl. `marginal = "Laplace"` is now sent for
+  the logit link only; the other links use DRModels.jl's default integrator, so
+  they can differ slightly from `engine = "tmb"` (#2299).
 * New `truncated_poisson()` family. With an `hu ~ ...` formula it fits a
   fixed-effect hurdle Poisson model (zero part Bernoulli(`hu`), positive part
   zero-truncated Poisson), the Poisson analogue of `truncated_nbinom2()` plus
