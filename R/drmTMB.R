@@ -11889,7 +11889,7 @@ drm_build_poisson_spec <- function(
   unsupported <- setdiff(dpars[!is_sd_dpar], c("mu", "zi"))
   if (length(unsupported) > 0L) {
     hint <- if ("hu" %in% unsupported) {
-      "For a hurdle Poisson model (Bernoulli zero part, zero-truncated Poisson positive part) use {.code family = truncated_poisson()} with an {.code hu ~ ...} formula, for example {.code bf(count ~ x, hu ~ w)}; for overdispersed positive counts use {.fn truncated_nbinom2} with {.code hu ~ ...}. For zero-inflated counts use {.code zi ~ ...} with {.fn poisson}."
+      "Hurdle Poisson models (Bernoulli zero part, zero-truncated Poisson positive part) use {.code family = truncated_poisson()} with an {.code hu ~ ...} formula, for example {.code bf(count ~ x, hu ~ w)}; for overdispersed positive counts use {.fn truncated_nbinom2} with {.code hu ~ ...}. For zero-inflated counts use {.code zi ~ ...} with {.fn poisson}."
     } else {
       drm_unsupported_dpar_hint()
     }
