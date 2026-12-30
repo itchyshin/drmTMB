@@ -175,3 +175,18 @@ test_that("prediction_grid() validates grid arguments", {
     "retain its fitted model data"
   )
 })
+
+test_that("an empirical grid keeps one row per observation with no predictors", {
+  i <- seq_len(88)
+  dat <- data.frame(y = 0.5 + 0.5 * sin(i * 0.83))
+  fit <- drmTMB(bf(y ~ 1, sigma ~ 1), data = dat)
+
+  grid <- prediction_grid(fit, margin = "empirical")
+
+  expect_identical(dim(grid), c(88L, 0L))
+  info <- attr(grid, "prediction_grid")
+  expect_equal(info$n_source_rows, 88L)
+  expect_equal(info$n_grid_rows, 88L)
+  expect_length(predict(fit, newdata = grid), 88L)
+  expect_identical(nrow(prediction_grid(fit)), 1L)
+})
