@@ -47,9 +47,11 @@ filter.}
 the current \code{"mean-mean"} and \code{"mean-scale"} rows.}
 
 \item{conf.int}{Logical; include profile-likelihood confidence intervals
-where the correlation target is currently profile-ready. Unsupported
-derived targets receive an explicit interval status instead of silent
-missing bounds.}
+where the correlation target is currently profile-ready (for example,
+constant \code{rho12 ~ 1}). Unsupported derived targets and modelled
+correlation summaries such as \code{rho12 ~ x} receive an explicit interval
+status (\code{"derived_interval_unavailable"}) and \code{NA} bounds instead of
+silent missing bounds.}
 
 \item{conf.level}{Confidence level used when \code{conf.int = TRUE}. This is
 named separately from the \code{level} filter to avoid ambiguity with
@@ -104,6 +106,30 @@ returns point rows with default interval provenance; it supports the
 \code{level}, \code{group}, \code{block}, and \code{class} filters but does not calculate
 intervals. Its \code{...} argument does not apply \code{conf.int}, \code{conf.level},
 \code{method}, or \code{trace} to a Julia fit.
+
+For a constant residual correlation (\code{rho12 ~ 1}) in a profile-ready
+bivariate fit (such as bivariate Gaussian or exact bivariate lognormal),
+\code{rho12} is a direct scalar profile target (\code{modelled = FALSE}), so
+\code{corpairs(fit, level = "residual", conf.int = TRUE)} returns a
+profile-likelihood interval with \code{conf.status = "profile"} and
+\code{interval_source = "profile"}. For a covariate-dependent residual
+correlation (\code{rho12 ~ x}), \code{corpairs()} summarizes the fitted correlation
+vector as a single aggregate row (\code{estimate}, \code{min}, and \code{max} over the
+fitted rows, with \code{modelled = TRUE}) rather than a scalar parameter.
+\code{corpairs()} has no \code{newdata} argument (\code{...} forwards \code{\link[TMB:tmbprofile]{TMB::tmbprofile()}}
+controls only for profile-ready scalar targets): for a \code{rho12 ~ x} residual
+row, \code{corpairs(fit, level = "residual", conf.int = TRUE)} returns \code{NA}
+bounds with \code{conf.status = "derived_interval_unavailable"} and
+\code{interval_source = "not_available"}, even if \code{newdata} is passed through
+\code{...}. To compute row-specific intervals for \code{rho12 ~ x}, supply \code{newdata}
+to \code{\link[=confint.drmTMB]{confint.drmTMB()}}
+(\code{confint(fit, parm = "rho12", newdata = grid, method = "profile")}) for
+profile-likelihood intervals or to \code{\link[=predict_parameters]{predict_parameters()}}
+(\code{predict_parameters(fit, newdata = grid, dpar = "rho12", conf.int = TRUE)})
+for Wald intervals. Neither constant \code{rho12 ~ 1} nor row-specific
+\code{rho12 ~ x} intervals have simulation-established coverage yet; treat them
+as computed, interval-feasible bounds rather than coverage-calibrated
+intervals.
 }
 \examples{
 set.seed(1)
