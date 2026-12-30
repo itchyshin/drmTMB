@@ -1519,6 +1519,15 @@ fitted_distribution.drmTMB <- function(object, newdata = NULL, response = NULL, 
 fitted_distribution.drmTMB_julia <- function(
   object, newdata = NULL, response = NULL, ...
 ) {
+  # A bridge fit does not retain the fitted rows' known sampling variance.
+  # `newdata` supplies its own `V` column.
+  if (is.null(newdata) && drm_julia_has_meta_v(object)) {
+    cli::cli_abort(c(
+      "The fitted-row distribution is not available for a {.fn meta_V} fit through {.code engine = \"julia\"}.",
+      "x" = "A Julia-bridge fit does not retain the per-row known sampling variance, so the density would silently use {.code sigma} alone.",
+      i = "Supply {.arg newdata} with a {.code V} column, or use {.code engine = \"tmb\"}."
+    ))
+  }
   fitted_distribution.drmTMB(
     object, newdata = newdata, response = response, ...
   )
@@ -1653,7 +1662,8 @@ drm_biv_response_v_known <- function(object, newdata, response, n) {
 # `V` column in `newdata` (CP1 decision, 2026-07-12).
 drm_newdata_v_known <- function(object, newdata, n) {
   v_fit <- known_v_diag(object)
-  is_meta <- !is.null(v_fit) && any(v_fit != 0)
+  is_meta <- (!is.null(v_fit) && any(v_fit != 0)) ||
+    (inherits(object, "drmTMB_julia") && drm_julia_has_meta_v(object))
   if (!is_meta) {
     return(rep(0, n))
   }

@@ -41,3 +41,22 @@ test_that("an ordinal bridge fit builds its distribution from the location", {
   # The response table still reports the expected score.
   expect_equal(predict_parameters(fit, dpar = "mu")$estimate, score)
 })
+
+test_that("a meta_V bridge fit does not return a density without V", {
+  dat <- data.frame(x = c(-1, 0, 1), y = c(-0.2, 0.3, 0.9), v = c(0.1, 0.2, 0.3))
+  fit <- stub_julia_fit(
+    drmTMB::bf(y ~ x + meta_V(v), sigma ~ 1), stats::gaussian(), "gaussian", dat,
+    list(mu = c("(Intercept)" = 0.3, x = 0.4), sigma = c("(Intercept)" = -0.2))
+  )
+
+  expect_error(fitted_distribution(fit), "fitted-row distribution is not available")
+
+  new <- data.frame(x = c(0.4, -0.2), V = c(0.02, 0.12))
+  law <- fitted_distribution(fit, newdata = new)
+  expect_equal(law$params$V_known, new$V)
+  expect_equal(
+    law$d(c(0.1, 0.2)),
+    stats::dnorm(c(0.1, 0.2), 0.3 + 0.4 * new$x, sqrt(exp(-0.2)^2 + new$V))
+  )
+  expect_error(fitted_distribution(fit, newdata = new["x"]), "column")
+})
