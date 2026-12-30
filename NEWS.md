@@ -1,5 +1,8 @@
 # drmTMB 0.9.0
 
+* With `engine = "julia"`, `predict_parameters()` without `dpar` now works on a
+  fit with two or more `sd()` formulas: private `sdtarget_...` coefficient
+  blocks are no longer selected, only the public `sd(group)` names (#2300).
 * New `truncated_poisson()` family. With an `hu ~ ...` formula it fits a
   fixed-effect hurdle Poisson model (zero part Bernoulli(`hu`), positive part
   zero-truncated Poisson), the Poisson analogue of `truncated_nbinom2()` plus
