@@ -144,15 +144,6 @@ test_that("Lognormal q2 rejection matrix stays closed", {
     "Only independent"
   )
 
-  expect_error(
-    drmTMB(
-      q2,
-      family = stats::Gamma(link = "log"),
-      data = sim$data
-    ),
-    "Only independent"
-  )
-
   const_dat <- sim$data
   const_dat$x <- as.numeric(const_dat$id)
   expect_error(

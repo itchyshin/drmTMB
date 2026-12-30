@@ -29,11 +29,13 @@ drmTMB(
 \code{\link[=beta_binomial]{beta_binomial()}}, \code{\link[stats:binomial]{stats::binomial()}} with \code{link = "logit"}, \code{"probit"},
 or \code{"cloglog"},
 \code{\link[=cumulative_logit]{cumulative_logit()}}, \code{\link[stats:poisson]{stats::poisson()}} with \code{link = "log"}, \code{\link[=nbinom2]{nbinom2()}},
-\code{\link[=truncated_nbinom2]{truncated_nbinom2()}}, or \code{\link[=biv_gaussian]{biv_gaussian()}}. Adding
+\code{\link[=truncated_nbinom2]{truncated_nbinom2()}}, \code{\link[=truncated_poisson]{truncated_poisson()}}, or \code{\link[=biv_gaussian]{biv_gaussian()}}. Adding
 \code{zi ~ predictors} to a Poisson or \code{nbinom2()} model fits the corresponding
 zero-inflated count model. Adding \code{hu ~ predictors} to a
 \code{truncated_nbinom2()} model fits a hurdle count model whose nonzero counts
-use the zero-truncated NB2 component. The current
+use the zero-truncated NB2 component; adding \code{hu ~ predictors} to a
+\code{truncated_poisson()} model fits the corresponding hurdle Poisson model
+(fixed effects only). The current
 bivariate Gaussian engine also accepts
 \code{family = c(gaussian(), gaussian())} and
 \code{family = list(gaussian(), gaussian())}.}
@@ -164,6 +166,15 @@ location intercepts for \code{spatial(1 | p | site, coords = coords)} and
 known \code{\link[=meta_V]{meta_V()}} covariance, and no additional ordinary random effect,
 direct-SD formula, or \code{corpair()} regression. Only point-estimate recovery
 has been checked for both; bivariate \code{relmat(..., Q = Q)} REML is unsupported.
+A bivariate Gaussian model keeps rows with one missing response under
+\code{missing = miss_control(response = "include")} when the location formulas
+have fixed effects only, or the same \code{(1 | p | g)} term in \code{mu1} and \code{mu2},
+and \code{sigma1}, \code{sigma2} and \code{rho12} are constant. The restricted likelihood
+then uses every observed response value. It assumes that responses are
+missing at random given the observed data and the predictors. The fit stops
+when a location design loses rank among the rows whose response is observed.
+Univariate, structured and missing-predictor models with an explicit
+missing-data option need \code{REML = FALSE}.
 Aggregation and ordinary direct \code{sd()} scale formulae also remain
 unsupported under REML. For \code{binomial()} models, the bounded native route
 requires exactly one ordinary unlabelled \code{mu} random intercept or exactly
@@ -195,6 +206,12 @@ are also refused before Julia starts. These are route-specific point-fit
 or same-target checks, not blanket interval or coverage permissions.
 Requests outside the admitted shapes may be refused by the bridge or
 DRModels.jl; do not infer bridge REML support from a family name alone.
+
+Restricted log-likelihoods, and AIC or BIC values made from them, can be
+compared only between fits that use the same response values and the same
+fixed-effect mean design. A \code{"drop"} fit and an \code{"include"} fit use
+different rows, so their REML log-likelihoods are not comparable. Use
+\code{REML = FALSE} to compare fixed-effect mean models.
 
 Under native \code{REML = TRUE}, admitted mean fixed-effect coefficients are
 marginalised in the TMB objective rather than estimated as ordinary fixed
@@ -274,7 +291,12 @@ random-intercept formulas. \code{\link[=drm_resolve_priors]{drm_resolve_priors()
 Active priors produce
 penalized/MAP point estimates. Covariance is local penalized-Hessian
 curvature, not calibrated sampling covariance. Confidence intervals and
-likelihood comparisons are not implemented. Cannot be combined with
+likelihood comparisons are not implemented. On such a fit,
+\code{pd_hessian_unpenalised = TRUE} says that the likelihood alone has
+positive curvature at the penalized estimate; it does not say that a
+finite estimate would exist without the prior (under complete separation
+it can be \code{TRUE} although the unpenalized likelihood has no maximum).
+Cannot be combined with
 \code{REML}, \code{estimator = "mspl"}, or \code{penalty}.}
 }
 \value{
@@ -294,8 +316,9 @@ fixed-effect Bernoulli/binomial event-probability models,
 fixed-effect cumulative-logit ordinal location models, fixed-effect Poisson
 mean, zero-inflated Poisson, negative-binomial mean-dispersion,
 zero-inflated negative-binomial mean-dispersion, zero-truncated
-negative-binomial mean-dispersion, and hurdle negative-binomial
-mean-dispersion models for counts. Student-t, lognormal, Gamma, beta,
+negative-binomial mean-dispersion, hurdle negative-binomial
+mean-dispersion, and zero-truncated and hurdle Poisson models for counts.
+Student-t, lognormal, Gamma, beta,
 ordinary Poisson, ordinary negative-binomial, beta-binomial, and
 zero-truncated negative-binomial \code{mu} formulas support ordinary unlabelled
 random intercepts and independent numeric slopes where
