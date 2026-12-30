@@ -55,7 +55,26 @@ drm_julia_cumulative_logit_ordinal <- function(data, formula) {
       "{.code engine = \"julia\"} could not find the ordinal response {.val {response}} in {.arg data}."
     )
   }
-  prepare_ordinal_response(data[[response]], response = response)
+  y <- data[[response]]
+  # K > n guarantees a gap. Report it from observed scores before native
+  # validation coerces K to integer and allocates counts for all K levels.
+  if (is.numeric(y) && length(y) > 0L && all(is.finite(y)) &&
+      round(max(y)) > length(y) && all(y >= 1) &&
+      all(abs(y - round(y)) <= sqrt(.Machine$double.eps))) {
+    observed <- sort(unique(round(y)))
+    previous <- c(0, observed[-length(observed)])
+    gap <- observed - previous > 1
+    lo <- previous[gap] + 1
+    hi <- observed[gap] - 1
+    missing <- ifelse(lo == hi, sprintf("%.0f", lo), sprintf("%.0f:%.0f", lo, hi))
+    gaps <- paste(missing, collapse = ", ")
+    cli::cli_abort(c(
+      "Every ordinal category must appear at least once in the fitted data.",
+      x = "Response {.val {response}} has empty categories: {gaps}.",
+      i = "Use consecutive integer category scores starting at 1."
+    ))
+  }
+  prepare_ordinal_response(y, response = response)
 }
 
 # (1) DATA: replace the ordered-factor response by its integer codes 1..K.
