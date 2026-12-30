@@ -164,7 +164,8 @@ test_that("Julia bridge marshals one phylogenetic tree", {
   expect_true(is.list(payload$options$coef_labels))
   expect_equal(
     payload$structured_sd_scales,
-    c("phylo(1 | species)" = sqrt(2)),
+    # DRModels.jl already reports this SD at unit tree height (DRModels.jl#979).
+    c("phylo(1 | species)" = 1),
     tolerance = 1e-12
   )
   expect_equal(

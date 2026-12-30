@@ -4270,7 +4270,9 @@ drm_julia_mu_has_factor_fe <- function(formula, data) {
       next
     }
     for (term in flatten_plus_terms(entry$rhs)) {
-      if (is_random_bar_call(term)) {
+      # The group of `phylo(1 | id)` and its kin is not a fixed effect either.
+      if (is_random_bar_call(term) ||
+        drm_call_name(term) %in% c("phylo", drm_julia_structured_marker_types())) {
         next
       }
       vars <- c(vars, all.vars(term))
@@ -7950,6 +7952,16 @@ drm_julia_phylo_payload <- function(formula, family_type, data, env) {
     seq_len(nrow(data))
   )
 
+  # DRModels.jl reports the SD of a Gaussian mean-only `phylo(1 | g)` at unit tree
+  # height already (DRModels.jl#979), so it is not rescaled here. The other
+  # phylogenetic routes report it per unit of branch length.
+  sd_scale <- if (identical(family_type, "gaussian") &&
+    identical(locscale_mode, "mean_only")) {
+    1
+  } else {
+    tree_payload$sd_scale
+  }
+
   payload <- list(
     newick = tree_payload$newick,
     group = rep_term$group,
@@ -7960,7 +7972,7 @@ drm_julia_phylo_payload <- function(formula, family_type, data, env) {
     locscale_mode = locscale_mode,
     coupled_phylo_tag = coupled_phylo_tag,
     structured_sd_scales = stats::setNames(
-      rep(tree_payload$sd_scale, length(labels)),
+      rep(sd_scale, length(labels)),
       labels
     )
   )

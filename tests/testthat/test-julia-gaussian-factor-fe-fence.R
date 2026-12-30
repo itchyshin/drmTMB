@@ -80,3 +80,11 @@ test_that("gaussian factor FE without a bar still reaches Julia setup (#1567 nei
   expect_match(msg, "JuliaCall package|needs a local DRModels.jl")
   expect_false(grepl("factor coefficient names", msg))
 })
+
+test_that("the group of a structured term is not taken for a factor FE", {
+  dat <- gaussian_factor_fe_dat()
+  gated <- function(form) drmTMB:::drm_julia_mu_has_factor_fe(form, dat)
+  expect_false(gated(bf(y ~ x + (1 | g) + relmat(1 | f, K = K), sigma ~ 1)))
+  expect_false(gated(bf(y ~ x + (1 | g) + phylo(1 | f, tree = tree), sigma ~ 1)))
+  expect_true(gated(bf(y ~ x + f + (1 | g) + relmat(1 | f, K = K), sigma ~ 1)))
+})

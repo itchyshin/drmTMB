@@ -149,14 +149,11 @@ test_that("engine = julia REML matches engine = tmb REML on the phylo-mean cell"
   expect_identical(as.integer(fit_jl$nobs), as.integer(stats::nobs(fit_tmb)))
   expect_identical(as.integer(fit_jl$df), as.integer(attr(logLik(fit_tmb), "df")))
 
-  # OBJECTIVE HONESTY through the bridge. DRM.jl attaches the RESTRICTED objective
-  # (and no analytic score) to a REML fit, so the bridge reports no `gradient` for
-  # it. Before that fix the bridge surfaced the ML score at the REML optimum --
-  # (1.01, 0.99) on the two variance parameters -- which reads as "not converged"
-  # for a fit that is converged. The ML fit on the same route still carries its
-  # analytic score, so the absence here is estimator-specific, not a lost feature.
+  # A REML fit reports the score of the restricted likelihood, or none. It once
+  # reported the ML score at the REML optimum, (1.01, 0.99) on the two variance
+  # parameters, which reads as "not converged" for a fit that is converged.
   fit_jl_ml <- drmTMB(form, family = gaussian(), data = fx$data, engine = "julia")
-  expect_null(fit_jl$bridge$gradient)
+  expect_lt(max(abs(c(0, unlist(fit_jl$bridge$gradient)))), 1e-4)
   expect_false(is.null(fit_jl_ml$bridge$gradient))
   expect_lt(max(abs(unlist(fit_jl_ml$bridge$gradient))), 1e-4)
 
