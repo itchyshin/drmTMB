@@ -507,6 +507,9 @@ drm_control_optim <- function(optimizer, method) {
       "i" = "Use controls for the selected {.fn stats::optim} method; bounds are not optimizer controls."
     ))
   }
+  if ("maxit" %in% names(optimizer)) {
+    drm_abort_unless_positive_finite_whole(optimizer$maxit, "optimizer$maxit")
+  }
   if ("fnscale" %in% names(optimizer)) {
     scale <- optimizer$fnscale
     if (!is.numeric(scale) || length(scale) != 1L ||
