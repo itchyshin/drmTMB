@@ -66,7 +66,8 @@ intercept. Its synthetic recovery, independent groupwise Gaussian integration,
 wrong-index control, constant-SD equivalence, prediction, simulation, and
 save/reload checks pass; this is not interval-calibration evidence. The
 zero-truncated NB2 slice also requires complete responses and one ordinary `mu`
-intercept with no hurdle formula;
+intercept, one independent slope, or both on the same group, with no hurdle
+formula. For the intercept,
 synthetic recovery, independent truncated-likelihood integration,
 wrong-index control, constant-SD equivalence, prediction, simulation, and
 save/reload checks pass, without interval-calibration evidence. A separate native `zero_one_beta()` slice admits one ordinary
@@ -911,8 +912,9 @@ one separate Student-t intercept or slope SD route with fixed `sigma ~ 1` and
 shared/released DRM.jl. Selected native NB2 supports its documented scalar
 intercept and independent-slope cells. Native lognormal supports its
 documented scalar intercept and one complete-data independent numeric
-location-slope SD target with fixed-effect `sigma`; correlated blocks and
-structured providers remain outside this slice. A separate complete-data
+location-slope SD target with fixed-effect `sigma`, including a slope beside an
+independent intercept on the same group; one correlated `(1 + x | id)` block is
+a separate route (table below), and structured providers remain outside. A separate complete-data
 LogNormal route admits one independent `sigma` random intercept with
 `sd(id, dpar = "sigma") ~ predictors` and fixed-effect `mu`; that formula
 models the SD of the latent effect on `log(sigma)`, not residual `sigma`.
@@ -1205,6 +1207,8 @@ reproduces the plain fit and `predict()` equals `exp(W alpha)`.
 | Gamma, NB2 | same-group `(1 \| id) + (0 + x \| id)` with `coef`-selected SDs on different predictors | dense Laplace oracle at the fitted point, 1e-4 absolute; `test-nbinom2-gamma-same-group-sd-oracle.R` |
 | Gamma | independent same-group pair | equivalence checks in the regression file; the oracle row above covers the `coef`-selected form; recovery weak at 50 groups |
 | Poisson | plain independent slope `(0 + x \| id)` with `zi ~ 1`, no `sd()` formula | per-cluster quadrature oracle and equality with the constant-SD fit, one synthetic dataset; `test-zi-poisson-plain-slope.R`; correlated `(1 + x \| id)` with `zi` stays refused |
+| Gamma, Student-t, beta, beta-binomial, zero-one beta | one complete-data unlabelled correlated `(1 + x \| id)` as the only random effect, with a `coef`-selected SD for either coefficient or both | joint-density R oracle at 1e-8 relative with the correlation dropped and sign-flipped as controls; one recovery fit per family; constant-SD equivalence; prediction identity; `test-correlated-slope-sd-families.R`. Native only; no interval calibration |
+| Lognormal, zero-truncated NB2 | same-group `(1 \| id) + (0 + x \| id)` with `coef`-selected SDs | one recovery fit per family; constant-SD equivalence; prediction identity; `test-same-group-slope-sd-regression.R`. Hurdle NB2 stays at one term |
 | Gamma | labelled `animal(1 + x \| p \| id)` correlated q2 | joint-objective oracle at 1e-6 with five emulated bugs and a raw non-unit-diagonal `A` case in shuffled order (`test-gamma-animal-q2-correlated-sd.R`); loose 0.4 recovery band, no calibration; no base nesting fit, no simulate-refit identity, `rho` bound `0.999999` (ordinary blocks `0.99999999`); constant-loading near-aliasing with identical non-constant SD designs is documented, not fenced (design 03) |
 | Gaussian | `animal()`, `relmat()` or `phylo()` `(1 + x \| id)`, unlabelled or labelled `(1 + x \| p \| id)`, one `coef`-selected SD per coefficient | exact Gaussian marginal oracle at 1e-6 relative with shuffled non-unit-diagonal kernels and seven emulated bugs; constant-SD equivalence; `test-gaussian-structured-q2-sd.R` (64 expectations). Spatial q2 is admitted separately (see the Gaussian spatial row below). Marginal `simulate(re.form = NA)` of the labelled block was admitted on 2026-11-01 (`test-q2-sd-marginal-simulate.R`); the earlier refusal is gone |
 | Gaussian | `sigma ~ 1 + phylo()`, `animal()`, `relmat()` or `spatial()` intercept with `sd(id, level = ..., dpar = "sigma") ~ z` | dense Laplace oracle at 1e-4 over the structured `sigma` effects; `test-gaussian-sigma-structured-sd.R` (92 expectations). Refused beside ordinary `mu` or `sigma` random effects, `meta_V()`, missing data and aggregation; a sigma structured slope and a mu-plus-sigma structured pair with SD formulas stay refused; only `K`, `A`, tree and coordinate inputs were exercised |
