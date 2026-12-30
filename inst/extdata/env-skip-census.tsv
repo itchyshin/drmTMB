@@ -507,7 +507,7 @@ test-julia-bridge-location-scale-parity.R	engine-drm-jl	environment	skips	1
 test-julia-bridge-location-scale-parity.R	suggests-package	environment	runs	1
 test-julia-bridge-summary.R	engine-drm-jl	environment	skips	2
 test-julia-bridge.R	engine-drm-jl	environment	skips	4
-test-julia-bridge.R	suggests-package	environment	runs	2
+test-julia-bridge.R	suggests-package	environment	runs	3
 test-julia-conditional-components.R	engine-drm-jl	environment	skips	2
 test-julia-conditional-components.R	suggests-package	environment	runs	1
 test-julia-convergence-status-parity.R	cran-lane	environment	runs	2
