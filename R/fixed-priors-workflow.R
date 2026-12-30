@@ -72,6 +72,10 @@ drm_prior_control <- function(control) {
 
 drm_validate_fixed_prior_designs <- function(spec) {
   for (X in spec$X) {
+    duplicate <- anyDuplicated(colnames(X))
+    if (duplicate) {
+      cli::cli_abort("Ambiguous coefficient {.val {colnames(X)[[duplicate]]}}: duplicate design-matrix column names.")
+    }
     if (qr(as.matrix(X))$rank < ncol(X)) {
       cli::cli_abort("Fixed-effect prior designs must have full column rank; remove aliased columns.")
     }
@@ -405,7 +409,7 @@ drm_abort_fixed_prior_inference <- function(object, method) {
 drm_fixed_prior_bridge_options <- function(priors, resolved) {
   rows <- lapply(priors, function(p) {
     row <- list(kind = p$kind, dpar = p$dpar, coef = p$coef)
-    if (!is.null(p$intercept)) row$intercept <- p$intercept
+    if (!is.null(p$intercept)) row$intercept <- unname(p$intercept)
     if (identical(p$kind, "normal")) {
       row$mean <- p$mean
       row$sd <- p$sd

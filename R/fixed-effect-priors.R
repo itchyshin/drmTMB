@@ -146,6 +146,7 @@ drm_fixed_prior_new <- function(dpar, coef, intercept, kind, mean, sd, lambda, d
     if (!scalar_string(intercept) || !intercept %in% c("include", "exclude")) {
       cli::cli_abort("For {.code coef = 'all'}, set {.arg intercept} to 'include' or 'exclude'.")
     }
+    intercept <- unname(intercept)
   } else if (!is.null(intercept)) {
     cli::cli_abort("Set {.arg intercept} only when {.code coef = 'all'}; explicit names are literal.")
   }
@@ -340,11 +341,15 @@ drm_apply_fixed_priors_spec <- function(spec, priors, formula = NULL, family = N
     if (identical(p$coef, "all")) {
       if (is.null(assign) || length(assign) != ncol(X)) cli::cli_abort("Design matrix lacks intercept assignment metadata.")
       selected <- seq_len(ncol(X))
-      if (identical(p$intercept, "exclude")) selected <- selected[assign != 0L]
-      reason <- paste0("all; intercept ", p$intercept)
+      intercept <- unname(p$intercept)
+      if (identical(intercept, "exclude")) selected <- selected[assign != 0L]
+      reason <- paste0("all; intercept ", intercept)
     } else {
-      selected <- match(p$coef, colnames(X), nomatch = 0L)
-      if (selected == 0L) cli::cli_abort("Unknown coefficient {.val {p$coef}} for {.val {p$dpar}}.")
+      selected <- which(colnames(X) == p$coef)
+      if (!length(selected)) cli::cli_abort("Unknown coefficient {.val {p$coef}} for {.val {p$dpar}}.")
+      if (length(selected) > 1L) {
+        cli::cli_abort("Ambiguous coefficient {.val {p$coef}} for {.val {p$dpar}}: duplicate design-matrix column names.")
+      }
       reason <- "exact column"
     }
     if (!length(selected)) cli::cli_abort("Prior selector has an empty selection.")
