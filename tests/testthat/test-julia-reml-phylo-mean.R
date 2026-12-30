@@ -157,30 +157,11 @@ test_that("engine = julia REML matches engine = tmb REML on the phylo-mean cell"
   expect_false(is.null(fit_jl_ml$bridge$gradient))
   expect_lt(max(abs(unlist(fit_jl_ml$bridge$gradient))), 1e-4)
 
-  # STANDARD ERRORS. DRM.jl reports the canonical REML fixed-effect covariance
-  # (Xmu' Vhat^-1 Xmu)^-1 -- verified below against a hand-built GLS oracle at
-  # the Julia fit's own variance estimates. Native drmTMB's
-  # REML SEs come from TMB's sdreport over a random set that CONTAINS beta_mu,
-  # which additionally propagates variance-parameter uncertainty into that
-  # block, so TMB's are slightly larger. On this fixture that convention
-  # difference is 4.84e-05 relative on mu_(Intercept) and 1.50e-03 on mu_x.
-  # Owner decision 2026-10-11 (#1201, option a): neither engine changes its
-  # REML mean-block SE convention; each is LABELLED (summary()$se_convention)
-  # and the mean-block REML SE comparison is NOT a cross-engine parity gate.
-  # The DRM.jl-vs-oracle check below stays: it tests DRM.jl against its own
-  # stated convention, not against the other engine.
-  X <- stats::model.matrix(~x, fx$data)
-  n <- nrow(fx$data)
-  n_tip <- length(tree$tip.label)
-  Z <- matrix(0, n, n_tip)
-  Z[cbind(seq_len(n), fx$tip)] <- 1
-  # Julia's own variance estimates; its phylo SD is on the unit-height scale of A.
-  s2p <- as.numeric(fit_jl$sdpars$mu[[1L]])^2
-  s2r <- exp(2 * coef_jl[["sigma_(Intercept)"]])
-  V <- s2p * (Z %*% fx$A %*% t(Z)) + s2r * diag(n)
-  gls_se <- sqrt(diag(solve(t(X) %*% solve(V, X))))
-  expect_lt(max(abs(se_jl[c("mu_(Intercept)", "mu_x")] - gls_se) / gls_se), 1e-5)
-  # Only the mean block is exempt from the cross-engine SE comparison.
+  # STANDARD ERRORS. Newer DRModels.jl versions add the uncertainty of the
+  # variances to the mean block, as TMB's sdreport does. Older ones report
+  # (Xmu' Vhat^-1 Xmu)^-1, which is 1.5e-3 smaller for mu_x on this fixture.
+  mean_se <- c("mu_(Intercept)", "mu_x")
+  expect_lt(max(abs(se_jl[mean_se] / se_tmb[mean_se] - 1)), 2.5e-3)
   sigma_se <- "sigma_(Intercept)"
   expect_lt(
     abs(se_tmb[[sigma_se]] - se_jl[[sigma_se]]) / se_tmb[[sigma_se]], 2.5e-3
