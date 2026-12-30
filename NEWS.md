@@ -1,5 +1,10 @@
 # drmTMB 0.9.0
 
+* `confint(method = "wald")` and Wald columns in `summary()` now return `NA`
+  limits with `conf.status = "wald_unavailable"` for separated binomial,
+  Poisson and `nbinom2()` mean coefficients that have no finite maximum
+  likelihood estimate, while other estimable mean coefficients keep finite
+  Wald intervals (#2286).
 * With `engine = "julia"`, rows are no longer recycled in the two-predictor
   payload, the family check now holds for a family given by name, and error
   messages print labels containing braces correctly (refs #2105).
