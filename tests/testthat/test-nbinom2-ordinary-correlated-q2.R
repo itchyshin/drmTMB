@@ -156,10 +156,10 @@ test_that("NB2 q2 rejection matrix stays closed", {
   expect_error(
     drmTMB(
       q2,
-      family = stats::Gamma(link = "log"),
+      family = tweedie(),
       data = transform(sim$data, count = pmax(count, 1))
     ),
-    "Only independent"
+    "random intercept"
   )
 
   const_dat <- sim$data

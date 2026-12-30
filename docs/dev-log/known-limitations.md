@@ -580,7 +580,8 @@ revisit condition.
   `nu ~ phylo(1 | id, tree = tree)` and exposes extractors, but it has no
   interval, coverage, or broad shape-support claim. Student-t `nu` otherwise
   remains a fixed-effect tail-shape parameter; random effects in `sigma` or
-  `nu`, skew-t shape random effects, correlated Student-t slopes, and latent
+  `nu`, skew-t shape random effects, correlated Student-t slopes beyond one
+  complete-data unlabelled `(1 + x | id)` block in `mu`, and latent
   ID-level skewness syntax such as `skew(id) ~ x` are not yet implemented.
 - Univariate skew-normal location-scale-shape models are implemented for
   residual asymmetry with `family = skew_normal()`.
@@ -922,14 +923,13 @@ revisit condition.
   and matching same-response bivariate `mu`/`sigma` random-slope covariance,
   labelled or cross-formula residual-scale random-slope blocks, slope-specific
   random-effect scale targets, labelled-block random-effect
-  scale targets, bivariate random-effect scale targets, correlated Student-t
-  random slopes, Student-t `sigma` or `nu` random effects beyond the exact
+  scale targets, bivariate random-effect scale targets, Student-t `sigma` or `nu` random effects beyond the exact
   row-specific phylo `nu` gate, Student-t known-covariance
   models, broad Student-t phylogenetic models, richer bivariate Student-t
   models beyond the exact fixed-effect shared-`nu` source slice,
-  correlated Gamma/beta/beta-binomial random slopes and labelled or mixed
-  lognormal correlated neighbours beyond the exact `mc-0720` unlabelled
-  `(1 + x | id)` wedge,
+  labelled, mixed or multi-slope correlated blocks for Student-t, Gamma, beta,
+  beta-binomial, zero-one beta and lognormal beyond one complete-data
+  unlabelled `(1 + x | id)` block in `mu`,
   lognormal/Gamma `sigma` slopes, labelled or combined `sigma` random effects,
   beta/beta-binomial `sigma` random effects beyond the exact beta q1
   `sigma ~ animal()` intercept gate,
