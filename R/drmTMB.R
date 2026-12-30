@@ -12313,6 +12313,8 @@ drm_build_poisson_spec <- function(
       "x" = "The response {.val {mu_entry$response}} contains negative, non-integer, or non-finite values after missing-row filtering."
     ))
   }
+  # Counts accepted within tolerance must reach TMB as exact integers (#2308).
+  y <- round(y)
   if (include_missing_response && !all(observed_y)) {
     # Masked rows keep complete predictors but contribute no likelihood; give
     # them a valid placeholder count (0) so the response parser accepts them.
@@ -13116,6 +13118,8 @@ drm_build_nbinom2_spec <- function(
       "x" = "The response {.val {mu_entry$response}} contains negative, non-integer, or non-finite values after missing-row filtering."
     ))
   }
+  # Counts accepted within tolerance must reach TMB as exact integers (#2308).
+  y <- round(y)
   if (include_missing_response && !all(observed_y)) {
     # Masked rows keep complete predictors but contribute no likelihood; give
     # them a valid placeholder count (0). The C++ observed_y guard drops their
@@ -13689,7 +13693,7 @@ drm_build_truncated_nbinom2_spec <- function(
   y_obs <- y[observed_y]
   invalid_count <- !all(is.finite(y_obs)) ||
     any(abs(y_obs - round(y_obs)) > count_tolerance)
-  invalid_truncated <- invalid_count || any(y_obs <= 0)
+  invalid_truncated <- invalid_count || any(round(y_obs) <= 0)
   invalid_hurdle <- invalid_count || any(y_obs < 0)
   if ((!has_hu && invalid_truncated) || (has_hu && invalid_hurdle)) {
     cli::cli_abort(c(
@@ -13705,12 +13709,15 @@ drm_build_truncated_nbinom2_spec <- function(
       }
     ))
   }
-  if (has_hu && !any(y_obs > 0)) {
+  if (has_hu && !any(round(y_obs) > 0)) {
     cli::cli_abort(c(
       "{.fn truncated_nbinom2} hurdle models need at least one positive count after missing-row filtering.",
       "x" = "The positive-count NB2 component cannot be estimated from all-zero responses."
     ))
   }
+  # Counts accepted within tolerance must reach TMB as exact integers: the
+  # likelihood casts with (int), which truncates 1 - 1e-16 to zero (#2308).
+  y <- round(y)
   response_sentinel <- if (has_hu) 0L else 1L
   if (include_missing_response && !all(observed_y)) {
     y[!observed_y] <- response_sentinel
@@ -14017,13 +14024,16 @@ drm_build_truncated_poisson_spec <- function(
       "x" = "The response {.val {mu_entry$response}} contains negative, non-integer, or non-finite values after missing-row filtering."
     ))
   }
-  if (!has_hu && (invalid_count || any(y <= 0))) {
+  if (!has_hu && (invalid_count || any(round(y) <= 0))) {
     cli::cli_abort(c(
       "{.fn truncated_poisson} models require positive integer count response values.",
       "x" = "The response {.val {mu_entry$response}} contains zero, negative, non-integer, or non-finite values after missing-row filtering.",
       "i" = "Add an {.code hu ~ 1} formula to model the zeros as a hurdle, or use {.fn poisson} with {.code zi ~ ...} for zero-inflated counts."
     ))
   }
+  # Counts accepted within tolerance must reach TMB as exact integers: the
+  # likelihood casts with (int), which truncates 1 - 1e-16 to zero (#2308).
+  y <- round(y)
   if (!any(y > 0)) {
     cli::cli_abort(c(
       "{.fn truncated_poisson} models need at least one positive count.",
