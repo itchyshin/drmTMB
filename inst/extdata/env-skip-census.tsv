@@ -327,6 +327,7 @@ test-gaussian-structured-q2-sd.R	cran-lane	environment	runs	6
 test-gaussian-structured-q2-sd.R	suggests-package	environment	runs	1
 test-heritability.R	suggests-package	environment	runs	1
 test-iid-sd-noncanonical-families-oracle-b31no.R	cran-lane	environment	runs	2
+test-issue-2195-variance-ratio-reml.R	suggests-package	environment	runs	2
 test-julia-admission-census.R	build-premise	build	skips	1
 test-julia-admission-docs.R	build-premise	build	skips	3
 test-julia-admission-docs.R	runtime-conditional	runtime	depends	1
