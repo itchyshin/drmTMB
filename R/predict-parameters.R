@@ -364,7 +364,7 @@ drm_julia_predict_parameters_row_labels <- function(
 # Coefficient blocks that belong to a `mi()` imputation submodel. They model a
 # predictor, not the response, so they have no prediction route.
 drm_imputation_dpars <- function(dpars) {
-  grep("^(mi|sigma_mi|zoi_mi|coi_mi)_", dpars, value = TRUE)
+  grep("^(mi|sigma_mi|zoi_mi|coi_mi|sd_mi)_", dpars, value = TRUE)
 }
 
 predict_parameters_dpars <- function(object, dpar) {

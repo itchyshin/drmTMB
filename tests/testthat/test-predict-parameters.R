@@ -383,3 +383,27 @@ test_that("predict_parameters() leaves a Gaussian predictor's blocks out (#2292)
     "imputation submodel parameter"
   )
 })
+
+test_that("predict_parameters() leaves a grouped imputation SD block out (#2292)", {
+  group <- factor(rep(letters[1:8], each = 8))
+  z <- seq(-1.4, 1.4, length.out = length(group))
+  shift <- rep(seq(-0.45, 0.45, length.out = 8), each = 8)
+  x <- 0.15 + 0.65 * z + shift + 0.05 * sin(seq_along(z))
+  y <- 0.6 + 1.35 * x - 0.25 * z + 0.08 * cos(seq_along(z) / 4)
+  d <- data.frame(y, x, z, group)
+  d$x[c(4, 15, 26, 41, 52)] <- NA_real_
+  fit <- drmTMB(
+    bf(y ~ z + mi(x), sigma ~ 1),
+    data = d,
+    impute = list(x = x ~ z + (1 | group)),
+    missing = miss_control(predictor = "model"),
+    control = drm_control(se = FALSE)
+  )
+
+  expect_true("sd_mi_group_x" %in% names(fit$coefficients))
+  expect_setequal(predict_parameters(fit)$dpar, c("mu", "sigma"))
+  expect_error(
+    predict_parameters(fit, dpar = "sd_mi_group_x"),
+    "imputation submodel parameter"
+  )
+})
