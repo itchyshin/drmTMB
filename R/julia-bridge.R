@@ -10529,6 +10529,20 @@ confint.drmTMB_julia <- function(
     return(drm_julia_wald_confint(object, parm = parm, level = level))
   }
 
+  # drmTMB#2311: DRModels.jl cannot bootstrap the coupled mean-scale phylo
+  # block. Its refits drop `phylo_coupled`, so every replicate fails, and its
+  # simulator redraws only the `mu` phylo field. Refuse before Julia starts.
+  if (
+    identical(method, "bootstrap") &&
+      isTRUE(object$bridge_payload$options$phylo_coupled)
+  ) {
+    cli::cli_abort(c(
+      "{.code method = \"bootstrap\"} is not available for {.code engine = \"julia\"} fits with {.fn phylo} on both {.code mu} and {.code sigma}.",
+      i = "DRModels.jl cannot yet simulate or refit this coupled model.",
+      i = "For fixed effects, use {.code method = \"wald\"} or {.code method = \"profile\"}."
+    ))
+  }
+
   threads <- drm_julia_validate_threads(threads)
   seed <- drm_julia_validate_seed(seed)
   if (identical(method, "bootstrap")) {
@@ -10562,6 +10576,18 @@ confint.drmTMB_julia <- function(
   drm_julia_listed_not_dispatchable(object, parm, full_targets)
   targets <- profile_match_confint_targets(full_targets, parm, fixed_only = FALSE)
   drm_julia_validate_inference_targets(targets)
+
+  # drmTMB#2311: the coupled fit reports one `recov` block and no `resd_*`
+  # row, so DRModels.jl has no phylo SD to profile.
+  if (
+    isTRUE(object$bridge_payload$options$phylo_coupled) &&
+      identical(targets$target_class[[1L]], "random-effect-sd")
+  ) {
+    cli::cli_abort(c(
+      "A {.fn phylo} SD interval is not available for {.code engine = \"julia\"} fits with {.fn phylo} on both {.code mu} and {.code sigma}.",
+      i = "Refit with {.code engine = \"tmb\"} and use {.code method = \"profile\"}."
+    ))
+  }
 
   # Ordinary fixed-effect target (#460): a different Julia entry point than the
   # phylogenetic SD row, so it is dispatched separately here rather than inside

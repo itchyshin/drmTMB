@@ -221,3 +221,66 @@ test_that("phylo payload cache keeps Gaussian and Gamma bridge routes separate",
   )
   expect_identical(gaussian_again$formula$mu, "y ~ x + phylo(1 | species)")
 })
+
+test_that("confint() refuses bootstrap for the coupled mean-scale phylo fit", {
+  # drmTMB#2311: DRModels.jl cannot simulate or refit the coupled block, so
+  # both estimators are refused in R, before Julia starts.
+  testthat::local_mocked_bindings(
+    drm_julia_setup = function(...) stop("Julia must not start"),
+    .package = "drmTMB"
+  )
+  for (method in c("ML", "REML")) {
+    options <- drmTMB:::drm_julia_bridge_options(
+      list(
+        bivariate = FALSE,
+        family_type = "gaussian",
+        locscale_mode = "phylo_locscale"
+      ),
+      method = method
+    )
+    fit <- structure(
+      list(
+        model = list(model_type = "gaussian"),
+        bridge_payload = list(options = options)
+      ),
+      class = "drmTMB_julia"
+    )
+    expect_error(
+      confint(fit, parm = "fixef:mu:x", method = "bootstrap", R = 2L),
+      "is not available"
+    )
+  }
+})
+
+test_that("coupled mean-scale phylo SD profile is refused with a clear message", {
+  # drmTMB#2311: the coupled fit has no `resd_*` row for DRModels.jl to profile.
+  target <- data.frame(
+    parm = "sd:sigma:phylo(1 | g)",
+    target_class = "random-effect-sd",
+    dpar = "sigma",
+    term = "phylo(1 | g)",
+    tmb_parameter = "resd_sigma",
+    profile_ready = TRUE
+  )
+  testthat::local_mocked_bindings(
+    drm_julia_setup = function(...) stop("Julia must not start"),
+    drm_julia_profile_targets = function(...) target,
+    drm_julia_wald_targets = function(...) target[0L, ],
+    drm_julia_binomial_q2_correlation_targets = function(...) target[0L, ],
+    drm_julia_canonicalise_parm = function(object, parm, targets) parm,
+    drm_julia_listed_not_dispatchable = function(...) invisible(NULL),
+    .package = "drmTMB"
+  )
+  fit <- structure(
+    list(
+      model = list(model_type = "gaussian"),
+      bridge_payload = list(options = list(phylo_coupled = TRUE))
+    ),
+    class = "drmTMB_julia"
+  )
+
+  expect_error(
+    confint(fit, parm = "sd:sigma:phylo(1 | g)", method = "profile"),
+    "SD interval is not available"
+  )
+})
