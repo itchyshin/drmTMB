@@ -567,7 +567,7 @@ drm_maybe_abort_foreign_inflation_family <- function(family) {
   } else if (zero_inflated) {
     c("i" = "For zero-inflated counts use {.code poisson(link = \"log\")} or {.fn nbinom2} plus a {.code zi ~ ...} formula.")
   } else {
-    c("i" = "For zero-truncated counts use {.fn truncated_nbinom2}; for hurdle counts add a {.code hu ~ ...} formula to it.")
+    c("i" = "For zero-truncated counts use {.fn truncated_poisson} or {.fn truncated_nbinom2}; for hurdle counts add a {.code hu ~ ...} formula to it.")
   }
   cli::cli_abort(
     c(
@@ -852,6 +852,50 @@ nbinom2 <- function() {
       n_response = 1L,
       dpars = c("mu", "sigma"),
       links = c(mu = "log", sigma = "log")
+    ),
+    class = "drm_family"
+  )
+}
+
+#' Zero-truncated Poisson response family
+#'
+#' `truncated_poisson()` defines a one-response positive-count distribution:
+#' the Poisson distribution conditional on `y > 0`, with a formula for the
+#' untruncated Poisson mean `mu`.
+#'
+#' Adding `hu ~ predictors` to the model formula fits the corresponding hurdle
+#' Poisson model: `hu` is the probability of a hurdle zero, and nonzero counts
+#' are drawn from the zero-truncated Poisson component. This is the Poisson
+#' analogue of the hurdle NB2 route (`truncated_nbinom2()` plus `hu`). Without
+#' `hu`, the response must be strictly positive. The zero-inflated Poisson
+#' model is a different model, fitted with [poisson()] and a `zi` formula.
+#'
+#' The implemented contract is `log(mu) = eta_mu` and, when `hu` is present,
+#' `logit(hu) = eta_hu`. The positive-count log-density is
+#' `y * log(mu) - mu - lgamma(y + 1) - log(1 - exp(-mu))`. The response mean is
+#' `(1 - hu) * mu / (1 - exp(-mu))`, which is what [fitted()] returns;
+#' `predict(dpar = "mu", type = "response")` returns the untruncated component
+#' mean `mu`, as for the other hurdle and zero-inflated count routes. The
+#' Poisson family has no `sigma`; use [truncated_nbinom2()] for overdispersed
+#' positive or hurdle counts.
+#'
+#' This first slice is fixed-effect only: random effects, structured effects,
+#' offsets, missing-response masking, and `mi()` predictors are not
+#' implemented and are refused with a message.
+#'
+#' @return A `drm_family` object.
+#' @export
+#'
+#' @examples
+#' truncated_poisson()
+truncated_poisson <- function() {
+  structure(
+    list(
+      name = "truncated_poisson",
+      family = "truncated_poisson",
+      n_response = 1L,
+      dpars = "mu",
+      links = c(mu = "log")
     ),
     class = "drm_family"
   )
