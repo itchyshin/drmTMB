@@ -26,7 +26,9 @@ The live comparison found three older faults, for ML as well as REML:
   since DRModels.jl#979. The old tests used a tree of height 1 or only checked the R payload, so none noticed.
 - A factor used as the group of a structured term was taken for a factor predictor, and the model was refused.
 
-R cannot start Julia inside its own process on Totoro, so the live tests passed each call through a file.
+The first live tests passed each call through a file, because R crashed on Totoro when it loaded Julia. Preloading Julia's own
+`libunwind.so.8` fixes that. A second round then ran 196 live files with Julia inside R: 22 have failures, all of which also
+occur on unchanged main. DRModels.jl versions before 0.8.0 do not rescale the phylogenetic SD themselves, so R now does it for those.
 
 ## Consistency audit
 
