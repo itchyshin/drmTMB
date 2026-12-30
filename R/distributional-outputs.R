@@ -112,11 +112,12 @@ drm_biv_gaussian_response_index <- function(dpar) {
 #' `exceedance()` returns `Pr(Y > threshold | x)` (or, with `lower.tail = TRUE`,
 #' `Pr(Y <= threshold | x)`) at a fitted model's per-row conditional
 #' distribution. It is a thin wrapper over the shared CDF exposed by
-#' [fitted_distribution()]: `1 - fitted_distribution(object, newdata)$p(threshold)`
-#' for most families (or `fitted_distribution(...)$p(threshold)` when
-#' `lower.tail = TRUE`). Gaussian and `biv_gaussian` upper-tail probabilities
-#' call `stats::pnorm()` with `lower.tail = FALSE` directly so extreme tails are
-#' not lost when the lower CDF has rounded to one (#2225).
+#' [fitted_distribution()]: `fitted_distribution(object, newdata)$p(threshold, lower.tail = lower.tail)`,
+#' routing upper-tail survival (`lower.tail = FALSE`) directly through the
+#' family CDF's upper tail to avoid `1 - F(c)` cancellation. Gaussian and
+#' `biv_gaussian` upper-tail probabilities call `stats::pnorm()` with
+#' `lower.tail = FALSE` directly so extreme tails are not lost when the lower
+#' CDF has rounded to one (#2225).
 #'
 #' `threshold` is evaluated with the standard CDF convention `F(c) = Pr(Y <=
 #' c)`, so for atom-bearing families (e.g. Tweedie's point mass at `y = 0`) a
@@ -199,6 +200,10 @@ exceedance.drmTMB <- function(
   }
   threshold <- rep(threshold, length.out = n)
 
+  # Route upper-tail survival directly through fd$p(..., lower.tail = FALSE)
+  # so continuous families preserve positive upper tails when the lower CDF
+  # rounds to 1 (Refs #2225). Gaussian routes use direct survival in
+  # drm_exceedance_probability().
   out <- drm_exceedance_probability(fd, threshold, lower.tail)
   attr(out, "calibrated") <- FALSE
   attr(out, "lower.tail") <- lower.tail
@@ -210,10 +215,7 @@ exceedance.drmTMB <- function(
 # lower-tail CDF that has rounded to 1 would erase a positive survival
 # probability (#2225). `lower.tail = TRUE` always uses the shared lower CDF.
 drm_exceedance_probability <- function(fd, threshold, lower.tail) {
-  if (isTRUE(lower.tail)) {
-    return(fd$p(threshold))
-  }
-  if (fd$model_type %in% c("gaussian", "biv_gaussian")) {
+  if (fd$model_type %in% c("gaussian", "biv_gaussian") && !isTRUE(lower.tail)) {
     params <- fd$params
     return(stats::pnorm(
       threshold,
@@ -222,7 +224,7 @@ drm_exceedance_probability <- function(fd, threshold, lower.tail) {
       lower.tail = FALSE
     ))
   }
-  1 - fd$p(threshold)
+  fd$p(threshold, lower.tail = lower.tail)
 }
 
 # ---- centile_chart() --------------------------------------------------------
