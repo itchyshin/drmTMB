@@ -150,8 +150,11 @@ draws, and credible intervals are out of scope for this lane.
 Estimator choice should stay separate from missing-data engine choice. ML is the
 default estimator. The first ordinary Gaussian mixed-model REML route lives on
 the top-level `drmTMB(..., REML = TRUE)` estimator switch, not in
-`miss_control()`. REML for explicit missing-response or missing-predictor routes
-remains a later slice because those likelihoods need their own extractor and
+`miss_control()`. REML with `miss_control(response = "include")` is implemented
+for bivariate Gaussian models with fixed effects only, or one matching
+`(1 | p | g)` term in both locations, and constant `sigma1`, `sigma2` and
+`rho12` (#1741). Other missing-response routes and all missing-predictor routes
+remain a later slice because those likelihoods need their own extractor and
 comparator checks.
 
 ## Response-Missingness Contract
@@ -808,9 +811,11 @@ the missing-data vignette. Multiple missing predictors, grouped or structured
 non-Gaussian predictor models, transformed or interacted mi() terms,
 non-binary missing predictors in non-Gaussian response models,
 zero-inflated/hurdle responses with `mi()`, EM/profile engines, REML for
-explicit missing-data routes, simulated imputation summaries, response
-imputation, measurement-error models, and pigauto interoperability remain
-separate future lanes.
+missing-data routes other than missing responses in bivariate Gaussian models
+with fixed effects or one matching (1 | p | g) location term and constant
+sigma1, sigma2 and rho12, simulated imputation summaries, response imputation,
+measurement-error models, and pigauto interoperability remain separate future
+lanes.
 ```
 
 Historical 0.5.0 snapshot: the initial release claim covered the first six

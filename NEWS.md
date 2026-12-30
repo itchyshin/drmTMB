@@ -1,5 +1,111 @@
 # drmTMB 0.9.0
 
+* New `truncated_poisson()` family. With an `hu ~ ...` formula it fits a
+  fixed-effect hurdle Poisson model (zero part Bernoulli(`hu`), positive part
+  zero-truncated Poisson), the Poisson analogue of `truncated_nbinom2()` plus
+  `hu`; without `hu` it fits the plain zero-truncated Poisson. `predict()`,
+  `fitted()`, `residuals()`, `simulate()`, `confint()` and
+  `fitted_distribution()` work. Random effects, structured terms, offsets,
+  missing-response masking, `mi()`, `emmeans` and `engine = "julia"` are
+  refused with a message. `poisson()` with `hu` stays refused, and the message
+  now points to `truncated_poisson()` (#1267).
+* `truncated_nbinom2()` now refuses `mi()` in the `mu` formula with a message
+  instead of silently fitting the complete cases (`truncated_poisson()` gets
+  the same refusal).
+* Zero-truncated and hurdle count quantiles (`fitted_distribution()$q`,
+  `predict(type = "quantile")`) and `simulate()` draws for
+  `truncated_nbinom2()` (with or without `hu`) no longer return 0 on the
+  positive part or `Inf` at very small `mu`. The quantile is the exact inverse
+  of the reported CDF, so `q(p(y))` returns `y` at every jump of the CDF, and
+  the CDF is evaluated in whichever tail keeps precision, so it no longer
+  returns `NaN` at very small `mu`.
+* `exceedance()` now computes upper-tail probabilities directly via `lower.tail = FALSE` for Gaussian and other continuous families, avoiding cancellation to 0 in extreme upper tails (refs #2225).
+* With `engine = "julia"`, rows are no longer recycled in the two-predictor
+  payload, the family check now holds for a family given by name, and error
+  messages print labels containing braces correctly (refs #2105).
+* `exceedance()` on an ordered-category (`cumulative_logit()`) fit now gives
+  the right probability at a fractional cut-off: a cut-off such as 1.75 gives
+  the value at 1, and the probability of a value that is not a category is 0.
+  Whole-number cut-offs are unchanged. Skew-normal quantiles are now right for
+  responses in very small units (refs #2101).
+* A slope written twice in a `||` term, as in `(1 + x + x || id)`, now fits as
+  `(1 + x || id)` instead of stopping with a misleading error. A repeated
+  `tolerance`, `coords` or `mesh` argument in a structured term now gets a clear
+  error (refs #2107).
+* `confint()` and `profile()` now stop with a message about the argument when
+  `R`, `workers`, `profile_maxit` or `maxit` is not a positive whole number that
+  fits in an integer. Some inputs that ran before are now refused, among them
+  `R = matrix(5)` and `maxit = 0` passed through `...` (refs #2120).
+* `predict(newdata = ...)` on an `engine = "julia"` fit now stops when the
+  grouping column of a random effect on the requested `dpar` holds a missing
+  value or a level that is not in the fit, as `engine = "tmb"` already does. It
+  used to return the population-level value silently. Leave the column out of
+  `newdata` to get that value, which has not changed. The rule covers ordinary
+  random effects and `phylo()`, `phylo_interaction()`, `spatial()`, `animal()`
+  and `relmat()` terms, and also `predict_parameters()` and
+  `type = "quantile"`. A grouping column that is also a predictor, as in
+  `y ~ year + (1 | year)`, may still take new values. One difference between the
+  engines remains: an `animal()` or `relmat()` level that is in the matrix but
+  has no data is refused on a Julia fit, because the bridge fits only the levels
+  in the data (DRModels.jl#1564).
+* On an `engine = "julia"` fit with a formula for a random-effect SD, such as
+  `sd(g) ~ z`, `predict(newdata = ..., dpar = "sd(g)")` and
+  `predict_parameters(newdata = ...)` no longer need the column `g` in
+  `newdata`. Each row then counts as its own group, as with `engine = "tmb"`.
+  A missing predictor of the SD, here `z`, is an error (DRModels.jl#1564).
+* `predict(newdata = ...)` works again when the grouping column of a random
+  effect is a date or a date-time (`Date` or `POSIXct`), as in
+  `y ~ x + (1 | day)` with `engine = "tmb"`. Every such call stopped with
+  `abs not defined for "Date" objects`, also for fitted days. A fitted day now
+  gives the population-level value, and a day that is not in the fit is refused
+  by the rule above. With `engine = "tmb"`, `relmat()` and `animal()` now accept
+  such a column too; they stopped with the same message when fitting. With
+  `engine = "julia"` they still stop: turn the column into text first
+  (DRModels.jl#1564).
+* `beta_binomial()` now fits one `phylo(1 | species, tree = tree)` or
+  `relmat(1 | id, K = K)` random intercept on `mu`. `phylo()` can be combined
+  with ordinary random intercepts and independent slopes, and `relmat()` with
+  one ordinary random intercept when no response is missing. Structured slopes,
+  labels, a second structured term and any SD formula in a model with `phylo()`
+  or `relmat()`, also one for the ordinary effect, are refused. These are point
+  fits; interval coverage has not been studied, and `engine = "julia"` does not
+  fit them (#1282).
+* `beta_binomial()` with a constant-SD `animal()` effect reported the wrong
+  random-effect SD: the square root of the SD that the model had fitted, so 0.60
+  where the SD was 0.36. The SD's standard error and confidence intervals
+  (Wald and profile), `ranef()` and `simulate()` were therefore wrong too. So
+  were bootstrap intervals from these fits, for every parameter including the
+  fixed effects, and `anova(test = "bootstrap")` p-values where the smaller
+  model had such an effect, because both use `simulate()`. The log-likelihood,
+  the fixed-effect estimates and their Wald and profile intervals were right. In
+  all `beta_binomial()` fits with `animal()`, `fitted()`, `predict()`, the
+  residuals and `simulate(re.form = NULL)` (and so bootstrap intervals with
+  `bootstrap_re_form = NULL`) also left the animal effect out. Both faults are
+  fixed. Refit models with a constant-SD `animal()` effect: a saved fit from an
+  earlier version still has the wrong SD, and its intervals for that SD, its
+  bootstrap intervals and bootstrap p-values, random effects, simulations,
+  fitted values, predictions and residuals should not be used. `emmeans()` now
+  refuses all `beta_binomial()` fits with a structured `mu` effect, as it does
+  for such effects in Gaussian, Gamma, beta, Poisson and NB2 models (#1282).
+* `convergence_status()` is now `"boundary"` when an estimated correlation
+  between random effects, for example between intercepts and slopes, is above
+  0.98 or below -0.98. This changes results: such fits usually said
+  `"converged"` before. A fit that said `"degenerate"` and has such a
+  correlation now says `"boundary"` too, so it no longer warns at fit time or
+  from `logLik()`, `AIC()`, `BIC()` or `summary()`. `is_converged()` is now
+  `FALSE` for all these fits and `check_drm()` does not pass. The new label means that the
+  correlation is at or close to the limit, not always exactly at 1 or -1. Expect
+  it often when the data say little about the correlation (few groups, few rows
+  per group, or low counts), even if the true correlation is weak. Expect it
+  also when the true correlation is strong and there are about 20 groups. A
+  correlation near the cut-off, such as 0.95, can get the label often with 60
+  groups too.
+  `convergence_info()$boundary_params` names the correlation, with the new kind
+  `"re_cor"`. Estimates, standard errors and log-likelihoods do not change, and
+  bootstrap intervals still keep such refits. The cut-off is the one already used
+  for the residual correlation. The new rule reads fits made with
+  `engine = "tmb"`; the label for an `engine = "julia"` fit is found as before
+  (refs #2083, #2086).
 * `fitted()` and `residuals()` on an `engine = "julia"` fit of a two-response
   model (`biv_gaussian()`, `biv_lognormal()`, `biv_student()`) now always return
   the two vectors in the order `mu1`, `mu2`. Before, the order followed the
@@ -7,6 +113,120 @@
   `sigma()` on such a fit had the same problem and now returns `sigma1`,
   `sigma2`, then `nu` (Student-t only), then `rho12`. The values do not change,
   and code that picks the vectors by name is unaffected.
+* Standard errors no longer depend on the units of a predictor. The Hessian
+  behind the standard errors was taken by finite differences with the same
+  absolute step, 0.001, for every coefficient. That step is far too long for
+  the coefficient of a predictor in large units, and a fit could read
+  `"converged"` with the right estimates and log-likelihood and a wrong
+  standard error: 3 to 4% for a day number (1 to 365) in the `sigma` formula,
+  1.5 to 5.6 times too large for a centred time stamp in seconds, up to 50
+  times for a centred year multiplied by 1e6. The step for a coefficient is
+  now 0.001 divided by the largest absolute value in its design column, when
+  that value is above 10 or below 0.1, and the Hessian is then inverted in the
+  same units. This holds for `mu`, `sigma`, `nu`, `zi`, `hu`, `zoi`, `coi`,
+  the bivariate parameters and `sd()` formulas, including `sd()` on a
+  phylogenetic term, with and without random effects, for ML and REML, and
+  with `condition_mu_fe = TRUE`, which only conditioned the `mu` design. A
+  fit whose design columns all lie within 0.1 and 10 in absolute value is
+  computed exactly as before. Not covered: coefficients of an `mi()`
+  predictor model. The optimiser itself is not
+  changed, so a predictor such as a raw time stamp near 1.7e9 can still stop
+  short of the optimum; such a fit reads `"not_converged"`, and centring the
+  predictor remains the remedy (refs #1737).
+* `convergence_status()` no longer reads `"degenerate"` only because a
+  predictor is not centred or is in very small units. The inflated standard
+  error step looked at the raw coefficients, so the intercept of a model with
+  a calendar year, which is the linear predictor extrapolated to year 0,
+  tripped it in every fit. The step now reads a slope as the change in the
+  linear predictor per standard deviation of its design column (across the
+  range for a column with two or three distinct values, such as a 0/1
+  indicator or a sum or polynomial contrast of a three-level factor), and an
+  intercept as the linear predictor at the column means. The coefficient of
+  an indicator and of a standardised predictor is judged as before. A
+  predictor whose standard deviation is above 1 in its own units is judged
+  more strictly than before, so nearly collinear predictors in such units are
+  flagged a little sooner; one below 1 is judged less strictly. Each column
+  is taken on its own: a polynomial or an interaction of an uncentred
+  predictor (`x` and `x^2` with `x` near 2000) is nearly collinear as it
+  stands and can still read `"degenerate"`; centre the predictor.
+* REML fits no longer depend on the units of the response. A Gaussian fit
+  with `REML = TRUE` of a response in very small units could read
+  `"converged"`, with no warning from `check_drm()`, and be wrong: for a
+  random-intercept model with the response multiplied by 1e-9, `sigma()` and
+  the standard errors of the mean coefficients were about 380 times too large.
+  The cause was the `logsigma_clamp` band, `c(-12, 12)`, which is absolute:
+  the true `log(sigma)` lay below its floor, and the rescaling that guards
+  maximum-likelihood fits left REML out. For REML fits the band is now
+  widened when `sd(y)` is outside about 0.01 to 100: `log(sd(y))` is
+  added to its floor for small units and to its ceiling for large units. It
+  is never narrowed, and a band you set is widened in the same way, so no
+  `sigma` that was inside the band before is outside it now, and a limit you
+  set is not a hard limit on `sigma` for such a response.
+  For a response in very large units the mean coefficients could also keep a
+  small error (up to 0.2 standard errors at 1e9 with unequal known sampling
+  variances), because the inner solver stopped at an absolute gradient of
+  1e-8; when `sd(y)` is above 100 that tolerance is now set from the
+  curvature of the mean coefficients and is only ever lowered. Checked for
+  factors from 1e-9 to 1e9 against the fit at ordinary units and against a
+  dense restricted likelihood: random intercepts and slopes, `sigma`
+  predictors, random effects on `sigma`, weights, offsets, `meta_V()` (with
+  `V` multiplied by the factor squared), phylogenetic terms, `sd()` on a
+  phylogenetic term, bivariate fits (also with different units for the two
+  responses, each response treated on its own), a user-set band and `start`
+  values. Mean coefficients, random-effect standard deviations, `sigma()` and
+  their standard errors scale with the factor `k`, `sigma` slopes and
+  correlations do not change, and the restricted log-likelihood moves by
+  `-(sum(w) - p) * log(k)`, where `p` is the number of mean coefficients (not
+  by `-n * log(k)` as for maximum likelihood). REML fits with `sd(y)` between
+  0.01 and 100 are computed exactly as before. Start values: the smallest
+  standard deviation a Gaussian start may take was 1e-4 and is now
+  `0.01 * sd(y)` when `sd(y)` is below 0.01, for ML fits too.
+  Maximum-likelihood fits that are not refitted on `y / sd(y)` (random
+  effects on `sigma`, known sampling variances, structured terms, `sd()`
+  formulas, two responses, priors, `start` values; Gaussian, Student-t and
+  skew-normal) get the same widened band. Before, such a fit in small units
+  met the floor: with a random effect on `sigma` and the response multiplied
+  by 1e-6, the standard deviation of that random effect came out at 0.84
+  against 0.38. At 1e-6 these fits now often agree with the fit at ordinary units.
+  Standard errors of the same fits: the finite-difference step for the
+  Hessian was 0.001 whatever the residual scale, so mean-coefficient
+  standard errors were too large when the residual standard deviation was
+  small, and the fit still read `"converged"`: with a random effect on
+  `sigma`, 1.6% at a residual standard deviation of 0.01, about 1.7 times at
+  1e-3 and 10 times at 1e-4, also when a strong predictor kept `sd(y)`
+  ordinary. For identity-link location coefficients the step is now
+  multiplied by `m / 0.1` when `m` is below 0.1, where `m` is
+  `1 / sqrt(mean(1 / sigma^2))` over the rows at the fitted `sigma` (the most
+  precise rows count most; a known sampling variance is added to `sigma^2`),
+  each response of a bivariate fit using its own. Estimates and
+  log-likelihoods are not changed by this. Standard errors of a fit with
+  `m` of 0.1 or more are computed exactly as before; below
+  0.1 they change by as much as the old ones were wrong, which is 0.03% at
+  0.02 and grows as the residual scale shrinks.
+  Still open. Maximum-likelihood fits that are not refitted on `y / sd(y)`
+  can fail in the optimizer when `sd(y)` is about 1e-7 or less, or about 1e4
+  or more, and then read `"not_converged"` or `"degenerate"`. At 1e-6 many
+  of these fits read `"not_converged"` and their estimates can be wrong: often
+  with a random effect on `sigma`, whatever the predictor, and with known
+  variances or a phylogenetic term mainly when a predictor has a standard
+  deviation of 100 or more (at 1000, sometimes already at 1e-5 or 1e-4). A
+  phylogenetic or known-variance fit of this kind could read `"converged"`
+  and be right before. `check_drm()` can
+  warn about the gradient of a fit that is right, because that check is
+  absolute. A REML fit whose residual standard deviation is below about
+  6e-6, or below 6e-6 times `sd(y)` when `sd(y)` is below 0.01, still meets
+  the floor, with a note from `check_drm()` only. For bivariate and
+  `sd()`-on-phylogeny fits in small units `convergence_status()` can read
+  `"boundary"` although the estimates are right (refs #1751).
+* `convergence_status()` now reads `"degenerate"` when every coefficient has
+  a standard error of 50 or more on the scale that step uses. Complete
+  separation makes all standard errors huge together, and the earlier rule
+  compared them with the smallest one, so a `beta_binomial()` or
+  `cumulative_logit()` fit separated by a centred predictor read
+  `"converged"` with standard errors in the thousands. A separated level of
+  a factor with four or more levels under sum, Helmert or polynomial
+  contrasts can still be missed. `engine = "julia"`
+  fits and DRModels.jl still use the earlier rule for both changes.
 * On Linux, `engine = "julia"` now loads the `libunwind` that ships with Julia
   before it starts JuliaCall. With R from Ubuntu's packages and an official
   Julia 1.12 build, R could crash during the first setup (exit 139). This sets
@@ -217,8 +437,7 @@
   `confint(method = "wald")` labels those rows `wald_at_boundary` and warns,
   also for the intercept row `fixef:sigma:(Intercept)` of a `sigma ~ 1` fit.
   A row counts as at the Poisson limit when `log(sigma) <= -8` and
-  `sigma^2 * mu < 1e-3`. Estimates, standard errors and interval limits do
-  not change. A group of all zeros stays `"degenerate"` (refs #1496).
+  `sigma^2 * mu < 1e-3`. Estimates do not change. A group of all zeros stays `"degenerate"` (refs #1496).
 * `skew_normal()` fits now use one near-Gaussian rule on both engines. When
   every fitted `|nu|` is below 0.5, or a 95% Wald test that the `nu`
   coefficients are all zero does not reject, `check_drm()` gives the
@@ -268,9 +487,8 @@
   `sigma` of the new kind `"dispersion"`. The limit needs `log(sigma) <= -8`
   and an excess variance over Poisson, `sigma^2 * mu`, below 1e-3 at the
   largest fitted mean, so a large-count fit with a small but real
-  overdispersion keeps its status. `is_converged()` stays `FALSE`. Estimates
-  and standard errors do not change; the printed sigma standard error is still
-  the Wald value. Fits that stop short of -8, fits with any
+  overdispersion keeps its status. `is_converged()` stays `FALSE`, and
+  estimates do not change. Fits that stop short of -8, fits with any
   random effect, and `engine = "julia"` fits are classified as before
   (refs #1535).
 * `check_drm()` adds a `beta_binomial_sigma_boundary` note when a
@@ -354,7 +572,8 @@
 
 * Two refusals now say what to use instead. `spatial(mesh = )` on a route that
   does not fit a mesh points to `relmat(K = )` or `spatial(coords = )`, and
-  `hu` on `poisson()` points to `truncated_nbinom2()` with `hu ~ ...`.
+  `hu` on `poisson()` points to `truncated_poisson()` with `hu ~ ...`, or
+  `truncated_nbinom2()` for overdispersed counts.
   `?cumulative_logit` now states that at least three ordered categories are
   needed. Fitted models are unchanged (#968, #1267, #1714).
 * `drmTMB()` now stops with a `drmTMB_formula_marker_dots_error` when
@@ -370,10 +589,6 @@
   the known sampling variances it uses are zero, because such a row is fitted
   as having no sampling error. The estimates do not change. Bivariate fits and
   `engine = "julia"` do not give this warning yet (refs #1918).
-* The refusal of `phylo()` or `relmat()` on `beta_binomial()` now says that
-  these two are deferred, that this is not a statistical limit, and that
-  `animal()` intercepts and single slopes are available. Nothing new is fitted
-  (#1282).
 * `engine = "julia"` now treats a supplied `weights = NULL` (the formal
   default) as no weights instead of refusing it, also when a random-effect or
   residual SD has a prior. Fits without an SD prior still refuse any other
@@ -570,7 +785,8 @@
   contribution set to zero; a fitted level returns that same value. The
   exception for grouping columns that are also predictors, described for
   ordinary random effects under #1898, applies here too.
-  `engine = "julia"` is unchanged (#1991).
+  `engine = "julia"` fits follow the same rule, see DRModels.jl#1564 above
+  (#1991).
 
 * Gaussian and Student-t location-scale fits no longer depend on the units of
   the response when the default `logsigma_clamp` is on (#1751). First slice: for
@@ -764,8 +980,8 @@
   year that `prediction_grid()` supplies, gives the population-level value as
   before. The same holds for a numeric or date column that another `dpar` uses
   as a number, because one grid serves all parameters.
-  `predict_parameters()` follows the same rule. `engine = "julia"` fits are
-  unchanged (#1898).
+  `predict_parameters()` follows the same rule. So do `engine = "julia"` fits,
+  see DRModels.jl#1564 above (#1898).
 
 * `coef()`, `fixef()` and `vcov()` now need the exact `dpar` name, as
   `predict()` already did. A shortened name such as `dpar = "s"` used to return
