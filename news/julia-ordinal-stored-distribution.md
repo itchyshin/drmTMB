@@ -1,0 +1,1 @@
+* For a `cumulative_logit()` fit with `engine = "julia"`, `fitted_distribution()` on fitted rows now uses the location predictor, not the expected category score. Its density, CDF and quantiles change, as do results built on them (refs #2295).

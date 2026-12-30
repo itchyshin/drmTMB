@@ -1605,6 +1605,11 @@ fitted_distribution_params <- function(object, newdata, dpars, response = NULL) 
     }
   }
   if (identical(object$model$model_type, "cumulative_logit")) {
+    # {d,p,q} need the location predictor. A Julia-engine fit stores the
+    # expected category score as its fitted-row "response" value of `mu`.
+    params$mu <- as.numeric(
+      predict(object, newdata = newdata, dpar = "mu", type = "link")
+    )
     cutpoints <- unname(object$ordinal$cutpoints)
     for (j in seq_along(cutpoints)) {
       params[[paste0("CP", j)]] <- rep(cutpoints[[j]], nrow(params))
