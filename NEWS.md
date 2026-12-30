@@ -1,5 +1,24 @@
 # drmTMB 0.9.0
 
+* New `truncated_poisson()` family. With an `hu ~ ...` formula it fits a
+  fixed-effect hurdle Poisson model (zero part Bernoulli(`hu`), positive part
+  zero-truncated Poisson), the Poisson analogue of `truncated_nbinom2()` plus
+  `hu`; without `hu` it fits the plain zero-truncated Poisson. `predict()`,
+  `fitted()`, `residuals()`, `simulate()`, `confint()` and
+  `fitted_distribution()` work. Random effects, structured terms, offsets,
+  missing-response masking, `mi()`, `emmeans` and `engine = "julia"` are
+  refused with a message. `poisson()` with `hu` stays refused, and the message
+  now points to `truncated_poisson()` (#1267).
+* `truncated_nbinom2()` now refuses `mi()` in the `mu` formula with a message
+  instead of silently fitting the complete cases (`truncated_poisson()` gets
+  the same refusal).
+* Zero-truncated and hurdle count quantiles (`fitted_distribution()$q`,
+  `predict(type = "quantile")`) and `simulate()` draws for
+  `truncated_nbinom2()` (with or without `hu`) no longer return 0 on the
+  positive part or `Inf` at very small `mu`. The quantile is the exact inverse
+  of the reported CDF, so `q(p(y))` returns `y` at every jump of the CDF, and
+  the CDF is evaluated in whichever tail keeps precision, so it no longer
+  returns `NaN` at very small `mu`.
 * `exceedance()` now computes upper-tail probabilities directly via `lower.tail = FALSE` for Gaussian and other continuous families, avoiding cancellation to 0 in extreme upper tails (refs #2225).
 * With `engine = "julia"`, rows are no longer recycled in the two-predictor
   payload, the family check now holds for a family given by name, and error
@@ -2201,16 +2220,6 @@ parity or calibrated intervals.
 * Fit warnings and `check_drm()` now report active direct latent-SD clamps
   separately from residual-scale clamps. Start checks include direct SD
   regression coefficients. Residual-scale accessors keep their existing scope.
-* `truncated_nbinom2()` now refuses `mi()` in the `mu` formula with a message
-  instead of silently fitting the complete cases (`truncated_poisson()` gets
-  the same refusal).
-* Zero-truncated and hurdle count quantiles (`fitted_distribution()$q`,
-  `predict(type = "quantile")`) and `simulate()` draws for
-  `truncated_nbinom2()` (with or without `hu`) no longer return 0 on the
-  positive part or `Inf` at very small `mu`. The quantile is the exact inverse
-  of the reported CDF, so `q(p(y))` returns `y` at every jump of the CDF, and
-  the CDF is evaluated in whichever tail keeps precision, so it no longer
-  returns `NaN` at very small `mu`.
 
 * The first `engine = "julia"` call no longer prints the recovered
   `Error during loading of extension LogExpFunctionsInverseFunctionsExt` log
@@ -2525,15 +2534,6 @@ parity or calibrated intervals.
   `sigma` is estimated. Explicit `dpar`, `coef` and `block` selectors resolve
   native scalar-intercept targets, including unique labelled terms. Full
   target identities survive storage, profiles and bootstrap refits.
-* New `truncated_poisson()` family. With an `hu ~ ...` formula it fits a
-  fixed-effect hurdle Poisson model (zero part Bernoulli(`hu`), positive part
-  zero-truncated Poisson), the Poisson analogue of `truncated_nbinom2()` plus
-  `hu`; without `hu` it fits the plain zero-truncated Poisson. `predict()`,
-  `fitted()`, `residuals()`, `simulate()`, `confint()` and
-  `fitted_distribution()` work. Random effects, structured terms, offsets,
-  missing-response masking, `mi()`, `emmeans` and `engine = "julia"` are
-  refused with a message. `poisson()` with `hu` stays refused, and the message
-  now points to `truncated_poisson()` (#1267).
 
 * `drm_control(optimizer_method = "BFGS")` selects BFGS directly, even when
   `nlminb()` would converge. `"L-BFGS-B"`, `"Nelder-Mead"`, and `"CG"` are
