@@ -381,7 +381,7 @@ test_that("beta-binomial rejects malformed and unsupported inputs", {
   )
   expect_error(
     drmTMB(
-      bf(cbind(success, failure) ~ x + (1 + x | id), sigma ~ 1),
+      bf(cbind(success, failure) ~ x + (1 | id) + (1 + x | id), sigma ~ 1),
       family = beta_binomial(),
       data = dat
     ),
