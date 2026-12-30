@@ -550,7 +550,12 @@ dropped. For such data fit two parts instead: `beta_family()` for the values
 strictly inside `(0, 1)` and `stats::binomial(link = "logit")` for the indicator
 of an exact boundary value. Because the zero-one beta likelihood factorises,
 the two parts give the same `mu`, `sigma`, and `zoi` estimates without the
-unidentified `coi`. drmTMB has no ordered-beta family.
+unidentified `coi`. drmTMB has no ordered-beta family; for an ordered-beta
+model on `[0, 1]` proportions, use `glmmTMB::ordbeta()` or `brms::ordbeta()`.
+Ordered beta (Kubinec 2023) is a different model from `zero_one_beta()`: it
+couples the exact 0, interior beta, and exact 1 outcomes through a single
+linear predictor and two ordered cutpoints rather than separate `zoi` and `coi`
+probability models.
 
 ## Current Boundary
 
