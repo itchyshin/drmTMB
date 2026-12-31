@@ -90,7 +90,11 @@
 #' smallest spatial SD is tiny relative to the residual scale. An SD of a
 #' phylogenetic, coordinate-spatial, animal-model, or `relmat()` field on
 #' `sigma` is on the log-`sigma` scale: it is not compared with the residual
-#' scale, and the row is a `note` when it is below 0.05. If a Gaussian
+#' scale, and the row is a `note` when it is below 0.05. The same holds for a
+#' direct-SD surface such as
+#' `sd(g, level = "phylogenetic", dpar = "sigma") ~ w`, where the row reports
+#' the range of the per-group SDs and is a `note` when any of them is below
+#' 0.05. If a Gaussian
 #' fit includes `sd_phylo(species) ~ x_species`,
 #' `sd_phylo1(species) ~ x_species`, or
 #' `sd_phylo2(species) ~ x_species`, it reports species replication and the
@@ -5331,12 +5335,12 @@ check_phylo_replication <- function(object) {
   )
 }
 
-# Fitted phylogenetic-SD values for the phylo_mu effect. A scalar `sd_phylo`
-# model stores one SD per coefficient in `object$sdpars$mu`; a direct-SD surface
+# Fitted SD values for a structured (phylogenetic, spatial, animal or relmat)
+# effect. A scalar one SD per coefficient in `object$sdpars$mu`; a direct-SD surface
 # model (`sd_phylo(...) ~ .`, `has_sd_phylo_model == 1`) has NO scalar SD -- it
 # fits one SD per group, ADREPORTed/REPORTed as `sd_phylo_group` and surfaced in
 # R as `object$sdpars[[dpar]]`. Reading the (absent) scalar for a surface model
-# yields NA and mis-fires `phylo_mu_diagnostics` as an error (reported by
+# yields NA and mis-fires the diagnostics row as an error (reported by
 # A. Mizuno, 2026-07-08); summarise the fitted surface instead.
 phylo_mu_diagnostic_sd_values <- function(object, phylo_mu) {
   sd_phylo <- object$model$random_scale$phylo
@@ -5356,11 +5360,24 @@ phylo_mu_diagnostic_sd_values <- function(object, phylo_mu) {
       sd_phylo$dpars
     )
     if (length(surface_dpars) > 0L) {
-      values <- unlist(
-        lapply(surface_dpars, function(d) unname(object$sdpars[[d]])),
-        use.names = FALSE
+      surfaces <- lapply(surface_dpars, function(d) unname(object$sdpars[[d]]))
+      endpoint <- vapply(
+        surface_dpars,
+        function(d) {
+          target <- sd_phylo$target_dpar[[d]]
+          if (is.null(target) || is.na(target)) "mu" else sub("[0-9]+$", "", target)
+        },
+        character(1L)
       )
-      return(list(values = values, is_surface = TRUE, count = length(values)))
+      endpoint <- rep(endpoint, lengths(surfaces))
+      values <- unlist(surfaces, use.names = FALSE)
+      return(list(
+        values = values,
+        is_surface = TRUE,
+        count = length(values),
+        is_location = endpoint == "mu",
+        is_scale = endpoint == "sigma"
+      ))
     }
   }
   structured_mu_sd_values(object, phylo_mu)
@@ -5376,7 +5393,7 @@ structured_mu_sd_values <- function(object, structured_mu) {
   values <- vapply(
     seq_along(sd_label),
     function(i) {
-      stored <- c(object$sdpars[[block[[i]]]], object$sdpars$mu)
+      stored <- c(numeric(), object$sdpars[[block[[i]]]], object$sdpars$mu)
       unname(stored[match(sd_label[[i]], names(stored))])[1L]
     },
     numeric(1L)
@@ -5393,9 +5410,35 @@ structured_mu_sd_values <- function(object, structured_mu) {
 # TRUE when an SD of a field on `sigma` is tiny. It is on the log-sigma scale,
 # so it is compared with 0.05 directly, as for ordinary `sigma` random effects.
 weak_structured_scale_sd <- function(sd_summary) {
-  # A direct-SD surface has no `is_scale`, so nothing is selected for it.
-  sd_values <- sd_summary$values[as.logical(sd_summary$is_scale)]
+  sd_values <- sd_summary$values[sd_summary$is_scale]
   any(is.finite(sd_values) & sd_values > 0 & sd_values < 0.05)
+}
+
+# The `value` text for a direct-SD surface, which has one SD per group.
+structured_sd_surface_text <- function(sd_values, label, min_sd_ratio) {
+  finite_sd <- sd_values[is.finite(sd_values)]
+  paste0(
+    "; n_group=",
+    length(sd_values),
+    "; ",
+    label,
+    "_sd_range=[",
+    format_check_number(min_finite_or_na(finite_sd)),
+    ",",
+    format_check_number(max_finite_or_na(finite_sd)),
+    "]",
+    "; median_",
+    label,
+    "_sd=",
+    format_check_number(
+      if (length(finite_sd) > 0L) stats::median(finite_sd) else NA_real_
+    ),
+    if (is.finite(min_sd_ratio)) {
+      paste0("; min_sd_ratio=", format_check_number(min_sd_ratio))
+    } else {
+      ""
+    }
+  )
 }
 
 structured_scale_sd_message <- function(weak_replication) {
@@ -5436,7 +5479,7 @@ check_phylo_mu_diagnostics <- function(object) {
   }
   # A ratio to the residual SD has a meaning only for a location field; an SD
   # on the log-sigma scale is not compared with it.
-  if (!is.null(sd_summary$is_location) && finite_positive_sd) {
+  if (finite_positive_sd) {
     sd_ratios <- rep_len(sd_ratios, length(sd_values))
     sd_ratios[!sd_summary$is_location] <- NA_real_
   }
@@ -5451,26 +5494,8 @@ check_phylo_mu_diagnostics <- function(object) {
   weak_sd <- !finite_positive_sd ||
     (has_scale_ratio && any(finite_sd_ratios < 0.05))
   weak_scale_sd <- weak_structured_scale_sd(sd_summary)
-  finite_sd <- sd_values[is.finite(sd_values)]
   sd_text <- if (is_surface) {
-    paste0(
-      "; n_group=",
-      sd_count,
-      "; phylo_sd_range=[",
-      format_check_number(min_finite_or_na(finite_sd)),
-      ",",
-      format_check_number(max_finite_or_na(finite_sd)),
-      "]",
-      "; median_phylo_sd=",
-      format_check_number(
-        if (length(finite_sd) > 0L) stats::median(finite_sd) else NA_real_
-      ),
-      if (has_scale_ratio) {
-        paste0("; min_sd_ratio=", format_check_number(min_sd_ratio))
-      } else {
-        ""
-      }
-    )
+    structured_sd_surface_text(sd_values, "phylo", min_sd_ratio)
   } else if (sd_count == 1L) {
     paste0(
       "; phylo_sd=",
@@ -5582,9 +5607,9 @@ check_spatial_mu_diagnostics <- function(object) {
   weak_replication <- is.finite(min_count) && min_count < 2L
 
   sd_label <- phylo_mu_sd_labels(spatial_mu, object$model$model_type)
-  sd_summary <- structured_mu_sd_values(object, spatial_mu)
+  sd_summary <- phylo_mu_diagnostic_sd_values(object, spatial_mu)
   sd_values <- sd_summary$values
-  finite_positive_sd <- length(sd_values) == length(sd_label) &&
+  finite_positive_sd <- length(sd_values) >= length(sd_label) &&
     all(is.finite(sd_values)) &&
     all(sd_values > 0)
 
@@ -5612,7 +5637,9 @@ check_spatial_mu_diagnostics <- function(object) {
   weak_scale_sd <- weak_structured_scale_sd(sd_summary)
 
   coord_range <- spatial_mu$precision$range
-  sd_text <- if (length(sd_label) == 1L) {
+  sd_text <- if (sd_summary$is_surface) {
+    structured_sd_surface_text(sd_values, "spatial", min_sd_ratio)
+  } else if (length(sd_label) == 1L) {
     paste0(
       "; spatial_sd=",
       format_check_number(sd_values),
@@ -5767,9 +5794,9 @@ check_known_relatedness_mu_diagnostics <- function(object) {
   min_count <- if (length(counts) > 0L) min(counts) else NA_integer_
   weak_replication <- is.finite(min_count) && min_count < 2L
   sd_label <- phylo_mu_sd_labels(structured_mu, object$model$model_type)
-  sd_summary <- structured_mu_sd_values(object, structured_mu)
+  sd_summary <- phylo_mu_diagnostic_sd_values(object, structured_mu)
   sd_values <- sd_summary$values
-  finite_positive_sd <- length(sd_values) == length(sd_label) &&
+  finite_positive_sd <- length(sd_values) >= length(sd_label) &&
     all(is.finite(sd_values)) &&
     all(sd_values > 0)
   residual_scale <- spatial_mu_residual_scale(object)
@@ -5794,7 +5821,9 @@ check_known_relatedness_mu_diagnostics <- function(object) {
     any(finite_sd_ratios < 0.05)
   weak_scale_sd <- weak_structured_scale_sd(sd_summary)
   has_scale_ratio <- length(finite_sd_ratios) > 0L
-  sd_text <- if (length(sd_label) == 1L) {
+  sd_text <- if (sd_summary$is_surface) {
+    structured_sd_surface_text(sd_values, "structured", min_sd_ratio)
+  } else if (length(sd_label) == 1L) {
     paste0(
       "; structured_sd=",
       format_check_number(sd_values),

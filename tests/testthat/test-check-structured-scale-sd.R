@@ -134,3 +134,77 @@ test_that("a collapsed scale SD in a shared mean and scale field is a note", {
   expect_identical(row$status, "note")
   expect_match(row$message, "log-sigma scale is below 0.05")
 })
+
+# A direct-SD surface has one SD per group and no scalar SD.
+surface_form <- function(type, mean, dpar, d) {
+  K <- 0.5^abs(outer(1:8, 1:8, "-"))
+  dimnames(K) <- list(levels(d$g), levels(d$g))
+  coords <- cbind(x = rep(1:4, times = 2), y = rep(1:2, each = 4))
+  rownames(coords) <- levels(d$g)
+  tree <- scale_field_tree()
+  field <- switch(
+    type,
+    phylo = quote(phylo(1 | g, tree = tree)),
+    spatial = quote(spatial(1 | g, coords = coords)),
+    animal = quote(animal(1 | g, A = K)),
+    relmat = quote(relmat(1 | g, K = K))
+  )
+  level <- if (type == "phylo") "phylogenetic" else type
+  surface <- if (dpar == "mu") {
+    bquote(sd(g, level = .(level)) ~ w)
+  } else {
+    bquote(sd(g, level = .(level), dpar = "sigma") ~ w)
+  }
+  env <- environment()
+  if (dpar == "mu") {
+    mean_formula <- eval(call("~", quote(y), call("+", mean[[3L]], field)), env)
+    eval(call("bf", mean_formula, surface, quote(sigma ~ 1)), env)
+  } else {
+    scale_formula <- eval(call("~", quote(sigma), field), env)
+    eval(call("bf", mean, scale_formula, surface), env)
+  }
+}
+
+surface_row <- function(type, mean, dpar, d) {
+  d$w <- cos(2 * as.integer(d$g))
+  fit <- drmTMB(surface_form(type, mean, dpar, d), data = d)
+  row <- check_drm(fit)
+  list(fit = fit, row = row[row$check == paste0(type, "_mu_diagnostics"), ])
+}
+
+test_that("check_drm() summarises a direct-SD surface of a location field", {
+  d <- scale_field_data()
+  for (type in c("phylo", "spatial", "animal", "relmat")) {
+    row <- surface_row(type, y ~ x, "mu", d)$row
+
+    expect_identical(nrow(row), 1L, info = type)
+    expect_false(row$status == "error", info = type)
+    expect_match(row$value, "n_group=8; [a-z]+_sd_range=\\[", info = type)
+    expect_match(row$value, "min_sd_ratio=[0-9]", info = type)
+  }
+})
+
+test_that("a direct-SD surface on sigma is not compared with the residual SD", {
+  d <- scale_field_data()
+  for (type in c("phylo", "spatial", "animal", "relmat")) {
+    row <- surface_row(type, y ~ x, "sigma", d)$row
+
+    expect_identical(nrow(row), 1L, info = type)
+    expect_false(row$status == "error", info = type)
+    expect_match(row$value, "n_group=8; [a-z]+_sd_range=\\[", info = type)
+    expect_no_match(row$value, "sd_ratio", info = type)
+    expect_no_match(row$message, "residual scale", info = type)
+  }
+})
+
+test_that("a collapsed direct-SD surface on sigma is a note", {
+  d <- no_scale_variation_data()
+  for (type in c("phylo", "spatial", "animal", "relmat")) {
+    out <- surface_row(type, y ~ x + g, "sigma", d)
+    sds <- unlist(out$fit$sdpars[grepl("^sd", names(out$fit$sdpars))])
+    expect_lt(min(sds), 0.05)
+
+    expect_identical(out$row$status, "note", info = type)
+    expect_match(out$row$message, "log-sigma scale is below 0.05", info = type)
+  }
+})

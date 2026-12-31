@@ -143,7 +143,11 @@ replication, fitted coordinate range, the spatial SDs, and whether the
 smallest spatial SD is tiny relative to the residual scale. An SD of a
 phylogenetic, coordinate-spatial, animal-model, or \code{relmat()} field on
 \code{sigma} is on the log-\code{sigma} scale: it is not compared with the residual
-scale, and the row is a \code{note} when it is below 0.05. If a Gaussian
+scale, and the row is a \code{note} when it is below 0.05. The same holds for a
+direct-SD surface such as
+\code{sd(g, level = "phylogenetic", dpar = "sigma") ~ w}, where the row reports
+the range of the per-group SDs and is a \code{note} when any of them is below
+0.05. If a Gaussian
 fit includes \code{sd_phylo(species) ~ x_species},
 \code{sd_phylo1(species) ~ x_species}, or
 \code{sd_phylo2(species) ~ x_species}, it reports species replication and the
