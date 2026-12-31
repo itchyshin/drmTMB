@@ -134,7 +134,12 @@ drm_cumlogit_predict_roundtrip <- function() {
         newdata_resp_tmb = as.numeric(predict(ft, newdata = newdat)),
         newdata_resp_julia = as.numeric(predict(fj, newdata = newdat)),
         newdata_link_tmb = as.numeric(predict(ft, newdata = newdat, type = "link")),
-        newdata_link_julia = as.numeric(predict(fj, newdata = newdat, type = "link"))
+        newdata_link_julia = as.numeric(predict(fj, newdata = newdat, type = "link")),
+        # explicit dpar = "mu" and the fitted values (re-verified 2026-12-31)
+        dpar_link_tmb = as.numeric(predict(ft, dpar = "mu", type = "link")),
+        dpar_link_julia = as.numeric(predict(fj, dpar = "mu", type = "link")),
+        fitted_tmb = as.numeric(stats::fitted(ft)),
+        fitted_julia = as.numeric(stats::fitted(fj))
       )
     },
     args = list(
@@ -166,4 +171,23 @@ test_that("predict() on a live engine = 'julia' cumulative_logit fit matches eng
   expect_lt(max(abs(out$stored_link_julia - out$stored_link_tmb)), 1e-6)
   expect_lt(max(abs(out$newdata_resp_julia - out$newdata_resp_tmb)), 1e-6)
   expect_lt(max(abs(out$newdata_link_julia - out$newdata_link_tmb)), 1e-6)
+
+  # Explicit dpar = "mu" and fitted() agree too (measured 1.06e-13 and
+  # 2.18e-13 at drmTMB 58d51ecda9, DRModels.jl 5c09e96f7).
+  expect_length(out$dpar_link_julia, 900L)
+  expect_lt(max(abs(out$dpar_link_julia - out$dpar_link_tmb)), 1e-6)
+  expect_lt(max(abs(out$fitted_julia - out$fitted_tmb)), 1e-6)
+})
+
+test_that("the fe_cumulative_logit ledger row records predict() response/link as closed", {
+  cap <- drmTMB:::drm_julia_capability_comparison()
+  row <- cap[cap$capability_id == "fe_cumulative_logit", , drop = FALSE]
+  expect_identical(nrow(row), 1L)
+  # The stale "KNOWN GAP ... merges after this integration PR" wording is gone.
+  expect_false(grepl("KNOWN GAP, TRACKED NOT FIXED HERE", row$claim_boundary, fixed = TRUE))
+  expect_false(grepl("declared, unclaimed gap", row$claim_boundary, fixed = TRUE))
+  expect_match(row$claim_boundary, "PREDICT CLOSED", fixed = TRUE)
+  expect_false(grepl("re-verify the fix landed", row$next_action, fixed = TRUE))
+  # Status is not promoted by this evidence: interval gates are still open.
+  expect_identical(row$claim_status, "partial")
 })

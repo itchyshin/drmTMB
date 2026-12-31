@@ -1,0 +1,1 @@
+* The Julia-bridge capability ledger row `fe_cumulative_logit` no longer lists `predict(type = "response")` and `predict(type = "link")` as a known gap. They agree with the native engine to about 1e-13, for stored data and for `newdata`, on the row's own draw. The row stays `partial`: profile and bootstrap intervals through the bridge are still unmeasured for this family.
