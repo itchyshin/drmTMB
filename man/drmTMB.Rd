@@ -181,9 +181,13 @@ unsupported under REML.
 For every other one-response family, \code{REML = TRUE} is \strong{approximate and
 experimental}. It integrates the mean coefficients out together with the
 random effects by one Laplace approximation, the same estimator as
-\code{glmmTMB(REML = TRUE)}; for \code{cumulative_logit()} the cutpoints are
-integrated too, because they carry the intercept. The model needs at least
-one ordinary random effect in \code{mu}, such as \code{(1 | g)} or \code{(1 + x | g)}.
+\code{glmmTMB(REML = TRUE)}. The exception is \code{cumulative_logit()}: its
+thresholds carry the intercept, so drmTMB integrates them too, on the
+internal scale (the first cutpoint and the log gaps between cutpoints).
+\code{glmmTMB::ordinal()} does not, so the two packages give different REML fits
+of an ordinal model. The model needs at least one ordinary random effect in
+\code{mu}, such as \code{(1 | g)} or \code{(1 + x | g)}; \code{truncated_poisson()} accepts no
+random effect, so it has no REML fit.
 Structured effects, random effects in other parameters, missing-data
 engines and two-response non-Gaussian models need \code{REML = FALSE}. REML
 usually reduces the downward bias of a group SD when groups are few, but
@@ -228,7 +232,9 @@ intervals for REML-integrated mean coefficients. Wald rows return \code{NA}
 bounds with \code{conf.status = "wald_unavailable"}, and profiling such a mean
 coefficient can fail because the coefficient is not a top-level TMB
 parameter. Use \code{confint(..., method = "bootstrap")} when an interval for a
-REML mean coefficient is needed.}
+REML mean coefficient is needed. Its default percentile limits come from
+maximum likelihood refits; \code{\link[=confint.drmTMB]{confint.drmTMB()}} describes
+\code{bootstrap_interval = "basic"}, which refits by REML.}
 
 \item{penalty}{Optional penalty / prior built by \code{\link[=drm_phylo_penalty]{drm_phylo_penalty()}}, or
 \code{NULL} (default) for plain maximum likelihood. A non-\code{NULL} penalty

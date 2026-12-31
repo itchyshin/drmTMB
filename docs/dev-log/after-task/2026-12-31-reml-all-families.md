@@ -15,6 +15,7 @@ One REML switch for every one-response family, as glmmTMB has, labelled experime
 ## 3a. Decisions and Rejected Alternatives
 
 - Only mean coefficients are integrated, as in glmmTMB. Integrating scale, shape or zero-inflation coefficients would be a different estimator with no comparator.
+- For ordinal models the thresholds are integrated, unlike in glmmTMB, because otherwise a two-level model would not equal binomial REML.
 - Structured effects stay closed. They need their own comparison and their own simulation.
 - Fixed-only models stay closed for non-Gaussian families. For Poisson and binomial nothing would be left to estimate.
 
@@ -28,7 +29,7 @@ See `docs/dev-log/check-log.d/2026-12-31-reml-all-families.md`.
 
 ## 6. Tests of the Tests
 
-The new file was first run by accident against a build of unchanged main: every block that fits a non-Gaussian model failed there. glmmTMB is the outside judge for 17 models. The ordinal threshold rule has its own check: a two-level ordinal model must equal binomial REML in likelihood, SD and intercept.
+The new file was first run by accident against a build of unchanged main: every block that fits a non-Gaussian model failed there. glmmTMB is the outside judge for 19 models. The ordinal threshold rule has its own check: a two-level ordinal model must equal binomial REML in likelihood, SD and intercept.
 
 ## 7a. Issue Ledger
 
@@ -48,6 +49,9 @@ The first build on Totoro failed because the Mac's archive tool added hidden `._
 - In the pilot, yes/no data with 10 groups gave a larger RMSE under REML than under ML (ratio 1.10).
 - Under REML the mean coefficients have standard errors but no Wald or profile interval. This was already so for Gaussian and binomial REML.
 - `skew_normal()` and `zero_one_beta()` have no outside comparator here.
+- Ordinal REML is not glmmTMB's: glmmTMB leaves the thresholds out. On one data set the group SD was 0.257 (ML), 0.260 (glmmTMB REML) and 0.310 (drmTMB REML). Integrating the cutpoints themselves, without the log-gap coordinates, gave 0.328. The labelling simulation should compare these choices.
+- The default percentile bootstrap of a REML fit refits by ML (documented in `?confint.drmTMB`).
+- A `mu` column that is non-zero only in zero-weight rows stops with an unclear gradient error under REML.
 
 ## 11. Team Learning
 
@@ -55,5 +59,5 @@ Copy source trees from a Mac with `COPYFILE_DISABLE=1`.
 
 ## 12. Cross-Product Coverage
 
-- REML covers: 17 family and model combinations in the native engine, complete responses, ordinary `mu` random effects.
+- REML covers: 19 family and model combinations in the native engine, complete responses, ordinary `mu` random effects.
 - REML does NOT cover: structured effects, random effects in `sigma`, `zi`, `hu` or `nu`, `sd()` formulas, priors, penalties, MSPL, explicit missing-data engines, two-response non-Gaussian models, or new `engine = "julia"` routes.

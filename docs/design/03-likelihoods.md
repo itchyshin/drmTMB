@@ -2167,10 +2167,12 @@ spatial/animal/relmat REML and selected ordinary q > 2 location blocks are
 separate pre-existing admissions. These admissions do not transfer interval,
 coverage, `supported`, or AI-REML status to neighbouring rows.
 
-Outside Gaussian models, REML admits only one diagnostic binomial O2 slice:
-an ordinary unlabelled `mu` random intercept or independent slope. Fixed-only,
-correlated, labelled, structured, and missing-response binomial REML models
-remain rejected, as do all public REML routes for other non-Gaussian families.
+Outside Gaussian models, REML is the approximate, experimental joint-Laplace
+restricted likelihood (#1742). It admits every one-response family with at least
+one ordinary `mu` random effect: `beta_mu` is integrated together with the random
+effects, and so is `theta_ord` for `cumulative_logit()`. Fixed-only, structured,
+explicit missing-data and two-response non-Gaussian REML models remain rejected,
+as do random effects outside `mu`.
 The internal cumulative-logit AGHQ plus Cox-Reid estimator is not exposed by
 `drmTMB()` and grants no public fit or reporting permission. REML also rejects
 Gaussian row aggregation, sparse fixed-effect matrices, ordinary direct-`sd()`

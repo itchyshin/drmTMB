@@ -169,12 +169,16 @@ revisit condition.
   decay-inference claim; interval-calibration gates G10--G13 have not run. It is not the future
   separable phylogeny-by-OU field.
 - Non-Gaussian `REML = TRUE` (#1742) is approximate and experimental. It covers
-  every one-response family when `mu` has at least one ordinary random effect,
+  every one-response family that accepts an ordinary `mu` random effect (so not
+  `truncated_poisson()`), when the model has at least one,
   including the earlier binomial cells `mc-0060` and `mc-0062`. The
-  joint-Laplace result agrees with `glmmTMB(REML = TRUE)` in each family both
-  packages fit, but no family has passed the labelling simulation, so interval
-  coverage is unknown. A pilot found less bias in the group SD than ML in all 14
-  families, and a larger RMSE than ML for yes/no data with 10 groups. Fixed-only,
+  joint-Laplace result agrees with `glmmTMB(REML = TRUE)` in the ten families
+  compared. `cumulative_logit()` differs by design: it also integrates the
+  thresholds, in the coordinates first cutpoint and log gaps, and the result
+  depends on those coordinates. No family has passed the labelling simulation, so
+  interval coverage is unknown. A pilot found a smaller absolute bias in the group
+  SD than ML in all 14 models tried (one Gaussian, two binomial). For yes/no data
+  with 10 groups REML overshot by 11% and had a larger RMSE than ML. Fixed-only,
   structured, explicit missing-data and two-response non-Gaussian forms, and
   random effects outside `mu`, are refused. The retained
   cumulative-logit AGHQ plus Cox-Reid campaign (O3) concerns a

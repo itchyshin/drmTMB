@@ -17,6 +17,8 @@ reml_family_data <- function(n_group = 20L, n_each = 8L, seed = 1742L) {
     y
   }
   d <- data.frame(g, x)
+  d$h <- factor(rep(seq_len(n_each), times = n_group))
+  d$exposure <- 1 + (seq_len(n) %% 3L)
   d$pois <- stats::rpois(n, mu)
   d$pois_slope <- stats::rpois(n, mu * exp(slope * x))
   d$nb <- stats::rnbinom(n, mu = mu, size = 2.5)
@@ -60,6 +62,11 @@ reml_family_cases <- function() {
       pois_slope ~ x + (1 + x | g), stats::poisson()),
     zi_poisson = list(bf(pois_zi ~ x + (1 | g), zi ~ 1), stats::poisson(),
       pois_zi ~ x + (1 | g), stats::poisson(), list(ziformula = ~1)),
+    poisson_offset_crossed = list(
+      bf(pois ~ x + offset(log(exposure)) + (1 | g) + (1 | h)), stats::poisson(),
+      pois ~ x + offset(log(exposure)) + (1 | g) + (1 | h), stats::poisson()),
+    binomial_probit = list(bf(bin ~ x + (1 | g)), stats::binomial("probit"),
+      bin ~ x + (1 | g), stats::binomial("probit")),
     binomial_two_terms = list(bf(bin_slope ~ x + (1 | g) + (0 + x | g)), stats::binomial(),
       bin_slope ~ x + (1 | g) + (0 + x | g), stats::binomial()),
     binomial_correlated = list(bf(bin_slope ~ x + (1 + x | g)), stats::binomial(),
@@ -134,6 +141,7 @@ test_that("ordinal REML integrates the thresholds: two levels equal binomial REM
   expect_equal(attr(logLik(ordinal), "df"), attr(logLik(binary), "df"))
 })
 
+# glmmTMB::ordinal() leaves the thresholds out of its REML, so it is no twin.
 test_that("REML fits of families without a glmmTMB twin raise the group SD", {
   dat <- reml_family_data()
   cases <- list(
@@ -180,6 +188,18 @@ test_that("unsupported non-Gaussian REML models are refused by name", {
   expect_error(
     reml(bf(pois ~ x + relmat(1 | g, K = K)), stats::poisson()),
     "structured effects is implemented for Gaussian models only"
+  )
+  expect_error(
+    reml(bf(nb_pos ~ x), truncated_poisson()), "accepts no random effects"
+  )
+  expect_error(
+    reml(bf(gam ~ x + (1 | g), sigma ~ 1, sd(g) ~ 1), stats::Gamma("log")),
+    "direct ordinary random-effect scale"
+  )
+  dat$arm <- factor(rep(c("a", "b"), length.out = nrow(dat)))
+  expect_error(
+    reml(bf(score ~ 0 + arm + (1 | g)), cumulative_logit()),
+    "aliased with the ordinal thresholds"
   )
   expect_error(
     reml(bf(nb ~ x, sigma ~ 1 + (1 | g)), nbinom2()),

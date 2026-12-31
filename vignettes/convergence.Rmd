@@ -703,11 +703,14 @@ not change how you read them.
 
 For a non-Gaussian model, use `REML = FALSE` for scientific reporting, and fit
 `REML = TRUE` beside it to see how much the group standard deviations move. The
-REML calculation agrees with `glmmTMB(REML = TRUE)` in every family both packages
-fit. That shows that the calculation is right, not that its intervals have
-reliable coverage. In a small pilot, REML reduced the downward bias of the group
-standard deviation in all 14 families tried, but with yes/no data and 10 groups
-its estimates were less accurate overall than those from ML. A
+REML calculation agrees with `glmmTMB(REML = TRUE)` in the ten families compared.
+Ordinal models differ, because `drmTMB` also integrates the thresholds and
+`glmmTMB` does not. Agreement shows that the calculation is right. It does not show
+that the intervals have reliable coverage. In a small pilot, the average
+bias of the group standard deviation was smaller in size under REML than under ML
+in all 14 models tried. With
+yes/no data and 10 groups it overshot by 11%, and its estimates were less accurate
+overall than those from ML. A
 separate cumulative-logit fitting method is not available through `drmTMB()`;
 it does not justify reporting an interval from a public ordinal fit.
 

@@ -227,9 +227,13 @@
 #'   For every other one-response family, `REML = TRUE` is **approximate and
 #'   experimental**. It integrates the mean coefficients out together with the
 #'   random effects by one Laplace approximation, the same estimator as
-#'   `glmmTMB(REML = TRUE)`; for `cumulative_logit()` the cutpoints are
-#'   integrated too, because they carry the intercept. The model needs at least
-#'   one ordinary random effect in `mu`, such as `(1 | g)` or `(1 + x | g)`.
+#'   `glmmTMB(REML = TRUE)`. The exception is `cumulative_logit()`: its
+#'   thresholds carry the intercept, so drmTMB integrates them too, on the
+#'   internal scale (the first cutpoint and the log gaps between cutpoints).
+#'   `glmmTMB::ordinal()` does not, so the two packages give different REML fits
+#'   of an ordinal model. The model needs at least one ordinary random effect in
+#'   `mu`, such as `(1 | g)` or `(1 + x | g)`; `truncated_poisson()` accepts no
+#'   random effect, so it has no REML fit.
 #'   Structured effects, random effects in other parameters, missing-data
 #'   engines and two-response non-Gaussian models need `REML = FALSE`. REML
 #'   usually reduces the downward bias of a group SD when groups are few, but
@@ -274,7 +278,9 @@
 #'   bounds with `conf.status = "wald_unavailable"`, and profiling such a mean
 #'   coefficient can fail because the coefficient is not a top-level TMB
 #'   parameter. Use `confint(..., method = "bootstrap")` when an interval for a
-#'   REML mean coefficient is needed.
+#'   REML mean coefficient is needed. Its default percentile limits come from
+#'   maximum likelihood refits; [confint.drmTMB()] describes
+#'   `bootstrap_interval = "basic"`, which refits by REML.
 #' @param penalty Optional penalty / prior built by [drm_phylo_penalty()], or
 #'   `NULL` (default) for plain maximum likelihood. A non-`NULL` penalty
 #'   switches the fit to a penalized / maximum-a-posteriori (MAP) estimator that
@@ -2611,7 +2617,9 @@ drm_apply_estimator_spec <- function(
     c("beta_mu1", "beta_mu2")
   } else if (identical(spec$model_type, "cumulative_logit")) {
     # The ordinal location design has no intercept column: the thresholds carry
-    # it, so they are mean coefficients and are integrated out as well.
+    # it, so they are mean coefficients and are integrated out as well. The
+    # coordinates are the first cutpoint and the log gaps, and the result depends
+    # on that choice. glmmTMB::ordinal() keeps the thresholds out of this set.
     c("beta_mu", "theta_ord")
   } else {
     "beta_mu"
@@ -4474,8 +4482,9 @@ drm_reml_admits_biv_animal_q2_intercept <- function(spec) {
 }
 
 # Non-Gaussian REML (#1742) is the joint-Laplace restricted likelihood, the same
-# estimator as glmmTMB(REML = TRUE). It is admitted for every one-response family
-# with at least one ordinary random effect in `mu`, and labelled experimental.
+# estimator as glmmTMB(REML = TRUE) except for ordinal models, where glmmTMB leaves
+# the thresholds out. It is admitted for every one-response family with at least one
+# ordinary random effect in `mu`, and labelled experimental.
 drm_validate_reml_spec_nongaussian <- function(spec) {
   has_structured <- is.list(spec$structured) && any(vapply(
     spec$structured,
@@ -4502,9 +4511,24 @@ drm_validate_reml_spec_nongaussian <- function(spec) {
     ))
   }
   if (!isTRUE(spec$random$mu$n_terms > 0L)) {
+    no_random <- spec$model_type %in% c("truncated_poisson", "hurdle_poisson")
     cli::cli_abort(c(
       "Non-Gaussian {.arg REML} requires at least one ordinary {.code mu} random effect.",
-      "i" = "Add a term such as {.code (1 | group)}, or use {.code REML = FALSE} for maximum likelihood."
+      "i" = if (no_random) {
+        "{.fn truncated_poisson} accepts no random effects, so use {.code REML = FALSE}."
+      } else {
+        "Add a term such as {.code (1 | group)}, or use {.code REML = FALSE} for maximum likelihood."
+      }
+    ))
+  }
+  # The thresholds act as an intercept, so a full set of dummies is aliased.
+  if (
+    identical(spec$model_type, "cumulative_logit") &&
+      qr(cbind(1, as.matrix(spec$X$mu)))$rank < ncol(spec$X$mu) + 1L
+  ) {
+    cli::cli_abort(c(
+      "{.arg REML} requires {.code mu} predictors that are not aliased with the ordinal thresholds.",
+      "i" = "The thresholds already act as the intercept. Keep the intercept in the {.code mu} formula so that one factor level is the reference."
     ))
   }
   invisible(TRUE)
