@@ -18,3 +18,13 @@
 - **Independent review:** a plain-R calculation gave the same SDs and objective on 7 data sets. Removing the penalty, adding a Jacobian or miscounting the parameters made the tests fail; dropping one of two penalties did not, so a test for that was added. Unclear messages, a missing REML warning in `AIC()` and a needless `drm_control()` refusal were fixed.
 - **Left as is:** `heritability()` on such a fit is refused with a message about confidence intervals; the real reason is that it is Gaussian only.
 - **Not run:** interval coverage, two penalized intercepts in simulation, live Julia, article builds.
+
+## Labels set by model shape (same day)
+
+- **Rule:** a non-Gaussian REML fit prints as approximate, and also as experimental unless its shape was simulated and passed. `?drmTMB` lists the conditions.
+- **Evidence:** `docs/dev-log/simulation-artifacts/2026-12-31-reml-label-plan/RESULTS.md`.
+- **New tests:** two in `test-reml-all-families.R`; they failed before the change. The file now has 225 expectations.
+- **Whole suite, final code:** 1,237 test files, 87,922 results, 366 skips, the same two failures as above and no others.
+- **Package check:** same options as above, status OK.
+- **Two independent reviews:** they found that the first rule ignored rows per group, between-group predictors, a missing intercept and the number of slopes; that `print()` of a summary saved earlier would fail; that Julia-engine Poisson REML had no label; and that one test could not fail. All were fixed.
+- **Not run:** live Julia, article builds, coverage of the printed intervals.

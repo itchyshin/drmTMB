@@ -336,7 +336,7 @@ drm_reml_route_table_lines <- function(pkg_root = ".") {
   add("evidence cell names the PRs and the build the new numbers came from.")
   add("")
   add("Since #1742, native TMB also fits non-Gaussian REML for every one-response")
-  add("family with an ordinary `mu` random effect (approximate, experimental; see")
+  add("family with an ordinary `mu` random effect (approximate, experimental outside simulated shapes; see")
   add("`tests/testthat/test-reml-all-families.R`). No non-Gaussian row below has")
   add("such a term, so every verdict stands. Refusal messages quoted below for")
   add("those rows are the wording at the time they were measured.")

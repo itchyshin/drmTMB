@@ -160,20 +160,127 @@ test_that("REML fits of families without a glmmTMB twin raise the group SD", {
   }
 })
 
-test_that("non-Gaussian REML fits say that they are approximate and experimental", {
+# The labelling simulation (docs/dev-log/simulation-artifacts/2026-12-31-reml-label-plan)
+# covers one random intercept, 10 or 25 groups and constant other parameters.
+reml_labels <- function(fit) {
+  text <- function(x) paste(cli::cli_fmt(utils::capture.output(print(x))), collapse = " ")
+  c(print = text(fit), summary = text(summary(fit)))
+}
+expect_reml_label <- function(fit, experimental, info = NULL) {
+  labels <- suppressWarnings(reml_labels(fit))
+  if (experimental) {
+    expect_match(labels[["print"]], "(approximate, experimental)", fixed = TRUE, info = info)
+    expect_match(labels[["summary"]], "approximate and experimental", fixed = TRUE, info = info)
+  } else {
+    expect_match(labels[["print"]], "REML (approximate)", fixed = TRUE, info = info)
+    expect_match(labels[["summary"]], "adjusted profile; approximate)", fixed = TRUE, info = info)
+  }
+}
+reml_quick <- function(formula, family, data) {
+  suppressWarnings(drmTMB(formula, family, data, REML = TRUE, control = drm_control(se = FALSE)))
+}
+
+test_that("REML fits of the simulated model shapes are approximate, not experimental", {
   dat <- reml_family_data()
-  fit <- drmTMB(bf(pois ~ x + (1 | g)), stats::poisson(), dat, REML = TRUE)
-  expect_false(fit$estimator_exact)
-  expect_match(
-    paste(cli::cli_fmt(utils::capture.output(print(summary(fit)))), collapse = " "),
-    "approximate and experimental"
+  tested <- list(
+    poisson = list(bf(pois ~ x + (1 | g)), stats::poisson()),
+    nbinom2 = list(bf(nb ~ x + (1 | g), sigma ~ 1), nbinom2()),
+    truncated = list(bf(nb_pos ~ x + (1 | g), sigma ~ 1), truncated_nbinom2()),
+    hurdle = list(bf(nb_hu ~ x + (1 | g), sigma ~ 1, hu ~ 1), truncated_nbinom2()),
+    gamma = list(bf(gam ~ x + (1 | g), sigma ~ 1), stats::Gamma(link = "log")),
+    beta = list(bf(prop ~ x + (1 | g), sigma ~ 1), beta_family()),
+    zero_one_beta = list(bf(prop01 ~ x + (1 | g), sigma ~ 1), zero_one_beta()),
+    beta_binomial = list(bf(cbind(success, failure) ~ x + (1 | g), sigma ~ 1), beta_binomial()),
+    binomial = list(bf(cbind(success, failure) ~ x + (1 | g)), stats::binomial()),
+    lognormal = list(bf(lnorm ~ x + (1 | g), sigma ~ 1), lognormal()),
+    student = list(bf(heavy ~ x + (1 | g), sigma ~ 1, nu ~ 1), student()),
+    skew_normal = list(bf(skewed ~ x + (1 | g), sigma ~ 1, nu ~ 1), skew_normal()),
+    tweedie = list(bf(tw ~ x + (1 | g), sigma ~ 1), tweedie()),
+    no_slope = list(bf(pois ~ 1 + (1 | g)), stats::poisson()),
+    dummies = list(bf(pois ~ 0 + arm + (1 | g)), stats::poisson()),
+    offset = list(bf(pois ~ x + offset(log(exposure)) + (1 | g)), stats::poisson()),
+    two_between = list(bf(pois ~ x + b1 + b2 + (1 | g)), stats::poisson()),
+    five_slopes = list(bf(pois ~ poly(x, 3) + b1 + b2 + (1 | g)), stats::poisson())
   )
-  expect_match(
-    paste(cli::cli_fmt(utils::capture.output(print(fit))), collapse = " "),
-    "REML \\(approximate, experimental\\)"
+  dat$arm <- factor(rep(c("a", "b"), length.out = nrow(dat)))
+  dat[c("b1", "b2")] <- matrix(stats::rnorm(40), 20)[dat$g, ]
+  for (name in names(tested)) {
+    fit <- reml_quick(tested[[name]][[1L]], tested[[name]][[2L]], dat)
+    expect_false(fit$estimator_exact, info = name)
+    expect_reml_label(fit, experimental = FALSE, info = name)
+  }
+  zero_inflated <- list(
+    zi_poisson = list(bf(pois_zi ~ x + (1 | g), zi ~ 1), stats::poisson()),
+    zi_nbinom2 = list(bf(nb_zi ~ x + (1 | g), sigma ~ 1, zi ~ 1), nbinom2())
   )
-  gaussian <- drmTMB(bf(heavy ~ x + (1 | g)), stats::gaussian(), dat, REML = TRUE)
-  expect_no_match(paste(cli::cli_fmt(utils::capture.output(print(gaussian))), collapse = " "), "experimental")
+  larger <- reml_family_data(n_each = 20L)
+  for (name in names(zero_inflated)) {
+    case <- zero_inflated[[name]]
+    fit <- reml_quick(case[[1L]], case[[2L]], larger)
+    expect_reml_label(fit, experimental = FALSE, info = name)
+    fit <- reml_quick(case[[1L]], case[[2L]], dat)
+    expect_reml_label(fit, experimental = TRUE, info = paste(name, "with 8 rows per group"))
+  }
+  smallest <- dat[as.integer(dat$g) <= 10L & as.integer(dat$h) <= 5L, ]
+  fit <- reml_quick(bf(pois ~ x + (1 | g)), stats::poisson(), smallest)
+  expect_reml_label(fit, experimental = FALSE, info = "10 groups of 5 rows")
+  gaussian <- reml_quick(bf(heavy ~ x + (1 | g)), stats::gaussian(), dat)
+  expect_no_match(reml_labels(gaussian), "approximate|experimental")
+  ml <- drmTMB(bf(pois ~ x + (1 | g)), stats::poisson(), dat)
+  expect_no_match(reml_labels(ml), "approximate|experimental")
+})
+
+test_that("failed and untested REML model shapes stay experimental", {
+  dat <- reml_family_data()
+  dat[c("b1", "b2", "b3")] <- matrix(stats::rnorm(60), 20)[dat$g, ]
+  dat$arm <- factor(rep(c("a", "b"), length.out = nrow(dat)))
+  few <- dat[as.integer(dat$g) <= 9L, ]
+  few$g <- droplevels(few$g)
+  mixed <- dat
+  mixed$failure[1L] <- max(0, 7 - mixed$success[1L])
+  mixed$success[1L] <- 7 - mixed$failure[1L]
+  other <- list(
+    yes_no = list(bf(bin ~ x + (1 | g)), stats::binomial(), dat),
+    ordinal = list(bf(score ~ x + (1 | g)), cumulative_logit(), dat),
+    probit = list(bf(cbind(success, failure) ~ x + (1 | g)), stats::binomial("probit"), dat),
+    cloglog = list(bf(cbind(success, failure) ~ x + (1 | g)), stats::binomial("cloglog"), dat),
+    seven_trials = list(bf(cbind(success, failure) ~ x + (1 | g)), stats::binomial(), mixed),
+    slope = list(bf(pois_slope ~ x + (0 + x | g)), stats::poisson(), dat),
+    correlated_slope = list(bf(pois_slope ~ x + (1 + x | g)), stats::poisson(), dat),
+    two_terms = list(bf(pois ~ x + (1 | g) + (1 | h)), stats::poisson(), dat),
+    sigma_predictor = list(bf(nb ~ x + (1 | g), sigma ~ x), nbinom2(), dat),
+    zi_predictor = list(bf(pois_zi ~ x + (1 | g), zi ~ x), stats::poisson(), reml_family_data(n_each = 20L)),
+    nine_groups = list(bf(pois ~ x + (1 | g)), stats::poisson(), few),
+    three_between = list(bf(pois ~ x + b1 + b2 + b3 + (1 | g)), stats::poisson(), dat),
+    poly_between = list(bf(pois ~ poly(b1, 3) + (1 | g)), stats::poisson(), dat),
+    hidden_between = list(bf(pois ~ 0 + arm + b1 + b2 + b3 + (1 | g)), stats::poisson(), dat),
+    no_mean = list(bf(pois ~ 0 + (1 | g)), stats::poisson(), dat),
+    six_slopes = list(bf(pois ~ poly(x, 6) + (1 | g)), stats::poisson(), dat),
+    no_intercept = list(bf(pois ~ 0 + x + (1 | g)), stats::poisson(), dat),
+    four_rows = list(bf(pois ~ x + (1 | g)), stats::poisson(), dat[as.integer(dat$h) <= 4L, ])
+  )
+  for (name in names(other)) {
+    case <- other[[name]]
+    expect_reml_label(reml_quick(case[[1L]], case[[2L]], case[[3L]]), experimental = TRUE, info = name)
+  }
+  dat$twice <- 1 + (seq_len(nrow(dat)) %% 2L)
+  weighted <- suppressWarnings(drmTMB(
+    bf(pois ~ x + (1 | g)), stats::poisson(), dat, weights = twice, REML = TRUE,
+    control = drm_control(se = FALSE)
+  ))
+  expect_reml_label(weighted, experimental = TRUE, info = "weights")
+  # The simulation used the native engine only.
+  julia <- reml_quick(bf(pois ~ x + (1 | g)), stats::poisson(), dat)
+  expect_no_match(drm_reml_status_detail(julia), "experimental")
+  class(julia) <- "drmTMB_julia"
+  expect_match(drm_reml_status_detail(julia), "experimental")
+  julia$model$model_type <- "gaussian"
+  expect_identical(drm_reml_status_detail(julia), "")
+  # A summary saved before the label existed still prints.
+  old <- summary(weighted)
+  old$estimator_status <- NULL
+  old_text <- paste(cli::cli_fmt(utils::capture.output(print(old))), collapse = " ")
+  expect_match(old_text, "adjusted profile)", fixed = TRUE)
 })
 
 test_that("unsupported non-Gaussian REML models are refused by name", {

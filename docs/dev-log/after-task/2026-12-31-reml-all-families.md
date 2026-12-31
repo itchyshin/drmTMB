@@ -2,14 +2,14 @@
 
 ## 1. Goal
 
-One REML switch for every one-response family, as glmmTMB has, labelled experimental until a simulation has set each label.
+One REML switch for every one-response family, as glmmTMB has, with each label set by a simulation.
 
 ## 2. Implemented
 
 - The family gate in `drmTMB()` now stops only two-response non-Gaussian models.
 - `drm_validate_reml_spec_nongaussian()` accepts any model with an ordinary `mu` random effect. It refuses structured effects, random effects in other parameters, and models with no `mu` random effect.
 - `cumulative_logit()` integrates its thresholds as well as the slopes, because the thresholds carry the intercept. `drm_fit_df()` still counts them.
-- `print()` and `summary()` say that a non-Gaussian REML fit is approximate and experimental.
+- `print()` and `summary()` say that a non-Gaussian REML fit is approximate. They add "experimental" unless the model has a shape that passed the labelling simulation (`drm_reml_shape_simulated()`).
 - `cumulative_logit()` with `REML = TRUE` accepts the existing Gamma penalty on one or two random-intercept SDs, off by default. The fit has `estimator = "MAP"` and `REML = TRUE`.
 - No C++ changed.
 
@@ -18,6 +18,7 @@ One REML switch for every one-response family, as glmmTMB has, labelled experime
 - Only mean coefficients are integrated, as in glmmTMB. Integrating scale, shape or zero-inflation coefficients would be a different estimator with no comparator.
 - For ordinal models the thresholds are integrated, unlike in glmmTMB, because otherwise a two-level model would not equal binomial REML.
 - The ordinal penalty reuses the Gamma row of the prior table. A half-normal did about equally well in simulation but would have needed a new density. Ordinal ML with a penalty stays closed because it was not simulated.
+- The label follows the fitted model, not the family name (maintainer, 31 December 2026: "only what we tested"), because binomial data pass with 8 or more trials and fail for yes/no data. The simulation judged the group SD, also the maintainer's choice; on the variance scale no model passed.
 - Structured effects stay closed. They need their own comparison and their own simulation.
 - Fixed-only models stay closed for non-Gaussian families. For Poisson and binomial nothing would be left to estimate.
 
@@ -35,7 +36,7 @@ The new file was first run by accident against a build of unchanged main: every 
 
 ## 7a. Issue Ledger
 
-Issue 1742 stays open: its labelling simulation has not run. No issue was opened, closed or commented on.
+Issue 1742: the labelling simulation has run (`docs/dev-log/simulation-artifacts/2026-12-31-reml-label-plan/RESULTS.md`). The issue stays open until the pull request is merged. No issue was opened, closed or commented on.
 
 ## 8. Consistency Audit
 
@@ -48,7 +49,7 @@ The first build on Totoro failed because the Mac's archive tool added hidden `._
 ## 10. Known Residuals
 
 - Interval coverage is unknown for every non-Gaussian family.
-- In the pilot, yes/no data with 10 groups gave a larger RMSE under REML than under ML (ratio 1.10).
+- With 10 groups, yes/no data gave a larger RMSE under REML than under ML (ratio 1.18 to 1.22 with estimates capped at 3 times the true SD).
 - Under REML the mean coefficients have standard errors but no Wald or profile interval. This was already so for Gaussian and binomial REML.
 - `skew_normal()` and `zero_one_beta()` have no outside comparator here.
 - Ordinal REML is not glmmTMB's: glmmTMB leaves the thresholds out. On one data set the group SD was 0.257 (ML), 0.260 (glmmTMB REML) and 0.310 (drmTMB REML). Integrating the cutpoints themselves, without the log-gap coordinates, gave 0.328. A simulation of these choices is in `docs/dev-log/simulation-artifacts/2026-12-31-ordinal-reml-options/`; the maintainer kept the present choice on 31 December 2026. With 10 groups and five slopes it overshoots by 15%, and in a later, tougher simulation it had more bias and a higher RMSE than leaving the thresholds out. A half-normal penalty on the group SD improved both; it is not in the package.

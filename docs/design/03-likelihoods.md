@@ -2167,8 +2167,9 @@ spatial/animal/relmat REML and selected ordinary q > 2 location blocks are
 separate pre-existing admissions. These admissions do not transfer interval,
 coverage, `supported`, or AI-REML status to neighbouring rows.
 
-Outside Gaussian models, REML is the approximate, experimental joint-Laplace
-restricted likelihood (#1742). It admits every one-response family with at least
+Outside Gaussian models, REML is the approximate joint-Laplace restricted
+likelihood (#1742), labelled experimental outside the shapes that passed the
+labelling simulation (`drm_reml_shape_simulated()`). It admits every one-response family with at least
 one ordinary `mu` random effect: `beta_mu` is integrated together with the random
 effects, and so is `theta_ord` for `cumulative_logit()`. Fixed-only, structured,
 explicit missing-data and two-response non-Gaussian REML models remain rejected,

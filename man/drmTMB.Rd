@@ -178,10 +178,36 @@ missing-data option need \code{REML = FALSE}.
 Aggregation and ordinary direct \code{sd()} scale formulae also remain
 unsupported under REML.
 
-For every other one-response family, \code{REML = TRUE} is \strong{approximate and
-experimental}. It integrates the mean coefficients out together with the
-random effects by one Laplace approximation, the same estimator as
-\code{glmmTMB(REML = TRUE)}. The exception is \code{cumulative_logit()}: its
+For every other one-response family, \code{REML = TRUE} is \strong{approximate}, and for
+some models also \strong{experimental}; the printed fit says which. It integrates
+the mean coefficients out together with the random effects by one Laplace
+approximation, the same estimator as \code{glmmTMB(REML = TRUE)}.
+
+The printed fit adds "experimental" unless all of these hold:
+\itemize{
+\item one random intercept such as \code{(1 | g)}, and no other random term or slope;
+\item at least 10 groups, with at least 5 rows per group on average, or 20 in a
+zero-inflated model;
+\item a \code{mu} formula with an intercept and at most five slopes, of which at most two
+are for predictors that vary only between groups;
+\item constant other parameters (\code{sigma}, \code{nu}, \code{zi}, \code{hu} and so on), and no
+\code{weights} or \code{priors};
+\item for binomial and beta-binomial data, at least 8 trials in every row and the
+logit link; and
+\item a family other than \code{cumulative_logit()}, and the default engine rather than
+\code{engine = "julia"}.
+}
+
+If the fit says "experimental", report the maximum likelihood fit
+(\code{REML = FALSE}) and use REML as a comparison. If it says only "approximate",
+REML is a reasonable choice for the group SD. In simulations of such models
+with 10 or 25 groups, REML had less bias in the group SD than maximum
+likelihood, averaged over the settings, and its typical error (RMSE) was at
+most 10\% larger. That holds for the SD, not the variance. Intervals were not
+tested. Yes/no and ordinal data failed: with 10 groups REML more often gave a
+far too large SD.
+
+\code{cumulative_logit()} is the one family that differs from \code{glmmTMB}. Its
 thresholds carry the intercept, so drmTMB integrates them too, on the
 internal scale (the first cutpoint and the log gaps between cutpoints).
 \code{glmmTMB::ordinal()} does not, so the two packages give different REML fits
@@ -203,9 +229,8 @@ The model needs at least one ordinary random effect in \code{mu}, such as \code{
 random effect, so it has no REML fit.
 Structured effects, random effects in other parameters, missing-data
 engines and two-response non-Gaussian models need \code{REML = FALSE}. REML
-usually reduces the downward bias of a group SD when groups are few, but
-its estimates can also be more variable, most of all for yes/no data with
-few groups, and the coverage of its intervals has not been established.
+usually reduces the downward bias of a group SD when groups are few. The
+coverage of its intervals has not been established.
 REML log-likelihoods are comparable only between fits with the same mean
 formula and the same rows. An internal AGHQ plus Cox-Reid estimator is
 not a \code{drmTMB()} argument and is not what \code{REML = TRUE} runs. Public

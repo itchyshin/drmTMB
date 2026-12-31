@@ -663,7 +663,7 @@ framework where the prior is explicit.
 `drmTMB` fits by maximum likelihood (`REML = FALSE`) by default. Restricted
 maximum likelihood (`REML = TRUE`) is available across a bounded Gaussian
 surface, including phylogenetic models. For the other one-response families it
-is approximate and experimental, and it needs at least one ordinary random
+is approximate, for some models also experimental, and it needs at least one ordinary random
 effect in the location (`mu`) formula, such as `(1 | g)` or `(1 + x | g)`.
 Structured effects, random effects in other parameters, and missing-data engines
 are not available for non-Gaussian REML.
@@ -701,16 +701,19 @@ A Gaussian REML fit is labeled `estimator = "REML"` and goes through the same
 `check_drm()`, profile, and standard-error diagnostics as an ML fit; REML does
 not change how you read them.
 
-For a non-Gaussian model, use `REML = FALSE` for scientific reporting, and fit
-`REML = TRUE` beside it to see how much the group standard deviations move. The
+For a non-Gaussian model, look at the estimator line of the printed fit. If it
+says `experimental`, use `REML = FALSE` for scientific reporting, and fit
+`REML = TRUE` beside it to see how much the group standard deviations move. If it
+says only `approximate`, the model has a shape in which REML estimated the group
+standard deviation with less bias than ML in simulations. The
 REML calculation agrees with `glmmTMB(REML = TRUE)` in the ten families compared.
 Ordinal models differ, because `drmTMB` also integrates the thresholds and
 `glmmTMB` does not. Agreement shows that the calculation is right. It does not show
-that the intervals have reliable coverage. In a small pilot, the average
-bias of the group standard deviation was smaller in size under REML than under ML
-in all 14 models tried. With
-yes/no data and 10 groups it overshot by 11%, and its estimates were less accurate
-overall than those from ML. A
+that the intervals have reliable coverage. With 10 groups, the
+average bias of the group standard deviation fell from 17--29% under ML to 4--10%
+under REML in the 16 non-Gaussian models that passed the simulation. With yes/no or ordinal
+data and 10 groups, REML gave a standard deviation more than three times too large
+in 3--13% of fits, against 1--3% for ML. A
 separate cumulative-logit fitting method is not available through `drmTMB()`;
 it does not justify reporting an interval from a public ordinal fit.
 

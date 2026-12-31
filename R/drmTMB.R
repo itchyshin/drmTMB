@@ -224,10 +224,35 @@
 #'   Aggregation and ordinary direct `sd()` scale formulae also remain
 #'   unsupported under REML.
 #'
-#'   For every other one-response family, `REML = TRUE` is **approximate and
-#'   experimental**. It integrates the mean coefficients out together with the
-#'   random effects by one Laplace approximation, the same estimator as
-#'   `glmmTMB(REML = TRUE)`. The exception is `cumulative_logit()`: its
+#'   For every other one-response family, `REML = TRUE` is **approximate**, and for
+#'   some models also **experimental**; the printed fit says which. It integrates
+#'   the mean coefficients out together with the random effects by one Laplace
+#'   approximation, the same estimator as `glmmTMB(REML = TRUE)`.
+#'
+#'   The printed fit adds "experimental" unless all of these hold:
+#'
+#'   * one random intercept such as `(1 | g)`, and no other random term or slope;
+#'   * at least 10 groups, with at least 5 rows per group on average, or 20 in a
+#'     zero-inflated model;
+#'   * a `mu` formula with an intercept and at most five slopes, of which at most two
+#'     are for predictors that vary only between groups;
+#'   * constant other parameters (`sigma`, `nu`, `zi`, `hu` and so on), and no
+#'     `weights` or `priors`;
+#'   * for binomial and beta-binomial data, at least 8 trials in every row and the
+#'     logit link; and
+#'   * a family other than `cumulative_logit()`, and the default engine rather than
+#'     `engine = "julia"`.
+#'
+#'   If the fit says "experimental", report the maximum likelihood fit
+#'   (`REML = FALSE`) and use REML as a comparison. If it says only "approximate",
+#'   REML is a reasonable choice for the group SD. In simulations of such models
+#'   with 10 or 25 groups, REML had less bias in the group SD than maximum
+#'   likelihood, averaged over the settings, and its typical error (RMSE) was at
+#'   most 10% larger. That holds for the SD, not the variance. Intervals were not
+#'   tested. Yes/no and ordinal data failed: with 10 groups REML more often gave a
+#'   far too large SD.
+#'
+#'   `cumulative_logit()` is the one family that differs from `glmmTMB`. Its
 #'   thresholds carry the intercept, so drmTMB integrates them too, on the
 #'   internal scale (the first cutpoint and the log gaps between cutpoints).
 #'   `glmmTMB::ordinal()` does not, so the two packages give different REML fits
@@ -249,9 +274,8 @@
 #'   random effect, so it has no REML fit.
 #'   Structured effects, random effects in other parameters, missing-data
 #'   engines and two-response non-Gaussian models need `REML = FALSE`. REML
-#'   usually reduces the downward bias of a group SD when groups are few, but
-#'   its estimates can also be more variable, most of all for yes/no data with
-#'   few groups, and the coverage of its intervals has not been established.
+#'   usually reduces the downward bias of a group SD when groups are few. The
+#'   coverage of its intervals has not been established.
 #'   REML log-likelihoods are comparable only between fits with the same mean
 #'   formula and the same rows. An internal AGHQ plus Cox-Reid estimator is
 #'   not a `drmTMB()` argument and is not what `REML = TRUE` runs. Public
@@ -4504,7 +4528,7 @@ drm_reml_admits_biv_animal_q2_intercept <- function(spec) {
 # Non-Gaussian REML (#1742) is the joint-Laplace restricted likelihood, the same
 # estimator as glmmTMB(REML = TRUE) except for ordinal models, where glmmTMB leaves
 # the thresholds out. It is admitted for every one-response family with at least one
-# ordinary random effect in `mu`, and labelled experimental.
+# ordinary random effect in `mu`; drm_reml_status() decides whether it is labelled experimental.
 drm_validate_reml_spec_nongaussian <- function(spec) {
   has_structured <- is.list(spec$structured) && any(vapply(
     spec$structured,

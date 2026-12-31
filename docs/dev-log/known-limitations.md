@@ -168,7 +168,8 @@ revisit condition.
   It has no qualified interval, forecast, `newdata`, variance, or
   decay-inference claim; interval-calibration gates G10--G13 have not run. It is not the future
   separable phylogeny-by-OU field.
-- Non-Gaussian `REML = TRUE` (#1742) is approximate and experimental. It covers
+- Non-Gaussian `REML = TRUE` (#1742) is approximate, and experimental unless the
+  model has a shape that passed the labelling simulation (below). It covers
   every one-response family that accepts an ordinary `mu` random effect (so not
   `truncated_poisson()`), when the model has at least one,
   including the earlier binomial cells `mc-0060` and `mc-0062`. The
@@ -181,10 +182,21 @@ revisit condition.
   less bias and a lower RMSE. The optional Gamma penalty on a random-intercept SD
   (`priors`, off by default, ordinal REML only) lowered both, but biases an SD of
   0.25 upward by about a third; it was simulated with one random intercept only,
-  and no interval exists for such a fit. For two levels some such data sets have no finite REML maximum. No family has passed the labelling simulation, so
-  interval coverage is unknown. A pilot found a smaller absolute bias in the group
-  SD than ML in all 14 models tried (one Gaussian, two binomial). For yes/no data
-  with 10 groups REML overshot by 11% and had a larger RMSE than ML. Fixed-only,
+  and no interval exists for such a fit. For two levels some such data sets have no finite REML maximum. The labelling
+  simulation (`docs/dev-log/simulation-artifacts/2026-12-31-reml-label-plan/`)
+  judged the group SD in 21 models with one random intercept. 17 passed; yes/no
+  data (logit, probit, rare events) and `cumulative_logit()` failed, because with
+  10 groups REML more often gave a far too large SD. `drm_reml_shape_simulated()`
+  holds the rule: one random intercept, at least 10 groups with 5 rows on average
+  (20 in a zero-inflated model), a
+  `mu` intercept, at most five slopes with two of them between groups, constant other
+  parameters, no weights or priors, and the native engine. Binomial and
+  beta-binomial data also need at least 8 trials in every row and the logit link.
+  Other shapes stay experimental. The rule does not look at the size of the SD (0.3
+  to 1.2 simulated), very rare events, or data larger than those simulated (25
+  groups, 20 rows per group on average, 30 trials). On the variance scale no model passed, Gaussian
+  included. The simulation did not test the intervals the package reports, so
+  their coverage is unknown. Fixed-only,
   structured, explicit missing-data and two-response non-Gaussian forms, and
   random effects outside `mu`, are refused. The retained
   cumulative-logit AGHQ plus Cox-Reid campaign (O3) concerns a

@@ -52,8 +52,8 @@ For Gaussian mixed models, use ML (`REML = FALSE`) when AIC or BIC compares
 different fixed-effect formulas. REML is useful for Gaussian variance-component
 estimation inside a fixed mean structure, but the restricted likelihood depends
 on the fixed-effect design that was integrated out. Use ML for non-Gaussian model
-selection and scientific reporting. REML for those families is approximate and
-experimental, and must not be used to compare different fixed-effect formulas.
+selection. REML for those families is approximate, and for some models also
+experimental. Do not use it to compare different fixed-effect formulas.
 
 ```{r setup}
 library(drmTMB)

@@ -36,8 +36,7 @@ print.drmTMB <- function(x, ...) {
   cli::cli_text("<drmTMB {label} fit>")
   cli::cli_text("  observations: {x$nobs}")
   if (!is.null(x$estimator)) {
-    detail <- if (drm_reml_experimental(x)) " (approximate, experimental)" else ""
-    cli::cli_text("  estimator: {x$estimator}{detail}")
+    cli::cli_text("  estimator: {x$estimator}{drm_reml_status_detail(x)}")
   }
   if (drm_has_fixed_priors(x)) {
     likelihood <- if (isTRUE(x$REML)) "restricted" else "data"
@@ -2614,11 +2613,70 @@ drm_restricted_fit <- function(object) {
     (identical(object$estimator, "MAP") && isTRUE(object$REML))
 }
 
-# Non-Gaussian REML is approximate, and no family has passed the labelling
-# simulation of #1742 yet, so every such fit says that it is experimental.
-drm_reml_experimental <- function(object) {
-  drm_restricted_fit(object) &&
-    !object$model$model_type %in% c("gaussian", "biv_gaussian")
+# Non-Gaussian REML is approximate. The printed fit adds "experimental" unless the
+# model has a shape that passed the labelling simulation of #1742, reported in
+# docs/dev-log/simulation-artifacts/2026-12-31-reml-label-plan/RESULTS.md.
+drm_reml_status <- function(object) {
+  type <- object$model$model_type
+  if (!drm_restricted_fit(object) || is.null(type) || type %in% c("gaussian", "biv_gaussian")) {
+    return(NA_character_)
+  }
+  # The simulation used the native engine only.
+  if (!inherits(object, "drmTMB_julia") && drm_reml_shape_simulated(object)) {
+    "approximate"
+  } else {
+    "approximate and experimental"
+  }
+}
+
+drm_reml_status_detail <- function(object) {
+  status <- drm_reml_status(object)
+  if (is.na(status)) "" else paste0(" (", sub(" and ", ", ", status), ")")
+}
+
+# One random intercept with at least 10 groups and 5 rows per group on average
+# (20 with `zi`, where fits of smaller groups often did not converge), a
+# `mu` formula with an intercept and at most 5 slopes, 2 of them varying only
+# between groups, constant other parameters, no priors or weights, and at least 8 trials
+# per row for binomial data. Yes/no data and `cumulative_logit()` failed.
+drm_reml_shape_simulated <- function(object) {
+  model <- object$model
+  mu <- model$random$mu
+  passed <- c(
+    "poisson", "zi_poisson", "nbinom2", "zi_nbinom2", "truncated_nbinom2",
+    "hurdle_nbinom2", "gamma", "beta", "zero_one_beta", "beta_binomial",
+    "binomial", "lognormal", "student", "skew_normal", "tweedie"
+  )
+  # The `sd_*` designs belong to direct SD models, checked with `random_scale`.
+  constant <- vapply(
+    model$X[grep("^(mu|sd_.*)$", names(model$X), invert = TRUE)],
+    function(X) identical(colnames(X), "(Intercept)"),
+    logical(1)
+  )
+  counted <- model$model_type %in% c("binomial", "beta_binomial")
+  one_intercept <- identical(object$estimator, "REML") &&
+    model$model_type %in% passed &&
+    identical(mu$coef_names, "(Intercept)") &&
+    isTRUE(mu$n_re >= 10L)
+  if (!one_intercept) {
+    return(FALSE)
+  }
+  X <- as.matrix(model$X$mu)
+  if (qr(cbind(1, X))$rank != ncol(X)) { # no intercept
+    return(FALSE)
+  }
+  within <- X - apply(X, 2L, stats::ave, mu$index[, 1L])
+  within[, apply(abs(within), 2L, max) <= 1e-8 * apply(abs(X), 2L, max)] <- 0
+  between_only <- ncol(X) - qr(within)$rank # counts the intercept
+  rows <- if (model$model_type %in% c("zi_poisson", "zi_nbinom2")) 20L else 5L
+  nrow(X) >= rows * mu$n_re &&
+    ncol(X) <= 6L &&
+    between_only <= 3L &&
+    !isTRUE(model$random_scale$mu$n_models > 0L) &&
+    all(constant) &&
+    all(model$weights == 1) &&
+    (model$model_type != "binomial" || identical(model$link, "logit")) &&
+    (!counted || min(model$trials) >= 8)
 }
 
 # REML mean-block SE convention label (#1201, owner decision 2026-10-11).
@@ -5396,7 +5454,7 @@ summary.drmTMB <- function(
     mspl = if (drm_is_mspl(object)) object$mspl else NULL,
     estimator = object$estimator,
     estimator_exact = object$estimator_exact,
-    estimator_experimental = drm_reml_experimental(object),
+    estimator_status = drm_reml_status(object),
     se_convention = drm_reml_se_convention(object),
     convergence_status = convergence_info_native$convergence_status,
     converged = convergence_info_native$converged,
@@ -5430,14 +5488,14 @@ print.summary.drmTMB <- function(x, ...) {
       } else {
         paste0(
           "Laplace/Cox-Reid adjusted profile",
-          if (isTRUE(x$estimator_experimental)) "; approximate and experimental"
+          if (isTRUE(!is.na(x$estimator_status))) paste0("; ", x$estimator_status)
         )
       }
     } else {
       NULL
     }
-    if (is.null(estimator_detail) && isTRUE(x$estimator_experimental)) {
-      estimator_detail <- "penalized restricted likelihood; approximate and experimental"
+    if (is.null(estimator_detail) && isTRUE(!is.na(x$estimator_status))) {
+      estimator_detail <- paste0("penalized restricted likelihood; ", x$estimator_status)
     }
     if (is.null(estimator_detail)) {
       cli::cli_text("estimator: {x$estimator}")
