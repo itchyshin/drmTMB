@@ -590,7 +590,11 @@ test_that("cross-family Julia bridge gates are intentional and pre-JuliaCall", {
 })
 
 test_that("unadmitted_predictor_dpar: tweedie nu ~ z is gated before Julia starts", {
-  withr::local_envvar(DRM_JL_PATH = NA, DRM_JL_PHYLO_PATH = NA)
+  # Stop at dispatch, before the bridge checks for JuliaCall or a checkout.
+  testthat::local_mocked_bindings(
+    drm_julia_call_bridge = function(...) stop("Reached Julia bridge"),
+    .package = "drmTMB"
+  )
   # Every family the fence actually narrows must be exercised, not just the one
   # that happened to be measured -- an empty loop would be a silent pass.
   narrowed <- drmTMB:::drm_julia_narrowed_predictor_dpar_families()
@@ -613,17 +617,14 @@ test_that("unadmitted_predictor_dpar: tweedie nu ~ z is gated before Julia start
       engine = "julia"
     )
   )
-  # The gate must not over-fire on the intercept-only spelling the native
-  # engine DOES admit: that call gets past this fence and fails later, on the
-  # missing engine, which is a different message entirely.
+  # The admitted intercept-only formula must reach the bridge.
   err <- tryCatch(
     drmTMB(bf(y ~ x, sigma ~ 1, nu ~ 1), family = tweedie(),
            data = dat, engine = "julia"),
     error = function(e) e
   )
   expect_s3_class(err, "error")
-  expect_false(grepl("must\\s+be\\s+intercept-only",
-                     conditionMessage(err)))
+  expect_identical(conditionMessage(err), "Reached Julia bridge")
 })
 
 test_that("ordinary_mean_re_unlabelled: poisson (1 | g) is gated before Julia starts", {
