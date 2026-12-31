@@ -9,3 +9,12 @@
 - **Pilot:** `docs/dev-log/simulation-artifacts/2026-12-31-reml-all-families/`. It is not the labelling simulation.
 - **Not run:** live Julia, Windows, macOS, article builds, any coverage study.
 - **Independent review:** no wrong coefficient set and no wrong label found. It showed that ordinal REML is not glmmTMB's, that `truncated_poisson()` can never use REML, and that an aliased ordinal predictor failed unclearly. The text, two errors and the tests were changed for these.
+
+## Ordinal REML with the Gamma SD penalty (same day)
+
+- **Whole suite, penalty code:** 1,237 test files, 87,819 results, 366 skips, the same two failures as above and no others.
+- **Package check:** same options as above, status OK.
+- **New test file:** `test-ordinal-sd-penalty.R`, 52 expectations. All seven of its tests failed before the change.
+- **Independent review:** a plain-R calculation gave the same SDs and objective on 7 data sets. Removing the penalty, adding a Jacobian or miscounting the parameters made the tests fail; dropping one of two penalties did not, so a test for that was added. Unclear messages, a missing REML warning in `AIC()` and a needless `drm_control()` refusal were fixed.
+- **Left as is:** `heritability()` on such a fit is refused with a message about confidence intervals; the real reason is that it is Gaussian only.
+- **Not run:** interval coverage, two penalized intercepts in simulation, live Julia, article builds.
