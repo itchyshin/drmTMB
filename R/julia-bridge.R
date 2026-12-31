@@ -9896,7 +9896,81 @@ drm_julia_structured_parameters <- function(
     }
   }
 
+  # Ordinary Gaussian `(1 + x | g)` block on mu. DRModels.jl returns the block
+  # as the log-Cholesky coefficients `recov_<g>:L11` (log of the intercept SD),
+  # `recov_<g>:L22` (log of the slope's conditional SD) and `recov_<g>:L21`
+  # (raw), the same convention as the phylogenetic mu + sigma pair above. Give
+  # the block the labels the native engine uses, so `sdpars` and `corpars` have
+  # the same names and meaning on both engines.
+  if (length(recov) == 3L && length(structured) == 0L) {
+    # `recov` was renamed above; read the coordinates again with their prefix.
+    ordinary <- drm_julia_ordinary_gaussian_slope_block(
+      formula,
+      coefficients[startsWith(names(coefficients), "recov_")]
+    )
+    if (!is.null(ordinary)) {
+      sdpars$mu[names(ordinary$sd)] <- ordinary$sd
+      corpars$mu <- ordinary$cor
+    }
+  }
+
   list(sdpars = sdpars, corpars = corpars)
+}
+
+# Translate the log-Cholesky coordinates of one ordinary Gaussian
+# `(1 + x | g)` block into SDs and a correlation. With
+# L = [[exp(L11), 0], [L21, exp(L22)]] and Sigma = L L':
+# sd(intercept) = exp(L11), sd(slope) = sqrt(L21^2 + exp(L22)^2) and
+# cor = L21 / sd(slope). Returns NULL unless the formula holds exactly one
+# unlabelled correlated intercept-slope term on mu and the coefficient names
+# are this group's three block coordinates, so no other recov_ shape is read
+# by mistake.
+drm_julia_ordinary_gaussian_slope_block <- function(formula, recov) {
+  mu_entries <- Filter(
+    function(entry) identical(entry$dpar, "mu"),
+    formula$entries
+  )
+  if (length(mu_entries) != 1L || length(mu_entries[[1L]]$structured) != 0L) {
+    return(NULL)
+  }
+  terms <- extract_random_mu_terms(mu_entries[[1L]]$rhs, "mu")$terms
+  if (length(terms) != 1L) {
+    return(NULL)
+  }
+  term <- terms[[1L]]
+  if (
+    !identical(term$type, "correlated_slope") ||
+      !is.null(term$covariance_label) ||
+      length(term$variables) != 1L ||
+      !identical(term$coef_names, c("(Intercept)", term$variables[[1L]]))
+  ) {
+    return(NULL)
+  }
+  suffixes <- c("L11", "L22", "L21")
+  expected <- paste0("recov_", term$group, ":", suffixes)
+  if (!setequal(names(recov), expected)) {
+    return(NULL)
+  }
+  value <- function(suffix) {
+    as.numeric(recov[[paste0("recov_", term$group, ":", suffix)]])
+  }
+  l11 <- exp(value("L11"))
+  l22 <- exp(value("L22"))
+  l21 <- value("L21")
+  slope_sd <- sqrt(l21^2 + l22^2)
+  if (!all(is.finite(c(l11, slope_sd))) || slope_sd <= 0) {
+    return(NULL)
+  }
+  list(
+    sd = stats::setNames(
+      c(l11, slope_sd),
+      paste0(term$label, ":", term$coef_names)
+    ),
+    cor = stats::setNames(
+      l21 / slope_sd,
+      paste0("cor((Intercept),", term$variables[[1L]], " | ", term$group, ")")
+    )
+  )
 }
 
 # Translate modeled random-effect SD coefficients into the same group-level
