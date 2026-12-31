@@ -98,7 +98,9 @@
 #' parameter other than `mu` is on that parameter's link scale and gets the same
 #' 0.05 `note`. A structured row with more than one direct-SD surface (an
 #' intercept and a slope, or `mu1` and `mu2`) pools their SDs: it reports the
-#' number of groups, `n_surface`, and a `pooled_` range and median. If a Gaussian
+#' number of groups, `n_surface`, and a `pooled_` range and median. In a
+#' bivariate fit with a surface for only one of `mu1` and `mu2`, the row also
+#' pools the other response's scalar SD, counted in `n_scalar_sd`. If a Gaussian
 #' fit includes `sd_phylo(species) ~ x_species`,
 #' `sd_phylo1(species) ~ x_species`, or
 #' `sd_phylo2(species) ~ x_species`, it reports species replication and the
@@ -5375,6 +5377,23 @@ phylo_mu_diagnostic_sd_values <- function(object, phylo_mu) {
       )
       endpoint <- rep(endpoint, lengths(surfaces))
       values <- unlist(surfaces, use.names = FALSE)
+      # A bivariate field can have a surface for one response only; the other
+      # response keeps a scalar SD. Coefficients of a response that has a
+      # surface are left out: their scalar entries are unused.
+      surface_targets <- vapply(
+        surface_dpars,
+        function(d) {
+          target <- sd_phylo$target_dpar[[d]]
+          if (is.null(target) || is.na(target)) "mu" else target
+        },
+        character(1L)
+      )
+      scalar <- !(mu_dpars %in% surface_targets)
+      if (any(scalar)) {
+        scalar_sd <- structured_mu_sd_values(object, phylo_mu)
+        values <- c(values, scalar_sd$values[scalar])
+        endpoint <- c(endpoint, scalar_sd$endpoint[scalar])
+      }
       return(list(
         values = values,
         is_surface = TRUE,
@@ -5382,7 +5401,8 @@ phylo_mu_diagnostic_sd_values <- function(object, phylo_mu) {
         endpoint = endpoint,
         is_location = endpoint == "mu",
         n_group = max(lengths(surfaces)),
-        n_surface = length(surfaces)
+        n_surface = length(surfaces),
+        n_scalar = sum(scalar)
       ))
     }
   }
@@ -5423,17 +5443,24 @@ weak_structured_link_sd <- function(sd_summary) {
   unique(sd_summary$endpoint[which(weak)])
 }
 
-# The `value` text for a direct-SD surface, which has one SD per group. A field
-# with more than one surface pools their SDs, and the text says so.
+# The `value` text for a direct-SD surface, which has one SD per group. A row
+# that pools more than one surface, or a surface and a scalar SD, says so.
 structured_sd_surface_text <- function(sd_summary, label, min_sd_ratio) {
   sd_values <- sd_summary$values
   finite_sd <- sd_values[is.finite(sd_values)]
-  pooled <- if (sd_summary$n_surface > 1L) "pooled_" else ""
+  has_scalar <- sd_summary$n_scalar > 0L
+  is_pooled <- sd_summary$n_surface > 1L || has_scalar
+  pooled <- if (is_pooled) "pooled_" else ""
   paste0(
     "; n_group=",
     sd_summary$n_group,
-    if (sd_summary$n_surface > 1L) {
+    if (is_pooled) {
       paste0("; n_surface=", sd_summary$n_surface)
+    } else {
+      ""
+    },
+    if (has_scalar) {
+      paste0("; n_scalar_sd=", sd_summary$n_scalar)
     } else {
       ""
     },

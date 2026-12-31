@@ -151,7 +151,9 @@ the range of the per-group SDs and is a \code{note} when any of them is below
 parameter other than \code{mu} is on that parameter's link scale and gets the same
 0.05 \code{note}. A structured row with more than one direct-SD surface (an
 intercept and a slope, or \code{mu1} and \code{mu2}) pools their SDs: it reports the
-number of groups, \code{n_surface}, and a \code{pooled_} range and median. If a Gaussian
+number of groups, \code{n_surface}, and a \code{pooled_} range and median. In a
+bivariate fit with a surface for only one of \code{mu1} and \code{mu2}, the row also
+pools the other response's scalar SD, counted in \code{n_scalar_sd}. If a Gaussian
 fit includes \code{sd_phylo(species) ~ x_species},
 \code{sd_phylo1(species) ~ x_species}, or
 \code{sd_phylo2(species) ~ x_species}, it reports species replication and the

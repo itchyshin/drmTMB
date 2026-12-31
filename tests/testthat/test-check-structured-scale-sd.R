@@ -296,6 +296,8 @@ test_that("a pooled direct-SD surface row counts groups, not SD values", {
       info = type
     )
     expect_match(row$value, paste0("pooled_median_", label, "_sd="), info = type)
+    # Both coefficients have a surface, so no scalar SD joins them.
+    expect_no_match(row$value, "n_scalar_sd", info = type)
   }
 })
 
@@ -322,4 +324,78 @@ test_that("a pooled bivariate direct-SD surface row counts groups", {
   row <- row[row$check == "phylo_mu_diagnostics", ]
 
   expect_match(row$value, "n_group=8; n_surface=2; pooled_phylo_sd_range=\\[")
+})
+
+test_that("a bivariate row with one surface keeps the other response's SD", {
+  d <- scale_field_data()
+  d$w <- cos(2 * as.integer(d$g))
+  # No variation between groups, so the field with a scalar SD collapses.
+  flat <- 0.5 * sin(seq_len(nrow(d)) * 1.7)
+  d$flat <- -0.2 + 0.3 * d$x + flat - stats::ave(flat, d$g)
+  K <- 0.5^abs(outer(1:8, 1:8, "-"))
+  dimnames(K) <- list(levels(d$g), levels(d$g))
+  coords <- cbind(x = rep(1:4, times = 2), y = rep(1:2, each = 4))
+  rownames(coords) <- levels(d$g)
+  tree <- scale_field_tree()
+  fields <- list(
+    phylo = quote(phylo(1 | p | g, tree = tree)),
+    spatial = quote(spatial(1 | p | g, coords = coords)),
+    animal = quote(animal(1 | p | g, A = K)),
+    relmat = quote(relmat(1 | p | g, K = K))
+  )
+  # The response with the surface, then the one with only a scalar SD.
+  layouts <- list(
+    c(surface = "sd_phylo1", mu1 = "y", mu2 = "flat", scalar = "mu2"),
+    c(surface = "sd_phylo2", mu1 = "flat", mu2 = "y", scalar = "mu1")
+  )
+  env <- environment()
+  for (type in names(fields)) {
+    for (layout in layouts) {
+      info <- paste(type, layout[["surface"]])
+      mean_formula <- function(response) {
+        rhs <- call("+", quote(x), fields[[type]])
+        eval(call("~", as.name(response), rhs), env)
+      }
+      surface <- str2lang(paste0(layout[["surface"]], "(g) ~ w"))
+      form <- eval(
+        call(
+          "bf",
+          mu1 = mean_formula(layout[["mu1"]]),
+          mu2 = mean_formula(layout[["mu2"]]),
+          sigma1 = quote(~1),
+          sigma2 = quote(~1),
+          rho12 = quote(~1),
+          surface
+        ),
+        env
+      )
+      fit <- drmTMB(form, family = c(gaussian(), gaussian()), data = d)
+      scalar <- fit$sdpars$mu[startsWith(
+        names(fit$sdpars$mu),
+        paste0(layout[["scalar"]], ":")
+      )]
+      expect_length(scalar, 1L)
+      expect_lt(unname(scalar), 0.05)
+
+      row <- check_drm(fit)
+      row <- row[row$check == paste0(type, "_mu_diagnostics"), ]
+      label <- if (type %in% c("animal", "relmat")) "structured" else type
+
+      expect_identical(row$status, "note", info = info)
+      expect_match(
+        row$value,
+        paste0(
+          "n_group=8; n_surface=1; n_scalar_sd=1; pooled_",
+          label,
+          "_sd_range=[",
+          format_check_number(unname(scalar)),
+          ","
+        ),
+        fixed = TRUE,
+        info = info
+      )
+      ratio <- as.numeric(sub(".*min_sd_ratio=", "", row$value))
+      expect_lt(ratio, 0.05)
+    }
+  }
 })
