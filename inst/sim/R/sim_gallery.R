@@ -65,14 +65,20 @@ phase18_render_count_mu_re_gallery <- function(
     stop("`template` must be an existing file.", call. = FALSE)
   }
 
-  input_names <- basename(unlist(
-    phase18_gallery_input_paths(output_dir),
-    use.names = FALSE
-  ))
-  if (output_file %in% input_names) {
+  # A template can live in the output directory. Check all destinations
+  # before writing even the first input, including on case-insensitive disks.
+  inputs <- unlist(phase18_gallery_input_paths(output_dir), use.names = FALSE)
+  output_path <- file.path(output_dir, output_file)
+  path_key <- function(path) {
+    tolower(normalizePath(path, winslash = "/", mustWork = FALSE))
+  }
+  if (tolower(output_file) %in% tolower(basename(inputs)) ||
+      path_key(output_path) %in% path_key(inputs)) {
     stop("`output_file` must not overwrite a gallery input file.", call. = FALSE)
   }
-  output_path <- file.path(output_dir, output_file)
+  if (path_key(template) %in% path_key(c(inputs, output_path))) {
+    stop("Gallery files must not overwrite the `template`.", call. = FALSE)
+  }
   if (dir.exists(output_path)) {
     stop("`output_file` must not name an existing directory.", call. = FALSE)
   }

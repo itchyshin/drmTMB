@@ -131,7 +131,8 @@ test_that("gallery rendering validates arguments before optional dependencies", 
   }
   for (filename in c(
     "count-mu-aggregate.csv", "count-mu-replicates.csv",
-    "count-mu-coverage.csv", "count-mu-manifest.csv", "count-mu-failures.csv"
+    "count-mu-coverage.csv", "count-mu-manifest.csv", "count-mu-failures.csv",
+    "COUNT-MU-AGGREGATE.CSV"
   )) {
     expect_error(
       render(
@@ -149,6 +150,19 @@ test_that("gallery rendering validates arguments before optional dependencies", 
   dir.create(output_dir)
   report <- file.path(output_dir, "gallery.html")
   writeLines("existing report", report)
+  expect_error(
+    render(NULL, output_dir, output_file = "gallery.html", overwrite = TRUE,
+           template = file.path(output_dir, ".", "gallery.html")),
+    "template"
+  )
+  csv <- file.path(output_dir, "count-mu-aggregate.csv")
+  writeLines("protected input", csv)
+  expect_error(
+    render(NULL, output_dir, overwrite = TRUE, template = csv),
+    "template"
+  )
+  expect_identical(readLines(csv), "protected input")
+  expect_identical(readLines(report), "existing report")
   expect_error(
     render(NULL, output_dir, output_file = "gallery.html", template = template),
     "Gallery output already exists"
