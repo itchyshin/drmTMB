@@ -24,7 +24,12 @@ test_that("joint call checks the DRM capability after setup and before dispatch"
     },
     .package = "JuliaCall"
   )
-  out <- drmTMB:::drm_julia_call_joint(list(contract = "test"))
-  expect_identical(events, c("setup", "capability", "call"))
-  expect_identical(out[[1L]], "drmTMB_backend.drm_bridge_joint")
+  for (schema in c("joint_missing_v1", "joint_missing_two_gaussian_v1")) {
+    events <- character()
+    payload <- list(schema = schema, contract = "test")
+    out <- drmTMB:::drm_julia_call_joint(payload)
+    expect_identical(events, c("setup", "capability", "call"))
+    expect_identical(out[[1L]], "drmTMB_backend.drm_bridge_joint")
+    expect_identical(out[[2L]], payload)
+  }
 })
