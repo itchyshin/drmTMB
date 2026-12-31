@@ -87,7 +87,10 @@
 #' Gaussian fit includes `spatial(1 | site, coords = coords)` or
 #' `spatial(1 + x | site, coords = coords)` in `mu`, it reports site
 #' replication, fitted coordinate range, the spatial SDs, and whether the
-#' smallest spatial SD is tiny relative to the residual scale. If a Gaussian
+#' smallest spatial SD is tiny relative to the residual scale. An SD of a
+#' phylogenetic, coordinate-spatial, animal-model, or `relmat()` field on
+#' `sigma` is on the log-`sigma` scale: it is not compared with the residual
+#' scale, and the row is a `note` when it is below 0.05. If a Gaussian
 #' fit includes `sd_phylo(species) ~ x_species`,
 #' `sd_phylo1(species) ~ x_species`, or
 #' `sd_phylo2(species) ~ x_species`, it reports species replication and the
@@ -5382,8 +5385,27 @@ structured_mu_sd_values <- function(object, structured_mu) {
     values = values,
     is_surface = FALSE,
     count = length(sd_label),
-    is_location = block == "mu"
+    is_location = block == "mu",
+    is_scale = block == "sigma"
   )
+}
+
+# TRUE when an SD of a field on `sigma` is tiny. It is on the log-sigma scale,
+# so it is compared with 0.05 directly, as for ordinary `sigma` random effects.
+weak_structured_scale_sd <- function(sd_summary) {
+  # A direct-SD surface has no `is_scale`, so nothing is selected for it.
+  sd_values <- sd_summary$values[as.logical(sd_summary$is_scale)]
+  any(is.finite(sd_values) & sd_values > 0 & sd_values < 0.05)
+}
+
+structured_scale_sd_message <- function(weak_replication) {
+  paste(c(
+    "A fitted SD on the log-sigma scale is below 0.05; the structured field",
+    "on `sigma` may be weakly identified.",
+    if (weak_replication) {
+      "At least one level also has fewer than two fitted observations."
+    }
+  ), collapse = " ")
 }
 
 check_phylo_mu_diagnostics <- function(object) {
@@ -5428,6 +5450,7 @@ check_phylo_mu_diagnostics <- function(object) {
   }
   weak_sd <- !finite_positive_sd ||
     (has_scale_ratio && any(finite_sd_ratios < 0.05))
+  weak_scale_sd <- weak_structured_scale_sd(sd_summary)
   finite_sd <- sd_values[is.finite(sd_values)]
   sd_text <- if (is_surface) {
     paste0(
@@ -5476,7 +5499,7 @@ check_phylo_mu_diagnostics <- function(object) {
     "phylo_mu_diagnostics",
     if (!finite_positive_sd) {
       "error"
-    } else if (weak_replication || weak_sd) {
+    } else if (weak_replication || weak_sd || weak_scale_sd) {
       "note"
     } else {
       "ok"
@@ -5490,12 +5513,16 @@ check_phylo_mu_diagnostics <- function(object) {
       min_count,
       sd_text
     ),
-    phylo_mu_diagnostic_message(
-      finite_positive_sd,
-      weak_replication,
-      weak_sd,
-      has_scale_ratio
-    )
+    if (weak_scale_sd && !weak_sd) {
+      structured_scale_sd_message(weak_replication)
+    } else {
+      phylo_mu_diagnostic_message(
+        finite_positive_sd,
+        weak_replication,
+        weak_sd,
+        has_scale_ratio
+      )
+    }
   )
 }
 
@@ -5582,6 +5609,7 @@ check_spatial_mu_diagnostics <- function(object) {
   }
   weak_sd <- !finite_positive_sd ||
     (has_scale_ratio && any(finite_sd_ratios < 0.05))
+  weak_scale_sd <- weak_structured_scale_sd(sd_summary)
 
   coord_range <- spatial_mu$precision$range
   sd_text <- if (length(sd_label) == 1L) {
@@ -5605,7 +5633,7 @@ check_spatial_mu_diagnostics <- function(object) {
     "spatial_mu_diagnostics",
     if (!finite_positive_sd) {
       "error"
-    } else if (weak_replication || weak_sd) {
+    } else if (weak_replication || weak_sd || weak_scale_sd) {
       "note"
     } else {
       "ok"
@@ -5621,11 +5649,16 @@ check_spatial_mu_diagnostics <- function(object) {
       format_check_number(coord_range),
       sd_text
     ),
-    spatial_mu_diagnostic_message(
-      finite_positive_sd,
-      weak_replication,
-      weak_sd
-    )
+    if (weak_scale_sd && !weak_sd) {
+      structured_scale_sd_message(weak_replication)
+    } else {
+      spatial_mu_diagnostic_message(
+        finite_positive_sd,
+        weak_replication,
+        weak_sd,
+        has_scale_ratio
+      )
+    }
   )
 }
 
@@ -5682,7 +5715,8 @@ spatial_mu_residual_scale <- function(object) {
 spatial_mu_diagnostic_message <- function(
   finite_positive_sd,
   weak_replication,
-  weak_sd
+  weak_sd,
+  has_scale_ratio = TRUE
 ) {
   if (!finite_positive_sd) {
     return(paste(
@@ -5707,6 +5741,12 @@ spatial_mu_diagnostic_message <- function(
     return(paste(
       "The spatial SD is tiny relative to the residual scale; the coordinate",
       "spatial field may be weakly identified."
+    ))
+  }
+  if (!isTRUE(has_scale_ratio)) {
+    return(paste(
+      "The coordinate spatial random intercept has replicated sites and a",
+      "finite positive fitted SD."
     ))
   }
   paste(
@@ -5752,6 +5792,8 @@ check_known_relatedness_mu_diagnostics <- function(object) {
   }
   weak_sd <- !finite_positive_sd ||
     any(finite_sd_ratios < 0.05)
+  weak_scale_sd <- weak_structured_scale_sd(sd_summary)
+  has_scale_ratio <- length(finite_sd_ratios) > 0L
   sd_text <- if (length(sd_label) == 1L) {
     paste0(
       "; structured_sd=",
@@ -5774,7 +5816,7 @@ check_known_relatedness_mu_diagnostics <- function(object) {
     paste0(type, "_mu_diagnostics"),
     if (!finite_positive_sd) {
       "error"
-    } else if (weak_replication || weak_sd) {
+    } else if (weak_replication || weak_sd || weak_scale_sd) {
       "note"
     } else {
       "ok"
@@ -5792,12 +5834,17 @@ check_known_relatedness_mu_diagnostics <- function(object) {
       structured_mu$precision$matrix_type,
       sd_text
     ),
-    known_relatedness_mu_diagnostic_message(
-      type,
-      finite_positive_sd,
-      weak_replication,
-      weak_sd
-    )
+    if (weak_scale_sd && !weak_sd) {
+      structured_scale_sd_message(weak_replication)
+    } else {
+      known_relatedness_mu_diagnostic_message(
+        type,
+        finite_positive_sd,
+        weak_replication,
+        weak_sd,
+        has_scale_ratio
+      )
+    }
   )
 }
 
@@ -5805,7 +5852,8 @@ known_relatedness_mu_diagnostic_message <- function(
   type,
   finite_positive_sd,
   weak_replication,
-  weak_sd
+  weak_sd,
+  has_scale_ratio = TRUE
 ) {
   label <- if (identical(type, "animal")) "animal-model" else "relatedness"
   if (!finite_positive_sd) {
@@ -5836,6 +5884,13 @@ known_relatedness_mu_diagnostic_message <- function(
       "The",
       label,
       "SD is tiny relative to residual scale; the structured effect may be weakly identified."
+    ))
+  }
+  if (!isTRUE(has_scale_ratio)) {
+    return(paste(
+      "The",
+      label,
+      "random intercept has replicated observed levels and a finite positive fitted SD."
     ))
   }
   paste(
