@@ -34,9 +34,8 @@ R; `fit.converged` in Julia) is a predicate input, not the public answer.
 `boundary_params` (a data frame with `name` and `kind`; kinds `"re_sd"`,
 `"rho12"`, `"re_cor"`, `"heywood"`, `"temporal"`), `pd_hessian`, `max_gradient`,
 `optimizer_code` and `optimizer_message`. `max_gradient` reports the Newton step
-in SE units (below), not the raw gradient; it is `NA` when no positive-definite
-Hessian is stored. `summary()`
-carries the same fields.
+in SE units (below). A fit can retain this number without storing a Hessian.
+It is `NA` when the step cannot be checked. `summary()` carries the same fields.
 
 ## Numeric predicates
 
@@ -46,7 +45,7 @@ before any Hessian step, so a flat Hessian at a boundary does not read
 
 | Step | Predicate | Cut | Status |
 | --- | --- | --- | --- |
-| 1 | Optimiser gate | integer code `0` (R) / `fit.converged` (Julia); a finite log-likelihood strictly above the sentinel `-1e15`; Newton step in SE units `max_i \|(H^-1 g)_i\| / SE_i <= 1e-3`, `SE_i = sqrt((H^-1)_ii)` (decided 19 Nov 2026, CONV-GRADIENT-CUT; R, when the gradient and a positive-definite Hessian are stored, otherwise the test is skipped and steps 5-9 screen the fit) | else `"not_converged"` |
+| 1 | Optimiser gate | integer code `0` (R) / `fit.converged` (Julia); a finite log-likelihood strictly above the sentinel `-1e15`; Newton step in SE units `max_i \|(H^-1 g)_i\| / SE_i <= 1e-3`, `SE_i = sqrt((H^-1)_ii)` (decided 19 Nov 2026, CONV-GRADIENT-CUT; R, when the step can be computed at fit time or from stored curvature) | else `"not_converged"` |
 | 1b | Constant response | R, `gaussian`, `student` and `tweedie`: every observed response (weight above 0) is the same value and the fixed location design plus offset reproduces it, or is all zero for `tweedie` (`drm_constant_response()`; #1857, #1875). Not applied with `meta_V()`, a prior or MSPL | `"degenerate"` |
 | 2 | Residual correlation | any fitted `rho12` with `\|rho12\| > 0.98` | `"boundary"` (kind `rho12`) |
 | 2b | Random-effect correlation | any fitted correlation between random effects with `\|rho\| > 0.98`, the same cut as step 2. This means at or close to the limit, not exactly at it. Temporal correlations are left to step 4 | `"boundary"` (R kind `re_cor`. DRModels.jl applies the same cut and names the correlation, kind `:rho`, only for its `recov` block) (#2083) |
@@ -242,11 +241,18 @@ rho12_boundary        = 0.98
 sentinel_loglik       = -1e15
 ```
 
-When `drm_control(se = FALSE)` or the stored uncertainty status is
-`"skipped"`, steps 3–5 are not applied: a successful optimiser with a
-finite log-likelihood is `"converged"` unless a geometry screen already
-fired. `is_converged(fit, include_hessian = TRUE)` still requires a
-positive-definite Hessian.
+When `drm_control(se = FALSE)`, ordinary fixed-effect Gaussian ML fits
+still check the Newton step after optimizer success (#1452). For a nonzero
+finite gradient, R computes the outer Hessian at the final coefficients
+and uses its positive-definite inverse to calculate the step in SE units.
+The fit stores only the scalar result. An exactly zero gradient gives a
+zero step. If curvature cannot be used, the test remains unavailable.
+
+This calculation uses dense designs in the original coordinates. It excludes
+internal rescaling or conditioning, aggregation, known sampling covariance,
+missing-data terms and penalties. Prior fits keep their own curvature check.
+Without a standard-error report, the Wald checks remain unavailable and
+`is_converged(fit, include_hessian = TRUE)` is false for these Gaussian fits.
 
 For an `engine = "julia"` fit, R applies the same table to what crosses
 the bridge. Step 1 reads the bridge `converged` key, which DRModels.jl

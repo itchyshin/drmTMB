@@ -95,3 +95,80 @@ test_that("the Newton step is in standard errors and cut at 1e-3 (#1452)", {
   expect_equal(convergence_info(fit)$max_gradient, 0.00101, tolerance = 1e-12)
   expect_identical(convergence_status(fit), "not_converged")
 })
+
+test_that("skipping Wald standard errors keeps the short-stop warning (#1452)", {
+  full <- suppressWarnings(cars_short_stop())
+  warnings <- list()
+  slim <- withCallingHandlers(
+    cars_short_stop(se = FALSE, keep_tmb_object = FALSE),
+    drmTMB_gradient_not_small_warning = function(w) {
+      warnings[[length(warnings) + 1L]] <<- conditionMessage(w)
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_length(warnings, 1L)
+  if (length(warnings)) expect_match(warnings[[1L]], slim$gradient_max_component, fixed = TRUE)
+  expect_identical(slim$opt$convergence, 0L)
+  expect_identical(slim$opt$par, full$opt$par)
+  expect_identical(slim$opt$objective, full$opt$objective)
+  expect_identical(slim$gradient, full$gradient)
+  expect_null(slim[["sdr"]])
+  expect_null(slim[["obj"]])
+  expect_null(slim[["convergence_covariance"]])
+  expect_true(is.na(convergence_info(slim)$pd_hessian))
+  expect_identical(convergence_status(slim), "not_converged")
+  expect_false(is_converged(slim))
+  expect_equal(convergence_info(slim)$max_gradient, convergence_info(full)$max_gradient)
+  restored <- unserialize(serialize(slim, NULL))
+  expect_identical(convergence_status(restored), "not_converged")
+})
+
+test_that("the diagnostic preserves the optimum and does not provide Wald inference", {
+  f <- bf(dist ~ speed, sigma ~ speed)
+  fit <- drmTMB(f, data = datasets::cars, control = drm_control(se = FALSE))
+  full <- drmTMB(f, data = datasets::cars)
+  expect_identical(fit$opt$par, full$opt$par)
+  expect_identical(fit$opt$objective, full$opt$objective)
+  expect_identical(fit$obj$env$last.par, fit$tmb_state$last.par)
+  expect_identical(fit$obj$env$last.par.best, fit$tmb_state$last.par.best)
+  expect_identical(fit$uncertainty$status, "skipped")
+  expect_null(fit[["sdr"]])
+  expect_null(fit[["convergence_covariance"]])
+  expect_true(is_converged(fit))
+  expect_false(is_converged(fit, include_hessian = TRUE))
+  expect_equal(convergence_info(fit)$max_gradient, convergence_info(full)$max_gradient)
+  expect_true(is.finite(convergence_info(fit)$max_gradient))
+})
+
+test_that("the skipped-SE diagnostic does not mix coordinate systems or fit types", {
+  f <- bf(dist ~ speed, sigma ~ speed)
+  d <- datasets::cars
+  d$dist <- d$dist * 1e4
+  rescaled <- drmTMB(f, data = d, control = drm_control(se = FALSE))
+  expect_false(is.null(rescaled$model$rescale_y))
+  expect_null(rescaled[["convergence_step_se"]])
+  conditioned <- drmTMB(f, data = datasets::cars,
+    control = drm_control(se = FALSE, condition_mu_fe = TRUE))
+  expect_false(is.null(conditioned$model$condition_mu_fe))
+  expect_null(conditioned[["convergence_step_se"]])
+  mixed <- drmTMB(
+    bf(weight ~ Time + (1 | Chick)), data = datasets::ChickWeight,
+    control = drm_control(se = FALSE)
+  )
+  expect_null(mixed[["convergence_step_se"]])
+  counts <- drmTMB(bf(dist ~ speed), data = datasets::cars,
+    family = poisson(), control = drm_control(se = FALSE))
+  expect_null(counts[["convergence_step_se"]])
+})
+
+test_that("the diagnostic leaves retained missing responses alone", {
+  d <- datasets::cars
+  d$dist[[12L]] <- NA_real_
+  kept <- drmTMB(
+    bf(dist ~ speed, sigma ~ speed), data = d,
+    missing = miss_control(response = "include"),
+    control = drm_control(se = FALSE)
+  )
+  expect_identical(kept$missing_data$counts$missing_response, 1L)
+  expect_null(kept[["convergence_step_se"]])
+})

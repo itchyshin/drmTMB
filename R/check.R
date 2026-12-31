@@ -363,6 +363,13 @@ is_converged.drmTMB <- function(object, include_hessian = FALSE, ...) {
 #'     `engine = "julia"` fits, prior fits or fits with `meta_V()`.}
 #' }
 #'
+#' With `drm_control(se = FALSE)`, an ordinary fixed-effect Gaussian ML fit
+#' still checks the Newton step at the fitted coefficients. The fit keeps
+#' the step size only. Wald standard errors remain unavailable. This check
+#' requires a dense design in the original units, without internal rescaling,
+#' conditioning, aggregation, missing-data terms, priors or known sampling
+#' covariance. If curvature is unavailable, the step test is skipped.
+#'
 #' A fit whose optimizer reported success but whose Newton step is above the
 #' limit, or whose gradient is not finite or could not be evaluated, also warns
 #' when it is fitted, with class `drmTMB_gradient_not_small_warning`. The warning
@@ -817,8 +824,9 @@ drm_boundary_params_from_values <- function(
 #' `"temporal"`, `"dispersion"`, `"gaussian_limit"`), `pd_hessian`, `max_gradient`,
 #' `optimizer_code` and `optimizer_message`. `max_gradient` is the Newton step
 #' in SE units, `max_i |(H^-1 g)_i| / SE_i`, which is the quantity the
-#' not-converged rule cuts at 1e-3; it is `NA` when no positive-definite
-#' Hessian is stored. See [convergence_status()] for
+#' not-converged rule cuts at 1e-3. A Gaussian fit can retain this number
+#' even when `se = FALSE`. It is `NA` when the step cannot be checked.
+#' See [convergence_status()] for
 #' the rule and its order.
 #'
 #' @param object A native `drmTMB` fit.
@@ -1138,8 +1146,8 @@ drm_nb2_poisson_limit <- function(object) {
 # Newton step in SE units (CONV-GRADIENT-CUT, Shinichi 19 Nov 2026):
 # max_i |(H^{-1} g)_i| / SE_i with SE_i = sqrt((H^{-1})_ii). H^{-1} is the
 # fixed-effect covariance stored by sdreport. Unit-free: rescaling a parameter
-# rescales the step and its SE alike. Returns NA when no usable covariance is
-# stored (skipped uncertainty, non-PD Hessian, or non-finite entries);
+# rescales the step and its SE alike. A Gaussian fit without SEs can store the
+# scalar step instead. Returns NA when neither it nor usable curvature is available;
 # those fits are screened by the degenerate steps, not here. Inf when the
 # gradient itself is non-finite.
 drm_newton_step_se <- function(object) {
@@ -1151,6 +1159,8 @@ drm_newton_step_se <- function(object) {
   if (!all(is.finite(gradient))) {
     return(Inf)
   }
+  step <- object[["convergence_step_se"]]
+  if (!is.null(step)) return(step)
   cov_fixed <- object[["convergence_covariance"]]
   sdr <- object[["sdr"]]
   if (is.null(cov_fixed) && !is.null(sdr) && isTRUE(sdr$pdHess)) {

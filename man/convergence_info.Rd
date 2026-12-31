@@ -19,8 +19,9 @@ A named list.
 \code{"temporal"}, \code{"dispersion"}, \code{"gaussian_limit"}), \code{pd_hessian}, \code{max_gradient},
 \code{optimizer_code} and \code{optimizer_message}. \code{max_gradient} is the Newton step
 in SE units, \verb{max_i |(H^-1 g)_i| / SE_i}, which is the quantity the
-not-converged rule cuts at 1e-3; it is \code{NA} when no positive-definite
-Hessian is stored. See \code{\link[=convergence_status]{convergence_status()}} for
+not-converged rule cuts at 1e-3. A Gaussian fit can retain this number
+even when \code{se = FALSE}. It is \code{NA} when the step cannot be checked.
+See \code{\link[=convergence_status]{convergence_status()}} for
 the rule and its order.
 }
 \examples{
