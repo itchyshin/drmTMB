@@ -99,7 +99,6 @@ test_that("paired Monte Carlo errors preserve denominators, pairing and unknowns
 })
 
 test_that("at zero the concentrated likelihood matches TMB with the group removed", {
-  skip_if_not_installed("drmTMB")
   set.seed(692903)
   g <- factor(rep(1:10, each = 10L))
   x <- rep(seq(-1, 1, length.out = 10), 10)
@@ -178,4 +177,21 @@ test_that("incomplete fits remain in the denominator on the zero SD boundary", {
   c <- drm_sd_percentile(0, 79, function(i) if (i <= 2L) 0 else stop("unused"))
   expect_true(c$include)
   expect_equal(c$used, 2L)
+})
+
+test_that("type-1 percentile ranks are stable at whole draw counts", {
+  check <- function(alpha) {
+    drm_sd_percentile(c(1, 2, 39, 40), 40, identity, alpha)$include
+  }
+  expect_identical(check(.05), c(TRUE, TRUE, TRUE, FALSE))
+  expect_identical(check(1 - .95), check(.05))
+  expect_identical(check(.05 + 1e-9), c(FALSE, TRUE, TRUE, FALSE))
+  expect_identical(check(.05 - 1e-9), c(TRUE, TRUE, TRUE, TRUE))
+})
+
+test_that("a plus-one probability at alpha stays a rejection", {
+  check <- function(alpha) drm_sd_calibrate(1, 9, function(i) 0, alpha)$include
+  expect_false(check(.1))
+  expect_false(check(1 - .9))
+  expect_true(check(.1 - 1e-9))
 })

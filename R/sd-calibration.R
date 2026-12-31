@@ -40,6 +40,9 @@ drm_sd_calibrate <- function(observed, B, refit, alpha = .05, tol = 1e-6) {
     stop("tol must be a nonnegative finite number.")
   }
   used <- failed <- 0L
+  # Subtracting a confidence level from one can move an integer cutoff
+  # just below the intended count. A probability of one always exceeds alpha.
+  cutoff <- min(B, floor((B + 1) * (alpha + 4 * .Machine$double.eps)))
   hits <- 0
   repeat {
     if (is.na(observed)) {
@@ -49,8 +52,9 @@ drm_sd_calibrate <- function(observed, B, refit, alpha = .05, tol = 1e-6) {
       bounds <- c(1, 1)
       include <- TRUE
     } else {
-      bounds <- (1 + hits + c(0, B - used + failed)) / (B + 1)
-      include <- if (bounds[1] > alpha) TRUE else if (bounds[2] <= alpha) FALSE else NA
+      counts <- 1 + hits + c(0, B - used + failed)
+      bounds <- counts / (B + 1)
+      include <- if (counts[1] > cutoff) TRUE else if (counts[2] <= cutoff) FALSE else NA
     }
     if (!is.na(include) || is.na(observed) || used == B) break
     used <- used + 1L
@@ -68,8 +72,10 @@ drm_sd_percentile <- function(target, B, refit, alpha = .05) {
   if (!is.numeric(target) || !length(target) || any(!is.finite(target)) || any(target < 0)) {
     stop("Supply finite nonnegative target SDs.")
   }
-  lo <- max(1, ceiling(B * (alpha / 2)))
-  hi <- ceiling(B * (1 - alpha / 2))
+  # Keep exact type-1 ranks when 1 - level rounds slightly upward.
+  fuzz <- 4 * .Machine$double.eps
+  lo <- max(1, ceiling(B * (alpha / 2 - fuzz)))
+  hi <- ceiling(B * (1 - alpha / 2 - fuzz))
   below <- at_most <- numeric(length(target))
   failed <- 0L
   for (i in seq_len(B)) {
