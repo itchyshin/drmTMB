@@ -147,8 +147,10 @@ test_that("the hurdle_nbinom2 ledger row names the identical call and stays at p
   # promoted on the wave-1 bar only -- point + SE, never intervals
   expect_identical(row$r_bridge_status, "partial")
   expect_true(grepl("bridge-side inference unqualified (G3)", row$claim_boundary, fixed = TRUE))
-  # and the boundary DECLARES the fitted()/residuals() gap rather than hiding it
-  expect_true(grepl("fitted() and residuals() DIVERGE", row$claim_boundary, fixed = TRUE))
+  # fitted() and residuals() agree on this route now, and the row no longer
+  # declares a gap (the live test below measures the agreement)
+  expect_false(grepl("fitted() and residuals() DIVERGE", row$claim_boundary, fixed = TRUE))
+  expect_true(grepl("fitted() and residuals() AGREE", row$claim_boundary, fixed = TRUE))
 })
 
 # ---- live: the same call on both engines ------------------------------------
@@ -211,6 +213,9 @@ drm_hurdle_nb2_live <- function() {
         sigma_julia = stats::predict(fj, dpar = "sigma"),
         fitted_tmb = stats::fitted(ft),
         fitted_julia = stats::fitted(fj),
+        residuals_tmb = stats::residuals(ft),
+        residuals_julia = stats::residuals(fj),
+        response = dat$count,
         # the engine's own refusals: nothing is dropped silently
         err_zi = err_of(drmTMB::drmTMB(
           drmTMB::bf(count ~ x, sigma ~ 1, zi ~ w),
@@ -288,24 +293,38 @@ test_that("hurdle nbinom2 through engine = \"julia\": ONE call, same target as n
   expect_lt(max(abs(res$hu_tmb - res$hu_julia)), 1e-6)
 })
 
-test_that("hurdle nbinom2 bridge fit: dpars are right, fitted() is the DECLARED gap", {
+test_that("hurdle nbinom2 bridge fit: fitted() and residuals() are the hurdle mean, as natively", {
   drm_skip_live_julia()
   testthat::skip_if_not_installed("JuliaCall")
   testthat::skip_if_not_installed("callr")
   res <- drm_hurdle_nb2_live()
 
-  # Native fitted() for a hurdle is (1 - hu) * mu / (1 - P0). DRM.jl's fitted()
-  # is means[:mu], the UNtruncated NB2 mean, so the two engines' fitted() do NOT
-  # agree on this route. That is an aggregation gap in DRM.jl, not a wrong
-  # parameter: the native fitted mean is reproducible EXACTLY from the dpars the
-  # bridge returns. Assert the reproduction (durable) and record the gap.
+  # Native fitted() for a hurdle is (1 - hu) * mu / (1 - P0). DRModels.jl's
+  # bridge now ships that hurdle mean (DRModels.jl #1424, `_bridge_fitted_marginal`),
+  # so the two engines agree. This test used to record a gap of about 1.09 here.
+  # The native value is also reproducible from the dpars the bridge returns.
   recon <- drmTMB:::hurdle_nbinom2_mean(
     res$mu_julia, res$sigma_julia, res$hu_julia
   )
   expect_lt(max(abs(recon - res$fitted_tmb)), 1e-6)
-  # and the bridge's own fitted() is the mu dpar, which is what makes it differ
-  expect_lt(max(abs(res$fitted_julia - res$mu_julia)), 1e-10)
-  expect_gt(max(abs(res$fitted_tmb - res$fitted_julia)), 1e-3)
+  expect_lt(max(abs(res$fitted_julia - res$fitted_tmb)), 1e-6)
+  # The old behaviour, the untruncated count-component mean, is no longer what
+  # fitted() returns: it differs from the hurdle mean by more than 1e-3.
+  expect_gt(max(abs(res$mu_julia - res$fitted_tmb)), 1e-3)
+  expect_gt(max(abs(res$fitted_julia - res$mu_julia)), 1e-3)
+
+  # residuals() is the response minus that mean on both engines.
+  cat(sprintf(
+    "\n[hurdle_nbinom2 fitted] max|fitted julia-tmb|=%.3e max|resid julia-tmb|=%.3e max|fitted-mu|(old gap)=%.3f\n",
+    max(abs(res$fitted_julia - res$fitted_tmb)),
+    max(abs(res$residuals_julia - res$residuals_tmb)),
+    max(abs(res$fitted_julia - res$mu_julia))
+  ))
+  expect_lt(max(abs(res$residuals_julia - res$residuals_tmb)), 1e-6)
+  expect_lt(
+    max(abs(res$residuals_julia - (res$response - res$fitted_julia))),
+    1e-6
+  )
 })
 
 test_that("hurdle nbinom2 through engine = \"julia\": the route's own refusals", {
