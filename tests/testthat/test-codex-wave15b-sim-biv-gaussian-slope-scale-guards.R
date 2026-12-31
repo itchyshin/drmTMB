@@ -165,6 +165,32 @@ test_that("wave15b DGP validates named pairs, scales and correlations", {
   }
 })
 
+test_that("wave15b grids keep row-specific parameters without recycling", {
+  for (surface in wave15b_surfaces) {
+    grid <- wave15b_load(surface)$grid
+    rho <- c(.1, .2, .3, .4)
+    expect_identical(grid(c(36, 72), c(6, 8), residual_rho = rho)$residual_rho, rho)
+    expect_error(grid(c(36, 72), c(6, 8), residual_rho = rho[1:2]), "residual_rho")
+    expect_error(grid(c(36, 72), 6, residual_rho = c(.1, 1)), "residual_rho")
+  }
+})
+
+test_that("wave15b seeds work with and without shared helpers", {
+  withr::local_seed(91L)
+  for (surface in wave15b_surfaces) {
+    standalone <- wave15b_load(surface)$dgp
+    shared <- wave15b_load(surface)$dgp
+    for (file in c("R/sim_registry.R", "R/sim_utils.R")) {
+      sys.source(wave15b_find_file(file), envir = environment(shared))
+    }
+    before <- get(".Random.seed", envir = .GlobalEnv)
+    for (seed in c(-7L, 0L, 7L)) {
+      expect_identical(shared(3, 4, seed = seed), standalone(3, 4, seed = seed))
+      expect_identical(get(".Random.seed", envir = .GlobalEnv), before)
+    }
+  }
+})
+
 test_that("wave15b seeded draws preserve RNG state and metadata", {
   withr::local_seed(91L)
   for (surface in wave15b_surfaces) {

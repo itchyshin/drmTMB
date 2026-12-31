@@ -18,17 +18,18 @@ phase18_mu_sigma_slope_validate <- function(n_id, n_each, grid = FALSE,
       max(n_id) > .Machine$integer.max / 2) {
     stop("`n_id` and `n_each` exceed the supported size.", call. = FALSE)
   }
+  rows <- if (grid) as.double(length(n_id)) * length(n_each) else 1
   for (key in names(params)) {
     value <- params[[key]]
-    if (!is.numeric(value) || !is.null(dim(value)) || length(value) != 1L ||
-        !is.finite(value)) {
-      stop("`", key, "` must be a finite numeric scalar.", call. = FALSE)
+    if (!is.numeric(value) || !is.null(dim(value)) ||
+        !length(value) %in% c(1, rows) || any(!is.finite(value))) {
+      stop("`", key, "` needs one finite number or one per condition.", call. = FALSE)
     }
-    if (grepl("^(sigma|sd_)", key) && value <= 0) {
+    if (grepl("^(sigma|sd_)", key) && any(value <= 0)) {
       stop("`", key, "` must be positive.", call. = FALSE)
     }
     if (key %in% c("cor_mu_sigma", "cor_mu1_sigma1", "residual_rho") &&
-        abs(value) >= 1) {
+        any(abs(value) >= 1)) {
       stop("`", key, "` must have absolute value below 1 (strictly between -1 and 1).", call. = FALSE)
     }
   }
@@ -63,7 +64,7 @@ phase18_mu_sigma_slope_pair <- function(x, key) {
 
 phase18_mu_sigma_slope_seed <- function(seed, draw) {
   if (is.null(seed)) return(draw())
-  if (exists("phase18_with_seed", mode = "function", inherits = TRUE)) {
+  if (seed > 0 && exists("phase18_with_seed", mode = "function", inherits = TRUE)) {
     return(phase18_with_seed(seed, draw))
   }
   had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
