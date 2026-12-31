@@ -424,8 +424,8 @@
 #' process and random-number stream are respected). Two corrections that exist
 #' elsewhere for this bias do not reach these routes: `bias_correct` shifts
 #' only the `method = "wald"` centre and never a profile endpoint, and native
-#' scale-side REML is unavailable here because `drm_validate_reml_spec()`
-#' admits only Gaussian and binomial models. The profile interval therefore
+#' scale-side REML is unavailable here because non-Gaussian REML admits random
+#' effects in `mu` only. The profile interval therefore
 #' inherits the bias of its centre uncorrected. Only point-estimate recovery has
 #' been checked for these routes, and no simulation study has yet measured the
 #' coverage of a profile interval built on them, so treat the endpoints as a

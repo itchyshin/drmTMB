@@ -168,14 +168,15 @@ revisit condition.
   It has no qualified interval, forecast, `newdata`, variance, or
   decay-inference claim; interval-calibration gates G10--G13 have not run. It is not the future
   separable phylogeny-by-OU field.
-- Binomial `REML = TRUE` is a diagnostic-only O2 route for one ordinary
-  unlabelled location (`mu`) random intercept (`mc-0060`) or independent
-  slope (`mc-0062`). Its joint-Laplace result and uncertainty agree with the
-  overlapping `glmmTMB(REML = TRUE)` calculation in deterministic checks, but
-  no recovery or coverage campaign authorizes scientific reporting.
-  Fixed-only binomial REML has no admitted variance component; correlated,
-  labelled, structured, and missing-response forms remain unavailable. Other
-  non-Gaussian public REML routes are not implemented. The retained
+- Non-Gaussian `REML = TRUE` (#1742) is approximate and experimental. It covers
+  every one-response family when `mu` has at least one ordinary random effect,
+  including the earlier binomial cells `mc-0060` and `mc-0062`. The
+  joint-Laplace result agrees with `glmmTMB(REML = TRUE)` in each family both
+  packages fit, but no family has passed the labelling simulation, so interval
+  coverage is unknown. A pilot found less bias in the group SD than ML in all 14
+  families, and a larger RMSE than ML for yes/no data with 10 groups. Fixed-only,
+  structured, explicit missing-data and two-response non-Gaussian forms, and
+  random effects outside `mu`, are refused. The retained
   cumulative-logit AGHQ plus Cox-Reid campaign (O3) concerns a
   package-private estimator and supplies no `drmTMB()` fit or reporting
   permission; public `mc-0227` stays ML `point_fit_recovery`.

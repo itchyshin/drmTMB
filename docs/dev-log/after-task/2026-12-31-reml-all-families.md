@@ -1,0 +1,59 @@
+# After-task: `REML = TRUE` for every one-response family (issue 1742)
+
+## 1. Goal
+
+One REML switch for every one-response family, as glmmTMB has, labelled experimental until a simulation has set each label.
+
+## 2. Implemented
+
+- The family gate in `drmTMB()` now stops only two-response non-Gaussian models.
+- `drm_validate_reml_spec_nongaussian()` accepts any model with an ordinary `mu` random effect. It refuses structured effects, random effects in other parameters, and models with no `mu` random effect.
+- `cumulative_logit()` integrates its thresholds as well as the slopes, because the thresholds carry the intercept. `drm_fit_df()` still counts them.
+- `print()` and `summary()` say that a non-Gaussian REML fit is approximate and experimental.
+- No C++ changed.
+
+## 3a. Decisions and Rejected Alternatives
+
+- Only mean coefficients are integrated, as in glmmTMB. Integrating scale, shape or zero-inflation coefficients would be a different estimator with no comparator.
+- Structured effects stay closed. They need their own comparison and their own simulation.
+- Fixed-only models stay closed for non-Gaussian families. For Poisson and binomial nothing would be left to estimate.
+
+## 4. Files Touched
+
+`R/drmTMB.R`, `R/methods.R`, `R/mspl-estimator.R`, `R/profile.R` (help text), two help pages, three articles, `news/`, designs 01, 224, 257 and 261 (by its generator), `known-limitations.md`, the skip census (by its generator), the new `test-reml-all-families.R`, and the older tests that asserted the former refusals.
+
+## 5. Checks Run
+
+See `docs/dev-log/check-log.d/2026-12-31-reml-all-families.md`.
+
+## 6. Tests of the Tests
+
+The new file was first run by accident against a build of unchanged main: every block that fits a non-Gaussian model failed there. glmmTMB is the outside judge for 17 models. The ordinal threshold rule has its own check: a two-level ordinal model must equal binomial REML in likelihood, SD and intercept.
+
+## 7a. Issue Ledger
+
+Issue 1742 stays open: its labelling simulation has not run. No issue was opened, closed or commented on.
+
+## 8. Consistency Audit
+
+`R/`, `tests/`, `vignettes/`, `news/` and `docs/design/` were searched for statements that REML is Gaussian-and-binomial only. Current-state statements were updated. Dated measurements were left as measured, with a note where a reader could be misled.
+
+## 9. What Did Not Go Smoothly
+
+The first build on Totoro failed because the Mac's archive tool added hidden `._` files to `src/`. Two old bivariate Student-t tests now stop at the unsupported `mu1` name, before the REML check, so their expected message changed.
+
+## 10. Known Residuals
+
+- Interval coverage is unknown for every non-Gaussian family.
+- In the pilot, yes/no data with 10 groups gave a larger RMSE under REML than under ML (ratio 1.10).
+- Under REML the mean coefficients have standard errors but no Wald or profile interval. This was already so for Gaussian and binomial REML.
+- `skew_normal()` and `zero_one_beta()` have no outside comparator here.
+
+## 11. Team Learning
+
+Copy source trees from a Mac with `COPYFILE_DISABLE=1`.
+
+## 12. Cross-Product Coverage
+
+- REML covers: 17 family and model combinations in the native engine, complete responses, ordinary `mu` random effects.
+- REML does NOT cover: structured effects, random effects in `sigma`, `zi`, `hu` or `nu`, `sd()` formulas, priors, penalties, MSPL, explicit missing-data engines, two-response non-Gaussian models, or new `engine = "julia"` routes.

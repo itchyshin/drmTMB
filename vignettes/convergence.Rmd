@@ -662,10 +662,11 @@ framework where the prior is explicit.
 
 `drmTMB` fits by maximum likelihood (`REML = FALSE`) by default. Restricted
 maximum likelihood (`REML = TRUE`) is available across a bounded Gaussian
-surface, including phylogenetic models. A diagnostic-only binomial slice also
-accepts one ordinary unlabelled location (`mu`) random intercept or independent
-slope. Fixed-only, multiple-term, correlated, labelled, structured, and missing-response
-binomial REML models remain unavailable.
+surface, including phylogenetic models. For the other one-response families it
+is approximate and experimental, and it needs at least one ordinary random
+effect in the location (`mu`) formula, such as `(1 | g)` or `(1 + x | g)`.
+Structured effects, random effects in other parameters, and missing-data engines
+are not available for non-Gaussian REML.
 
 In the elementary independent Gaussian variance example, ML divides the
 residual sum of squares by `n` after estimating `p` mean coefficients, giving
@@ -700,11 +701,13 @@ A Gaussian REML fit is labeled `estimator = "REML"` and goes through the same
 `check_drm()`, profile, and standard-error diagnostics as an ML fit; REML does
 not change how you read them.
 
-For a binomial model, use `REML = FALSE` for scientific reporting. In the
-tested ordinary-intercept and independent-slope examples, the available
-binomial REML calculation agreed with `glmmTMB(REML = TRUE)` and returned finite
-uncertainty. That is a narrow diagnostic check, not evidence that the estimator
-recovers parameters well or that its intervals have reliable coverage. A
+For a non-Gaussian model, use `REML = FALSE` for scientific reporting, and fit
+`REML = TRUE` beside it to see how much the group standard deviations move. The
+REML calculation agrees with `glmmTMB(REML = TRUE)` in every family both packages
+fit. That shows that the calculation is right, not that its intervals have
+reliable coverage. In a small pilot, REML reduced the downward bias of the group
+standard deviation in all 14 families tried, but with yes/no data and 10 groups
+its estimates were less accurate overall than those from ML. A
 separate cumulative-logit fitting method is not available through `drmTMB()`;
 it does not justify reporting an interval from a public ordinal fit.
 

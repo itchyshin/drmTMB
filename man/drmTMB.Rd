@@ -176,18 +176,24 @@ when a location design loses rank among the rows whose response is observed.
 Univariate, structured and missing-predictor models with an explicit
 missing-data option need \code{REML = FALSE}.
 Aggregation and ordinary direct \code{sd()} scale formulae also remain
-unsupported under REML. For \code{binomial()} models, the bounded native route
-requires exactly one ordinary unlabelled \code{mu} random intercept or exactly
-one independent numeric slope. Fixed-only and multiple-term binomial
-models, correlated or labelled covariance blocks, structured effects,
-missing-data engines, and other extensions are not admitted under REML;
-use \code{REML = FALSE} for those models. The binomial route has diagnostic
-parity and finite-uncertainty evidence, not calibrated interval or coverage
-evidence. Every other non-Gaussian family rejects \code{REML = TRUE}; use
-\code{REML = FALSE}. An internal experimental AGHQ plus Cox-Reid estimator is
+unsupported under REML.
+
+For every other one-response family, \code{REML = TRUE} is \strong{approximate and
+experimental}. It integrates the mean coefficients out together with the
+random effects by one Laplace approximation, the same estimator as
+\code{glmmTMB(REML = TRUE)}; for \code{cumulative_logit()} the cutpoints are
+integrated too, because they carry the intercept. The model needs at least
+one ordinary random effect in \code{mu}, such as \code{(1 | g)} or \code{(1 + x | g)}.
+Structured effects, random effects in other parameters, missing-data
+engines and two-response non-Gaussian models need \code{REML = FALSE}. REML
+usually reduces the downward bias of a group SD when groups are few, but
+its estimates can also be more variable, most of all for yes/no data with
+few groups, and the coverage of its intervals has not been established.
+REML log-likelihoods are comparable only between fits with the same mean
+formula and the same rows. An internal AGHQ plus Cox-Reid estimator is
 not a \code{drmTMB()} argument and is not what \code{REML = TRUE} runs. Public
-cumulative-logit random-slope fits remain maximum likelihood
-and have point-estimate recovery evidence only.
+cumulative-logit random-slope fits have point-estimate recovery evidence
+only.
 \code{engine = "julia"} admits \code{REML = TRUE} only on named routes. Checked
 Gaussian examples include fixed-effect location-scale, an ordinary \code{mu}
 intercept with numeric-only mean predictors, mean-only and scale-side

@@ -258,6 +258,13 @@ uncertainty checks establish correct wiring, not recovery or coverage. Fixed-onl
 no admitted random-effect variance component; correlated, labelled, structured, and
 missing-response binomial REML remain outside the route. No general non-Gaussian REML claim follows.
 
+**Update, 31 December 2026 (#1742).** The binomial-only admission above is superseded. O2 is now one
+switch for every one-response family with an ordinary `mu` random effect: `beta_mu` joins the `random`
+set, plus `theta_ord` for `cumulative_logit()`, whose thresholds carry the intercept. Agreement with
+`glmmTMB(REML = TRUE)` is tested family by family in `tests/testthat/test-reml-all-families.R`. Every
+such fit prints as approximate and experimental. The labelling simulation has not run, so the
+classification stays below a recovery or coverage claim.
+
 ## 8. Literature cited
 
 Cox, D. R., & Reid, N. (1987). Parameter orthogonality and approximate conditional inference.

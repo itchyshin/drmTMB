@@ -36,7 +36,8 @@ print.drmTMB <- function(x, ...) {
   cli::cli_text("<drmTMB {label} fit>")
   cli::cli_text("  observations: {x$nobs}")
   if (!is.null(x$estimator)) {
-    cli::cli_text("  estimator: {x$estimator}")
+    detail <- if (drm_reml_experimental(x)) " (approximate, experimental)" else ""
+    cli::cli_text("  estimator: {x$estimator}{detail}")
   }
   if (drm_has_fixed_priors(x)) {
     cli::cli_text("  priors: penalized/MAP; logLik is the data likelihood")
@@ -2604,6 +2605,13 @@ drm_has_sdreport_covariance_matrix <- function(object) {
   !is.null(object$sdr) &&
     !is.null(object$sdr$cov.fixed) &&
     is.matrix(object$sdr$cov.fixed)
+}
+
+# Non-Gaussian REML is approximate, and no family has passed the labelling
+# simulation of #1742 yet, so every such fit says that it is experimental.
+drm_reml_experimental <- function(object) {
+  identical(object$estimator, "REML") &&
+    !object$model$model_type %in% c("gaussian", "biv_gaussian")
 }
 
 # REML mean-block SE convention label (#1201, owner decision 2026-10-11).
@@ -5380,6 +5388,7 @@ summary.drmTMB <- function(
     mspl = if (drm_is_mspl(object)) object$mspl else NULL,
     estimator = object$estimator,
     estimator_exact = object$estimator_exact,
+    estimator_experimental = drm_reml_experimental(object),
     se_convention = drm_reml_se_convention(object),
     convergence_status = convergence_info_native$convergence_status,
     converged = convergence_info_native$converged,
@@ -5411,7 +5420,10 @@ print.summary.drmTMB <- function(x, ...) {
       if (isTRUE(x$estimator_exact)) {
         "exact restricted likelihood"
       } else {
-        "Laplace/Cox-Reid adjusted profile"
+        paste0(
+          "Laplace/Cox-Reid adjusted profile",
+          if (isTRUE(x$estimator_experimental)) "; approximate and experimental"
+        )
       }
     } else {
       NULL

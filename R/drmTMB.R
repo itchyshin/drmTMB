@@ -222,18 +222,24 @@
 #'   Univariate, structured and missing-predictor models with an explicit
 #'   missing-data option need `REML = FALSE`.
 #'   Aggregation and ordinary direct `sd()` scale formulae also remain
-#'   unsupported under REML. For `binomial()` models, the bounded native route
-#'   requires exactly one ordinary unlabelled `mu` random intercept or exactly
-#'   one independent numeric slope. Fixed-only and multiple-term binomial
-#'   models, correlated or labelled covariance blocks, structured effects,
-#'   missing-data engines, and other extensions are not admitted under REML;
-#'   use `REML = FALSE` for those models. The binomial route has diagnostic
-#'   parity and finite-uncertainty evidence, not calibrated interval or coverage
-#'   evidence. Every other non-Gaussian family rejects `REML = TRUE`; use
-#' `REML = FALSE`. An internal experimental AGHQ plus Cox-Reid estimator is
+#'   unsupported under REML.
+#'
+#'   For every other one-response family, `REML = TRUE` is **approximate and
+#'   experimental**. It integrates the mean coefficients out together with the
+#'   random effects by one Laplace approximation, the same estimator as
+#'   `glmmTMB(REML = TRUE)`; for `cumulative_logit()` the cutpoints are
+#'   integrated too, because they carry the intercept. The model needs at least
+#'   one ordinary random effect in `mu`, such as `(1 | g)` or `(1 + x | g)`.
+#'   Structured effects, random effects in other parameters, missing-data
+#'   engines and two-response non-Gaussian models need `REML = FALSE`. REML
+#'   usually reduces the downward bias of a group SD when groups are few, but
+#'   its estimates can also be more variable, most of all for yes/no data with
+#'   few groups, and the coverage of its intervals has not been established.
+#'   REML log-likelihoods are comparable only between fits with the same mean
+#'   formula and the same rows. An internal AGHQ plus Cox-Reid estimator is
 #'   not a `drmTMB()` argument and is not what `REML = TRUE` runs. Public
-#'   cumulative-logit random-slope fits remain maximum likelihood
-#' and have point-estimate recovery evidence only.
+#'   cumulative-logit random-slope fits have point-estimate recovery evidence
+#'   only.
 #'   `engine = "julia"` admits `REML = TRUE` only on named routes. Checked
 #'   Gaussian examples include fixed-effect location-scale, an ordinary `mu`
 #'   intercept with numeric-only mean predictors, mean-only and scale-side
@@ -588,15 +594,14 @@ drmTMB <- function(
       "{.fn biv_student} does not support {.arg penalty}; penalized fits are deferred."
     )
   }
-  # Binomial O2 joint-Laplace restricted likelihood (doc 224): `binomial` is admitted. Marginalising
-  # `beta_mu` via the existing Laplace fold IS the joint-Laplace restricted likelihood,
-  # which equals glmmTMB(REML = TRUE) (identical fixed-effect-into-random construction).
-  # Other non-Gaussian families remain gated: their nominal object is the external
-  # nested AGHQ + Cox-Reid-style observed-information profile, not this fold.
-  if (isTRUE(REML) && !family_type %in% c("gaussian", "biv_gaussian", "binomial")) {
+  # One mechanism for every one-response family (#1742): marginalising `beta_mu`
+  # via the existing Laplace fold is the joint-Laplace restricted likelihood,
+  # which equals glmmTMB(REML = TRUE) (identical fixed-effect-into-random
+  # construction). drm_validate_reml_spec() checks the model shape.
+  if (isTRUE(REML) && family_type %in% c("biv_lognormal", "biv_student", "cross_family")) {
     cli::cli_abort(c(
-      "{.arg REML} is implemented for univariate/bivariate Gaussian and binomial models.",
-      "i" = "Use {.code family = gaussian()}, {.code biv_gaussian()}, or {.code binomial()}, or set {.code REML = FALSE}."
+      "{.arg REML} is not implemented for non-Gaussian two-response models.",
+      "i" = "Use {.code family = biv_gaussian()}, a one-response family, or set {.code REML = FALSE}."
     ))
   }
   if (
@@ -1215,7 +1220,7 @@ drm_fit_spec_once <- function(
 
   spec$response_names <- drm_spec_response_names(spec)
   spec <- add_covariance_probe_parameter(spec)
-  drm_validate_binomial_q2_context(spec, REML = REML)
+  drm_validate_binomial_q2_context(spec)
   spec <- drm_apply_estimator_spec(
     spec,
     REML = REML,
@@ -2604,6 +2609,10 @@ drm_apply_estimator_spec <- function(
   spec$estimator <- "REML"
   mean_fixed <- if (identical(spec$model_type, "biv_gaussian")) {
     c("beta_mu1", "beta_mu2")
+  } else if (identical(spec$model_type, "cumulative_logit")) {
+    # The ordinal location design has no intercept column: the thresholds carry
+    # it, so they are mean coefficients and are integrated out as well.
+    c("beta_mu", "theta_ord")
   } else {
     "beta_mu"
   }
@@ -4464,6 +4473,43 @@ drm_reml_admits_biv_animal_q2_intercept <- function(spec) {
   )
 }
 
+# Non-Gaussian REML (#1742) is the joint-Laplace restricted likelihood, the same
+# estimator as glmmTMB(REML = TRUE). It is admitted for every one-response family
+# with at least one ordinary random effect in `mu`, and labelled experimental.
+drm_validate_reml_spec_nongaussian <- function(spec) {
+  has_structured <- is.list(spec$structured) && any(vapply(
+    spec$structured,
+    function(z) is.list(z) && isTRUE(z$has),
+    logical(1)
+  ))
+  if (has_structured) {
+    cli::cli_abort(c(
+      "{.arg REML} with structured effects is implemented for Gaussian models only.",
+      "i" = "Structured effects are terms such as {.fn phylo}, {.fn spatial}, {.fn animal}, and {.fn relmat}. Use {.code REML = FALSE}."
+    ))
+  }
+  other_random <- setdiff(names(spec$random), "mu")
+  other_random <- other_random[vapply(
+    other_random,
+    function(dpar) isTRUE(spec$random[[dpar]]$n_re > 0L),
+    logical(1)
+  )]
+  if (length(other_random) > 0L) {
+    cli::cli_abort(c(
+      "Non-Gaussian {.arg REML} supports random effects in the {.code mu} formula only.",
+      "x" = "This model has random effects in {.val {other_random}}.",
+      "i" = "Remove them or use {.code REML = FALSE}."
+    ))
+  }
+  if (!isTRUE(spec$random$mu$n_terms > 0L)) {
+    cli::cli_abort(c(
+      "Non-Gaussian {.arg REML} requires at least one ordinary {.code mu} random effect.",
+      "i" = "Add a term such as {.code (1 | group)}, or use {.code REML = FALSE} for maximum likelihood."
+    ))
+  }
+  invisible(TRUE)
+}
+
 drm_validate_reml_spec <- function(spec) {
   if (identical(spec$model_type, "biv_gaussian")) {
     return(drm_validate_reml_spec_biv(spec))
@@ -4479,25 +4525,8 @@ drm_validate_reml_spec <- function(spec) {
       "i" = "The current mesh/SPDE slice is ML-only; use {.code REML = FALSE}."
     ))
   }
-  # Binomial O2 joint-Laplace restricted likelihood (doc 224): admitted alongside Gaussian.
-  if (!spec$model_type %in% c("gaussian", "binomial")) {
-    cli::cli_abort(
-      "{.arg REML} is implemented for univariate/bivariate Gaussian and binomial models."
-    )
-  }
-  if (identical(spec$model_type, "binomial")) {
-    n_mu_terms <- spec$random$mu$n_terms
-    if (!isTRUE(n_mu_terms == 1L) || !isTRUE(spec$random$mu$n_cors == 0L)) {
-      cli::cli_abort(c(
-        "Binomial {.arg REML} requires exactly one admitted ordinary unlabelled {.code mu} random-effect term.",
-        "x" = if (isTRUE(n_mu_terms == 0L)) {
-          "The model has no ordinary {.code mu} random intercept or independent numeric slope."
-        } else {
-          "The model has multiple or correlated ordinary {.code mu} random-effect coefficients."
-        },
-        "i" = "Use exactly one term such as {.code (1 | group)} or {.code (0 + x | group)}, or use {.code REML = FALSE} for maximum likelihood."
-      ))
-    }
+  if (!identical(spec$model_type, "gaussian")) {
+    drm_validate_reml_spec_nongaussian(spec)
   }
   if (isTRUE(spec$sparse_fixed$mu)) {
     cli::cli_abort(c(
@@ -4818,6 +4847,9 @@ drm_fit_df <- function(spec, opt) {
       if (par_name %in% marginalized && !is.null(spec$X[[x_name]])) {
         df <- df + ncol(spec$X[[x_name]])
       }
+    }
+    if ("theta_ord" %in% marginalized) {
+      df <- df + length(spec$start$theta_ord)
     }
   }
   df

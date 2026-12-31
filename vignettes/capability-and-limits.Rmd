@@ -178,13 +178,13 @@ fixed effects or a Gaussian model on an appropriate transformed response.
 
 ## REML boundaries
 
-REML is a Gaussian method in `drmTMB`, not a general option for every family or
-formula. Outside the Gaussian forms described above, use maximum likelihood
-(`REML = FALSE`). A binomial model with one ordinary, unlabelled mean-side
-intercept or independent slope can be fitted with `REML = TRUE`, but treat it
-as a feasibility comparison, not as a scientific estimate. Fixed-only,
-correlated, labelled, structured, missing-response, and other non-Gaussian
-REML requests are not available.
+REML is exact for the Gaussian forms described above. Every other one-response
+family accepts `REML = TRUE` when the location formula has at least one ordinary
+random effect, such as `(1 | g)` or `(1 + x | g)`. There it is an approximation,
+labelled experimental in the printed fit, so report the maximum likelihood fit
+(`REML = FALSE`) and use REML as a comparison. Fixed-only, structured,
+missing-response, and two-response non-Gaussian REML requests are not available,
+nor are random effects outside the location formula.
 
 Higher-order covariance blocks and broad derived-correlation intervals are not
 general reporting routes. Use the fitted point estimate only if it is useful
