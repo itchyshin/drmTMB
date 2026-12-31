@@ -180,3 +180,13 @@ test_that("Poisson-response mi() with response = 'drop' drops missing-response r
   )
   expect_match(conditionMessage(err), "1 data row")
 })
+
+test_that("Poisson include retains rows when a finite offset uses the response", {
+  d <- data.frame(y = c(2, 1, NA, 5, 2, 1, 3), x = 1:7)
+  form <- bf(y ~ scale(x) + offset(ifelse(is.na(y), 0, 0)))
+  spec <- drm_build_poisson_spec(
+    form, d, missing = miss_control(response = "include")
+  )
+  expect_identical(spec$keep, rep(TRUE, nrow(d)))
+  expect_equal(unname(spec$X$mu[, 2L]), as.numeric(scale(d$x)))
+})

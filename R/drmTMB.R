@@ -12240,6 +12240,9 @@ drm_build_poisson_spec <- function(
   ))
   # response = "include": keep missing-response rows, so exclude the response
   # from the complete-case rule (predictors are still required complete).
+  if (include_missing_response) {
+    input_vars <- setdiff(input_vars, response_vars)
+  }
   vars <- unique(c(
     if (!include_missing_response) response_vars,
     input_vars
