@@ -516,3 +516,49 @@ test_that("wave10b bootstrap interval columns handle disabled and all-failed run
   expect_error(columns(summary, NULL, NULL, NULL, interval_scale = NA_character_), "interval_scale")
   expect_error(columns(summary[0, , drop = FALSE], NULL, NULL, NULL), "non-empty")
 })
+
+test_that("seeded serial refits draw after the responses instead of replaying them", {
+  e <- wave10b_sim_env()
+  fit <- wave10b_fit()
+  refit <- function(fit, simulations, index) {
+    c(response = simulations[[index]][1], jitter = stats::runif(1))
+  }
+  wave10b_preserve_rng(function() {
+    model <- fit
+    class(model) <- "lm"
+    set.seed(72L)
+    simulated <- stats::simulate(model, nsim = 3L)
+    expected <- as.vector(rbind(as.numeric(simulated[1, ]), stats::runif(3)))
+    before <- .Random.seed
+    out <- e$phase18_parametric_bootstrap(fit, identity, refit, nsim = 3L, seed = 72L)
+    expect_identical(.Random.seed, before)
+    expect_identical(out$estimate, expected)
+  })
+})
+
+test_that("seeded multicore callbacks use a separate stream for each replicate", {
+  e <- wave10b_sim_env()
+  fit <- wave10b_fit()
+  # Simulate workers entering with different RNG states, without forking in CI.
+  e$phase18_bootstrap_parallel_plan <- function(...) {
+    list(backend = "multicore", requested_cores = 2L, cores = 2L)
+  }
+  run <- function(arrival_seed) {
+    e$phase18_bootstrap_lapply <- function(indices, worker, plan) {
+      lapply(indices, function(i) {
+        set.seed(arrival_seed)
+        worker(i)
+      })
+    }
+    e$phase18_parametric_bootstrap(
+      fit, function(x) c(draw = stats::runif(1)), wave10b_refit, nsim = 3L, seed = 81L
+    )
+  }
+  wave10b_preserve_rng(function() {
+    a <- run(111L)
+    b <- run(222L)
+    expect_true(all(a$status == "ok"))
+    expect_identical(a$estimate, b$estimate)
+    expect_length(unique(a$estimate), 3L)
+  })
+})

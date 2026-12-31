@@ -1,0 +1,1 @@
+* Simulation summaries keep distinct groups even when labels contain separators. Seeded bootstrap refits use fresh random draws after simulating the responses. Multicore results follow the replicate number, so changing the worker count preserves each random refit.

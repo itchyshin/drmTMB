@@ -34,12 +34,18 @@ phase18_parametric_bootstrap <- function(
         rm(list = ".Random.seed", envir = .GlobalEnv)
       }
     }, add = TRUE)
-    # Include stochastic refits and statistics in the seeded scope, even
-    # when the simulate method restores its caller's RNG state.
     set.seed(as.integer(seed))
   }
-  simulations <- stats::simulate(fit, nsim = nsim, seed = seed)
+  # A seed passed to simulate() would restore the pre-simulation RNG state,
+  # so the first stochastic refit could replay the response draws.
+  simulations <- stats::simulate(fit, nsim = nsim, seed = NULL)
+  # Give each forked refit a reproducible seed independent of scheduling.
+  # Serial callbacks continue the stream used to generate the responses.
+  worker_seeds <- if (!is.null(seed) && identical(plan$backend, "multicore")) {
+    sample.int(.Machine$integer.max, nsim, replace = FALSE)
+  }
   worker <- function(i) {
+    if (!is.null(worker_seeds)) set.seed(worker_seeds[[i]])
     phase18_parametric_bootstrap_one(
       fit = fit,
       simulations = simulations,
