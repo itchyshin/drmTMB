@@ -381,7 +381,7 @@ build_temporal_mu_structure <- function(term, data, has_ordinary_intercept = FAL
           any(series_gap > .Machine$integer.max)) {
         cli::cli_abort(c(
           "Temporal AR1 gaps must fit in the native integer range.",
-          "x" = "A consecutive within-series gap exceeds {.val {.Machine$integer.max}}.",
+          "x" = "A consecutive within-series gap exceeds {.val {(.Machine$integer.max)}}.",
           "i" = "Use integer sampling units that preserve the intended AR1 spacing."
         ))
       }
