@@ -193,8 +193,12 @@ test_that("boundary, inflated-SE and all-zero Poisson fits match DRModels.jl sta
     expect_identical(r_status, case$expected, info = case$id)
     expect_identical(fit$bridge[["convergence_status"]], jl_status, info = case$id)
     if (identical(case$id, "inflated_se")) {
-      # The route is step 5, not a failed covariance or optimiser.
-      expect_true(isTRUE(fit$bridge[["converged"]]), info = case$id)
+      # The route is step 5, not a failed covariance or optimiser. DRModels.jl
+      # sends `converged` as its public verdict (FALSE here, as the status is
+      # "degenerate"), so the optimiser finishing is read from the R optimiser
+      # code, which the bridge derives from the status string.
+      expect_false(isTRUE(fit$bridge[["converged"]]), info = case$id)
+      expect_identical(as.integer(fit$opt$convergence), 0L, info = case$id)
       expect_true(drmTMB:::drm_twin_vcov_positive_definite(fit$vcov), info = case$id)
       expect_true(
         drmTMB:::drm_twin_inflated_se_is_true(
