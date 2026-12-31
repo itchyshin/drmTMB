@@ -934,7 +934,8 @@ drmTMB_julia_bridge <- function(
     data = data,
     env = env,
     method = if (isTRUE(REML) && reml_supported) "REML" else "ML",
-    control_overrides = control_overrides
+    control_overrides = control_overrides,
+    link = family$link
   )
   resolved_priors <- NULL
   sd_groups <- character()
@@ -5703,8 +5704,14 @@ drm_julia_ordinary_laplace_families <- function() {
 # families above, exactly one ordinary mean intercept bar `(1 | g)` whose group
 # has the one ordinary `sd(g, ...)` entry, only fixed-effect `sigma` / `nu`
 # entries besides, and no offset. Every other shape returns FALSE, so DRM.jl
-# keeps its default integrator there rather than refusing the call.
-drm_julia_ordinary_laplace_admitted <- function(formula, family_type, method) {
+# keeps its default integrator there rather than refusing the call. DRM.jl's
+# binomial Laplace route is logit-only, so other links return FALSE (#2299).
+drm_julia_ordinary_laplace_admitted <- function(formula, family_type, method,
+                                                link = NULL) {
+  if (identical(family_type, "binomial") &&
+      isTRUE(link %in% c("probit", "cloglog"))) {
+    return(FALSE)
+  }
   if (!identical(method, "ML") ||
       !(family_type %in% drm_julia_ordinary_laplace_families())) {
     return(FALSE)
@@ -5755,7 +5762,8 @@ drm_julia_bridge_payload <- function(
   data,
   env,
   method = "ML",
-  control_overrides = list()
+  control_overrides = list(),
+  link = NULL
 ) {
   phylo_payload <- drm_julia_phylo_payload(
     formula = formula,
@@ -5798,7 +5806,7 @@ drm_julia_bridge_payload <- function(
   if (
     is.null(phylo_payload) &&
       is.null(options$marginal) &&
-      drm_julia_ordinary_laplace_admitted(formula, family_type, method)
+      drm_julia_ordinary_laplace_admitted(formula, family_type, method, link)
   ) {
     options$marginal <- "Laplace"
   }
