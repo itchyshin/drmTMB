@@ -1,6 +1,6 @@
 # Plan: which families can lose the "experimental" label for REML (issue 1742)
 
-31 December 2026. **Decision (maintainer, before the full run): judge the group SD, and report the variance beside it.** The rule and details below were fixed before that run started.
+31 December 2026. **Done: the results are in `RESULTS.md`.** Decision by the maintainer before the full run: judge the group SD, and report the variance beside it. The rule and details below were fixed before that run started, and clarified once before its results were read.
 
 **Question.** For a model with one random intercept, does `REML = TRUE` estimate the group SD better than ML when groups are few?
 
