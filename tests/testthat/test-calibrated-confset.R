@@ -32,3 +32,34 @@ test_that("the one-sided search refines a near-zero interior minimum", {
   expect_equal(optimum$where, .004, tolerance = 1e-8)
   expect_lt(optimum$value, 1e-16)
 })
+
+test_that("calibrated correlation matches a paired REML solution and flags zero variance", {
+  # Four equal pairs give K eigenvalues 2 (pair means) and 0 (differences).
+  # Removing the intercept leaves 3 mean contrasts and 4 pair differences.
+  a <- rep(c(-1, -1, 1, 1), each = 2L)
+  b <- rep(c(-1, 1, -1, 1), each = 2L)
+  e <- rep(c(-.5, .5), 4L)
+  Y <- cbind(a + e, .5 * a + b + a * e)
+  X <- matrix(1, 8L, 1L)
+  K <- kronecker(diag(4), matrix(1, 2L, 2L))
+  # The difference covariance is I/2. Subtract it from the mean-contrast
+  # covariance and divide by 2 to obtain the structured covariance.
+  P <- matrix(c(13, 8, 8, 17), 2L) / 12
+  rho <- P[1, 2] / sqrt(P[1, 1] * P[2, 2])
+  grid <- c(-1, rho, 1)
+  panels <- rep(list(cbind(c(Y), c(Y))), length(grid))
+  result <- calibrated_correlation_set(Y, X, K, grid = grid, nsim = 2L, draws = panels)
+  expect_true(result$experimental)
+  expect_identical(result$fit_status, "ok")
+  expect_equal(result$estimate, rho, tolerance = 1e-6)
+  expect_lt(abs(result$tests$lr[2]), 1e-7)
+  expect_identical(result$tests$status[2], "retain")
+  expect_identical(result$tests$failed[2], 0L)
+
+  # The first trait has no between-pair variation. Its structured
+  # correlation is undefined, even when the observed traits have variation.
+  zero <- calibrated_correlation_set(cbind(e, b + a * e), X, K, grid = grid, nsim = 2L)
+  expect_identical(zero$fit_status, "undefined_target")
+  expect_true(is.na(zero$estimate))
+  expect_true(all(zero$tests$skipped == 2L))
+})
