@@ -85,23 +85,15 @@ export MKL_NUM_THREADS=1
 export TMB_NTHREADS=1
 }\if{html}{\out{</div>}}
 
-When you cannot set them before R starts, set them at the start of the R
-session and call \code{TMB::openmp(1L)}:
+If R is already running, restart it with these settings. Calling
+\code{Sys.setenv()} after BLAS has loaded may have no effect.
+Some batch scripts also record TMB_NTHREADS. This variable alone does
+not configure a loaded model. The drmTMB objective is built without OpenMP. If you also use another
+TMB model compiled with OpenMP, load it in each worker and call
+\code{TMB::openmp(1L, DLL = "model_name")} there. Replace \code{model_name}
+with the loaded model's library name. Repeat for each such model.
 
-\if{html}{\out{<div class="sourceCode">}}\preformatted{Sys.setenv(
-  OMP_NUM_THREADS = 1, OPENBLAS_NUM_THREADS = 1,
-  MKL_NUM_THREADS = 1, TMB_NTHREADS = 1
-)
-TMB::openmp(1L)
-}\if{html}{\out{</div>}}
-
-A multithreaded BLAS is the one inner layer that can matter for a single
-\code{drmTMB} fit, through dense matrix work in \code{\link[TMB:sdreport]{TMB::sdreport()}} and in large
-fixed-effect designs; it is the layer to pin when you parallelise across
-jobs. Calling \code{TMB::openmp(1L)} is defensive: \code{drmTMB}'s own compiled
-objective is built without OpenMP, but pinning TMB prevents nested OpenMP
-threads when another TMB-based package or compiled template in the same R
-session uses OpenMP. Native \code{engine = "tmb"} fits and interval tables do
+Native \code{engine = "tmb"} fits and interval tables do
 not record runtime BLAS or OpenMP thread counts (unlike \code{engine = "julia"},
 whose interval tables record \code{julia.threads} and \code{julia.blas_threads}), so
 batch scripts should log the active thread variables alongside their

@@ -61,7 +61,7 @@ independent targets in forked worker processes with
 workers on any platform. The returned curves are identical to the serial
 result because every target starts from the same pinned optimum. A single target is always profiled
 serially. \code{drmTMB} does not pin thread counts automatically: keep
-\code{TMB::openmp(1L)}, OpenMP, and BLAS threads at one (\code{OMP_NUM_THREADS=1},
+OpenMP and BLAS threads at one (\code{OMP_NUM_THREADS=1},
 \code{OPENBLAS_NUM_THREADS=1}, \code{MKL_NUM_THREADS=1}, \code{TMB_NTHREADS=1}) when
 using \code{"multicore"} or \code{"cluster"}; see \link{drmTMB-parallel}.}
 

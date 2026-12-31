@@ -513,7 +513,7 @@ For native TMB fits and `parallel = "multicore"` or `"cluster"` profile,
 bootstrap, or multi-start jobs, `drmTMB` does not pin inner thread counts
 automatically; see the [parallel and thread policy](../reference/drmTMB-parallel.html)
 page for the recommended `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`,
-`MKL_NUM_THREADS=1`, `TMB_NTHREADS=1`, and `TMB::openmp(1L)` pin.
+`MKL_NUM_THREADS=1`, and `TMB_NTHREADS=1` settings.
 
 ## Current boundaries
 

@@ -370,7 +370,7 @@ run refits in parallel; `parallel = "cluster"` uses socket workers on any
 platform, including Windows. `drmTMB` caps parallel workers at 10, but it does
 not pin BLAS, OpenMP, or TMB threads automatically: keep inner threads at one
 (`OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`, `MKL_NUM_THREADS=1`,
-`TMB_NTHREADS=1`, and `TMB::openmp(1L)`) whenever outer workers run (see
+`TMB_NTHREADS=1`) whenever outer workers run (see
 `?drmTMB-parallel`).
 
 Each distributional parameter has its own coefficient vector:

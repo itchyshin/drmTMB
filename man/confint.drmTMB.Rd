@@ -114,8 +114,7 @@ Every backend returns the serial result; see \link{drmTMB-parallel}.}
 cores. Parallel execution is capped at the number of jobs and at 10
 workers. \code{drmTMB} does not pin thread counts automatically: keep BLAS,
 OpenMP, and TMB threads at one (\code{OMP_NUM_THREADS=1},
-\code{OPENBLAS_NUM_THREADS=1}, \code{MKL_NUM_THREADS=1}, \code{TMB_NTHREADS=1}, and
-\code{TMB::openmp(1L)}) while workers run; see \link{drmTMB-parallel}.}
+\code{OPENBLAS_NUM_THREADS=1}, \code{MKL_NUM_THREADS=1}, \code{TMB_NTHREADS=1}) while workers run; see \link{drmTMB-parallel}.}
 
 \item{refit_control}{Optional \code{\link[=drm_control]{drm_control()}} object used for bootstrap
 refits. The default skips \code{TMB::sdreport()} and drops the TMB object because

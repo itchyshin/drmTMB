@@ -225,7 +225,7 @@ about half the detected cores, capped at \code{multi_start} and at 10.
 \code{drm_control()} does not pin or expose BLAS, OpenMP, or TMB thread counts;
 when running parallel starts or outer batch workers, keep inner threads at
 one (\code{OMP_NUM_THREADS=1}, \code{OPENBLAS_NUM_THREADS=1}, \code{MKL_NUM_THREADS=1},
-\code{TMB_NTHREADS=1}, and \code{TMB::openmp(1L)}). See \link{drmTMB-parallel}.}
+\code{TMB_NTHREADS=1}). See \link{drmTMB-parallel}.}
 
 \item{optimizer_method}{One exact method name: \code{"nlminb"} (default),
 \code{"BFGS"}, \code{"L-BFGS-B"}, \code{"Nelder-Mead"}, or \code{"CG"}. A direct \code{optim()}

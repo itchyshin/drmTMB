@@ -207,7 +207,7 @@
 #'   `drm_control()` does not pin or expose BLAS, OpenMP, or TMB thread counts;
 #'   when running parallel starts or outer batch workers, keep inner threads at
 #'   one (`OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`, `MKL_NUM_THREADS=1`,
-#'   `TMB_NTHREADS=1`, and `TMB::openmp(1L)`). See [drmTMB-parallel].
+#'   `TMB_NTHREADS=1`). See [drmTMB-parallel].
 #' @param fallback_optimizer `NULL` (default) or one [stats::optim()] method
 #'   (`"BFGS"`, `"L-BFGS-B"`, `"Nelder-Mead"`, `"CG"`). When set, and no
 #'   `nlminb()` preset converges, `drmTMB()` tries this optimizer as a final

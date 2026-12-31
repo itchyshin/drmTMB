@@ -134,8 +134,7 @@
 #'   cores. Parallel execution is capped at the number of jobs and at 10
 #'   workers. `drmTMB` does not pin thread counts automatically: keep BLAS,
 #'   OpenMP, and TMB threads at one (`OMP_NUM_THREADS=1`,
-#'   `OPENBLAS_NUM_THREADS=1`, `MKL_NUM_THREADS=1`, `TMB_NTHREADS=1`, and
-#'   `TMB::openmp(1L)`) while workers run; see [drmTMB-parallel].
+#'   `OPENBLAS_NUM_THREADS=1`, `MKL_NUM_THREADS=1`, `TMB_NTHREADS=1`) while workers run; see [drmTMB-parallel].
 #' @param refit_control Optional [drm_control()] object used for bootstrap
 #'   refits. The default skips `TMB::sdreport()` and drops the TMB object because
 #'   bootstrap intervals use refit point estimates.
@@ -988,7 +987,7 @@ profile_targets <- function(object, ready_only = FALSE) {
 #'   workers on any platform. The returned curves are identical to the serial
 #'   result because every target starts from the same pinned optimum. A single target is always profiled
 #'   serially. `drmTMB` does not pin thread counts automatically: keep
-#'   `TMB::openmp(1L)`, OpenMP, and BLAS threads at one (`OMP_NUM_THREADS=1`,
+#'   OpenMP and BLAS threads at one (`OMP_NUM_THREADS=1`,
 #'   `OPENBLAS_NUM_THREADS=1`, `MKL_NUM_THREADS=1`, `TMB_NTHREADS=1`) when
 #'   using `"multicore"` or `"cluster"`; see [drmTMB-parallel].
 #' @param workers Optional positive whole number of worker processes when

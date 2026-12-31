@@ -72,24 +72,15 @@
 #' export TMB_NTHREADS=1
 #' ```
 #'
-#' When you cannot set them before R starts, set them at the start of the R
-#' session and call `TMB::openmp(1L)`:
+#' If R is already running, restart it with these settings. Calling
+#' `Sys.setenv()` after BLAS has loaded may have no effect.
+#' Some batch scripts also record TMB_NTHREADS. This variable alone does
+#' not configure a loaded model. The drmTMB objective is built without OpenMP. If you also use another
+#' TMB model compiled with OpenMP, load it in each worker and call
+#' `TMB::openmp(1L, DLL = "model_name")` there. Replace `model_name`
+#' with the loaded model's library name. Repeat for each such model.
 #'
-#' ```
-#' Sys.setenv(
-#'   OMP_NUM_THREADS = 1, OPENBLAS_NUM_THREADS = 1,
-#'   MKL_NUM_THREADS = 1, TMB_NTHREADS = 1
-#' )
-#' TMB::openmp(1L)
-#' ```
-#'
-#' A multithreaded BLAS is the one inner layer that can matter for a single
-#' `drmTMB` fit, through dense matrix work in [TMB::sdreport()] and in large
-#' fixed-effect designs; it is the layer to pin when you parallelise across
-#' jobs. Calling `TMB::openmp(1L)` is defensive: `drmTMB`'s own compiled
-#' objective is built without OpenMP, but pinning TMB prevents nested OpenMP
-#' threads when another TMB-based package or compiled template in the same R
-#' session uses OpenMP. Native `engine = "tmb"` fits and interval tables do
+#' Native `engine = "tmb"` fits and interval tables do
 #' not record runtime BLAS or OpenMP thread counts (unlike `engine = "julia"`,
 #' whose interval tables record `julia.threads` and `julia.blas_threads`), so
 #' batch scripts should log the active thread variables alongside their
