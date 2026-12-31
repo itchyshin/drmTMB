@@ -89,3 +89,14 @@ intercepts, independent observation errors, response masks and a separate
 Julia reference run. This work does NOT cover other providers, random
 slopes, `meta_V()`, non-unit weights, interval coverage, the live JuliaCall
 bridge or a full package check.
+
+### Paired refit check, 31 December
+
+On Totoro, I supplied three pairs of log likelihoods to the bootstrap
+test. The full model lost one log likelihood unit in the first pair.
+The original code counted that pair as a zero and gave p = 0.50. The
+repair excludes it, keeps a rounding error of about 1e-14 as a zero and
+gives p = 2/3. A reversal of one unit in the observed statistic stops
+the comparison. All 57 focused checks passed after the four new
+expectations failed on the original code. The other bootstrap methods
+keep their existing rules. This check does not measure coverage.

@@ -375,7 +375,11 @@ attr(comparison, "bootstrap.failed")
 
 For each replicate, `anova()` draws fresh species effects along the tree
 and independent errors for each pair of measurements under the null model.
-It then refits both models. Check the number of failed refits before using
+It then refits both models. If twice the log likelihood difference falls
+below `-sqrt(.Machine$double.eps)`, the full model fits worse than the
+nested null. The comparison stops for the observed data and counts such
+a bootstrap pair as failed. Smaller rounding errors count as zero.
+Check the number of failed refits before using
 the p-value. This comparison supports a single pair of phylogenetic
 intercepts with constant species SDs, unit weights and no `meta_V()` term.
 Standalone `simulate()` still requires `re.form = NULL` for this model,

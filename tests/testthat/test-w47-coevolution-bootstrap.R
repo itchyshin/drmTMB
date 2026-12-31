@@ -208,3 +208,24 @@ test_that("paired resampling preserves missing cells and checks both tree inputs
   expect_error(anova(x$null, full, test = "bootstrap", nsim = 1L, seed = 318),
                "tree changed")
 })
+
+test_that("paired bootstrap counts a material reversal as a failed pair", {
+  x <- w47_coevolution()
+  full <- w47_free_residual(x$tree, x$data)
+  # One bad pair, one rounding error and one statistic above the observed 1.
+  values <- c(-10, -11, -10, -10 - 1e-14, -10, -9)
+  cursor <- 0L
+  testthat::local_mocked_bindings(
+    drm_stored_loglik = function(object) {
+      cursor <<- cursor + 1L
+      values[[cursor]]
+    },
+    .package = "drmTMB"
+  )
+  boot <- drmTMB:::drm_lrt_bootstrap(x$null, full, 1, nsim = 3L, seed = 31)
+  expect_identical(boot$failed, 1L)
+  expect_identical(boot$n_ok, 2L)
+  expect_equal(boot$p.value, 2 / 3)
+  expect_error(drmTMB:::drm_lrt_bootstrap(x$null, full, -1, nsim = 1L),
+               "lower likelihood")
+})

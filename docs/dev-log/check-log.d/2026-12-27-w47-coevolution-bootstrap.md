@@ -46,3 +46,14 @@ vectors, so its precision does not depend on the number of random draws.
 `--mathjax` option. Running the example's separate 199-draw chunk gave a
 likelihood-ratio statistic of 1.889, p = 0.22 and zero failed pairs.
 These are checks of one example, with no claim about calibration.
+
+### Paired refit check, 31 December
+
+On Totoro, I supplied three pairs of log likelihoods to the bootstrap
+test. The full model lost one log likelihood unit in the first pair.
+The original code counted that pair as a zero and gave p = 0.50. The
+repair excludes it, keeps a rounding error of about 1e-14 as a zero and
+gives p = 2/3. A reversal of one unit in the observed statistic stops
+the comparison. All 57 focused checks passed after the four new
+expectations failed on the original code. The other bootstrap methods
+keep their existing rules. This check does not measure coverage.

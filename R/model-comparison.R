@@ -843,6 +843,9 @@ drm_lrt_bootstrap <- function(
   paired <- drm_is_coevolution_null(reduced)
   simulations <- if (paired) {
     drm_check_coevolution_comparison(reduced, full)
+    if (!is.finite(statistic) || statistic < -sqrt(.Machine$double.eps)) {
+      cli::cli_abort("The full model has a lower likelihood or the comparison is non-finite. Check both fits before bootstrapping.")
+    }
     drm_simulate_coevolution(reduced, nsim, seed)
   } else {
     stats::simulate(reduced, nsim = nsim, seed = seed)
@@ -869,7 +872,11 @@ drm_lrt_bootstrap <- function(
     }
     # A likelihood ratio is never below zero; a boundary refit can miss zero
     # by rounding, so both sides of the comparison are held at zero.
-    stats_star[[i]] <- max(2 * (ll_f - ll_r), 0)
+    lr <- 2 * (ll_f - ll_r)
+    if (paired && (!is.finite(lr) || lr < -sqrt(.Machine$double.eps))) {
+      next
+    }
+    stats_star[[i]] <- max(lr, 0)
     ok[[i]] <- TRUE
   }
   n_ok <- sum(ok)
