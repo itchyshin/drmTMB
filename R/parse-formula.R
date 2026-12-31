@@ -16,18 +16,22 @@ drm_unsupported_dpar_hint <- function() {
 }
 
 parse_drm_formula_entries <- function(calls, names) {
-  # When no explicit location argument (`mu=`, `mu1=`, `mu2=`) is supplied,
-  # an unnamed first positional two-sided formula is always the location (`mu`)
-  # formula even if its LHS symbol matches a distributional parameter name
-  # such as `shape` (datasets::rock), `sigma`, or `nu` (see #2236).
-  has_explicit_mu <- any(names %in% drm_location_dpars())
+  # The first formula is read as the location formula, even when its LHS is a
+  # parameter name such as `shape` (datasets::rock, #2236), only when no other
+  # entry supplies one. `bf(sigma ~ x, y ~ x)` keeps `sigma` as a parameter.
+  has_location <- any(names %in% drm_location_dpars()) ||
+    any(vapply(
+      which(!nzchar(names) & seq_along(calls) > 1L),
+      function(i) is_location_response_call(calls[[i]]),
+      logical(1)
+    ))
   entries <- vector("list", length(calls))
   for (i in seq_along(calls)) {
     entries[[i]] <- parse_drm_formula_entry(
       calls[[i]],
       names[[i]],
       i,
-      treat_as_location = (i == 1L && !has_explicit_mu)
+      treat_as_location = (i == 1L && !has_location)
     )
   }
   check_unique_plain_dpars(entries)
@@ -72,6 +76,18 @@ check_unique_plain_dpars <- function(entries) {
     ))
   }
   invisible(entries)
+}
+
+# Is this unnamed formula a `response ~ ...` location formula?
+is_location_response_call <- function(expr) {
+  if (!is_formula_call(expr)) {
+    return(FALSE)
+  }
+  lhs <- formula_lhs(expr)
+  !is.null(lhs) &&
+    !is_random_scale_lhs(lhs) &&
+    !is_corpair_lhs(lhs) &&
+    !is_nonlocation_dpar_lhs(lhs)
 }
 
 is_random_scale_lhs_entry <- function(entry) {
