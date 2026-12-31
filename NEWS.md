@@ -28,7 +28,7 @@
   `biv_student()`, location gradients are taken per `sd(y)`, and a gradient
   above the tolerance passes when one more Newton step would move no estimate by
   more than 0.001 standard errors. The optimizer is unchanged for these fits, so
-  some still do not converge in such units (refs #2231).
+  some still do not converge in such units (refs #2231). At large response scales, some fits that are not converged or are on a boundary now also warn in `fixed_gradient`; their overall check result is unchanged.
 * `exceedance()` now computes upper-tail probabilities directly via `lower.tail = FALSE` for Gaussian and other continuous families, avoiding cancellation to 0 in extreme upper tails (refs #2225).
 * With `engine = "julia"`, rows are no longer recycled in the two-predictor
   payload, the family check now holds for a family given by name, and error
