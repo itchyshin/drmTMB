@@ -104,3 +104,20 @@ testthat::test_that("embedded separators cannot collide across grouping columns"
   testthat::expect_identical(out$b, c("z", "y\rz"))
   testthat::expect_equal(out$estimate, c(2, 10))
 })
+
+testthat::test_that("a by column called n keeps both the labels and the row counts", {
+  pred <- data.frame(
+    dpar = "mu", component = "location", type = "response",
+    n = c(10, 10, 20), estimate = c(1, 3, 7), stringsAsFactors = FALSE
+  )
+  out <- drmTMB:::marginalise_parameter_predictions(pred, "n")
+  testthat::expect_identical(out$n, c(2L, 1L))
+  testthat::expect_identical(out$newdata_n, c(10, 20))
+  testthat::expect_equal(out$estimate, c(2, 7))
+
+  pred$newdata_n <- c("a", "a", "b")
+  out <- drmTMB:::marginalise_parameter_predictions(pred, c("n", "newdata_n"))
+  testthat::expect_identical(out$n, c(2L, 1L))
+  testthat::expect_identical(out$newdata_n_1, c(10, 20))
+  testthat::expect_identical(out$newdata_n, c("a", "b"))
+})
