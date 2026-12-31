@@ -203,6 +203,13 @@ marginal_parameters_by_columns <- function(newdata, by) {
 }
 
 marginalise_parameter_predictions <- function(pred, by) {
+  # `n` is the output's row count, so a grouping column of that name moves aside.
+  if ("n" %in% by) {
+    renamed <- make.unique(c(names(pred), "newdata_n"), sep = "_")
+    renamed <- renamed[[length(renamed)]]
+    names(pred)[names(pred) == "n"] <- renamed
+    by[by == "n"] <- renamed
+  }
   group_cols <- c("dpar", "component", "type", by)
   # Match values before grouping so formatting cannot merge distinct keys.
   values <- do.call(c, unname(lapply(pred[group_cols], function(x) {
