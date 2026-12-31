@@ -1,5 +1,25 @@
 # drmTMB 0.9.0
 
+* In bivariate Gaussian fits with separate location and scale phylogenetic
+  blocks, the `sigma1` and `sigma2` standard deviation and `ranef()` term names
+  now carry the scale block label, for example
+  `sigma1:phylo(1 | scale | taxon)` instead of
+  `sigma1:phylo(1 | location | taxon)`. Code that looks up the old names needs
+  updating (refs #2194).
+* Some input that was accepted before is now an error:
+  * `drm_control()` with an `optimizer$maxit` that is not a positive whole
+    number, such as `0` or `NULL`, for the `stats::optim()` methods.
+  * With an `sd()` formula, a targeted random-effect column that has non-finite
+    values or is zero everywhere, because its SD cannot be estimated.
+  * Two formulas for the same distributional parameter in `bf()` or
+    `drm_formula()`.
+  * Direct calls of the formula markers `meta_V()`, `meta_known_V()`, `gr()`,
+    `animal()`, `phylo()`, `phylo_interaction()`, `temporal()`, `spatial()` and
+    `relmat()` with a required argument missing. `animal()`, `spatial()` and
+    `relmat()` also need exactly one of their alternative matrix or coordinate
+    arguments.
+  * Fractional `trials` in `newdata` for binomial and beta-binomial fits (refs
+    #2214).
 * New `truncated_poisson()` family. With an `hu ~ ...` formula it fits a
   fixed-effect hurdle Poisson model (zero part Bernoulli(`hu`), positive part
   zero-truncated Poisson), the Poisson analogue of `truncated_nbinom2()` plus
