@@ -271,7 +271,9 @@ drm_julia_finite_factor_data <- function(data, variable, levels, ordered, allow_
     cli::cli_abort("Finite-state prediction requires TRUE or FALSE for ordered and allow_missing.")
   }
   values <- data[[variable]]
-  if (!is.atomic(values) || !is.null(dim(values)) || length(values) != nrow(data)) {
+  single_column <- is.matrix(values) && ncol(values) == 1L
+  if (!is.atomic(values) || (!is.null(dim(values)) && !single_column) ||
+      length(values) != nrow(data)) {
     cli::cli_abort("Finite-state prediction requires a vector of fitted levels.")
   }
   x <- as.character(values)

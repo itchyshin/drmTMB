@@ -249,6 +249,9 @@ test_that("prediction recodes by fitted labels, guarding flags and missing place
   got <- convert(args)
   expect_identical(got$x, ordered(c("c", "a", "a"), levels = args$levels))
   expect_true(is.na(args$data$x[2]))
+  single <- args
+  single$data <- data.frame(x = I(matrix(c("c", NA, "a"), ncol = 1L)))
+  expect_identical(convert(single)$x, got$x)
   w23b_reject(args, convert, expression(
     x$data <- list(x = "a"),
     x$data <- data.frame(y = "a"),
