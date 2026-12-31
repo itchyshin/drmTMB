@@ -293,7 +293,13 @@ test_that("the CondExp enumeration this suite audits has not silently drifted", 
   # three in drm_log1p_accurate() (x = 1e-4) and two in drm_lgamma_ratio()
   # (x = 100), with their gradient checks in test-large-argument-kernels.R.
   # n_numeric is therefore 25L.
-  expect_equal(n_numeric, 25L)
+  #
+  # #1740 adds seven: three in drm_log_pnorm() (the upper tail above x = 4)
+  # and four in the new drm_log_inv_cloglog() (switch at eta = -5, upper
+  # clamp at 7). Value, score and curvature either side of the switches at
+  # -15, 4, -5 and 7 are checked in test-w59-binomial-reml.R. n_numeric is
+  # therefore 32L.
+  expect_equal(n_numeric, 32L)
   expect_equal(n_count, 1L)
   expect_equal(n_response, 8L)
 })
