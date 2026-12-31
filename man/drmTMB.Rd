@@ -190,8 +190,16 @@ binomial REML, and the group SD does not then depend on predictor centring or
 the reference level. In simulations it had the smaller average bias with 10
 or 25 groups, but it overshot with few groups and several slopes: by 15\% with
 10 groups and five slopes, and by more with 6 groups, where leaving the
-thresholds out was more accurate. The model needs at least one ordinary random effect in
-\code{mu}, such as \code{(1 | g)} or \code{(1 + x | g)}; \code{truncated_poisson()} accepts no
+thresholds out was more accurate. An optional weak Gamma penalty on the
+group SD reduces that overshoot:
+\code{priors = data.frame(prior = "gamma(2.5, 1.1)", class = "ranef_sd", coef = "g")}
+for a term \code{(1 | g)}. It is off unless you ask for it. With 6 to 40 groups it
+lowered the average error in the group SD, and it nearly always stops the estimate from
+running off to a huge value when the data are nearly separated. It pulls a
+very small SD up and a large one down, so report that you used it. It was
+simulated with one random intercept and this setting only.
+
+The model needs at least one ordinary random effect in \code{mu}, such as \code{(1 | g)} or \code{(1 + x | g)}; \code{truncated_poisson()} accepts no
 random effect, so it has no REML fit.
 Structured effects, random effects in other parameters, missing-data
 engines and two-response non-Gaussian models need \code{REML = FALSE}. REML
@@ -313,8 +321,10 @@ likelihood comparisons are not implemented. On such a fit,
 positive curvature at the penalized estimate; it does not say that a
 finite estimate would exist without the prior (under complete separation
 it can be \code{TRUE} although the unpenalized likelihood has no maximum).
-Cannot be combined with
-\code{REML}, \code{estimator = "mspl"}, or \code{penalty}.}
+Cannot be combined with \code{estimator = "mspl"} or \code{penalty}, nor with \code{REML}
+except in \code{\link[=cumulative_logit]{cumulative_logit()}} models. Those accept only the Gamma penalty
+on one or two random-intercept SDs, and only with \code{REML = TRUE}; \code{logLik()}
+is then the restricted likelihood at the penalized estimate.}
 }
 \value{
 A \code{drmTMB} fit object.

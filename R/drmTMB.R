@@ -236,8 +236,16 @@
 #'   the reference level. In simulations it had the smaller average bias with 10
 #'   or 25 groups, but it overshot with few groups and several slopes: by 15% with
 #'   10 groups and five slopes, and by more with 6 groups, where leaving the
-#'   thresholds out was more accurate. The model needs at least one ordinary random effect in
-#'   `mu`, such as `(1 | g)` or `(1 + x | g)`; `truncated_poisson()` accepts no
+#'   thresholds out was more accurate. An optional weak Gamma penalty on the
+#'   group SD reduces that overshoot:
+#'   `priors = data.frame(prior = "gamma(2.5, 1.1)", class = "ranef_sd", coef = "g")`
+#'   for a term `(1 | g)`. It is off unless you ask for it. With 6 to 40 groups it
+#'   lowered the average error in the group SD, and it nearly always stops the estimate from
+#'   running off to a huge value when the data are nearly separated. It pulls a
+#'   very small SD up and a large one down, so report that you used it. It was
+#'   simulated with one random intercept and this setting only.
+#'
+#'   The model needs at least one ordinary random effect in `mu`, such as `(1 | g)` or `(1 + x | g)`; `truncated_poisson()` accepts no
 #'   random effect, so it has no REML fit.
 #'   Structured effects, random effects in other parameters, missing-data
 #'   engines and two-response non-Gaussian models need `REML = FALSE`. REML
@@ -312,8 +320,10 @@
 #'   positive curvature at the penalized estimate; it does not say that a
 #'   finite estimate would exist without the prior (under complete separation
 #'   it can be `TRUE` although the unpenalized likelihood has no maximum).
-#'   Cannot be combined with
-#'   `REML`, `estimator = "mspl"`, or `penalty`.
+#'   Cannot be combined with `estimator = "mspl"` or `penalty`, nor with `REML`
+#'   except in [cumulative_logit()] models. Those accept only the Gamma penalty
+#'   on one or two random-intercept SDs, and only with `REML = TRUE`; `logLik()`
+#'   is then the restricted likelihood at the penalized estimate.
 #' @param estimator Estimator for the native TMB route. The default `"ml"`
 #'   preserves ordinary maximum likelihood. Experimental `"mspl"` implements
 #'   the clean-room maximum softly-penalized likelihood criterion for one
@@ -499,6 +509,11 @@ drmTMB <- function(
     if (!is.null(penalty)) {
       cli::cli_abort(
         "{.arg penalty} is not supported with {.code engine = \"julia\"} yet."
+      )
+    }
+    if (!is.null(priors) && identical(drm_family_type(family), "cumulative_logit")) {
+      cli::cli_abort(
+        "Priors for {.fn cumulative_logit} are implemented only for {.code engine = \"tmb\"}."
       )
     }
     drm_julia_experimental_notice()
@@ -4851,7 +4866,8 @@ drm_validate_reml_spec_biv <- function(spec) {
 
 drm_fit_df <- function(spec, opt) {
   df <- length(opt$par)
-  if (identical(spec$estimator, "REML")) {
+  # "MAP" is a penalized fit; it marginalizes coefficients only under REML = TRUE.
+  if (spec$estimator %in% c("REML", "MAP")) {
     # Add back every fixed-effect block TMB marginalized into the Laplace `random`
     # block so `df` counts them as model parameters. `tmb_random_names`
     # (drm_apply_estimator_spec) is the record of what was marginalized: `beta_mu`

@@ -178,7 +178,10 @@ revisit condition.
   depends on those coordinates. The maintainer kept this choice on 31 December
   2026 after a simulation; with 10 groups and five slopes it overshot the group SD
   by 15%. In a tougher simulation (6 to 40 groups) leaving the thresholds out had
-  less bias and a lower RMSE. For two levels some such data sets have no finite REML maximum. No family has passed the labelling simulation, so
+  less bias and a lower RMSE. The optional Gamma penalty on a random-intercept SD
+  (`priors`, off by default, ordinal REML only) lowered both, but biases an SD of
+  0.25 upward by about a third; it was simulated with one random intercept only,
+  and no interval exists for such a fit. For two levels some such data sets have no finite REML maximum. No family has passed the labelling simulation, so
   interval coverage is unknown. A pilot found a smaller absolute bias in the group
   SD than ML in all 14 models tried (one Gaussian, two binomial). For yes/no data
   with 10 groups REML overshot by 11% and had a larger RMSE than ML. Fixed-only,

@@ -10,12 +10,14 @@ One REML switch for every one-response family, as glmmTMB has, labelled experime
 - `drm_validate_reml_spec_nongaussian()` accepts any model with an ordinary `mu` random effect. It refuses structured effects, random effects in other parameters, and models with no `mu` random effect.
 - `cumulative_logit()` integrates its thresholds as well as the slopes, because the thresholds carry the intercept. `drm_fit_df()` still counts them.
 - `print()` and `summary()` say that a non-Gaussian REML fit is approximate and experimental.
+- `cumulative_logit()` with `REML = TRUE` accepts the existing Gamma penalty on one or two random-intercept SDs, off by default. The fit has `estimator = "MAP"` and `REML = TRUE`.
 - No C++ changed.
 
 ## 3a. Decisions and Rejected Alternatives
 
 - Only mean coefficients are integrated, as in glmmTMB. Integrating scale, shape or zero-inflation coefficients would be a different estimator with no comparator.
 - For ordinal models the thresholds are integrated, unlike in glmmTMB, because otherwise a two-level model would not equal binomial REML.
+- The ordinal penalty reuses the Gamma row of the prior table. A half-normal did about equally well in simulation but would have needed a new density. Ordinal ML with a penalty stays closed because it was not simulated.
 - Structured effects stay closed. They need their own comparison and their own simulation.
 - Fixed-only models stay closed for non-Gaussian families. For Poisson and binomial nothing would be left to estimate.
 
@@ -60,4 +62,4 @@ Copy source trees from a Mac with `COPYFILE_DISABLE=1`.
 ## 12. Cross-Product Coverage
 
 - REML covers: 19 family and model combinations in the native engine, complete responses, ordinary `mu` random effects.
-- REML does NOT cover: structured effects, random effects in `sigma`, `zi`, `hu` or `nu`, `sd()` formulas, priors, penalties, MSPL, explicit missing-data engines, two-response non-Gaussian models, or new `engine = "julia"` routes.
+- REML does NOT cover: structured effects, random effects in `sigma`, `zi`, `hu` or `nu`, `sd()` formulas, priors other than the ordinal Gamma SD penalty, `penalty`, MSPL, explicit missing-data engines, two-response non-Gaussian models, or new `engine = "julia"` routes.

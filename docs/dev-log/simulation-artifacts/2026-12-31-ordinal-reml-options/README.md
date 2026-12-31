@@ -56,7 +56,27 @@ First test (`runq.R`): 10 or 25 groups, SD 0.5, 1 or 2. Tougher test (`runc.R`):
 - More accurate integration over the groups (35-node quadrature, `ordq.cpp`) raised the SD further and did not help. Some of those fits did not converge.
 - The two later runs share some random-number seeds, but no data set, because their designs differ.
 
-None of this is in the package. Raw files on Totoro: `~/hsq_work/drm-reml-families/ord/outq/new.rds` and `outc/confirm.rds`.
+### The Gamma penalty that drmTMB already has
+
+Before adding a half-normal, the existing Gamma penalty (`priors`, class `ranef_sd`) was run on the same seeds: 200 data sets per setting in the first test, 150 in the tougher one (`libg.R`, `rungq.R`, `rungc.R`, `finalg.R`, output `gamma.txt`). Its three settings were fixed before any Gamma result: `p_g11` mean 2.5 and shape 1.1, `p_g15` mean 2 and shape 1.5, `p_g2` mean 2 and shape 2. Three or more levels, same measures as above, fewer data sets, so the other columns differ slightly:
+
+| Option | First test: size of bias | RMSE | Tougher test: size of bias | RMSE | SDs above 20 (all levels) |
+|:--|--:|--:|--:|--:|--:|
+| `slopes` | 8.8 | 54.7 | 18.4 | 88.5 | 2,035 |
+| `all` | 9.1 | 58.6 | 25.3 | 93.9 | 2,114 |
+| `p_hn` | 5.7 | 53.1 | 13.6 | 77.3 | 0 |
+| `p_g11` | 5.7 | 49.1 | 17.2 | 69.3 | 4 |
+| `p_g15` | 7.9 | 44.1 | 34.0 | 72.3 | 0 |
+| `p_g2` | 12.6 | 43.9 | 45.5 | 82.4 | 0 |
+
+- `p_g11` is about as good as the half-normal: lower average RMSE in both tests, equal bias in the first and somewhat more in the tougher one. Its RMSE gain is concentrated: setting by setting it was lower than `p_hn` in 64 of 96 and 79 of 216.
+- Its weak point is a very small SD. At a true SD of 0.25 the size of bias is 33%, against 20% for `p_hn` and `slopes`. A larger shape makes this much worse (81% and 113%).
+- The slope column `b1` in the penalized raw results can come from a different point of the search, so it is not used here and should not be quoted. Group SDs and objectives agree with the package.
+- The Gamma density with shape above 1 is zero at an SD of zero, so a penalized fit never reports a zero group SD.
+
+**Decision (maintainer, 31 December 2026):** offer the penalty as an option, off by default. It uses the existing Gamma route, so no new prior and no C++ was needed. `REML = TRUE` alone is unchanged. The suggested setting is `gamma(2.5, 1.1)`, the best of three tried here, so its lead over the other two is slightly flattering.
+
+The half-normal and half-t are not in the package. Raw files on Totoro: `~/hsq_work/drm-reml-families/ord/outq/new.rds` and `outc/confirm.rds`, `outg/first.rds` and `outg/tough.rds`.
 
 ## Limits
 

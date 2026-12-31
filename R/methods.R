@@ -40,7 +40,8 @@ print.drmTMB <- function(x, ...) {
     cli::cli_text("  estimator: {x$estimator}{detail}")
   }
   if (drm_has_fixed_priors(x)) {
-    cli::cli_text("  priors: penalized/MAP; logLik is the data likelihood")
+    likelihood <- if (isTRUE(x$REML)) "restricted" else "data"
+    cli::cli_text("  priors: penalized/MAP; logLik is the {likelihood} likelihood")
     cli::cli_text("  covariance: local penalized-Hessian curvature; confidence intervals are not implemented")
   }
   if (!is.null(x$penalty)) {
@@ -2607,10 +2608,16 @@ drm_has_sdreport_covariance_matrix <- function(object) {
     is.matrix(object$sdr$cov.fixed)
 }
 
+# A penalized restricted fit (`priors` with REML = TRUE) has estimator "MAP".
+drm_restricted_fit <- function(object) {
+  identical(object$estimator, "REML") ||
+    (identical(object$estimator, "MAP") && isTRUE(object$REML))
+}
+
 # Non-Gaussian REML is approximate, and no family has passed the labelling
 # simulation of #1742 yet, so every such fit says that it is experimental.
 drm_reml_experimental <- function(object) {
-  identical(object$estimator, "REML") &&
+  drm_restricted_fit(object) &&
     !object$model$model_type %in% c("gaussian", "biv_gaussian")
 }
 
@@ -2622,7 +2629,7 @@ drm_reml_experimental <- function(object) {
 # ("canonical GLS"). Neither engine changes; the SEs are labelled instead, and
 # the mean-block REML SE comparison is excluded from cross-engine parity gates.
 drm_reml_se_convention <- function(object) {
-  if (!identical(object$estimator, "REML")) {
+  if (!drm_restricted_fit(object)) {
     return(NA_character_)
   }
   if (!inherits(object, "drmTMB_julia")) {
@@ -3010,17 +3017,18 @@ drm_warn_information_criterion <- function(fits, what) {
     cli::cli_warn(
       c(
         "{what} on a penalized (MAP) fit is a diagnostic, not a standard ML information criterion.",
-        "i" = "{.fn logLik} returns the unpenalized data log-likelihood evaluated at the penalized estimate; refit without priors or penalties for ordinary model selection.",
+        "i" = "{.fn logLik} returns the unpenalized data log-likelihood (restricted, for {.code REML = TRUE}) evaluated at the penalized estimate; refit without priors or penalties for ordinary model selection.",
         "i" = "The reported parameter count is nominal; effective degrees of freedom are not estimated."
       ),
       class = "drmTMB_ic_map_warning"
     )
   }
-  if (any(estimators == "REML")) {
+  restricted <- vapply(fits, drm_restricted_fit, logical(1L))
+  if (any(restricted)) {
     reml_comparison_invalid <- length(drm_fits) < 2L ||
-      any(estimators != "REML") ||
+      any(!restricted) ||
       length(unique(vapply(
-        drm_fits[estimators == "REML"],
+        drm_fits[restricted],
         drm_ic_fixed_effect_signature,
         character(1L)
       ))) > 1L
@@ -5427,6 +5435,9 @@ print.summary.drmTMB <- function(x, ...) {
       }
     } else {
       NULL
+    }
+    if (is.null(estimator_detail) && isTRUE(x$estimator_experimental)) {
+      estimator_detail <- "penalized restricted likelihood; approximate and experimental"
     }
     if (is.null(estimator_detail)) {
       cli::cli_text("estimator: {x$estimator}")
