@@ -41,7 +41,7 @@ phase18_power_grid_conditions <- function(
     stop("`base` must have unique names and `effect_name` must not be a bookkeeping column.", call. = FALSE)
   }
   if (!is.null(dim(effect_values)) || length(effect_values) == 0L) {
-    stop("`effect_values` must be a non-empty numeric vector.", call. = FALSE)
+    stop("`effect_values` must be a non-empty finite numeric vector.", call. = FALSE)
   }
   effect_values <- unname(phase18_finite_numeric_vector(effect_values, "effect_values"))
   if (
