@@ -1,16 +1,16 @@
 # Plan: which families can lose the "experimental" label for REML (issue 1742)
 
-31 December 2026. **The full run has not started.** It waits for the maintainer's choice of scale (below).
+31 December 2026. **Decision (maintainer, before the full run): judge the group SD, and report the variance beside it.** The rule and details below were fixed before that run started.
 
 **Question.** For a model with one random intercept, does `REML = TRUE` estimate the group SD better than ML when groups are few?
 
 **Pass rule (fixed on 14 November, issue 1742).** Against ML, REML must cut the absolute bias of the variance component at 10 and at 25 groups, keep RMSE within 10% of ML, and converge in at least 99% of fits. A family that fails is still offered and stays experimental.
 
-## The open choice: SD or variance
+## The choice of scale: SD
 
 The rule says "variance component" and does not name a scale. The scale decides the result. Gaussian REML is exact and standard, yet at 10 groups its RMSE is 5% lower than ML's for the SD and about 20 to 25% higher for the variance, so it would fail the rule on the variance scale.
 
-Recommended: judge the SD, which is what drmTMB reports, and print the variance-scale result beside it.
+So the SD is judged, which is what drmTMB reports, and the variance-scale result is printed beside it.
 
 ## Details fixed before the run
 
