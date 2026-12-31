@@ -32,7 +32,7 @@ fit_objects <- list()
 start <- proc.time()[["elapsed"]]
 drmTMB:::drm_julia_setup()
 JuliaCall::julia_command("using LinearAlgebra; BLAS.set_num_threads(1)")
-out$runtime <- JuliaCall::julia_eval('Dict("julia"=>string(VERSION),"threads"=>Threads.nthreads(),"blas"=>BLAS.get_num_threads(),"source"=>pathof(DRM))')
+out$runtime <- JuliaCall::julia_eval('Dict("julia"=>string(VERSION),"threads"=>Threads.nthreads(),"blas"=>BLAS.get_num_threads(),"source"=>pathof(drmTMB_backend))')
 stopifnot(out$runtime$threads == 1L, out$runtime$blas == 1L)
 for (kind in c("gaussian", "bernoulli")) {
   out$cases[[kind]] <- tryCatch({
