@@ -261,7 +261,8 @@ test_that("beta_binomial refusals do not call the fitted structured intercepts p
   }
 
   msg <- refusal(bf(cbind(success, failure) ~ x +
-                      phylo(1 | species, tree = tree) + (1 + x | site)))
+                      phylo(1 | species, tree = tree) + (1 | site) +
+                      (1 + x | site)))
   expect_match(msg, "(1 + x | site)", fixed = TRUE)
   expect_match(msg, "structured slopes", fixed = TRUE)
   expect_no_match(msg, "structured effects", fixed = TRUE)
