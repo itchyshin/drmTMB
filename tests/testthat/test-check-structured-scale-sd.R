@@ -44,3 +44,25 @@ test_that("a shared mean and scale phylogenetic field has a valid SD row", {
   expect_false(row$status == "error")
   expect_match(row$value, "n_coef=2")
 })
+
+test_that("scale-only spatial, animal and relatedness fields have a valid SD row", {
+  d <- scale_field_data()
+  K <- 0.5^abs(outer(1:8, 1:8, "-"))
+  dimnames(K) <- list(levels(d$g), levels(d$g))
+  coords <- cbind(x = rep(1:4, times = 2), y = rep(1:2, each = 4))
+  rownames(coords) <- levels(d$g)
+
+  forms <- list(
+    spatial_mu_diagnostics = bf(y ~ x, sigma ~ spatial(1 | g, coords = coords)),
+    animal_mu_diagnostics = bf(y ~ x, sigma ~ animal(1 | g, A = K)),
+    relmat_mu_diagnostics = bf(y ~ x, sigma ~ relmat(1 | g, K = K))
+  )
+  for (name in names(forms)) {
+    row <- check_drm(drmTMB(forms[[name]], data = d))
+    row <- row[row$check == name, ]
+
+    expect_identical(nrow(row), 1L, info = name)
+    expect_false(row$status == "error", info = name)
+    expect_match(row$value, "_sd=[0-9]", info = name)
+  }
+})
