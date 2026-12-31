@@ -36,7 +36,7 @@ Also recorded, outside the rule: whether a 95% likelihood-ratio test covers the 
 20,160 data sets took 3.5 minutes on 90 cores, with no errors. **These are warnings, not results.**
 
 - On the SD scale 17 of 21 models would pass. The four that would not are yes/no data (logit, probit, rare events) and ordinal. All four have too large an RMSE at 10 groups.
-- On the variance scale 1 would pass, 4 are undecided and 16 would fail, Gaussian among them.
+- On the variance scale 1 would pass, 3 are undecided and 17 would fail, Gaussian among them.
 - The likelihood-ratio test covered the true SD in 95% of REML fits and 90% of ML fits at 10 groups.
 
 ## Check against published results
