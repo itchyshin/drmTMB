@@ -715,10 +715,11 @@ new_drm_biv_missing_data <- function(
 drm_tmb_observed_y <- function(spec) {
   missing_data <- spec$missing_data
   mask <- if (is.list(missing_data)) missing_data[["observed_y"]]
-  biv <- is.matrix(mask) || isTRUE(spec[["model_type"]] %in% c("biv_gaussian", "biv_lognormal", "biv_student"))
+  biv <- (!is.null(spec[["y1"]]) && !is.null(spec[["y2"]])) ||
+    isTRUE(spec[["model_type"]] %in% c("biv_gaussian", "biv_lognormal", "biv_student"))
   response <- if (biv && !is.null(spec[["y1"]])) spec[["y1"]] else spec[["y"]]
   if (!is.null(mask)) {
-    drm_check_response_mask(mask, if (!is.null(response)) NROW(response), matrix_ok = TRUE)
+    drm_check_response_mask(mask, if (!is.null(response)) NROW(response), matrix_ok = biv)
     return(as.integer(mask))
   }
   rep(1L, NROW(response))

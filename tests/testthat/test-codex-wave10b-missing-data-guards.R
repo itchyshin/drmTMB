@@ -400,3 +400,13 @@ test_that("group counts are positive, divisible by four in total and overflow-sa
   expect_error(count(1.5, 4, 1))
   expect_error(count(4, 1.5, 1))
 })
+
+test_that("the response structure determines whether a paired mask is valid", {
+  mask <- matrix(c(TRUE, FALSE, FALSE, TRUE), 2L)
+  md <- list(observed_y = mask)
+  indicator <- drmTMB:::drm_tmb_observed_y
+  expect_error(indicator(list(y = 1:2, missing_data = md)), "response mask")
+  expect_error(indicator(list(y = matrix(1:4, 2), missing_data = md)), "response mask")
+  expect_identical(indicator(list(y1 = 1:2, y2 = 3:4, missing_data = md)),
+                   as.integer(mask))
+})
