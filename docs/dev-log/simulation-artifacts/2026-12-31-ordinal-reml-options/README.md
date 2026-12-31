@@ -31,6 +31,33 @@ Error in the group SD as percent of the true SD, capped at +200%. Monte Carlo st
 
 **Decision (maintainer, 31 December 2026):** keep `all`.
 
+## Can it be improved? A weak penalty on the group SD
+
+Two later runs, 300 data sets per setting. The penalties act on the SD on the logit scale with no Jacobian: `p_hn` is half-normal with scale 2.5, `p_t3` is half-t with 3 df and scale 2.5, both added to `all`. `s_hn` and `s_t3` add them to `slopes`. The penalties were written after the first run above and before their own results.
+
+First test (`runq.R`): 10 or 25 groups, SD 0.5, 1 or 2. Tougher test (`runc.R`): 6, 15 or 40 groups of 3 or 8 rows, SD 0.25, 1.5 or 4, 3, 4 or 6 levels, one or four slopes. Figures are for 3 or more levels, errors capped at +200%; "size of bias" is the mean absolute bias per setting (`final.txt`).
+
+| Option | First test: size of bias | RMSE | Tougher test: size of bias | RMSE |
+|:--|--:|--:|--:|--:|
+| `ml` | 18.2 | 52.6 | 18.1 | 77.4 |
+| `slopes` | 8.7 | 54.9 | 18.1 | 88.6 |
+| `all` | 9.2 | 58.8 | 25.7 | 94.2 |
+| `p_hn` | 5.7 | 53.3 | 13.8 | 77.4 |
+| `p_t3` | 5.8 | 53.5 | 12.9 | 79.9 |
+| `s_hn` | not run | not run | 15.3 | 73.7 |
+| `s_t3` | not run | not run | 14.0 | 75.8 |
+
+- **Plain `all` lost to plain `slopes` in the tougher test**, on both measures. It was closer in 85 of 216 settings and had the lower RMSE in 38. The advantage in the first table above does not extend to very few groups with several slopes.
+- `p_hn` beat `slopes` on both measures in both tests. In the tougher test it was closer in 117 of 216 settings and had the lower RMSE in 153.
+- Most of that gain comes from the penalty. With the same penalty on both, `p_hn` has less bias than `s_hn` (152 of 216) but a higher RMSE (lower in 91 of 216).
+- `p_hn` never gave an SD above 20. `p_t3` did in 30 fits of the first test and 1,183 of the tougher one, so the half-normal is the safer choice.
+- The penalty shrinks very large SDs: at a true SD of 4, `p_hn` is biased by -14%, although its RMSE is 29% against 79% for `slopes`. A reviewer's small run at SD 8 gave -35% to -44%.
+- On the variance scale `p_hn` was more biased than `slopes` in the first test, and at SD 0.5 its RMSE was slightly higher.
+- More accurate integration over the groups (35-node quadrature, `ordq.cpp`) raised the SD further and did not help. Some of those fits did not converge.
+- The two later runs share some random-number seeds, but no data set, because their designs differ.
+
+None of this is in the package. Raw files on Totoro: `~/hsq_work/drm-reml-families/ord/outq/new.rds` and `outc/confirm.rds`.
+
 ## Limits
 
 One random intercept, logit link, two starting values per fit. No interval was built; coverage is a test at the true value. Slope standard errors and cutpoints were not studied. The raw file is on Totoro: `~/hsq_work/drm-reml-families/ord/out/full.rds`.
