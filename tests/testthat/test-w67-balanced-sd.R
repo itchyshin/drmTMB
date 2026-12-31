@@ -182,7 +182,6 @@ test_that("constrained ML agrees with dense Gaussian likelihood and nuisance sco
 })
 
 test_that("the public native fit gives the same interior ML optimum", {
-  skip_if_not_installed("drmTMB")
   d <- w67_data(30, .5, 202612296)
   native <- drmTMB(bf(y ~ x + (1 | g), sigma ~ x), data = d, engine = "tmb")
   fit <- drm_balanced_sd_ml(d$y, d$x, d$g)
