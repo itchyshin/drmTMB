@@ -51,4 +51,5 @@ The draft PR refers to #2280; the issue stays open.
 
 ## Known limitations and next actions
 
-Run the live test in `test-2280-regression.R` on a host where JuliaCall works.
+The live test in `test-2280-regression.R` passed on Totoro with Julia 1.10.12 on
+2026-12-31 (see the check-log). The Julia 1.12 segfault is not diagnosed.
