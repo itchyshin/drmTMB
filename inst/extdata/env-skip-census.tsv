@@ -44,7 +44,8 @@ test-b2-q6-serial-proof-receipt-audit.R	build-premise	build	skips	2
 test-b2-q6-serial-proof-receipt-audit.R	history-premise	build	skips	1
 test-beta-animal-pedigree-q2-sd-regression.R	cran-lane	environment	runs	1
 test-beta-animal-q2-sd-regression.R	cran-lane	environment	runs	1
-test-beta-binomial-structured-refusal.R	suggests-package	environment	runs	1
+test-beta-binomial-structured-refusal.R	cran-lane	environment	runs	1
+test-beta-binomial-structured-refusal.R	suggests-package	environment	runs	2
 test-beta-location-scale.R	suggests-package	environment	runs	2
 test-beta-phylo-direct-sd.R	suggests-package	environment	runs	5
 test-beta-phylo-q1-recovery-runner.R	build-premise	build	skips	1
@@ -61,6 +62,8 @@ test-beta-relmat.R	suggests-package	environment	runs	1
 test-beta-sd-regression.R	cran-lane	environment	runs	2
 test-beta-spatial-q2-sd-regression.R	cran-lane	environment	runs	1
 test-beta-structured-intercept-q1-sd-regression.R	cran-lane	environment	runs	2
+test-betabinom-phylo-relmat-1282.R	cran-lane	environment	runs	14
+test-betabinom-phylo-relmat-1282.R	suggests-package	environment	runs	5
 test-binomial-animal-ainv-relmat-sd.R	cran-lane	environment	runs	1
 test-binomial-animal-ainv-sd-regression.R	cran-lane	environment	runs	1
 test-binomial-animal-iid-sd-regression.R	cran-lane	environment	runs	2
@@ -236,6 +239,7 @@ test-drmjl-parity-fixtures.R	suggests-package	environment	runs	3
 test-emmeans-methods.R	suggests-package	environment	runs	19
 test-emmeans-preflight-contract.R	cran-lane	environment	runs	6
 test-emmeans-preflight-contract.R	suggests-package	environment	runs	6
+test-empty-scale-formula.R	cran-lane	environment	runs	3
 test-env-skip-census.R	build-premise	build	skips	1
 test-env-skip-census.R	runtime-conditional	runtime	depends	1
 test-estimator-surface-conformance.R	build-premise	build	skips	1
@@ -246,14 +250,15 @@ test-family-dpq-batchC.R	suggests-package	environment	runs	2
 test-family-dpq-batchD.R	cran-lane	environment	runs	2
 test-family-dpq-batchD.R	suggests-package	environment	runs	3
 test-fix-1540-skew-nu-wald-threshold.R	cran-lane	environment	runs	4
-test-fix-1661-lrt-row-identity.R	suggests-package	environment	runs	1
+test-fix-1661-lrt-row-identity.R	cran-lane	environment	runs	3
+test-fix-1661-lrt-row-identity.R	suggests-package	environment	runs	5
 test-fix-1702-sha256-portable.R	external-tool	environment	runs	3
 test-fix-1702-sha256-portable.R	runtime-conditional	runtime	depends	3
 test-fix-1702-sha256-portable.R	suggests-package	environment	runs	2
 test-fix-1706-foreign-family.R	suggests-package	environment	runs	1
 test-fix-1716-foreign-zigamma.R	suggests-package	environment	runs	2
 test-fix-1717-impute-foreign-family.R	suggests-package	environment	runs	1
-test-fix-1741-reml-missing-include.R	cran-lane	environment	runs	6
+test-fix-1741-reml-missing-include.R	cran-lane	environment	runs	4
 test-fix-1750-julia-xfam-gaussian-link.R	suggests-package	environment	runs	1
 test-fix-1992-phylo-unknown-species.R	suggests-package	environment	runs	5
 test-fix-modelframe-weight-rows.R	suggests-package	environment	runs	1
@@ -322,6 +327,7 @@ test-gaussian-structured-q2-sd.R	cran-lane	environment	runs	6
 test-gaussian-structured-q2-sd.R	suggests-package	environment	runs	1
 test-heritability.R	suggests-package	environment	runs	1
 test-iid-sd-noncanonical-families-oracle-b31no.R	cran-lane	environment	runs	2
+test-issue-2195-variance-ratio-reml.R	suggests-package	environment	runs	2
 test-julia-admission-census.R	build-premise	build	skips	1
 test-julia-admission-docs.R	build-premise	build	skips	3
 test-julia-admission-docs.R	runtime-conditional	runtime	depends	1
@@ -689,7 +695,7 @@ test-man-roxygen-sync.R	build-premise	build	skips	1
 test-man-roxygen-sync.R	cran-lane	environment	runs	1
 test-man-roxygen-sync.R	runtime-conditional	runtime	depends	1
 test-man-roxygen-sync.R	suggests-package	environment	runs	2
-test-mesh-contract.R	suggests-package	environment	runs	8
+test-mesh-contract.R	suggests-package	environment	runs	10
 test-mesh-helpers.R	suggests-package	environment	runs	5
 test-mesh-recovery-v3-contract.R	build-premise	build	skips	1
 test-meta-v-lss-comparator.R	suggests-package	environment	runs	1
@@ -883,6 +889,8 @@ test-reml-penalty-guard.R	suggests-package	environment	runs	1
 test-reml-phylo-location.R	cran-lane	environment	runs	4
 test-reml-phylo-location.R	env-var-optin	environment	skips	4
 test-reml-phylo-location.R	suggests-package	environment	runs	4
+test-reml-response-units.R	cran-lane	environment	runs	15
+test-reml-response-units.R	suggests-package	environment	runs	1
 test-reml-route-table.R	build-premise	build	skips	3
 test-reml-scale-structured.R	cran-lane	environment	runs	3
 test-reml-structured-location.R	cran-lane	environment	runs	3
@@ -900,6 +908,7 @@ test-sd-regression-g4-semantics.R	suggests-package	environment	runs	5
 test-shard-selection.R	runtime-conditional	runtime	depends	1
 test-sigma-slope-sd-oracle-b29b.R	cran-lane	environment	runs	3
 test-simulate-re-form-phylo-interaction.R	cran-lane	environment	runs	1
+test-skew-normal-slant-restarts.R	cran-lane	environment	runs	5
 test-spatial-gaussian.R	cran-lane	environment	runs	1
 test-structured-plain-fits-no-sd-oracle.R	cran-lane	environment	runs	8
 test-structured-plain-fits-no-sd-oracle.R	suggests-package	environment	runs	3
@@ -920,10 +929,11 @@ test-temporal-homtoep-parser.R	build-premise	build	skips	1
 test-temporal-ou-profile-campaign-assessment.R	build-premise	build	skips	1
 test-tmb-data-pin.R	env-var-optin	environment	skips	1
 test-tmb-data-pin.R	suggests-package	environment	runs	2
+test-truncated-poisson-hurdle.R	suggests-package	environment	runs	2
 test-tweedie-dpq-power-snap-1994.R	suggests-package	environment	runs	2
 test-tweedie-location-scale.R	suggests-package	environment	runs	1
 test-two-ri-sd-priors.R	env-var-optin	environment	skips	1
 test-two-ri-sd-priors.R	suggests-package	environment	runs	7
-test-update-drmTMB-1882.R	cran-lane	environment	runs	3
+test-update-drmTMB-1882.R	cran-lane	environment	runs	12
 test-xfam-bridge.R	engine-drm-jl	environment	skips	8
 test-xfam-bridge.R	suggests-package	environment	runs	15
