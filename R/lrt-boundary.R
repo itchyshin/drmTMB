@@ -75,7 +75,10 @@
 #'   upper tail) and `df` (the number of extra parameters in `full`).
 #'   When `df = q`, the mixture gives `chibar_pvalue(statistic, q)`.
 #'   When `df > q`, each component gains `df - q` degrees of freedom
-#'   with the same weights. The naive test uses `df` degrees of freedom
+#'   with the same weights. A warning reminds you that the additional
+#'   parameters must remain identifiable under the null. For example, a
+#'   slope for a random-effect standard deviation is unidentified when
+#'   that standard deviation is zero. The naive test uses `df` degrees of freedom
 #'   in both cases. Both fits must use the same observations. For
 #'   `engine = "julia"` fits, the check covers only
 #'   the number of observations. When `df < q`,
@@ -159,7 +162,12 @@ lrt_boundary <- function(full, reduced, q = 1L) {
   drm_abort_unless_same_likelihood_rows(full, reduced, "lrt_boundary")
   drm_lrtest_weights_guard(reduced, full, fn = "lrt_boundary")
   df <- df_full - df_reduced
-  if (df < q) {
+  if (df > q) {
+    cli::cli_warn(c(
+      "The shifted mixture assumes the extra parameters are identifiable under the null.",
+      "i" = "Check that all {df - q} additional restrictions are regular. A slope for a standard deviation tested at zero does not qualify."
+    ), class = "drmTMB_lrt_boundary_df_mismatch")
+  } else if (df < q) {
     cli::cli_warn(c(
       "{.arg full} has {df} more parameter{?s} than {.arg reduced}, but {.arg q} = {q}.",
       "i" = "The number of variance components tested at zero cannot exceed the number of additional parameters. Check {.arg q} before interpreting the p-values."

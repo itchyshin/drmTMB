@@ -32,7 +32,10 @@ elements \code{statistic} (\code{2 * (logLik(full) - logLik(reduced))}), \code{q
 upper tail) and \code{df} (the number of extra parameters in \code{full}).
 When \code{df = q}, the mixture gives \code{chibar_pvalue(statistic, q)}.
 When \code{df > q}, each component gains \code{df - q} degrees of freedom
-with the same weights. The naive test uses \code{df} degrees of freedom
+with the same weights. A warning reminds you that the additional
+parameters must remain identifiable under the null. For example, a
+slope for a random-effect standard deviation is unidentified when
+that standard deviation is zero. The naive test uses \code{df} degrees of freedom
 in both cases. Both fits must use the same observations. For
 \code{engine = "julia"} fits, the check covers only
 the number of observations. When \code{df < q},
