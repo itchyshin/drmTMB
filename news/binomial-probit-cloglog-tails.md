@@ -1,0 +1,1 @@
+* Binomial fits with a probit or cloglog link now compute the log-likelihood and its derivatives accurately far in the tails of the linear predictor. Before, values there could be wrong or not finite, which could stop ML and REML fits (refs #1740).
