@@ -208,3 +208,118 @@ test_that("a collapsed direct-SD surface on sigma is a note", {
     expect_match(out$row$message, "log-sigma scale is below 0.05", info = type)
   }
 })
+
+# Every group has the same share of boundary (or zero) responses, so a field
+# on `zoi`, `coi` or `hu` has nothing to explain.
+no_group_variation_data <- function() {
+  i <- seq_len(640)
+  site <- (i - 1L) %% 8L + 1L
+  k <- (i - 1L) %/% 8L
+  x <- sin(i * 0.73)
+  prop <- stats::plogis(0.3 + 0.5 * x + 0.5 * stats::qnorm(((i * 37) %% 641) / 641))
+  zo <- ifelse(k %% 4L == 0L, as.numeric(k %% 8L == 0L), prop)
+  count <- ifelse(k %% 4L == 0L, 0, 1 + (k * 7L) %% 5L)
+  data.frame(x, zo, count, g = factor(site))
+}
+
+test_that("a collapsed SD of a field on zoi, coi or hu is a note", {
+  d <- no_group_variation_data()
+  K <- 0.5^abs(outer(1:8, 1:8, "-"))
+  dimnames(K) <- list(levels(d$g), levels(d$g))
+  cases <- list(
+    zoi = list(bf(zo ~ x, zoi ~ relmat(1 | g, K = K)), zero_one_beta()),
+    coi = list(bf(zo ~ x, coi ~ relmat(1 | g, K = K)), zero_one_beta()),
+    hu = list(
+      bf(count ~ x, sigma ~ 1, hu ~ relmat(1 | g, K = K)),
+      truncated_nbinom2()
+    )
+  )
+  for (dpar in names(cases)) {
+    fit <- drmTMB(cases[[dpar]][[1L]], family = cases[[dpar]][[2L]], data = d)
+    expect_lt(max(unlist(fit$sdpars)), 0.05)
+
+    row <- check_drm(fit)
+    row <- row[row$check == "relmat_mu_diagnostics", ]
+
+    expect_identical(row$status, "note", info = dpar)
+    expect_match(
+      row$message,
+      paste0("link scale of `", dpar, "` is below 0.05"),
+      info = dpar
+    )
+  }
+})
+
+test_that("a pooled direct-SD surface row counts groups, not SD values", {
+  d <- scale_field_data()
+  d$w <- cos(2 * as.integer(d$g))
+  K <- 0.5^abs(outer(1:8, 1:8, "-"))
+  dimnames(K) <- list(levels(d$g), levels(d$g))
+  coords <- cbind(x = rep(1:4, times = 2), y = rep(1:2, each = 4))
+  rownames(coords) <- levels(d$g)
+  tree <- scale_field_tree()
+
+  forms <- list(
+    phylo = bf(
+      y ~ x + phylo(1 + x | g, tree = tree),
+      sd(g, level = "phylogenetic", dpar = "mu", coef = "(Intercept)") ~ w,
+      sd(g, level = "phylogenetic", dpar = "mu", coef = "x") ~ w,
+      sigma ~ 1
+    ),
+    spatial = bf(
+      y ~ x + spatial(1 + x | g, coords = coords),
+      sd(g, level = "spatial", dpar = "mu", coef = "(Intercept)") ~ w,
+      sd(g, level = "spatial", dpar = "mu", coef = "x") ~ w,
+      sigma ~ 1
+    ),
+    animal = bf(
+      y ~ x + animal(1 + x | g, A = K),
+      sd(g, level = "animal", dpar = "mu", coef = "(Intercept)") ~ w,
+      sd(g, level = "animal", dpar = "mu", coef = "x") ~ w,
+      sigma ~ 1
+    ),
+    relmat = bf(
+      y ~ x + relmat(1 + x | g, K = K),
+      sd(g, level = "relmat", dpar = "mu", coef = "(Intercept)") ~ w,
+      sd(g, level = "relmat", dpar = "mu", coef = "x") ~ w,
+      sigma ~ 1
+    )
+  )
+  for (type in names(forms)) {
+    row <- check_drm(drmTMB(forms[[type]], data = d))
+    row <- row[row$check == paste0(type, "_mu_diagnostics"), ]
+    label <- if (type %in% c("animal", "relmat")) "structured" else type
+
+    expect_match(
+      row$value,
+      paste0("n_group=8; n_surface=2; pooled_", label, "_sd_range=\\["),
+      info = type
+    )
+    expect_match(row$value, paste0("pooled_median_", label, "_sd="), info = type)
+  }
+})
+
+test_that("a pooled bivariate direct-SD surface row counts groups", {
+  d <- scale_field_data()
+  d$y2 <- -0.2 + 0.3 * d$x + 0.5 * cos(as.integer(d$g)) +
+    0.4 * sin(seq_len(nrow(d)) * 1.7)
+  d$w <- cos(2 * as.integer(d$g))
+  tree <- scale_field_tree()
+  fit <- drmTMB(
+    bf(
+      mu1 = y ~ x + phylo(1 | p | g, tree = tree),
+      mu2 = y2 ~ x + phylo(1 | p | g, tree = tree),
+      sigma1 = ~1,
+      sigma2 = ~1,
+      rho12 = ~1,
+      sd_phylo1(g) ~ w,
+      sd_phylo2(g) ~ w
+    ),
+    family = c(gaussian(), gaussian()),
+    data = d
+  )
+  row <- check_drm(fit)
+  row <- row[row$check == "phylo_mu_diagnostics", ]
+
+  expect_match(row$value, "n_group=8; n_surface=2; pooled_phylo_sd_range=\\[")
+})
