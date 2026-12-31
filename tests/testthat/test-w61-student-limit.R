@@ -145,3 +145,28 @@ test_that("binary mi() keeps the Student mixture and its derivatives at the limi
   expect_true(all(is.finite(fit$obj$gr(p))))
   expect_true(all(is.finite(fit$obj$he(p))))
 })
+
+test_that("Student value, score and curvature match dt() either side of the kernel switches", {
+  d <- w61_student_data()
+  fit <- drmTMB(bf(y ~ 1, sigma ~ 1, nu ~ 1), student(), d,
+                control = drm_control(se = FALSE))
+  p <- fit$obj$par
+  nu <- 8
+  # |z| = 1, z^2 = nu, z^2 / nu = 1e-3 and nu / z^2 = 1e-3; put the first
+  # residual just below and just above each one, on both signs.
+  cuts <- c(1, sqrt(nu), sqrt(nu * 1e-3), sqrt(nu / 1e-3))
+  for (z0 in c(outer(cuts, c(-1, 1) * 1e-7 + 1))) {
+    for (sign in c(-1, 1)) {
+      mu <- d$y[1] - sign * z0
+      z <- d$y - mu
+      p[] <- c(mu, 0, log(nu - 2))
+      w <- (nu + 1) / (nu + z^2)
+      expect_equal(fit$obj$fn(p), -sum(stats::dt(z, df = nu, log = TRUE)),
+                   tolerance = 1e-12)
+      g <- as.numeric(fit$obj$gr(p))
+      expect_equal(g[1:2], c(-sum(w * z), -sum(w * z^2 - 1)), tolerance = 1e-11)
+      expect_equal(fit$obj$he(p)[1, 1], sum(w * (nu - z^2) / (nu + z^2)),
+                   tolerance = 1e-11)
+    }
+  }
+})
