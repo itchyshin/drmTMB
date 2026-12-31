@@ -32,7 +32,8 @@
 #'   are used.
 #' @param dpar Optional character vector of distributional parameters to
 #'   summarise, including fitted random-effect scale model names such as
-#'   `"sd(id)"`. `NULL` summarises all fitted distributional parameters.
+#'   `"sd(id)"`. `NULL` summarises all fitted outcome distributional parameters
+#'   (excluding imputation submodel parameters on joint `mi()` fits).
 #' @param by Optional character vector of columns in `newdata` used to define
 #'   marginal groups. `NULL` averages over all prediction rows for each
 #'   distributional parameter.
@@ -85,6 +86,9 @@ marginal_parameters.drmTMB <- function(
   validate_marginal_parameters_newdata(newdata)
   by_info <- marginal_parameters_by_columns(newdata, by)
   pred_by <- marginal_parameters_pred_by_columns(newdata, by_info$input)
+  if (is.null(dpar)) {
+    dpar <- marginal_parameters_default_dpars(object)
+  }
 
   pred <- predict_parameters(
     object,
@@ -98,6 +102,80 @@ marginal_parameters.drmTMB <- function(
     by = pred_by,
     output_by = by_info$output
   )
+}
+
+marginal_parameters_default_dpars <- function(object) {
+  available <- names(object$coefficients)
+  if (length(available) == 0L) {
+    return(NULL)
+  }
+  imputation <- marginal_parameters_imputation_dpars(object)
+  model_dpars <- object$model$dpars
+  if (is.character(model_dpars) && length(model_dpars) > 0L) {
+    outcome <- available[available %in% model_dpars]
+    outcome <- setdiff(outcome, imputation)
+    if (length(outcome) > 0L) {
+      return(outcome)
+    }
+  }
+  outcome <- setdiff(available, imputation)
+  if (length(outcome) == 0L) {
+    return(NULL)
+  }
+  outcome
+}
+
+marginal_parameters_imputation_dpars <- function(object) {
+  available <- names(object$coefficients)
+  if (length(available) == 0L) {
+    return(character())
+  }
+  from_metadata <- character()
+  predictors <- list(
+    object$model$missing_predictor,
+    object$model$missing_predictor2
+  )
+  if (is.list(object$missing_data$predictors)) {
+    predictors <- c(predictors, unname(object$missing_data$predictors))
+  }
+  for (predictor in predictors) {
+    if (!is.list(predictor) || isFALSE(predictor$enabled)) {
+      next
+    }
+    variable <- predictor$variable
+    if (
+      !is.character(variable) ||
+        length(variable) != 1L ||
+        is.na(variable) ||
+        !nzchar(variable)
+    ) {
+      next
+    }
+    from_metadata <- c(
+      from_metadata,
+      paste0("mi_", variable),
+      paste0("sigma_mi_", variable),
+      paste0("zoi_mi_", variable),
+      paste0("coi_mi_", variable),
+      paste0("sd_mi_group_", variable)
+    )
+    struct_type <- predictor$structured$type
+    if (
+      is.character(struct_type) &&
+        length(struct_type) == 1L &&
+        !is.na(struct_type) &&
+        nzchar(struct_type)
+    ) {
+      from_metadata <- c(
+        from_metadata,
+        paste0("sd_mi_", struct_type, "_", variable)
+      )
+    }
+  }
+  prefix_matches <- available[
+    grepl("^(mi|sigma_mi|zoi_mi|coi_mi|sd_mi)_", available)
+  ]
+  intersect(available, unique(c(from_metadata, prefix_matches)))
 }
 
 validate_marginal_parameters_newdata <- function(newdata) {
