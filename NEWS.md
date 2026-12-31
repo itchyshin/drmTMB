@@ -1,5 +1,9 @@
 # drmTMB 0.9.0
 
+* `engine = "julia"`: profile and bootstrap intervals now refit with the same
+  family tag as the fit. A hurdle NB2 profile no longer fails on the
+  `hurdle_nbinom2` label, and a probit or cloglog binomial refit is no longer
+  sent as logit (#2297).
 * New `truncated_poisson()` family. With an `hu ~ ...` formula it fits a
   fixed-effect hurdle Poisson model (zero part Bernoulli(`hu`), positive part
   zero-truncated Poisson), the Poisson analogue of `truncated_nbinom2()` plus
