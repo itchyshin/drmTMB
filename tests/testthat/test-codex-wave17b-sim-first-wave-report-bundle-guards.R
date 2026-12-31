@@ -25,6 +25,20 @@ wave17b_manifest <- function(path, artifact = "aggregate_csv", n = 1L,
              exists = exists, n_row = n, stringsAsFactors = FALSE)
 }
 
+test_that("manifest counts survive a CSV round trip when all files are missing", {
+  e <- wave17b_source()
+  path <- file.path(wave17b_root(), "manifest.csv")
+  manifest <- wave17b_manifest("missing.csv", n = NA_integer_, exists = FALSE)
+  utils::write.csv(manifest, path, row.names = FALSE)
+  restored <- utils::read.csv(path)
+  expect_identical(restored$n_row, NA)
+  expect_identical(e$phase18_validate_first_wave_manifest(restored, "manifest"), restored)
+  for (bad in c(TRUE, FALSE)) {
+    restored$n_row <- bad
+    expect_error(e$phase18_validate_first_wave_manifest(restored, "manifest"), "n_row")
+  }
+})
+
 wave17b_grid <- function(root) {
   path <- file.path(root, "source.csv")
   utils::write.csv(data.frame(id = 1L, artifact_grain = "aggregate"),

@@ -111,7 +111,10 @@ phase18_validate_first_wave_manifest <- function(manifest, label) {
     stop(label, " column `exists` must contain TRUE or FALSE.", call. = FALSE)
   }
   count <- manifest[["n_row"]]
-  if (!is.numeric(count) || !is.null(dim(count)) || any(is.nan(count)) ||
+  # read.csv() infers logical when every row count is missing.
+  missing_counts <- is.logical(count) && all(is.na(count))
+  if ((!is.numeric(count) && !missing_counts) || !is.null(dim(count)) ||
+      any(is.nan(count)) ||
       any(!is.na(count) & (!is.finite(count) | count < 0 | count != floor(count)))) {
     stop(label, " column `n_row` must contain non-negative whole numbers or NA.",
          call. = FALSE)
