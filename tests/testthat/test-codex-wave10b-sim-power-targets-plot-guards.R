@@ -50,10 +50,10 @@ test_that("threshold interpolation handles boundaries, sorting, ties and close c
   expect_equal(f(1:4, c(.1, .5, .5, .9), .5)$n_target, 2)
   expect_equal(f(c(10, 20), c(.5 - 1e-10, .5 + 1e-10), .5)$n_target, 15, tolerance = 1e-6)
   n <- c(20, 10, 20, 30)
-  p <- c(.8, .2, .4, 1)
+  p <- c(.6, .2, .6, 1)
   expect_equal(f(n, p, .8), f(rev(n), rev(p), .8))
   expect_equal(f(n, p, .8)$n_target, 25)
-  expect_equal(f(c(10, 10, 10), c(.2, .4, .6), .3)$n_target, 10)
+  expect_equal(f(c(10, 10, 10), rep(.4, 3), .3)$n_target, 10)
   expect_equal(f(factor(c("100", "20")), factor(c("0.9", "0.1")), .5)$n_target, 60)
   expect_identical(f(10, .5, .5)$status, "achieved_at_min")
   expect_identical(f(10, .5, .6)$status, "below_grid")
@@ -63,7 +63,17 @@ test_that("threshold interpolation handles boundaries, sorting, ties and close c
   expect_equal(f(c(10, 20), c(0, 1), 0)$n_target, 10)
   expect_equal(f(c(10, 20), c(0, 1), 1)$n_target, 20)
   expect_equal(f(c(-1e308, 1e308), c(0, 1), .5)$n_target, 0)
-  expect_equal(f(c(10, 10, 20, 20), c(.2, .4, .6, .8), .5)$n_target, 15)
+  expect_error(f(c(10, 10, 20, 20), c(.2, .4, .6, .8), .5), "conflicting power")
+})
+
+test_that("distinct designs at the same sample size need separate curves", {
+  solve <- wave10b_sim$phase18_power_target_sample_size
+  cells <- data.frame(n = c(10, 10, 20, 20), design = c("A", "B", "A", "B"),
+                      power = c(1, 0, 1, 1), n_interval = c(1, 99, 10, 10))
+  expect_error(solve(cells, .5), "conflicting power")
+  expect_error(solve(cells[4:1, ], .5), "conflicting power")
+  split_result <- solve(cells, .5, by = "design")
+  expect_equal(split_result$n_target[match(c("A", "B"), split_result$design)], c(10, 15))
 })
 
 test_that("threshold interpolation rejects malformed targets and filters unusable pairs", {

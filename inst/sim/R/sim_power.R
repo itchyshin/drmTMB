@@ -557,17 +557,19 @@ phase18_interpolate_threshold <- function(n, power, target) {
   if (!any(keep)) return(empty)
   n <- n[keep]
   power <- power[keep]
-  # Break ties deterministically before averaging repeated grid points.
-  ord <- order(n, power)
+  ord <- order(n)
   n <- n[ord]
   power <- power[ord]
   if (anyDuplicated(n)) {
-    # Give each observed grid point one ordinate, independent of input order.
-    runs <- rle(n)
-    power <- vapply(split(power, rep.int(seq_along(runs$lengths), runs$lengths)),
-      mean, numeric(1L), USE.NAMES = FALSE
-    )
-    n <- runs$values
+    # A repeated sample size may represent different designs or denominators.
+    if (any(diff(n) == 0 & diff(power) != 0)) {
+      stop("Found conflicting power values at the same sample size. ",
+           "Group separate designs with `by` or supply one power per sample size.",
+           call. = FALSE)
+    }
+    first <- !duplicated(n)
+    n <- n[first]
+    power <- power[first]
   }
   grid_min <- min(n)
   grid_max <- max(n)
