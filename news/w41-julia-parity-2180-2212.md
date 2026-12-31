@@ -1,1 +1,1 @@
-* Align Julia bridge lognormal offsets, parameter scales, and binomial profile reporting with `DRModels.jl` (refs #2177, refs #2180, refs #2212).
+* Align Julia bridge lognormal offsets, parameter scales, and binomial profile reporting with `DRModels.jl`, so `fitted_distribution()` on training rows uses `meanlog` rather than the median (refs #2177, refs #2178, refs #2180, refs #2212).
