@@ -52,9 +52,17 @@
 #'
 #' Standard errors and confidence intervals use a delta method on the
 #' working (log-SD) scale: a numeric gradient of the ratio in the log-SD
-#' parameters, combined with the fixed-parameter covariance
-#' (`object$sdr$cov.fixed`) via the quadratic form, then a Wald interval at
-#' `level`, clamped to `[0, 1]`. This is a delta-method approximation; not a coverage claim.
+#' parameters, combined with the working-scale parameter covariance via the
+#' quadratic form, then a Wald interval at `level`, clamped to `[0, 1]`. Under
+#' ML and mean-only REML fits, parameters and covariance come from
+#' `object$opt$par` and `object$sdr$cov.fixed`. Under `REML = TRUE` with a
+#' residual-scale random effect, `beta_sigma` is marginalized into TMB's
+#' Laplace random block rather than kept in `object$opt$par`; in that case the
+#' working-scale parameters and their joint covariance come from the
+#' `ADREPORT`ed entries of `object$sdr$value` and `object$sdr$cov` (requiring
+#' the default `drm_control(se = TRUE, se_report_covariance = TRUE,
+#' se_skip_delta_method = FALSE)`). This is a delta-method approximation; not a
+#' coverage claim.
 #' For fits with active fixed-effect priors, these interval-returning
 #' accessors are unavailable. Point-only variance shares remain available in
 #' `summary()$derived`.
@@ -319,13 +327,29 @@ drm_variance_ratio <- function(
     ))
   }
   focal <- drm_variance_ratio_resolve_component(sd_values, component, quantity)
-  positions <- drm_variance_ratio_positions(object, sd_values)
+  use_reml_report <- drm_variance_ratio_uses_reml_report(object)
+  reml_par_cov <- if (use_reml_report) {
+    drm_variance_ratio_reml_report_par_cov(object, quantity)
+  } else {
+    NULL
+  }
+  param_names <- if (use_reml_report) {
+    names(reml_par_cov$theta_hat)
+  } else {
+    names(object$opt$par)
+  }
+
+  positions <- drm_variance_ratio_positions(
+    object,
+    sd_values,
+    param_names = param_names
+  )
   if (anyNA(positions)) {
     cli::cli_abort(
       "{.fn {quantity}}: could not locate the working-scale parameter position for one or more structured components."
     )
   }
-  resid_position <- which(names(object$opt$par) == "beta_sigma")
+  resid_position <- which(param_names == "beta_sigma")
   if (length(resid_position) != 1L) {
     cli::cli_abort(
       "{.fn {quantity}}: could not locate a single residual scale parameter."
@@ -346,7 +370,10 @@ drm_variance_ratio <- function(
   # here to the delta-method gradient too (docs/design/275 section 5,
   # Fisher's 2026-09-14 ruling: "both the estimate and the delta-method SE
   # must change").
-  sigma_extra_positions <- drm_sigma_residual_extra_positions(object)
+  sigma_extra_positions <- drm_sigma_residual_extra_positions(
+    object,
+    param_names = param_names
+  )
   if (is.null(sigma_extra_positions)) {
     cli::cli_abort(
       "{.fn {quantity}}: could not locate the working-scale parameter position for the sigma random effect."
@@ -366,11 +393,23 @@ drm_variance_ratio <- function(
   denom_groups <- c(mu_groups, list(resid_group))
   focal_index <- match(focal, denom_idx)
 
-  cov_fixed <- drm_sdreport_cov_fixed(object)
-  drm_variance_ratio_check_cov_alignment(object, cov_fixed, quantity)
+  if (use_reml_report) {
+    drm_variance_ratio_check_reml_report_counts(
+      object = object,
+      param_names = param_names,
+      used_positions = c(positions[denom_idx], sigma_extra_positions),
+      quantity = quantity
+    )
+    theta_hat <- reml_par_cov$theta_hat
+    cov_fixed <- reml_par_cov$cov
+  } else {
+    cov_fixed <- drm_sdreport_cov_fixed(object)
+    drm_variance_ratio_check_cov_alignment(object, cov_fixed, quantity)
+    theta_hat <- object$opt$par
+  }
 
   fit <- drm_variance_ratio_delta(
-    theta_hat = object$opt$par,
+    theta_hat = theta_hat,
     cov_fixed = cov_fixed,
     denom_groups = denom_groups,
     focal_index = focal_index
@@ -459,7 +498,11 @@ drm_variance_ratio_reject_random_slopes <- function(object, quantity) {
 # `log_sd_phylo` positions in order; every other name consumes `log_sd_mu`
 # positions in order (see docs/design/259-heritability-icc-repeatability.md
 # section 1 for why this reproduces split_tmb_sdpars()'s assignment order).
-drm_variance_ratio_positions <- function(object, sd_values) {
+drm_variance_ratio_positions <- function(
+  object,
+  sd_values,
+  param_names = names(object$opt$par)
+) {
   # split_tmb_sdpars() switches to a `mu:`/`sigma:` prefixed label once the
   # SAME structured term also has a sibling on the other endpoint
   # (R/drmTMB.R phylo_mu_sd_labels()/split_tmb_sdpars(), e.g.
@@ -469,9 +512,8 @@ drm_variance_ratio_positions <- function(object, sd_values) {
   nm <- sub("^(mu|sigma):", "", names(sd_values))
   structured_prefix <- "^(phylo|animal|relmat|spatial|phylo_interaction)\\("
   is_structured <- grepl(structured_prefix, nm)
-  opt_names <- names(object$opt$par)
-  mu_positions <- which(opt_names == "log_sd_mu")
-  phylo_positions <- which(opt_names == "log_sd_phylo")
+  mu_positions <- which(param_names == "log_sd_mu")
+  phylo_positions <- which(param_names == "log_sd_phylo")
   positions <- rep(NA_integer_, length(nm))
   mu_rank <- 0L
   phylo_rank <- 0L
@@ -508,15 +550,17 @@ drm_variance_ratio_positions <- function(object, sd_values) {
 # has_sigma_random_effects(object) is TRUE but fewer matching positions exist
 # than expected -- the caller aborts rather than silently truncating the
 # gradient.
-drm_sigma_residual_extra_positions <- function(object) {
+drm_sigma_residual_extra_positions <- function(
+  object,
+  param_names = names(object$opt$par)
+) {
   if (!has_sigma_random_effects(object)) {
     return(integer(0))
   }
-  opt_names <- names(object$opt$par)
   positions <- integer(0)
   random_sigma <- object$model$random$sigma
   if (is.list(random_sigma) && isTRUE(random_sigma$n_re > 0L)) {
-    log_sd_sigma_positions <- which(opt_names == "log_sd_sigma")
+    log_sd_sigma_positions <- which(param_names == "log_sd_sigma")
     n_terms <- random_sigma$n_terms
     if (length(log_sd_sigma_positions) < n_terms) {
       return(NULL)
@@ -528,7 +572,7 @@ drm_sigma_residual_extra_positions <- function(object) {
     endpoint_dpars <- sub("[0-9]+$", "", phylo_mu_endpoint_dpars(phylo_mu))
     sigma_idx <- which(endpoint_dpars == "sigma")
     if (length(sigma_idx) > 0L) {
-      log_sd_phylo_positions <- which(opt_names == "log_sd_phylo")
+      log_sd_phylo_positions <- which(param_names == "log_sd_phylo")
       if (length(log_sd_phylo_positions) < length(endpoint_dpars)) {
         return(NULL)
       }
@@ -536,6 +580,72 @@ drm_sigma_residual_extra_positions <- function(object) {
     }
   }
   positions
+}
+
+# Scale-side REML moves `beta_sigma` into TMB's Laplace random block
+# (`tmb_random_names`) so the restricted likelihood adjusts for the scale
+# intercept too. In that route `beta_sigma` is absent from `object$opt$par`
+# and `object$sdr$cov.fixed`, while `src/drmTMB.cpp` ADREPORTs `beta_sigma`
+# alongside `log_sd_mu`, `log_sd_phylo`, and `log_sd_sigma` so their joint
+# estimates and Kass-Steffey covariance live in `object$sdr$value` /
+# `object$sdr$cov`.
+drm_variance_ratio_uses_reml_report <- function(object) {
+  isTRUE(object$REML) &&
+    !"beta_sigma" %in% names(object$opt$par) &&
+    "beta_sigma" %in% object$model$tmb_random_names
+}
+
+drm_variance_ratio_reml_report_par_cov <- function(object, quantity) {
+  if (!drm_has_sdreport_covariance(object)) {
+    cli::cli_abort(drm_sdreport_unavailable_bullets(object))
+  }
+  sdr_value <- object$sdr$value
+  sdr_cov <- object$sdr$cov
+  if (
+    !is.matrix(sdr_cov) ||
+      !is.numeric(sdr_value) ||
+      is.null(names(sdr_value)) ||
+      nrow(sdr_cov) != length(sdr_value) ||
+      ncol(sdr_cov) != length(sdr_value)
+  ) {
+    cli::cli_abort(
+      c(
+        "{.fn {quantity}} requires the full REML {.code sdreport} report covariance matrix ({.code sdr$cov}) when {.code beta_sigma} is marginalized.",
+        "x" = "Under {.code REML = TRUE} with a residual-scale random effect, {.code beta_sigma} is integrated out of {.code opt$par} and its joint covariance with the variance-component log-SDs is available only in {.code sdr$cov}.",
+        "i" = "Refit with {.code control = drm_control(se = TRUE, se_report_covariance = TRUE, se_skip_delta_method = FALSE)} (the default)."
+      ),
+      class = "drmTMB_variance_ratio_reml_cov_unavailable"
+    )
+  }
+  cov_row_names <- dimnames(sdr_cov)[[1L]]
+  cov_col_names <- dimnames(sdr_cov)[[2L]]
+  if (
+    (!is.null(cov_row_names) && !identical(cov_row_names, names(sdr_value))) ||
+      (!is.null(cov_col_names) && !identical(cov_col_names, names(sdr_value)))
+  ) {
+    cli::cli_abort(
+      "{.fn {quantity}}: the REML {.code sdreport} covariance matrix's dimnames do not match {.code names(object$sdr$value)}; refusing to index it by position rather than risk silently misaligning the delta-method standard error."
+    )
+  }
+  list(theta_hat = sdr_value, cov = sdr_cov)
+}
+
+drm_variance_ratio_check_reml_report_counts <- function(
+  object,
+  param_names,
+  used_positions,
+  quantity
+) {
+  opt_names <- names(object$opt$par)
+  outer_names <- unique(param_names[unique(used_positions)])
+  for (nm in outer_names) {
+    if (sum(param_names == nm) != sum(opt_names == nm)) {
+      cli::cli_abort(
+        "{.fn {quantity}}: the REML {.code sdreport} entries for {.val {nm}} do not match {.code names(object$opt$par)}; refusing to index them by position rather than risk silently misaligning the delta-method standard error."
+      )
+    }
+  }
+  invisible(NULL)
 }
 
 # Guard against a silent misalignment between object$opt$par positions

@@ -73,7 +73,7 @@ test_that("truncated NB2 SD regression rejects unsupported first-slice designs",
       bf(count ~ x + (1 | id) + (0 + x | id), sigma ~ 1, sd(id) ~ w),
       dat
     ),
-    "one ordinary.*intercept"
+    "Ambiguous"
   )
 
   varying <- dat

@@ -113,7 +113,7 @@ test_that("zero_one_beta mu supports an independent random slope", {
     "random intercept"
   )
   expect_error(
-    drmTMB(bf(y ~ x + (1 + x | id)), family = zero_one_beta(), data = d),
+    drmTMB(bf(y ~ x + (1 | id) + (1 + x | id)), family = zero_one_beta(), data = d),
     "random intercept"
   )
 })
