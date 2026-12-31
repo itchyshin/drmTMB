@@ -256,3 +256,71 @@ test_that("skew_normal() is equivariant under y -> 100 * y scaling", {
   chk100 <- check_drm(fit100)
   expect_true(isTRUE(attr(chk100, "ok")))
 })
+
+# Gaussian fits with a sigma random intercept and biv_student() fits are not
+# rescaled, so a converged fit at a small response scale can stop with a raw
+# gradient above the tolerance.
+unrescaled_fit <- function(model, seed, sc) {
+  set.seed(seed)
+  x <- stats::rnorm(200)
+  g <- factor(rep(1:20, 10))
+  u <- stats::rnorm(20, 0, 0.6)[g]
+  e <- stats::rnorm(200)
+  dat <- data.frame(
+    x = x,
+    g = g,
+    y = (1 + 0.5 * x + u + e) * sc,
+    y2 = 2 - 0.3 * x + stats::rnorm(200),
+    yt = (1 + 0.5 * x + stats::rt(200, 5)) * sc
+  )
+  if (model == "sigma_re") {
+    drmTMB(bf(y ~ x, sigma ~ 1 + (1 | g)), family = gaussian(), data = dat)
+  } else {
+    drmTMB(
+      bf(mu1 = yt ~ x, mu2 = y2 ~ x, sigma1 = ~1, sigma2 = ~1, rho12 = ~1),
+      family = biv_student(),
+      data = dat
+    )
+  }
+}
+
+# Move one location slope `by` standard errors off the fitted value.
+move_slope <- function(fit, block, by) {
+  i <- which(names(fit$opt$par) == block)[[2L]]
+  fit$opt$par[[i]] <- fit$opt$par[[i]] + by * sqrt(fit$sdr$cov.fixed[i, i])
+  fit
+}
+
+expect_fixed_gradient_passes <- function(model, seed, sc) {
+  fit <- unrescaled_fit(model, seed, sc)
+  expect_null(fit$model$rescale_y)
+  expect_identical(convergence_status(fit), "converged")
+  chk <- check_drm(fit)
+  expect_identical(chk$status[chk$check == "fixed_gradient"], "ok")
+  expect_true(attr(chk, "ok"))
+}
+
+expect_newton_step_rule <- function(fit, block) {
+  check_fg <- drmTMB:::check_fixed_gradient
+  # Above the gradient tolerance, but well within a standard error.
+  near <- check_fg(move_slope(fit, block, 4e-4), 1e-3)
+  expect_identical(near$status, "ok")
+  expect_match(near$message, "Newton step", fixed = TRUE)
+  expect_identical(check_fg(move_slope(fit, block, 1), 1e-3)$status, "warning")
+}
+
+test_that("fixed_gradient passes on converged small-scale Gaussian sigma random-intercept fits", {
+  skip_on_cran()
+  expect_fixed_gradient_passes("sigma_re", 4, 1e-4)
+  expect_fixed_gradient_passes("sigma_re", 6, 1e-4)
+  expect_fixed_gradient_passes("sigma_re", 9, 1e-6)
+  expect_newton_step_rule(unrescaled_fit("sigma_re", 3, 1e-6), "beta_mu")
+})
+
+test_that("fixed_gradient passes on converged small-scale biv_student() fits", {
+  skip_on_cran()
+  expect_fixed_gradient_passes("biv_student", 6, 1e-6)
+  expect_fixed_gradient_passes("biv_student", 6, 1e-4)
+  expect_fixed_gradient_passes("biv_student", 12, 1e-4)
+  expect_newton_step_rule(unrescaled_fit("biv_student", 3, 1e-6), "beta_mu1")
+})
