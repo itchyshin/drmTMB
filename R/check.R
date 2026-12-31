@@ -94,7 +94,11 @@
 #' direct-SD surface such as
 #' `sd(g, level = "phylogenetic", dpar = "sigma") ~ w`, where the row reports
 #' the range of the per-group SDs and is a `note` when any of them is below
-#' 0.05. If a Gaussian
+#' 0.05. An SD of such a field on `zoi`, `coi`, `hu` or another distributional
+#' parameter other than `mu` is on that parameter's link scale and gets the same
+#' 0.05 `note`. A structured row with more than one direct-SD surface (an
+#' intercept and a slope, or `mu1` and `mu2`) pools their SDs: it reports the
+#' number of groups, `n_surface`, and a `pooled_` range and median. If a Gaussian
 #' fit includes `sd_phylo(species) ~ x_species`,
 #' `sd_phylo1(species) ~ x_species`, or
 #' `sd_phylo2(species) ~ x_species`, it reports species replication and the
@@ -5375,8 +5379,10 @@ phylo_mu_diagnostic_sd_values <- function(object, phylo_mu) {
         values = values,
         is_surface = TRUE,
         count = length(values),
+        endpoint = endpoint,
         is_location = endpoint == "mu",
-        is_scale = endpoint == "sigma"
+        n_group = max(lengths(surfaces)),
+        n_surface = length(surfaces)
       ))
     }
   }
@@ -5402,32 +5408,46 @@ structured_mu_sd_values <- function(object, structured_mu) {
     values = values,
     is_surface = FALSE,
     count = length(sd_label),
-    is_location = block == "mu",
-    is_scale = block == "sigma"
+    endpoint = block,
+    is_location = block == "mu"
   )
 }
 
-# TRUE when an SD of a field on `sigma` is tiny. It is on the log-sigma scale,
-# so it is compared with 0.05 directly, as for ordinary `sigma` random effects.
-weak_structured_scale_sd <- function(sd_summary) {
-  sd_values <- sd_summary$values[sd_summary$is_scale]
-  any(is.finite(sd_values) & sd_values > 0 & sd_values < 0.05)
+# The distributional parameters other than the mean whose field has a tiny SD.
+# Such an SD is on that parameter's link scale, so it is compared with 0.05
+# directly, as for ordinary `sigma` random effects.
+weak_structured_link_sd <- function(sd_summary) {
+  sd_values <- sd_summary$values
+  weak <- !sd_summary$is_location &
+    is.finite(sd_values) & sd_values > 0 & sd_values < 0.05
+  unique(sd_summary$endpoint[which(weak)])
 }
 
-# The `value` text for a direct-SD surface, which has one SD per group.
-structured_sd_surface_text <- function(sd_values, label, min_sd_ratio) {
+# The `value` text for a direct-SD surface, which has one SD per group. A field
+# with more than one surface pools their SDs, and the text says so.
+structured_sd_surface_text <- function(sd_summary, label, min_sd_ratio) {
+  sd_values <- sd_summary$values
   finite_sd <- sd_values[is.finite(sd_values)]
+  pooled <- if (sd_summary$n_surface > 1L) "pooled_" else ""
   paste0(
     "; n_group=",
-    length(sd_values),
+    sd_summary$n_group,
+    if (sd_summary$n_surface > 1L) {
+      paste0("; n_surface=", sd_summary$n_surface)
+    } else {
+      ""
+    },
     "; ",
+    pooled,
     label,
     "_sd_range=[",
     format_check_number(min_finite_or_na(finite_sd)),
     ",",
     format_check_number(max_finite_or_na(finite_sd)),
     "]",
-    "; median_",
+    "; ",
+    pooled,
+    "median_",
     label,
     "_sd=",
     format_check_number(
@@ -5441,10 +5461,20 @@ structured_sd_surface_text <- function(sd_values, label, min_sd_ratio) {
   )
 }
 
-structured_scale_sd_message <- function(weak_replication) {
+structured_link_sd_message <- function(dpars, weak_replication) {
+  scale <- ifelse(
+    dpars == "sigma",
+    "log-sigma scale",
+    paste0("link scale of `", dpars, "`")
+  )
   paste(c(
-    "A fitted SD on the log-sigma scale is below 0.05; the structured field",
-    "on `sigma` may be weakly identified.",
+    paste0(
+      "A fitted SD on the ",
+      paste(scale, collapse = " and the "),
+      " is below 0.05; the structured field on ",
+      paste0("`", dpars, "`", collapse = " and "),
+      " may be weakly identified."
+    ),
     if (weak_replication) {
       "At least one level also has fewer than two fitted observations."
     }
@@ -5493,9 +5523,10 @@ check_phylo_mu_diagnostics <- function(object) {
   }
   weak_sd <- !finite_positive_sd ||
     (has_scale_ratio && any(finite_sd_ratios < 0.05))
-  weak_scale_sd <- weak_structured_scale_sd(sd_summary)
+  weak_link_dpars <- weak_structured_link_sd(sd_summary)
+  weak_link_sd <- length(weak_link_dpars) > 0L
   sd_text <- if (is_surface) {
-    structured_sd_surface_text(sd_values, "phylo", min_sd_ratio)
+    structured_sd_surface_text(sd_summary, "phylo", min_sd_ratio)
   } else if (sd_count == 1L) {
     paste0(
       "; phylo_sd=",
@@ -5524,7 +5555,7 @@ check_phylo_mu_diagnostics <- function(object) {
     "phylo_mu_diagnostics",
     if (!finite_positive_sd) {
       "error"
-    } else if (weak_replication || weak_sd || weak_scale_sd) {
+    } else if (weak_replication || weak_sd || weak_link_sd) {
       "note"
     } else {
       "ok"
@@ -5538,8 +5569,8 @@ check_phylo_mu_diagnostics <- function(object) {
       min_count,
       sd_text
     ),
-    if (weak_scale_sd && !weak_sd) {
-      structured_scale_sd_message(weak_replication)
+    if (weak_link_sd && !weak_sd) {
+      structured_link_sd_message(weak_link_dpars, weak_replication)
     } else {
       phylo_mu_diagnostic_message(
         finite_positive_sd,
@@ -5634,11 +5665,12 @@ check_spatial_mu_diagnostics <- function(object) {
   }
   weak_sd <- !finite_positive_sd ||
     (has_scale_ratio && any(finite_sd_ratios < 0.05))
-  weak_scale_sd <- weak_structured_scale_sd(sd_summary)
+  weak_link_dpars <- weak_structured_link_sd(sd_summary)
+  weak_link_sd <- length(weak_link_dpars) > 0L
 
   coord_range <- spatial_mu$precision$range
   sd_text <- if (sd_summary$is_surface) {
-    structured_sd_surface_text(sd_values, "spatial", min_sd_ratio)
+    structured_sd_surface_text(sd_summary, "spatial", min_sd_ratio)
   } else if (length(sd_label) == 1L) {
     paste0(
       "; spatial_sd=",
@@ -5660,7 +5692,7 @@ check_spatial_mu_diagnostics <- function(object) {
     "spatial_mu_diagnostics",
     if (!finite_positive_sd) {
       "error"
-    } else if (weak_replication || weak_sd || weak_scale_sd) {
+    } else if (weak_replication || weak_sd || weak_link_sd) {
       "note"
     } else {
       "ok"
@@ -5676,8 +5708,8 @@ check_spatial_mu_diagnostics <- function(object) {
       format_check_number(coord_range),
       sd_text
     ),
-    if (weak_scale_sd && !weak_sd) {
-      structured_scale_sd_message(weak_replication)
+    if (weak_link_sd && !weak_sd) {
+      structured_link_sd_message(weak_link_dpars, weak_replication)
     } else {
       spatial_mu_diagnostic_message(
         finite_positive_sd,
@@ -5819,10 +5851,11 @@ check_known_relatedness_mu_diagnostics <- function(object) {
   }
   weak_sd <- !finite_positive_sd ||
     any(finite_sd_ratios < 0.05)
-  weak_scale_sd <- weak_structured_scale_sd(sd_summary)
+  weak_link_dpars <- weak_structured_link_sd(sd_summary)
+  weak_link_sd <- length(weak_link_dpars) > 0L
   has_scale_ratio <- length(finite_sd_ratios) > 0L
   sd_text <- if (sd_summary$is_surface) {
-    structured_sd_surface_text(sd_values, "structured", min_sd_ratio)
+    structured_sd_surface_text(sd_summary, "structured", min_sd_ratio)
   } else if (length(sd_label) == 1L) {
     paste0(
       "; structured_sd=",
@@ -5845,7 +5878,7 @@ check_known_relatedness_mu_diagnostics <- function(object) {
     paste0(type, "_mu_diagnostics"),
     if (!finite_positive_sd) {
       "error"
-    } else if (weak_replication || weak_sd || weak_scale_sd) {
+    } else if (weak_replication || weak_sd || weak_link_sd) {
       "note"
     } else {
       "ok"
@@ -5863,8 +5896,8 @@ check_known_relatedness_mu_diagnostics <- function(object) {
       structured_mu$precision$matrix_type,
       sd_text
     ),
-    if (weak_scale_sd && !weak_sd) {
-      structured_scale_sd_message(weak_replication)
+    if (weak_link_sd && !weak_sd) {
+      structured_link_sd_message(weak_link_dpars, weak_replication)
     } else {
       known_relatedness_mu_diagnostic_message(
         type,

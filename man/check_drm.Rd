@@ -147,7 +147,11 @@ scale, and the row is a \code{note} when it is below 0.05. The same holds for a
 direct-SD surface such as
 \code{sd(g, level = "phylogenetic", dpar = "sigma") ~ w}, where the row reports
 the range of the per-group SDs and is a \code{note} when any of them is below
-0.05. If a Gaussian
+0.05. An SD of such a field on \code{zoi}, \code{coi}, \code{hu} or another distributional
+parameter other than \code{mu} is on that parameter's link scale and gets the same
+0.05 \code{note}. A structured row with more than one direct-SD surface (an
+intercept and a slope, or \code{mu1} and \code{mu2}) pools their SDs: it reports the
+number of groups, \code{n_surface}, and a \code{pooled_} range and median. If a Gaussian
 fit includes \code{sd_phylo(species) ~ x_species},
 \code{sd_phylo1(species) ~ x_species}, or
 \code{sd_phylo2(species) ~ x_species}, it reports species replication and the
