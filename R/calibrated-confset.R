@@ -133,7 +133,7 @@
 }
 
 .drm_cal_geometry <- function(grid, keep) {
-  edges <- c(grid[1], head(grid, -1) + diff(grid) / 2, tail(grid, 1))
+  edges <- c(grid[1], grid[-length(grid)] + diff(grid) / 2, grid[length(grid)])
   kept <- which(keep %in% TRUE)
   pieces <- if (!length(kept)) matrix(numeric(), ncol = 2L) else {
     gaps <- diff(kept) > 1L
@@ -209,7 +209,7 @@ calibrated_confset <- function(y, X, K, target = c("variance", "repeatability", 
   }
   if (!is.numeric(grid) || !is.null(dim(grid)) || length(grid) < 2L ||
       any(!is.finite(grid)) || grid[1] != 0 || any(diff(grid) <= 0) ||
-      (target != "variance" && tail(grid, 1) != 1)) stop("Check the candidate grid and its endpoints.")
+      (target != "variance" && grid[length(grid)] != 1)) stop("Check the candidate grid and its endpoints.")
   if (!is.logical(reml) || length(reml) != 1L || is.na(reml) || !is.numeric(level) ||
       length(level) != 1L || !is.finite(level) || level <= 0 || level >= 1 ||
       !integer_control(nsim, 1) || !integer_control(seed, 0)) stop("Check inference and bootstrap controls.")

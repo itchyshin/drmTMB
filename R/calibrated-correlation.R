@@ -263,7 +263,7 @@
 }
 
 .cal_corr_geometry <- function(grid, decisions) {
-  edges <- c(grid[1L], head(grid, -1L) + diff(grid) / 2, tail(grid, 1L))
+  edges <- c(grid[1L], grid[-length(grid)] + diff(grid) / 2, grid[length(grid)])
   kept <- which(decisions == "retain")
   pieces <- if (!length(kept)) matrix(numeric(), ncol = 2L) else {
     split <- diff(kept) > 1L
@@ -308,7 +308,7 @@ calibrated_correlation_set <- function(Y, X, K, grid, level = .95, nsim = 399L,
   is_integer <- function(x, lower) is_real(x) && length(x) == 1L && is.finite(x) &&
     x >= lower && x <= .Machine$integer.max && x == floor(x)
   if (!is_real(grid) || !is.null(dim(grid)) || length(grid) < 2L ||
-      any(!is.finite(grid)) || grid[1L] != -1 || tail(grid, 1L) != 1 ||
+      any(!is.finite(grid)) || grid[1L] != -1 || grid[length(grid)] != 1 ||
       is.unsorted(grid, strictly = TRUE)) {
     stop("Supply strictly increasing finite candidates including -1 and 1.")
   }
