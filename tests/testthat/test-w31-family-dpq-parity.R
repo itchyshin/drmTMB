@@ -36,3 +36,41 @@ test_that("one NB2 parameter row supports a grid of counts and probabilities", {
   expect_equal(trunc$p(1:4, params), 1 - 2^-(1:4))
   expect_equal(trunc$q(c(0.1, 0.9), params), c(1, 4))
 })
+
+test_that("one Gaussian distribution still supports a grid of evaluation points", {
+  params <- data.frame(mu = 2, sigma = 0.8)
+  gaussian <- drm_family_dpq_gaussian()
+  grid <- c(0.1, 0.45, 0.9)
+  expect_equal(gaussian$d(grid, params), stats::dnorm(grid, 2, 0.8))
+  expect_equal(gaussian$p(grid, params), stats::pnorm(grid, 2, 0.8))
+  expect_equal(gaussian$q(grid, params), stats::qnorm(grid, 2, 0.8))
+})
+
+test_that("the zero-mean NB2 limit is a unit mass at one before hurdle mixing", {
+  params <- data.frame(mu = 0, sigma = 1.3, hu = 0.25)
+  y <- c(-1, 0, 1, 2, Inf, NA_real_)
+  trunc <- drm_family_dpq_truncated_nbinom2()
+  hurdle <- drm_family_dpq_hurdle_nbinom2()
+  expect_equal(trunc$d(y, params), c(0, 0, 1, 0, 0, NA))
+  expect_equal(trunc$p(y, params), c(0, 0, 1, 1, 1, NA))
+  expect_equal(hurdle$d(y, params), c(0, 0.25, 0.75, 0, 0, NA))
+  expect_equal(hurdle$p(y, params), c(0, 0.25, 1, 1, 1, NA))
+  expect_equal(trunc$q(c(0, 0.1, 0.9, 1), params), rep(1, 4))
+  expect_equal(hurdle$q(c(0.25, 0.2501, 1), params), c(0, 1, 1))
+})
+
+test_that("invalid count probabilities never enter quantile correction", {
+  for (dist in list(
+    drm_family_dpq_truncated_nbinom2(), drm_family_dpq_hurdle_nbinom2(),
+    drm_family_dpq_truncated_poisson(), drm_family_dpq_hurdle_poisson()
+  )) {
+    for (mu in c(0, 1)) {
+      params <- data.frame(mu = mu, sigma = 1, hu = 0.25)
+      u <- c(-Inf, -0.1, 0.5, 1.1, Inf, NA_real_)
+      expect_warning(q <- dist$q(u, params), "NaNs produced")
+      expect_true(all(is.nan(q[c(1, 2, 4, 5)])))
+      expect_identical(q[3], dist$q(0.5, params))
+      expect_identical(q[6], NA_real_)
+    }
+  }
+})

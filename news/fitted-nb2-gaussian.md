@@ -1,0 +1,1 @@
+* Gaussian fitted distributions now flag mismatched lengths across multiple fitted rows. A single distribution still accepts a grid. The positive component of truncated and hurdle negative binomial models now puts all mass at one when the fitted mean rounds to zero. For truncated and hurdle counts, probabilities outside zero to one return `NaN` with a warning.
