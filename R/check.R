@@ -198,7 +198,11 @@
 #'
 #' @param object A `drmTMB` fit.
 #' @param gradient_tolerance Maximum absolute fixed-parameter gradient treated
-#'   as acceptable.
+#'   as acceptable. For Gaussian, Student-t (univariate or bivariate) and
+#'   skew-normal fits with `sd(y)` below 0.01 or above 100 that were neither
+#'   internally rescaled nor fitted with `condition_mu_fe`, a gradient above
+#'   the tolerance still passes when one more Newton step would move no estimate
+#'   by more than 0.001 standard errors.
 #' @param rho_boundary Absolute residual or structured correlation value above
 #'   which a bivariate Gaussian fit receives a warning.
 #' @param sd_boundary Random-effect standard deviation below which a fit
@@ -1933,6 +1937,30 @@ drm_check_fixed_gradient_vector <- function(object) {
   drm_scale_fixed_gradient_for_response(object, gradient)
 }
 
+# A fit that was neither rescaled nor conditioned, with sd(y) outside
+# `drm_rescale_window`, was optimized in the units of y and can stop above
+# `gradient_tolerance` while at the optimum to well within a standard error.
+# Judge it as convergence_status() does, with the raw gradient so that it shares
+# the basis of the covariance. Refs #2231.
+drm_fixed_gradient_step_passes <- function(object) {
+  model <- object[["model"]]
+  if (
+    !is.list(model) ||
+      !is.list(model$tmb_data) ||
+      !is.null(model[["rescale_y"]]) ||
+      !is.null(model[["condition_mu_fe"]]) ||
+      is.null(drm_reml_response_log_scale(model))
+  ) {
+    return(FALSE)
+  }
+  step <- drm_newton_step_se(list(
+    gradient = as.numeric(object$obj$gr(object$opt$par)),
+    sdr = object[["sdr"]],
+    convergence_covariance = object[["convergence_covariance"]]
+  ))
+  is.finite(step) && step <= drm_newton_step_se_tol
+}
+
 check_fixed_gradient <- function(object, gradient_tolerance) {
   gradient_error <- object[["fixed_gradient_error"]]
   if (!is.null(gradient_error)) {
@@ -1979,6 +2007,25 @@ check_fixed_gradient <- function(object, gradient_tolerance) {
   }
   max_component <- fixed_gradient_component_label(object, gradient, max_index)
   ok <- max_abs <= gradient_tolerance
+  if (!ok && drm_fixed_gradient_step_passes(object)) {
+    return(check_row(
+      "fixed_gradient",
+      "ok",
+      paste0(
+        "max=",
+        format_check_number(max_abs),
+        "; component=",
+        max_component
+      ),
+      paste0(
+        "Maximum absolute fixed gradient is > ",
+        gradient_tolerance,
+        ", but one more Newton step would move no estimate by more than ",
+        drm_newton_step_se_tol,
+        " standard errors."
+      )
+    ))
+  }
   check_row(
     "fixed_gradient",
     if (ok) "ok" else "warning",
