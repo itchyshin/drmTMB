@@ -1,5 +1,6 @@
 # Applies the pass rule. Caps: 3 and 10 times the true SD (200%, 900%); 800% on the variance is the same 3 times. Rscript verdict.R <file.rds> [one-sided level, .95; .975 after a top-up]
 a <- commandArgs(TRUE); r <- readRDS(a[1]); z <- qnorm(if (length(a) > 1) as.numeric(a[2]) else .95); options(width = 220)
+n0 <- sum(r$ok); r$ok <- r$ok & (r$code == 0 | abs(r$restart_gain) < 1e-3); r$ok[is.na(r$ok)] <- FALSE; cat("zero-SD fits now counted as failed:", n0 - sum(r$ok), "\n")
 r$run <- !is.na(r$est) & r$est > 10 * r$S; r$good <- r$ok & !r$run
 wide <- function(v) { m <- r[r$method == "ML", ]; q <- r[r$method == "REML", ]; k <- c("fam", "cell", "rep"); o <- merge(m[c(k, "M", v)], q[c(k, v)], by = k, suffixes = c("_M", "_R")); o[order(o$fam, o$cell, o$rep), ] }
 tri <- function(lo, hi, cut) if (hi < cut) "pass" else if (lo > cut) "FAIL" else "undecided"

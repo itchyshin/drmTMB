@@ -1,3 +1,4 @@
+zero-SD fits now counted as failed: 5 
                fam  M conv_RE runaway bias_ML bias_RE rmse rmse_cap9 rmse_var worse      conv        SD       var
           gaussian 10  100.00       0   21.87    6.39 0.95      0.95     1.26     0      pass      pass      FAIL
           gaussian 25  100.00       0   10.59    4.58 0.95      0.95     1.09     0      pass      pass undecided
@@ -66,7 +67,7 @@ Label by family (10 and 25 groups both needed)
        skew_normal     pass           pass                      0
      zero_one_beta     pass           FAIL                      0
 
-harness errors 0  fit errors 0  lr missing 8  zero SD rescued 18 
+harness errors 0  fit errors 0  lr missing 3  zero SD rescued 13 
       M
 method   10   25
   ML   89.8 93.0
