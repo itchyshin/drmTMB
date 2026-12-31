@@ -39,6 +39,25 @@ effects, known sampling covariance, bivariate skew-normal models, residual
 \code{rho12}, and latent \code{skew(id)} syntax remain unsupported. Fixed-effect
 \code{skew_normal()} models are admitted through \code{engine = "julia"}; see
 \code{vignette("julia-engine", package = "drmTMB")}.
+
+The score in \code{nu} is zero at \code{nu = 0}, so the Gaussian fit is always a
+stationary point of the skew-normal likelihood. A fit could stop there
+although a better fit exists, because the starting sign of the slant is taken
+from the skewness of preliminary residuals, which can have the wrong sign when
+the model has random effects or predictors for \code{sigma}. Every fit that
+estimates \code{nu} is therefore rerun twice from its own estimates, with the \code{nu}
+intercept at 2 and at -2, or with one slant of 2 or -2 in every row when \code{nu}
+has no intercept, as in \code{nu ~ 0 + f}. A rerun replaces the first fit only when
+its log-likelihood is higher by more than \code{1e-5}, its optimiser converged and
+no fitted slant is above 100 in absolute value; a warning is given when a clearly better
+rerun is turned down for this. The choice does not depend on
+\code{se}. The three attempts are listed in \code{fit$slant_restart_attempts}. The reruns
+make a skew-normal fit take about two to five times as long. They are skipped
+when \code{\link[=drm_control]{drm_control()}} is given \code{start} or \code{multi_start} above 1. Two reruns do
+not prove that the best fit was found, in particular when \code{nu} has predictors.
+When the residual SD of the response is very small (about 0.001), the Hessian
+can fail and \code{\link[=convergence_status]{convergence_status()}} is then \code{"degenerate"}; express such a
+response in a smaller unit.
 }
 \examples{
 skew_normal()
