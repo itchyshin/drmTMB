@@ -1,8 +1,10 @@
 # Skew-normal recovery on paired datasets, issue #1631
 
-Both engines reported convergence on all 3,000 datasets. They agreed on the
-log likelihood, six coefficients and six standard errors for 2,955 pairs.
-The 45 differences included 42 at the Gaussian limit. Recomputing each
+Both engines reported convergence on all 3,000 datasets. The log likelihood
+agreed in 2,955 pairs. The comparisons of all six coefficients and all six
+standard errors each also recorded 2,955 matches. The saved totals do not
+show how many pairs passed all three checks together.
+Of the 45 likelihood differences, 42 occurred at the Gaussian limit. Recomputing each
 likelihood with `sn::dsn()` gave a maximum absolute error of 1.57e-11.
 Julia found a higher likelihood in 41 pairs and TMB in four. The largest
 gap was 0.666 log units in cell 4, replicate 329, seed 667745383.

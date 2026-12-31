@@ -1,6 +1,9 @@
 # #1631. The order of Julia coefficient blocks, summary rows and covariance
 # rows can all differ. Use the actual public Julia methods without starting Julia.
-w51_skew_sim <- function() {
+w51_skew_sim <- function(pkg = find.package("drmTMB")) {
+  # A callr child does not inherit the parent session's system.file shim.
+  installed <- file.exists(file.path(pkg, "Meta", "package.rds"))
+  sim <- if (installed) file.path(pkg, "sim") else file.path(pkg, "inst", "sim")
   env <- new.env(parent = environment())
   for (script in c(
     "R/sim_registry.R", "R/sim_utils.R", "R/sim_runner.R", "R/sim_aggregate.R",
@@ -11,7 +14,7 @@ w51_skew_sim <- function() {
     "run/sim_summary_skew_normal_fixed_effect_smoke.R",
     "run/sim_write_skew_normal_fixed_effect_grid.R"
   )) {
-    sys.source(system.file("sim", script, package = "drmTMB", mustWork = TRUE), env)
+    sys.source(file.path(sim, script), env)
   }
   env
 }
@@ -211,10 +214,12 @@ test_that("a live skew-normal pair agrees on likelihood, estimates and Wald limi
         !file.exists(file.path(pkg, "Meta", "package.rds"))) {
       pkgload::load_all(pkg, quiet = TRUE)
     } else {
-      library(drmTMB)
+      library(drmTMB, lib.loc = dirname(pkg))
     }
+    # Resolve the fitting functions from the package attached in this child.
+    environment(load_sim) <- globalenv()
     options(drmTMB.DRModels.jl.path = jl_path)
-    s <- load_sim()
+    s <- load_sim(pkg)
     data <- s$phase18_dgp_skew_normal_fe(720L, beta_nu = c(2.5, .35), seed = 20261228L)
     lapply(c("tmb", "julia"), function(engine) {
       fit <- s$phase18_fit_skew_normal_fe(data, data.frame(id = 1L), engine)
