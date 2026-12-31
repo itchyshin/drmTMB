@@ -229,7 +229,7 @@
 #' A zero-inflated Poisson model with a random intercept in `mu`, for example
 #' `bf(y ~ x + (1 | g), zi = ~ x)` with `family = poisson()`, can fail to
 #' converge from the default start on small data sets. If
-#' [convergence_status()] is not `"converged"`, refit with a BFGS fallback:
+#' [convergence_status()] is `"not_converged"`, refit with a BFGS fallback:
 #'
 #' ```
 #' fit <- drmTMB(
@@ -239,12 +239,13 @@
 #' convergence_status(fit)
 #' ```
 #'
-#' The recipe does not always work. Use the refit only if its status is
-#' `"converged"`; do not compare or report the log-likelihood of a fit with any
-#' other status, even when it is higher. Raising `multi_start` may not help,
-#' because the added starts use the same [stats::nlminb()] optimiser. In one
-#' set of 100 simulated data sets (80 rows, 20 groups), the default fit did not
-#' converge in 18, and this refit converged in 4 of those 18.
+#' The recipe does not always work. BFGS is tried only when no
+#' [stats::nlminb()] attempt returns optimiser code 0; otherwise the refit is
+#' the same as the first fit. Use the refit only if its status is
+#' `"converged"`. Do not compare or report the log-likelihood of a
+#' `"not_converged"` or `"degenerate"` fit, even when it is higher. Raising
+#' `multi_start` may not help, because the added starts use the same
+#' [stats::nlminb()] optimiser.
 #'
 #' @return A `drm_control` object.
 #' @export
