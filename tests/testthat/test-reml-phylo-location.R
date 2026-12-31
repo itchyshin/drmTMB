@@ -156,9 +156,10 @@ test_that("REML admits matched mean-and-scale phylogenetic effects (q2 block)", 
   # we assert the block FITS under REML, not tight recovery.
   fx <- reml_phylo_location_fixture()
   tree <- fx$tree
-  # suppressWarnings: this fixture has NO true sigma-phylo signal, so the
-  # near-zero sigma variance component yields NaN Wald SEs in sdreport -- an
-  # expected boundary artifact, orthogonal to the admission this test asserts.
+  # With no simulated scale signal, the mean-scale correlation can approach
+  # one. A single nlminb start can stop with false convergence and a near-zero
+  # curvature can give NaN Wald SEs. Use deterministic starts plus BFGS if
+  # all starts fail. An optimizer stop is separate from a boundary diagnosis.
   fit <- suppressWarnings(drmTMB(
     bf(
       y ~ x + phylo(1 | p | species, tree = tree),
@@ -166,10 +167,17 @@ test_that("REML admits matched mean-and-scale phylogenetic effects (q2 block)", 
     ),
     data = fx$data,
     REML = TRUE,
-    control = drm_control(optimizer_preset = "robust")
+    control = drm_control(
+      optimizer_preset = "robust", multi_start = 3L, fallback_optimizer = "BFGS"
+    )
   ))
   expect_identical(fit$estimator, "REML")
   expect_identical(fit$opt$convergence, 0L)
+  expect_true(is.finite(fit$opt$objective))
+  if (identical(convergence_status(fit), "boundary")) {
+    expect_true("re_cor" %in% convergence_info(fit)$boundary_params$kind)
+    expect_false(is_converged(fit))
+  }
   expect_false(is.null(fit$sdpars$mu))
   expect_false(is.null(fit$sdpars$sigma))
 })
