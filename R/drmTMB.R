@@ -231,7 +231,11 @@
 #'   thresholds carry the intercept, so drmTMB integrates them too, on the
 #'   internal scale (the first cutpoint and the log gaps between cutpoints).
 #'   `glmmTMB::ordinal()` does not, so the two packages give different REML fits
-#'   of an ordinal model. The model needs at least one ordinary random effect in
+#'   of an ordinal model. In a simulation with 3 or 5 levels, the average bias of
+#'   the group SD was -24% under ML, -9% with the thresholds left out and 2% with
+#'   them integrated. With 10 groups and five slopes, however, integrating them
+#'   overshot by 15%. Leaving them out also makes the group SD depend on predictor
+#'   centring and on the reference level. The model needs at least one ordinary random effect in
 #'   `mu`, such as `(1 | g)` or `(1 + x | g)`; `truncated_poisson()` accepts no
 #'   random effect, so it has no REML fit.
 #'   Structured effects, random effects in other parameters, missing-data

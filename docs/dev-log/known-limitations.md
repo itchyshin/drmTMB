@@ -175,7 +175,9 @@ revisit condition.
   joint-Laplace result agrees with `glmmTMB(REML = TRUE)` in the ten families
   compared. `cumulative_logit()` differs by design: it also integrates the
   thresholds, in the coordinates first cutpoint and log gaps, and the result
-  depends on those coordinates. No family has passed the labelling simulation, so
+  depends on those coordinates. The maintainer kept this choice on 31 December
+  2026 after a simulation; with 10 groups and five slopes it overshot the group SD
+  by 15%, and for two levels some such data sets have no finite REML maximum. No family has passed the labelling simulation, so
   interval coverage is unknown. A pilot found a smaller absolute bias in the group
   SD than ML in all 14 models tried (one Gaussian, two binomial). For yes/no data
   with 10 groups REML overshot by 11% and had a larger RMSE than ML. Fixed-only,

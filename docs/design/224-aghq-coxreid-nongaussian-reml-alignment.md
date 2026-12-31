@@ -263,7 +263,9 @@ switch for every one-response family that accepts an ordinary `mu` random effect
 set, plus `theta_ord` for `cumulative_logit()`, whose thresholds carry the intercept. Agreement with
 `glmmTMB(REML = TRUE)` (10 families; `glmmTMB::ordinal()` leaves its thresholds out, so ordinal
 REML differs by design) is tested family by family in `tests/testthat/test-reml-all-families.R`. Every
-such fit prints as approximate and experimental. The labelling simulation has not run, so the
+such fit prints as approximate and experimental. The ordinal choice was compared with four others by
+simulation (`docs/dev-log/simulation-artifacts/2026-12-31-ordinal-reml-options/`) and kept by the
+maintainer on 31 December 2026. The labelling simulation has not run, so the
 classification stays below a recovery or coverage claim.
 
 ## 8. Literature cited

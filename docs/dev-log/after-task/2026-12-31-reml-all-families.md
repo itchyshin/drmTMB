@@ -49,7 +49,7 @@ The first build on Totoro failed because the Mac's archive tool added hidden `._
 - In the pilot, yes/no data with 10 groups gave a larger RMSE under REML than under ML (ratio 1.10).
 - Under REML the mean coefficients have standard errors but no Wald or profile interval. This was already so for Gaussian and binomial REML.
 - `skew_normal()` and `zero_one_beta()` have no outside comparator here.
-- Ordinal REML is not glmmTMB's: glmmTMB leaves the thresholds out. On one data set the group SD was 0.257 (ML), 0.260 (glmmTMB REML) and 0.310 (drmTMB REML). Integrating the cutpoints themselves, without the log-gap coordinates, gave 0.328. A simulation of these choices is in `docs/dev-log/simulation-artifacts/2026-12-31-ordinal-reml-options/`; the maintainer has not chosen yet.
+- Ordinal REML is not glmmTMB's: glmmTMB leaves the thresholds out. On one data set the group SD was 0.257 (ML), 0.260 (glmmTMB REML) and 0.310 (drmTMB REML). Integrating the cutpoints themselves, without the log-gap coordinates, gave 0.328. A simulation of these choices is in `docs/dev-log/simulation-artifacts/2026-12-31-ordinal-reml-options/`; the maintainer kept the present choice on 31 December 2026. With 10 groups and five slopes it overshoots by 15%.
 - The default percentile bootstrap of a REML fit refits by ML (documented in `?confint.drmTMB`).
 - A `mu` column that is non-zero only in zero-weight rows stops with an unclear gradient error under REML.
 

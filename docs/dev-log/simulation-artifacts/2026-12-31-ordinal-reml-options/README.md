@@ -29,6 +29,8 @@ Error in the group SD as percent of the true SD, capped at +200%. Monte Carlo st
 - `slopes` depends on arbitrary coding. Shifting a predictor or changing the reference level changes the group SD, in glmmTMB too (`centre.R`: 1.034 to 1.040; other data sets moved by up to about 6%). `ml`, `intercept`, `all` and `cuts` do not change.
 - With 2 levels, `intercept`, `all` and `cuts` are the same and equal binomial REML in both packages. `slopes` then matches neither package. Some data sets with 2 levels, 10 groups and 5 slopes have no finite REML maximum, so use medians or the capped columns of `summary.csv` there, never its `bias` column.
 
+**Decision (maintainer, 31 December 2026):** keep `all`.
+
 ## Limits
 
 One random intercept, logit link, two starting values per fit. No interval was built; coverage is a test at the true value. Slope standard errors and cutpoints were not studied. The raw file is on Totoro: `~/hsq_work/drm-reml-families/ord/out/full.rds`.
