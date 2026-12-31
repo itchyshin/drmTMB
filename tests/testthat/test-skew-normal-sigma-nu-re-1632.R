@@ -456,3 +456,12 @@ test_that("skew_normal rejects unsupported correlated and labelled RE blocks on 
     "Latent skewness syntax"
   )
 })
+
+test_that("random slant needs a fixed slant term for a nonzero start", {
+  d <- data.frame(y = sin(1:60), g = factor(rep(1:6, each = 10)))
+  expect_error(
+    drmTMB(bf(y ~ 1, sigma ~ 1, nu ~ 0 + (1 | g)),
+           family = skew_normal(), data = d),
+    "fixed slant term"
+  )
+})

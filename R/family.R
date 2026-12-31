@@ -185,8 +185,11 @@ student <- function() {
 #' not reject.
 #'
 #' Ordinary unlabelled random intercepts and independent numeric slopes such as
-#' `(1 | id)` and `(0 + x | id)` may enter `mu`. Correlated or labelled `mu`
-#' slopes, `sigma` or `nu` random effects, `sd(group)` scale formulas, structured
+#' `(1 | id)` and `(0 + x | id)` may enter `mu`, `sigma` and `nu` on the TMB
+#' engine. Include a fixed slant term with random effects on `nu`, for example
+#' `nu ~ 1 + (1 | id)`. With only random slant terms, the Laplace approximation
+#' can stay flat as the random-effect SD changes. Correlated or labelled
+#' slopes, `sd(group)` scale formulas, structured
 #' effects, known sampling covariance, bivariate skew-normal models, residual
 #' `rho12`, and latent `skew(id)` syntax remain unsupported. Fixed-effect
 #' `skew_normal()` models are admitted through `engine = "julia"`; see
