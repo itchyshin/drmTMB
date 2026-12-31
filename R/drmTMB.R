@@ -6950,12 +6950,15 @@ drm_build_skew_normal_ls_spec <- function(
   re_mu <- build_random_mu_structure(mu_re$terms, data_model)
   re_sigma <- build_random_sigma_structure(sigma_re$terms, data_model)
   re_nu <- build_random_nu_structure(nu_re$terms, data_model)
-  if (re_nu$n_re > 0L && !any(X_nu != 0)) {
-    cli::cli_abort(c(
-      "Random effects on {.arg nu} require a nonzero fixed slant term.",
-      "i" = "Include an intercept, for example {.code nu ~ 1 + (1 | g)}.",
-      "i" = "At zero slant the Laplace approximation cannot identify the random-effect SD."
-    ))
+  if (re_nu$n_re > 0L) {
+    support <- observed_y & weights_model > 0 & rowSums(X_nu != 0) > 0
+    if (any(colSums(re_nu$value[support, , drop = FALSE] != 0) == 0L)) {
+      cli::cli_abort(c(
+        "Each random effect on {.arg nu} needs a fixed slant term on the same rows.",
+        "i" = "Check for nonzero values of both terms on an observed response with positive weight.",
+        "i" = "At zero slant the Laplace approximation cannot identify the random-effect SD."
+      ))
+    }
   }
   sd_mu_targets <- drm_scalar_sd_mu_targets(
     sd_mu_entries,

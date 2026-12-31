@@ -35,7 +35,8 @@ not reject.
 Ordinary unlabelled random intercepts and independent numeric slopes such as
 \code{(1 | id)} and \code{(0 + x | id)} may enter \code{mu}, \code{sigma} and \code{nu} on the TMB
 engine. Include a fixed slant term with random effects on \code{nu}, for example
-\code{nu ~ 1 + (1 | id)}. With only random slant terms, the Laplace approximation
+\code{nu ~ 1 + (1 | id)}. Each random slant must overlap a nonzero fixed term
+on a measured row with positive weight. Otherwise the Laplace approximation
 can stay flat as the random-effect SD changes. Correlated or labelled
 slopes, \code{sd(group)} scale formulas, structured
 effects, known sampling covariance, bivariate skew-normal models, residual

@@ -465,3 +465,26 @@ test_that("random slant needs a fixed slant term for a nonzero start", {
     "fixed slant term"
   )
 })
+
+test_that("each random slant needs fixed support on informative rows", {
+  d <- data.frame(y = sin(1:60), g = factor(rep(1:6, each = 10)),
+                  x = rep(c(0, 1), 30))
+  d$z <- 1 - d$x
+  expect_error(
+    drmTMB(bf(y ~ 1, nu ~ 0 + x + (1 | g) + (0 + z | g)),
+           family = skew_normal(), data = d),
+    "fixed slant term"
+  )
+  d$w <- d$z
+  expect_error(
+    drmTMB(bf(y ~ 1, nu ~ 0 + x + (1 | g)), weights = w,
+           family = skew_normal(), data = d),
+    "fixed slant term"
+  )
+  d$y[d$x == 1] <- NA_real_
+  expect_error(
+    drmTMB(bf(y ~ 1, nu ~ 0 + x + (1 | g)), data = d,
+           family = skew_normal(), missing = miss_control(response = "include")),
+    "fixed slant term"
+  )
+})
