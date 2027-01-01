@@ -424,4 +424,22 @@ test_that("capability-status.md ledger projection matches cells.tsv for Gaussian
   expect_identical(cells$capability_status[cells$cell_id == "mc-0037"], "rejected_by_design")
   row_ng <- r_status$status[r_status$capability == "Non-Gaussian phylogenetic random intercept (mean)"]
   expect_identical(row_ng, "scope-limited")
+
+  # All four ordinary-RE Gaussian REML cells (mc-0265/0267/0269/0271) are promoted
+  # to interval_feasible in cells.tsv, whereas fixed-effect Gaussian mu REML (mc-0261)
+  # remains point_fit_recovery (negative control).
+  reml_ord <- cells[cells$cell_id %in% c("mc-0265", "mc-0267", "mc-0269", "mc-0271"), , drop = FALSE]
+  expect_identical(nrow(reml_ord), 4L)
+  expect_true(all(reml_ord$capability_status == "implemented"))
+  expect_true(all(reml_ord$location_checked == "passed"))
+  expect_true(all(reml_ord$evidence_tier == "interval_feasible"))
+  expect_identical(
+    r_status$status[r_status$capability == "REML with ordinary random effects (Gaussian mean)"],
+    "implemented"
+  )
+  expect_identical(cells$evidence_tier[cells$cell_id == "mc-0261"], "point_fit_recovery")
+  expect_identical(
+    r_status$status[r_status$capability == "REML (Gaussian fixed-effect location-scale)"],
+    "point-fit-recovery"
+  )
 })

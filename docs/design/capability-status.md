@@ -194,7 +194,7 @@ coupled `mu + sigma` phylogenetic route (`mc-0426` `not_implemented`).
 | Capability | Status |
 |---|---|
 | REML (Gaussian fixed-effect location-scale) | point-fit-recovery |
-| REML with ordinary random effects (Gaussian mean) | point-fit-recovery |
+| REML with ordinary random effects (Gaussian mean) | implemented |
 | REML bivariate phylogenetic location-scale (q4, all axes) | scope-limited |
 | Wald SEs and CIs (observed information) | implemented |
 | Profile-likelihood CIs | implemented |
@@ -206,11 +206,16 @@ coupled `mu + sigma` phylogenetic route (`mc-0426` `not_implemented`).
 | Heritability/repeatability/ICC accessors | point-fit-recovery |
 
 Evidence for the REML rows: `cells.tsv` mc-0261/mc-0263 (fixed-effect Gaussian
-REML, `mu`/`sigma`) and mc-0265/mc-0267/mc-0269/mc-0271 (ordinary random
-intercept/slope + REML) are all `capability_status = implemented` at
-`evidence_tier = point_fit_recovery` -- the routes fit and recover, but no
-interval/coverage claim is banked yet, hence `point-fit-recovery` rather than
-plain `implemented`. The q4 bivariate-phylogenetic REML row mixes
+REML, `mu`/`sigma`) stays `point-fit-recovery` because `mc-0261` (`mu` fixed
+REML) remains at `evidence_tier = point_fit_recovery` (no calibrated interval
+claim when `sigma` carries covariates; `mc-0263` is `interval_feasible`
+null-effect only). By contrast, all four ordinary random-effect Gaussian REML
+cells mc-0265/mc-0267/mc-0269/mc-0271 (`mu`/`sigma` intercept and slope) are
+`capability_status = implemented`, `location_checked = passed`, and
+`evidence_tier = interval_feasible` (`ev-mc-0265-ordinary-intercept-expanded-profile-low`,
+`ev-mc-0265-external-comparator`, `ev-mc-0267-ordinary-intercept-expanded-profile-low`,
+`ev-mc-0269-arc1-reml-slope-profile`, `ev-mc-0271-ordinary-slope-profile-high`),
+qualifying `REML with ordinary random effects (Gaussian mean)` as `implemented`. The q4 bivariate-phylogenetic REML row mixes
 `interval_feasible` (a subset of `mu1`/`mu2` phylo REML cells),
 `point_fit_recovery` (the `sigma1`/`sigma2` phylo REML cells), and `none`
 cells -- there is no single verified claim that a REML correction reaches all
