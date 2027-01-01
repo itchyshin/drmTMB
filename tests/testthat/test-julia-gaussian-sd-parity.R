@@ -58,6 +58,16 @@ test_that("Gaussian ordinary random-intercept SD agrees across engines", {
     unname(fit_julia$sdpars[["sd(id)"]])[id_index[rows]],
     tolerance = 1e-10
   )
+  # Without the grouping column both engines give the whole table.
+  new <- data.frame(z = c(-1, 0, 1))
+  table_julia <- predict_parameters(fit_julia, newdata = new)
+  table_tmb <- predict_parameters(fit_tmb, newdata = new)
+  expect_setequal(table_julia$dpar, c("mu", "sigma", "sd(id)"))
+  expect_equal(
+    table_julia$estimate[order(table_julia$dpar)],
+    table_tmb$estimate[order(table_tmb$dpar)],
+    tolerance = 0.15
+  )
 })
 
 test_that("Gaussian independent random-slope SD agrees across engines", {
