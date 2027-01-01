@@ -1,3 +1,46 @@
+phase18_relmat_mu_slope_check_number <- function(x, name, positive = FALSE) {
+  if (!is.numeric(x) || !is.null(dim(x)) || length(x) != 1L ||
+      !is.finite(x) || (positive && x <= 0)) {
+    stop(
+      "`", name, "` must be one finite ",
+      if (positive) "positive " else "", "number.",
+      call. = FALSE
+    )
+  }
+  invisible(TRUE)
+}
+
+phase18_relmat_mu_slope_check_size <- function(x, name, grid = FALSE) {
+  if (!is.numeric(x) || !is.null(dim(x)) || !length(x) ||
+      (!grid && length(x) != 1L) || any(!is.finite(x)) ||
+      any(x != trunc(x)) || any(x > .Machine$integer.max) || any(x <= 0)) {
+    stop("`", name, "` must be a positive whole number.", call. = FALSE)
+  }
+  if (any(x < 2L)) {
+    stop("`", name, "` must be at least 2.", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+phase18_relmat_mu_slope_check_metadata <- function(seed, cell_id, replicate) {
+  if (!is.null(seed) && (!is.numeric(seed) || !is.null(dim(seed)) ||
+      length(seed) != 1L || !is.finite(seed) || seed != trunc(seed) ||
+      abs(seed) > .Machine$integer.max)) {
+    stop("`seed` must be NULL or one finite integer-like number.", call. = FALSE)
+  }
+  if (!is.character(cell_id) || !is.null(dim(cell_id)) ||
+      length(cell_id) != 1L || (!is.na(cell_id) && !nzchar(trimws(cell_id)))) {
+    stop("`cell_id` must be one non-empty string or NA_character_.", call. = FALSE)
+  }
+  if (!is.numeric(replicate) || !is.null(dim(replicate)) ||
+      length(replicate) != 1L || is.nan(replicate) ||
+      (!is.na(replicate) && (!is.finite(replicate) || replicate < 1 ||
+       replicate != trunc(replicate) || replicate > .Machine$integer.max))) {
+    stop("`replicate` must be a positive whole number or NA_integer_.", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
 phase18_relmat_mu_slope_conditions <- function(
   n_id = c(8L, 12L),
   n_each = c(7L, 9L),
@@ -9,6 +52,15 @@ phase18_relmat_mu_slope_conditions <- function(
   matrix_decay = 0.35,
   matrix_nugget = 0.15
 ) {
+  phase18_relmat_mu_slope_check_size(n_id, "n_id", grid = TRUE)
+  phase18_relmat_mu_slope_check_size(n_each, "n_each", grid = TRUE)
+  phase18_relmat_mu_slope_check_number(sd_intercept, "sd_intercept", TRUE)
+  phase18_relmat_mu_slope_check_number(sd_slope, "sd_slope", TRUE)
+  phase18_relmat_mu_slope_check_number(beta_mu_intercept, "beta_mu_intercept")
+  phase18_relmat_mu_slope_check_number(beta_mu_x, "beta_mu_x")
+  phase18_relmat_mu_slope_check_number(sigma, "sigma", TRUE)
+  phase18_assert_relmat_mu_slope_matrix_inputs(matrix_decay, matrix_nugget)
+
   conditions <- expand.grid(
     n_id = as.integer(n_id),
     n_each = as.integer(n_each),
@@ -26,7 +78,9 @@ phase18_relmat_mu_slope_conditions <- function(
 }
 
 phase18_dgp_relmat_mu_slope_cell <- function(cell, seed, cell_id, replicate) {
-  phase18_assert_one_row_data_frame(cell, "cell")
+  if (!is.data.frame(cell) || nrow(cell) != 1L) {
+    stop("`cell` must be a one-row data frame.", call. = FALSE)
+  }
   required <- c(
     "n_id",
     "n_each",
@@ -46,6 +100,12 @@ phase18_dgp_relmat_mu_slope_cell <- function(cell, seed, cell_id, replicate) {
       ".",
       call. = FALSE
     )
+  }
+  if (anyDuplicated(names(cell))) {
+    stop("`cell` must have unique column names.", call. = FALSE)
+  }
+  for (name in required) {
+    phase18_relmat_mu_slope_check_number(cell[[name]], name)
   }
 
   phase18_dgp_relmat_mu_slope(
@@ -80,13 +140,15 @@ phase18_dgp_relmat_mu_slope <- function(
   cell_id = NA_character_,
   replicate = NA_integer_
 ) {
-  assert_positive_whole_number(n_id, "n_id")
-  assert_positive_whole_number(n_each, "n_each")
-  if (n_id < 2L) {
-    stop("`n_id` must be at least 2.", call. = FALSE)
+  phase18_relmat_mu_slope_check_size(n_id, "n_id")
+  phase18_relmat_mu_slope_check_size(n_each, "n_each")
+  if (!is.null(dim(beta_mu)) || !is.numeric(beta_mu) ||
+      length(beta_mu) != 2L || any(!is.finite(beta_mu))) {
+    stop("`beta_mu` must be a finite numeric pair.", call. = FALSE)
   }
-  if (n_each < 2L) {
-    stop("`n_each` must be at least 2.", call. = FALSE)
+  if (!is.null(dim(sd)) || !is.numeric(sd) || length(sd) != 2L ||
+      any(!is.finite(sd))) {
+    stop("`sd` must be a finite numeric pair.", call. = FALSE)
   }
   beta_mu <- phase18_named_pair(beta_mu, c("(Intercept)", "x"), "beta_mu")
   sd <- phase18_named_pair(sd, c("(Intercept)", "x"), "sd")
@@ -94,10 +156,12 @@ phase18_dgp_relmat_mu_slope <- function(
     stop("`sd` values must be positive.", call. = FALSE)
   }
   assert_phase18_positive_number(sigma, "sigma")
+  phase18_relmat_mu_slope_check_number(sigma, "sigma", TRUE)
   phase18_assert_relmat_mu_slope_matrix_inputs(
     matrix_decay = matrix_decay,
     matrix_nugget = matrix_nugget
   )
+  phase18_relmat_mu_slope_check_metadata(seed, cell_id, replicate)
 
   draw <- function() {
     id_levels <- paste0("id_", seq_len(n_id))
@@ -171,6 +235,7 @@ phase18_assert_relmat_mu_slope_matrix_inputs <- function(
   matrix_nugget
 ) {
   ok_decay <- is.numeric(matrix_decay) &&
+    is.null(dim(matrix_decay)) &&
     length(matrix_decay) == 1L &&
     is.finite(matrix_decay) &&
     matrix_decay >= 0 &&
@@ -182,5 +247,6 @@ phase18_assert_relmat_mu_slope_matrix_inputs <- function(
     )
   }
   assert_phase18_positive_number(matrix_nugget, "matrix_nugget")
+  phase18_relmat_mu_slope_check_number(matrix_nugget, "matrix_nugget", TRUE)
   invisible(TRUE)
 }
