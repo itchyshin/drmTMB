@@ -66,7 +66,7 @@ class CodecovWorkflowTest(unittest.TestCase):
         self.assertNotIn("pull_request_target", self.producer)
 
     def test_producer_partitions_one_os_nine_shards(self) -> None:
-        self.assertIn('runs-on: ${{ vars.USE_TOTORO == \'true\' && (github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(\'["self-hosted","totoro"]\') || \'ubuntu-24.04\' }}', self.producer)
+        self.assertIn('runs-on: ubuntu-24.04', self.producer)
         pairs = re.findall(r'\{shard: (\d+), spec: "([^"]+)"\}', self.producer)
         expected = [("1", "1/16")] + [(str(i), f"{i}/8") for i in range(2, 9)] + [("9", "9/16")]
         self.assertEqual(pairs, expected)
