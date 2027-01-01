@@ -26,7 +26,18 @@
 #' `drm_control(se = FALSE)`, or a failed `sdreport()`), finite fixed-effect standard errors, standard errors that
 #' are finite but inflated relative to the others despite a positive-definite
 #' Hessian (a weakly identified, near-flat direction such as a boundary
-#' correlation), whether a finite binomial, Poisson, or NB2 MLE exists
+#' correlation; for this check a slope is read as the change in the linear
+#' predictor per standard deviation of its design column, or across the range
+#' of a column with two or three distinct values, and an intercept as the
+#' linear predictor at the column means, so the result does not depend on
+#' the origin or the units of a predictor that enters as a single column;
+#' each column is taken on its own, so an interaction or a polynomial of an
+#' uncentred predictor, for example `y ~ year * f` or
+#' `y ~ year + I(year^2)` with a raw calendar year, is nearly collinear
+#' as it stands and can still be reported, and centring the predictor is the
+#' remedy; when no standard error is below 50 on that scale, all are reported
+#' as inflated), whether a finite binomial,
+#' Poisson, or NB2 MLE exists
 #' (screened on the fixed-effect design, including for fits with ordinary
 #' random effects) and whether a continuous location-scale likelihood is unbounded
 #' (`mle_existence`; a `"note"` with value `"inconclusive"`
@@ -319,6 +330,14 @@ is_converged.drmTMB <- function(object, include_hessian = FALSE, ...) {
 #'   \item{`"boundary"`}{The optimizer finished but a random-effect SD is
 #'     near zero, a residual correlation is near +/-1, a temporal parameter
 #'     is at its limit, or the residual SD has collapsed (the Heywood case).
+#'     A correlation between random effects, for example between intercepts
+#'     and slopes, also gives this status when its estimate is above 0.98 or
+#'     below -0.98: it is then at or close to the limit, not always exactly
+#'     at +/-1. Expect this often when the data say little about the
+#'     correlation (few groups, few rows per group, or low counts), even if
+#'     the true correlation is weak. Expect it also when the true correlation
+#'     is strong and there are about 20 groups. A correlation near the
+#'     cut-off, such as 0.95, can get the label often with 60 groups too.
 #'     This is tested before the Hessian, so a flat Hessian at a boundary does
 #'     not read `"degenerate"`. Random-effect SDs on the response scale are compared
 #'     with the response SD, so the cut-off does not depend on the units of
@@ -343,6 +362,18 @@ is_converged.drmTMB <- function(object, include_hessian = FALSE, ...) {
 #'     Its likelihood has no finite maximum. This case is not applied to
 #'     `engine = "julia"` fits, prior fits or fits with `meta_V()`.}
 #' }
+#'
+#' A fit whose optimizer reported success but whose Newton step is above the
+#' limit, or whose gradient is not finite or could not be evaluated, also warns
+#' when it is fitted, with class `drmTMB_gradient_not_small_warning`. The warning
+#' names the largest gradient component.
+#'
+#' At the `nbinom2()` Poisson limit the likelihood is flat in the `sigma`
+#' coefficients named in `boundary_params`, so [vcov.drmTMB()],
+#' [summary.drmTMB()] and Wald [confint.drmTMB()] return `NA` for them. The
+#' estimates are kept. The same holds when the optimizer stopped early with
+#' `sigma` already at that limit; the status is then `"not_converged"` and
+#' `boundary_params` is empty.
 #'
 #' [is_converged()] and [converged()] are `TRUE` only for `"converged"`.
 #' Boundary fits are valid estimates: summaries that compare engines or
@@ -717,11 +748,13 @@ drm_empty_boundary_params <- function() {
 # Unit-free boundary rule. A random-effect SD on the response scale is
 # compared with `re_sd_scale` (the response SD for identity-link location
 # terms, 1 for link-scale terms), so the cut-off does not change when y is
-# multiplied by a constant (drmTMB #1751).
+# multiplied by a constant (drmTMB #1751). Random-effect and residual
+# correlations share the absolute correlation boundary (drmTMB #2083).
 drm_boundary_params_from_values <- function(
   re_sd_values,
   rho12_values,
-  re_sd_scale = 1
+  re_sd_scale = 1,
+  re_cor_values = numeric()
 ) {
   out <- drm_empty_boundary_params()
   if (length(re_sd_values) > 0L) {
@@ -736,6 +769,24 @@ drm_boundary_params_from_values <- function(
       out <- rbind(out, data.frame(
         name = names(re_sd_values)[hit],
         kind = "re_sd",
+        stringsAsFactors = FALSE
+      ))
+    }
+  }
+  if (length(re_cor_values) > 0L) {
+    cor_names <- names(re_cor_values)
+    if (is.null(cor_names)) {
+      cor_names <- rep("", length(re_cor_values))
+    }
+    missing_names <- is.na(cor_names) | !nzchar(cor_names)
+    cor_names[missing_names] <- paste0("cor", seq_along(re_cor_values))[missing_names]
+    names(re_cor_values) <- cor_names
+    hit <- is.finite(re_cor_values) &
+      abs(re_cor_values) > drm_twin_rho12_boundary
+    if (any(hit)) {
+      out <- rbind(out, data.frame(
+        name = names(re_cor_values)[hit],
+        kind = "re_cor",
         stringsAsFactors = FALSE
       ))
     }
@@ -762,7 +813,7 @@ drm_boundary_params_from_values <- function(
 #'
 #' `convergence_info()` returns every field behind [convergence_status()]:
 #' `converged`, `convergence_status`, `boundary_params` (a data frame with
-#' `name` and `kind`; kinds are `"re_sd"`, `"rho12"`, `"heywood"`,
+#' `name` and `kind`; kinds are `"re_sd"`, `"re_cor"`, `"rho12"`, `"heywood"`,
 #' `"temporal"`, `"dispersion"`, `"gaussian_limit"`), `pd_hessian`, `max_gradient`,
 #' `optimizer_code` and `optimizer_message`. `max_gradient` is the Newton step
 #' in SE units, `max_i |(H^-1 g)_i| / SE_i`, which is the quantity the
@@ -830,6 +881,30 @@ drm_native_boundary_params <- function(object) {
     sd_values <- c(sd_values, values)
     sd_scale <- c(sd_scale, rep(drm_re_sd_reference_scale(object, dpar), length(values)))
   }
+  # Temporal correlations have their own boundary findings below (#2083).
+  cor_values <- numeric()
+  corpars <- object$corpars
+  for (i in seq_along(corpars)) {
+    dpar <- names(corpars)[i]
+    if (is.null(dpar) || is.na(dpar) || !nzchar(dpar)) {
+      dpar <- paste0("re", i)
+    }
+    if (dpar == "temporal") {
+      next
+    }
+    values <- corpars[[i]]
+    if (length(values) == 0L) {
+      next
+    }
+    value_names <- names(values)
+    if (is.null(value_names)) {
+      value_names <- rep("", length(values))
+    }
+    missing_names <- is.na(value_names) | !nzchar(value_names)
+    value_names[missing_names] <- paste0(dpar, ":cor", seq_along(values))[missing_names]
+    names(values) <- value_names
+    cor_values <- c(cor_values, values)
+  }
   rho_values <- tryCatch(
     if (
       object$model$model_type %in%
@@ -844,7 +919,8 @@ drm_native_boundary_params <- function(object) {
   out <- drm_boundary_params_from_values(
     re_sd_values = sd_values,
     rho12_values = rho_values,
-    re_sd_scale = sd_scale
+    re_sd_scale = sd_scale,
+    re_cor_values = cor_values
   )
   # Temporal boundaries are already relative to the response SD or to the
   # observed lags. A collapsed residual SD is the Heywood case.
@@ -930,20 +1006,22 @@ drm_nb2_poisson_limit_rows <- function(eta_sigma, eta_mu) {
   out
 }
 
-# Columns of X that its rows do not determine: those with a non-zero entry in
-# the null space of X. With no rows, every column.
-drm_design_undetermined_columns <- function(X) {
+# A basis of the null space of X, one column per direction (none when X has
+# full column rank, all of them when X has no rows).
+drm_design_null_space <- function(X) {
   p <- ncol(X)
   if (nrow(X) == 0L) {
-    return(rep(TRUE, p))
+    return(diag(p))
   }
   decomposition <- svd(X, nu = 0L, nv = p)
   d <- c(decomposition$d, rep(0, p - length(decomposition$d)))
-  null <- d <= drm_twin_rank_tol * max(d)
-  if (!any(null)) {
-    return(rep(FALSE, p))
-  }
-  rowSums(abs(decomposition$v[, null, drop = FALSE]) > drm_twin_rank_tol) > 0
+  decomposition$v[, d <= drm_twin_rank_tol * max(d), drop = FALSE]
+}
+
+# Columns of X that its rows do not determine: those with a non-zero entry in
+# the null space of X. With no rows, every column.
+drm_design_undetermined_columns <- function(X) {
+  rowSums(abs(drm_design_null_space(X)) > drm_twin_rank_tol) > 0
 }
 
 # Names of the sigma coefficients of a fixed-effect nbinom2 fit that sit at
@@ -957,9 +1035,28 @@ drm_design_undetermined_columns <- function(X) {
 # effect gives no rows. A rank-deficient design and a non-existent MLE stay
 # "degenerate": boundary is tested first, so they are excluded here.
 drm_nb2_poisson_limit_params <- function(object) {
+  limit <- drm_nb2_poisson_limit_design(object)
+  if (is.null(limit)) {
+    return(character())
+  }
+  X_sigma <- object$model$X[["sigma"]]
+  if (ncol(X_sigma) == 1L && isTRUE(all(X_sigma[, 1L] == 1))) {
+    return("sigma")
+  }
+  labels <- colnames(X_sigma)
+  if (is.null(labels)) {
+    labels <- as.character(seq_len(ncol(X_sigma)))
+  }
+  paste0("sigma:", labels[limit$undetermined])
+}
+
+# The rule behind drm_nb2_poisson_limit_params(): NULL when no sigma
+# coefficient is at the limit, otherwise `undetermined` (one logical per sigma
+# coefficient) and `X_away`, the sigma design of the rows away from the limit.
+drm_nb2_poisson_limit_design <- function(object) {
   model <- object$model
   if (!identical(model$model_type, "nbinom2")) {
-    return(character())
+    return(NULL)
   }
   par <- object$opt$par
   par_names <- names(par)
@@ -967,7 +1064,7 @@ drm_nb2_poisson_limit_params <- function(object) {
     is.null(par_names) ||
       !all(par_names %in% c("beta_mu", "beta_sigma"))
   ) {
-    return(character())
+    return(NULL)
   }
   beta_sigma <- unname(par[par_names == "beta_sigma"])
   beta_mu <- unname(par[par_names == "beta_mu"])
@@ -979,11 +1076,11 @@ drm_nb2_poisson_limit_params <- function(object) {
       length(beta_sigma) == 0L || ncol(X_sigma) != length(beta_sigma) ||
       ncol(X_mu) != length(beta_mu) || !all(is.finite(c(beta_sigma, beta_mu)))
   ) {
-    return(character())
+    return(NULL)
   }
   sigma_offset <- model$offset[["sigma"]]
   if (length(sigma_offset) > 0L && !isTRUE(all(sigma_offset == 0))) {
-    return(character())
+    return(NULL)
   }
   eta_sigma <- as.numeric(X_sigma %*% beta_sigma)
   eta_mu <- as.numeric(X_mu %*% beta_mu)
@@ -993,7 +1090,7 @@ drm_nb2_poisson_limit_params <- function(object) {
   }
   at_limit <- drm_nb2_poisson_limit_rows(eta_sigma, eta_mu)
   if (!any(at_limit)) {
-    return(character())
+    return(NULL)
   }
   undetermined <- drm_design_undetermined_columns(
     X_sigma[!at_limit, , drop = FALSE]
@@ -1003,16 +1100,35 @@ drm_nb2_poisson_limit_params <- function(object) {
       drm_fixed_effect_rank_deficient(object) ||
       drm_mle_nonexistent_is_true(object)
   ) {
-    return(character())
+    return(NULL)
   }
-  if (ncol(X_sigma) == 1L && isTRUE(all(X_sigma[, 1L] == 1))) {
-    return("sigma")
+  list(
+    undetermined = undetermined,
+    X_away = X_sigma[!at_limit, , drop = FALSE]
+  )
+}
+
+# Which rows of `X`, a design for the sigma linear predictor, have a value that
+# the rows away from the limit do not determine. The coefficient rule above is
+# the same test applied to the rows of an identity matrix.
+drm_nb2_poisson_limit_undetermined_rows <- function(object, X) {
+  limit <- drm_nb2_poisson_limit_design(object)
+  if (is.null(limit)) {
+    return(rep(FALSE, nrow(X)))
   }
-  labels <- colnames(X_sigma)
-  if (is.null(labels)) {
-    labels <- as.character(seq_len(ncol(X_sigma)))
+  null <- drm_design_null_space(limit$X_away)
+  rowSums(abs(X %*% null) > drm_twin_rank_tol) > 0
+}
+
+# Which rows of a profile-target table are read from a sigma coefficient at the
+# limit: the coefficient itself and, for `sigma ~ 1`, the response-scale sigma.
+drm_nb2_poisson_limit_targets <- function(object, targets) {
+  limit <- drm_nb2_poisson_limit_design(object)
+  if (is.null(limit)) {
+    return(rep(FALSE, nrow(targets)))
   }
-  paste0("sigma:", labels[undetermined])
+  at_limit <- which(limit$undetermined)
+  targets$tmb_parameter %in% "beta_sigma" & targets$index %in% at_limit
 }
 
 drm_nb2_poisson_limit <- function(object) {
@@ -1064,13 +1180,15 @@ drm_newton_step_se_tol <- 1e-3
 #                  above 1e-3 SE;
 #   degenerate:    constant response reproduced exactly (Gaussian, Student-t,
 #                  Tweedie; not prior or MSPL fits), so no finite MLE;
-#   boundary:      SD ~ 0, |rho12| ~ 1, Heywood (collapsed residual SD),
-#                  temporal limits; tested before the Hessian;
+#   boundary:      SD ~ 0, |rho12| or a random-effect correlation above 0.98,
+#                  Heywood (collapsed residual SD), temporal limits; tested
+#                  before the Hessian;
 #   degenerate:    non-PD Hessian, non-finite or inflated SEs, aliased design,
 #                  no finite MLE.
 drm_convergence_info <- function(object) {
-  optimizer_ok <- drm_optimizer_converged(object)
-  newton_step <- drm_newton_step_se(object)
+  has_gradient_error <- !is.null(object[["fixed_gradient_error"]])
+  optimizer_ok <- !has_gradient_error && drm_optimizer_converged(object)
+  newton_step <- if (has_gradient_error) NA_real_ else drm_newton_step_se(object)
   boundary <- if (optimizer_ok) {
     drm_native_boundary_params(object)
   } else {
@@ -1158,8 +1276,13 @@ drm_inference_degenerate <- function(object) {
     return(TRUE)
   }
   vcov <- tryCatch(drm_check_covariance(object), error = function(e) NULL)
-  if (is.null(vcov) || !is.matrix(vcov) || nrow(vcov) == 0L) {
+  if (is.null(vcov) || !is.matrix(vcov)) {
     return(TRUE)
+  }
+  if (nrow(vcov) == 0L) {
+    # `y ~ 0 + (1 | g)` with `sigma ~ 0` has no fixed coefficient, so there is
+    # no standard error to miss; the Hessian was checked above.
+    return(length(coefficient_labels(object)) > 0L)
   }
   variances <- diag(vcov)
   standard_errors <- rep(NA_real_, length(variances))
@@ -1729,6 +1852,15 @@ check_logsigma_clamp_active <- function(object) {
 }
 
 check_fixed_gradient <- function(object, gradient_tolerance) {
+  gradient_error <- object[["fixed_gradient_error"]]
+  if (!is.null(gradient_error)) {
+    return(check_row(
+      "fixed_gradient",
+      "warning",
+      NA_character_,
+      paste("Could not evaluate TMB gradient:", gradient_error)
+    ))
+  }
   if (is.null(object$obj)) {
     return(check_row(
       "fixed_gradient",
@@ -2239,6 +2371,15 @@ check_standard_errors_finite <- function(object) {
     ))
   }
 
+  if (nrow(vcov) == 0L && length(coefficient_labels(object)) == 0L) {
+    return(check_row(
+      "standard_errors_finite",
+      "ok",
+      "n=0",
+      "The model has no fixed-effect coefficient, so there is no fixed-effect standard error to check."
+    ))
+  }
+
   variances <- diag(vcov)
   standard_errors <- rep(NA_real_, length(variances))
   non_negative <- is.finite(variances) & variances >= 0
@@ -2246,6 +2387,12 @@ check_standard_errors_finite <- function(object) {
   ok <- length(standard_errors) > 0L &&
     all(is.finite(standard_errors)) &&
     all(variances >= 0)
+  # NA by design for a sigma coefficient at the nbinom2 Poisson limit (#1535).
+  at_limit <- which(startsWith(rownames(vcov), "sigma:"))[
+    drm_nb2_poisson_limit_design(object)$undetermined
+  ]
+  only_limit <- length(at_limit) > 0L &&
+    all(is.finite(standard_errors[-at_limit]))
   finite_standard_errors <- standard_errors[is.finite(standard_errors)]
   value <- if (length(finite_standard_errors) == 0L) {
     NA_character_
@@ -2261,10 +2408,12 @@ check_standard_errors_finite <- function(object) {
 
   check_row(
     "standard_errors_finite",
-    if (ok) "ok" else "warning",
+    if (ok) "ok" else if (only_limit) "note" else "warning",
     value,
     if (ok) {
       "All fixed-effect standard errors are finite."
+    } else if (only_limit) {
+      "A `sigma` coefficient at the Poisson limit of `nbinom2()` has no standard error, because the likelihood is flat there; see ?convergence_status. All other fixed-effect standard errors are finite."
     } else {
       "At least one fixed-effect standard error is non-finite; inspect Hessian status, identifiability, and model scaling."
     }
@@ -2302,6 +2451,82 @@ drm_se_reference_scales <- function(object, labels) {
   )
 }
 
+# Map from the coefficients of one design block to coefficients that do not
+# depend on the origin or the units of any design column (twin rule 8,
+# docs/design/278-twin-convergence-status.md). With `lo_j`, `hi_j`, `m_j` and
+# `s_j` the smallest value, the largest value, the mean and the standard
+# deviation (divisor n) of column j:
+#   a varying column (hi_j > lo_j):      gamma_j = u_j * beta_j, with
+#     u_j = hi_j - lo_j when the column holds two or three distinct values (an
+#     indicator, or a sum, Helmert or polynomial contrast of a three-level
+#     factor), and u_j = s_j otherwise;
+#   the first constant, non-zero column k (the intercept), if there is one:
+#     gamma_k = lo_k * beta_k + sum over varying j of m_j * beta_j,
+#     the linear predictor at the mean of every varying column;
+#   any other column: unchanged.
+# A 0/1 indicator has u_j = 1 and a standardised predictor has u_j = 1 (up to
+# the n - 1 divisor), so their coefficients are unchanged, and without
+# varying columns the intercept is unchanged.
+drm_predictor_free_map <- function(X) {
+  p <- ncol(X)
+  A <- diag(p)
+  lo <- apply(X, 2L, min)
+  hi <- apply(X, 2L, max)
+  if (!all(is.finite(lo)) || !all(is.finite(hi))) {
+    return(A)
+  }
+  varying <- which(hi > lo)
+  constant <- which(hi == lo & lo != 0)
+  means <- colMeans(X)
+  for (j in varying) {
+    x <- X[, j]
+    few_valued <- length(unique(x)) <= 3L
+    A[j, j] <- if (few_valued) {
+      hi[[j]] - lo[[j]]
+    } else {
+      sqrt(mean((x - means[[j]])^2))
+    }
+  }
+  if (length(constant) > 0L) {
+    k <- constant[[1L]]
+    A[k, k] <- lo[[k]]
+    A[k, varying] <- means[varying]
+  }
+  A
+}
+
+# Variances used by the inflated-SE rule: diag(A V A') block by block, with A
+# from drm_predictor_free_map(). A block whose design or covariance rows
+# cannot be matched keeps its ordinary variances.
+drm_predictor_free_variances <- function(object, vcov) {
+  variances <- diag(vcov)
+  labels <- rownames(vcov)
+  designs <- object$model$X
+  if (is.null(labels) || !is.list(designs) || is.null(names(designs))) {
+    return(variances)
+  }
+  for (dpar in names(designs)) {
+    X <- designs[[dpar]]
+    if (
+      !is.matrix(X) || !is.numeric(X) || nrow(X) == 0L || ncol(X) == 0L ||
+        is.null(colnames(X))
+    ) {
+      next
+    }
+    rows <- match(paste0(dpar, ":", colnames(X)), labels)
+    if (anyNA(rows) || anyDuplicated(rows) > 0L) {
+      next
+    }
+    block <- vcov[rows, rows, drop = FALSE]
+    if (!all(is.finite(block))) {
+      next
+    }
+    A <- drm_predictor_free_map(X)
+    variances[rows] <- rowSums((A %*% block) * A)
+  }
+  variances
+}
+
 check_standard_errors_inflated <- function(object) {
   if (is.null(object$sdr) || !isTRUE(object$sdr$pdHess)) {
     return(NULL)
@@ -2310,7 +2535,7 @@ check_standard_errors_inflated <- function(object) {
   if (is.null(vcov) || !is.matrix(vcov) || nrow(vcov) == 0L) {
     return(NULL)
   }
-  variances <- diag(vcov)
+  variances <- drm_predictor_free_variances(object, vcov)
   standard_errors <- rep(NA_real_, length(variances))
   non_negative <- is.finite(variances) & variances >= 0
   standard_errors[non_negative] <- sqrt(variances[non_negative])
@@ -2323,14 +2548,19 @@ check_standard_errors_inflated <- function(object) {
   reference_se <- finite_standard_errors[
     finite_standard_errors < inflated_standard_error_floor
   ]
+  # With no SE below the floor there is nothing sound to compare with: every
+  # coefficient is flagged. (The earlier fallback compared with the smallest
+  # SE, which can never flag a lone coefficient and let complete separation
+  # read "converged".)
   if (length(reference_se) == 0L) {
     median_se <- min(finite_standard_errors)
+    inflated <- is.finite(standard_errors)
   } else {
     median_se <- stats::median(reference_se)
+    inflated <- is.finite(standard_errors) &
+      standard_errors >= inflated_standard_error_floor &
+      standard_errors >= inflated_standard_error_ratio * median_se
   }
-  inflated <- is.finite(standard_errors) &
-    standard_errors >= inflated_standard_error_floor &
-    standard_errors >= inflated_standard_error_ratio * median_se
   n_inflated <- sum(inflated)
   param_names <- rownames(vcov)
   if (is.null(param_names)) {
@@ -2409,11 +2639,12 @@ check_convergence_status <- function(object) {
         "is_converged() and converged() are FALSE."
       ),
       boundary = paste(
-        "The optimizer finished but variance-component, residual-correlation,",
-        "Heywood (collapsed residual SD), temporal or dispersion parameters",
-        "are at a boundary; the Hessian was not consulted. See",
+        "The optimizer finished but variance-component, random-effect correlation,",
+        "residual-correlation, Heywood (collapsed residual SD), temporal or",
+        "dispersion parameters are at or close to the limit of their range;",
+        "the Hessian was not consulted. See",
         "convergence_info()$boundary_params. The estimate is valid but is",
-        "not an interior optimum, so is_converged() is FALSE."
+        "not counted as an interior optimum, so is_converged() is FALSE."
       ),
       degenerate = paste(
         "The optimizer reported success, but the curvature or identification",

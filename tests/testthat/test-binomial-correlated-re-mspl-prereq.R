@@ -220,15 +220,15 @@ test_that("binomial q2 rejection matrix stays closed", {
     fixed = TRUE
   )
 
-  # Wave 3 admits ordinary lognormal `(1 + x | g)` as mc-0720. Gamma stays
-  # the next red positive-continuous neighbour.
+  # Waves 3 and 4 admit this block for lognormal, Gamma, Student-t and the
+  # bounded families. Tweedie stays a red positive-response neighbour.
   expect_error(
     drmTMB(
       bf(y ~ x + (1 + x | id)),
-      family = stats::Gamma(link = "log"),
+      family = tweedie(),
       data = transform(sim$data, y = pmax(success, 1))
     ),
-    "Only independent"
+    "random intercept"
   )
 
   const_dat <- sim$data
