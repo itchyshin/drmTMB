@@ -88,6 +88,51 @@ test_that("marginal_parameters_by_columns() resolves input and output names", {
   expect_error(f(nd, "zzz"), "Available columns")
 })
 
+test_that("marginal_parameters_default_dpars() keeps outcome parameters and excludes mi() submodels", {
+  f <- drmTMB:::marginal_parameters_default_dpars
+
+  plain <- list(
+    coefficients = list(mu = 0, sigma = 0, `sd(id)` = 0),
+    model = list(dpars = c("mu", "sigma", "sd(id)"))
+  )
+  expect_identical(f(plain), c("mu", "sigma", "sd(id)"))
+
+  joint <- list(
+    coefficients = list(mu = 0, sigma = 0, mi_x = 0, sigma_mi_x = 1),
+    model = list(
+      dpars = c("mu", "sigma"),
+      missing_predictor = list(enabled = TRUE, variable = "x")
+    )
+  )
+  expect_identical(f(joint), c("mu", "sigma"))
+
+  joint_without_model_dpars <- list(
+    coefficients = list(
+      mu = 0,
+      sigma = 0,
+      mi_x = 0,
+      sigma_mi_x = 1,
+      mi_w = 0,
+      sigma_mi_w = 1,
+      zoi_mi_x = 0.1,
+      coi_mi_x = 0.2,
+      sd_mi_group_x = 0.3,
+      sd_mi_relmat_x = 0.4
+    ),
+    model = list(
+      missing_predictor = list(
+        enabled = TRUE,
+        variable = "x",
+        structured = list(enabled = TRUE, type = "relmat")
+      ),
+      missing_predictor2 = list(enabled = TRUE, variable = "w")
+    )
+  )
+  expect_identical(f(joint_without_model_dpars), c("mu", "sigma"))
+
+  expect_null(f(list(coefficients = list())))
+})
+
 test_that("marginal_parameter_group_mean() averages on the right scale", {
   f <- drmTMB:::marginal_parameter_group_mean
   v <- c(1, 2, 4)
