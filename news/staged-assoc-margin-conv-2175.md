@@ -1,1 +1,1 @@
-* `associate_pairs()` now propagates non-converged margin status when running staged association fits (refs #2175).
+* `associate_pairs()` now rejects non-converged or degenerate margins before stage two of staged association; other non-converged statuses are recorded (refs #2175).
