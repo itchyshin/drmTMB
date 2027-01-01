@@ -99,7 +99,9 @@ validate_phylo_tree <- function(
         "Pruning {.val {length(pruned_tips)}} phylogeny tip{?s} absent from the data.",
         "i" = "The fit uses the subtree induced by the observed species."
       ))
-      if (prune) {
+      # Prune only when a branch would otherwise stop the fit: dropping tips
+      # also drops their predicted effects from ranef().
+      if (prune && any(!is.finite(edge_length) | edge_length <= 0)) {
         # Validate the full topology without inspecting discarded branch lengths.
         topology_depths <- phylo_node_depths(
           edge, rep.int(1, nrow(edge)), n_total, root

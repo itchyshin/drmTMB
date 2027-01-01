@@ -1,1 +1,1 @@
-* `phylo()` fits now drop tips absent from the data before building the sparse precision, so a zero-length branch leading only to unobserved tips no longer stops the fit.
+* `phylo()` fits with a zero-length or non-finite branch leading only to tips absent from the data now drop those tips instead of stopping. Other trees are kept whole, so `ranef()` still predicts effects for species without data.

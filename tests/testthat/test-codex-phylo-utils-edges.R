@@ -96,3 +96,16 @@ testthat::test_that("observed zero-length terminal edges still fail sparse preci
     "Missing tip label"
   )
 })
+
+testthat::test_that("trees with usable branches keep species without data", {
+  tree <- structure(list(
+    edge = matrix(c(4L, 5L, 5L, 1L, 5L, 2L, 4L, 3L),
+                  ncol = 2L, byrow = TRUE),
+    edge.length = c(1, 1, 1, 2),
+    tip.label = c("a", "b", "unobserved"),
+    Nnode = 2L
+  ), class = "phylo")
+  result <- suppressMessages(drmTMB:::drm_phylo_augmented_precision(tree, c("b", "a")))
+  testthat::expect_identical(result$tip_label, c("a", "b", "unobserved"))
+  testthat::expect_equal(nrow(result$precision), 4L)
+})
