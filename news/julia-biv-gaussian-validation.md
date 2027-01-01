@@ -1,0 +1,1 @@
+* `engine = "julia"` bivariate Gaussian fits now stop on non-finite responses or fixed-effect designs, and on a factor response written through `mvbind()`, with the same messages as the native engine.
