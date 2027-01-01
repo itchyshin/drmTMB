@@ -907,15 +907,16 @@ parse_structured_marker_call <- function(expr, marker, dpar) {
 
   if (identical(marker, "temporal")) {
     bad <- setdiff(marker_arg_names, c("time", "structure"))
-    if (
-      length(marker_args) != 2L ||
-        length(bad) > 0L ||
-        !all(c("time", "structure") %in% marker_arg_names)
-    ) {
+    time_hits <- which(marker_arg_names == "time")
+    if (length(time_hits) != 1L || length(bad) > 0L) {
       cli::cli_abort(c(
-        "{.fn temporal} requires named {.arg time} and {.arg structure} arguments.",
-        "x" = "Use {.code temporal(1 | id, time = occasion, structure = \"ar1\")} or {.code temporal(1 | id, time = elapsed, structure = \"ou\").}"
+        "{.fn temporal} requires a single named {.arg time} argument and an optional {.arg structure}.",
+        "x" = "Use {.code temporal(1 | id, time = occasion)}, {.code temporal(1 | id, time = occasion, structure = \"ar1\")}, or {.code temporal(1 | id, time = elapsed, structure = \"ou\")}."
       ))
+    }
+    structure_hits <- which(marker_arg_names == "structure")
+    if (length(structure_hits) > 1L) {
+      cli::cli_abort("{.arg structure} in {.fn temporal} cannot be repeated.")
     }
     if (
       !identical(term$coef_names, "(Intercept)") ||
@@ -927,9 +928,13 @@ parse_structured_marker_call <- function(expr, marker, dpar) {
         "i" = "Use {.code temporal(1 | id, time = occasion, structure = \"ar1\")}, {.code temporal(1 | id, time = elapsed, structure = \"ou\")}, or {.code temporal(1 | id, time = occasion, structure = \"homtoep\")}."
       ))
     }
-    time_arg <- marker_args[[match("time", marker_arg_names)]]
-    structure_arg <- marker_args[[match("structure", marker_arg_names)]]
-    if (!is.symbol(time_arg)) {
+    time_arg <- marker_args[[time_hits]]
+    structure_arg <- if (length(structure_hits) == 0L) {
+      formals(temporal)$structure
+    } else {
+      marker_args[[structure_hits]]
+    }
+    if (!is.symbol(time_arg) || !nzchar(as.character(time_arg))) {
       cli::cli_abort(c(
         "{.arg time} in {.fn temporal} must name an occasion variable.",
         "x" = "Use {.code temporal(1 | id, time = occasion, structure = \"ar1\")} or {.code temporal(1 | id, time = elapsed, structure = \"ou\").}"
