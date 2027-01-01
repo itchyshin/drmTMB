@@ -66,7 +66,7 @@ class CodecovWorkflowTest(unittest.TestCase):
         self.assertNotIn("pull_request_target", self.producer)
 
     def test_producer_partitions_one_os_nine_shards(self) -> None:
-        self.assertIn("runs-on: ubuntu-24.04", self.producer)
+        self.assertIn('runs-on: ${{ vars.USE_TOTORO == \'true\' && (github.event_name != \'pull_request\' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(\'["self-hosted","totoro"]\') || \'ubuntu-24.04\' }}', self.producer)
         pairs = re.findall(r'\{shard: (\d+), spec: "([^"]+)"\}', self.producer)
         expected = [("1", "1/16")] + [(str(i), f"{i}/8") for i in range(2, 9)] + [("9", "9/16")]
         self.assertEqual(pairs, expected)
@@ -80,14 +80,14 @@ class CodecovWorkflowTest(unittest.TestCase):
 
     def test_trusted_artifact_is_main_push_only(self) -> None:
         self.assertIn(
-            "if: github.event_name == 'push' && github.ref == 'refs/heads/main'",
+            "if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'",
             self.producer,
         )
         self.assertIn("name: main-coverage-shard-${{ github.run_attempt }}-${{ matrix.shard }}", self.producer)
         self.assertIn("            cobertura.xml\n            coverage-identity.txt", self.producer)
         self.assertIn(UPLOAD_ARTIFACT, self.producer)
         self.assertIn(
-            "if: github.event_name == 'pull_request'",
+            "if: (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/v'))",
             self.producer,
         )
         self.assertIn("name: pr-coverage-shard-${{ matrix.shard }}", self.producer)
@@ -95,7 +95,7 @@ class CodecovWorkflowTest(unittest.TestCase):
     def test_uploader_is_main_workflow_run_oidc_only(self) -> None:
         self.assertIn("workflows: [test-coverage]", self.uploader)
         self.assertIn("branches: [main]", self.uploader)
-        self.assertIn("github.event.workflow_run.event == 'push' &&", self.uploader)
+        self.assertIn("(github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') &&", self.uploader)
         self.assertIn(
             "github.event.workflow_run.head_branch == 'main' &&",
             self.uploader,
