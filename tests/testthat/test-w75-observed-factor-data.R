@@ -159,3 +159,17 @@ test_that("the ordinary measured-row design agrees with least squares (#2279)", 
   expect_error(drmTMB:::drm_observed_factor_data(d, "y", "g", policy = "include"),
                "unsupported levels.*c.*unused")
 })
+
+test_that("include accepts a transformed response and still checks factor support", {
+  d <- w75_factor_data()
+  form <- bf(log(y) ~ mi(z) + x + g)
+  # Every level is measured: the response need not be a data column.
+  full <- d
+  full$y[is.na(full$y)] <- 1
+  p <- w75_joint(full, form, "include", list(z = z ~ x))$payload
+  expect_identical(p$original_row, seq_len(nrow(full)))
+  expect_equal(p$y, log(full$y))
+  expect_error(w75_joint(d, form, "include"), "g.*c.*observed response",
+               class = "drmTMB_unobserved_factor_level")
+  expect_error(w75_joint(full, form), "data column")
+})

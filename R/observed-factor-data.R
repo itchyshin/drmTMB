@@ -31,10 +31,15 @@ drm_check_factor_support <- function(data, columns, observed, variable = NULL) {
 drm_observed_factor_data <- function(data, response, fixed, impute = list(),
                                      policy = c("drop", "include")) {
   policy <- match.arg(policy)
-  if (!response %in% names(data)) {
+  if (response %in% names(data)) {
+    measured <- !is.na(data[[response]])
+  } else if (policy == "drop") {
     cli::cli_abort("Factor preparation requires the mu response to be a data column.")
+  } else {
+    # A transformed response such as log(y) is measured where its variables are.
+    variables <- intersect(all.vars(str2lang(response)), names(data))
+    measured <- stats::complete.cases(data[variables])
   }
-  measured <- !is.na(data[[response]])
   rows <- if (policy == "drop") which(measured) else seq_len(nrow(data))
   if (policy == "drop") {
     data <- data[rows, , drop = FALSE]
