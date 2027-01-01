@@ -266,7 +266,7 @@ jobs:
           name: r-check-proof-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/r-check-proof/proof.txt
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
 
   # THE BLIND SPOT THIS CLOSES. Every job above checks the built TARBALL, and
   # .Rbuildignore removes tools/, docs/, pkgdown/, bench/, _pkgdown.yml and the
