@@ -2066,7 +2066,6 @@ drm_julia_translate_control <- function(control) {
   if (is.null(control)) {
     return(list())
   }
-  unsupported <- character()
   if (!inherits(control, "drm_control")) {
     if (!is.list(control)) {
       cli::cli_abort(
@@ -2076,24 +2075,22 @@ drm_julia_translate_control <- function(control) {
     if (length(control) == 0L) {
       return(list())
     }
-    # Keep bare keys intact for the Julia checks below. The nlminb parser
-    # in drm_control() warns and discards unknown names before we see them.
-    optimizer <- control
-  } else {
-    default <- drm_control()
-    for (field in drm_julia_unsupported_control_fields()) {
-      if (!drm_julia_same_setting(control[[field]], default[[field]])) {
-        unsupported <- c(unsupported, field)
-      }
+    # Bare optimizer list (e.g. `control = list(g_tol = 1e-6)`); reuse the
+    # drm_control() constructor so the same optimizer-list parsing applies.
+    control <- drm_control(optimizer = control)
+  }
+
+  default <- drm_control()
+  unsupported <- character()
+  for (field in drm_julia_unsupported_control_fields()) {
+    if (!drm_julia_same_setting(control[[field]], default[[field]])) {
+      unsupported <- c(unsupported, field)
     }
-    optimizer <- control$optimizer
   }
-  if (length(optimizer) && (is.null(names(optimizer)) ||
-      anyNA(names(optimizer)) || any(names(optimizer) == ""))) {
-    cli::cli_abort("{.arg optimizer} must be a named list.")
-  }
-  if (anyDuplicated(names(optimizer))) {
-    cli::cli_abort("{.arg optimizer} control names must be unique.")
+
+  optimizer <- control$optimizer
+  if (is.null(optimizer)) {
+    optimizer <- list()
   }
   overrides <- list()
   for (name in names(optimizer)) {
