@@ -175,12 +175,13 @@ receipt `ev-mc-0272-campaign-rewire`, SR475 coverage 0.9832) and REML
 "phylo=scope-limited (implemented 4; rejected 1; not implemented 1)" reflects
 the rejected q=2 labelled slope (`mc-0284`) and unimplemented univariate q=4
 placeholder (`mc-0324`), neither of which is a random intercept. `Non-Gaussian
-phylogenetic random intercept (mean)` mixes `scope-limited` (lognormal, gamma,
-poisson, nbinom2, beta, cumulative_logit, zero_one_beta; plus runtime-admitted
-binomial, `parity-phylo-nongaussian.tsv:3`) and `rejected` (student,
-beta_binomial, skew_normal, tweedie, truncated_nbinom2, hurdle_nbinom2,
-zi_poisson, zi_nbinom2) cells across families, so it is reported at the
-coarser `scope-limited` level here. `Non-Gaussian
+phylogenetic random intercept (mean)`
+mixes `scope-limited` (lognormal, gamma, poisson, nbinom2, beta,
+cumulative_logit, zero_one_beta; plus runtime-admitted binomial,
+`parity-phylo-nongaussian.tsv:3`) and `rejected` (student, beta_binomial,
+skew_normal, tweedie, truncated_nbinom2, hurdle_nbinom2, zi_poisson, zi_nbinom2)
+cells across families, so it is reported at the coarser `scope-limited` level
+here. `Non-Gaussian
 phylogenetic location-scale (μ + log σ)` is `scope-limited` on the `sigma`
 axis with `structure_provider = phylo` in `cells.tsv`: `implemented` for
 `nbinom2` (`interval_feasible`, mc-0421) and `zero_one_beta`

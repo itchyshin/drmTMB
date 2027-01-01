@@ -325,13 +325,21 @@ test_that("every citation anchor in write-parity-matrix.R still resolves in its 
     )
   }
 
-  # Every `r("<key>", "<literal>")` call. The literal may contain escaped quotes.
+  # Every `r("<key>", "<literal>")` and `rs("<literal>")` call. The literal may
+  # contain escaped quotes. Including `rs(...)` closes the offline CI gap where
+  # a line-wrapped `docs/design/capability-status.md` anchor escaped `r(...)`
+  # matching when `DRM_JL_PATH` was unset.
   calls <- regmatches(src, gregexpr('\\br\\("[a-z_]+", "(\\\\.|[^"\\\\])*"', src))
   calls <- unlist(calls, use.names = FALSE)
   expect_gt(length(calls), 15L)   # a regex that silently matched nothing would pass vacuously
 
   keys <- sub('^\\br\\("([a-z_]+)".*$', "\\1", calls)
   lits <- sub('^\\br\\("[a-z_]+", "(.*)"$', "\\1", calls)
+
+  rs_calls <- unlist(regmatches(src, gregexpr('\\brs\\("(\\\\.|[^"\\\\])*"', src)), use.names = FALSE)
+  expect_gt(length(rs_calls), 10L)
+  keys <- c(keys, rep("r_status", length(rs_calls)))
+  lits <- c(lits, sub('^\\brs\\("(.*)"$', "\\1", rs_calls))
   # Undo the R source-level escaping by letting the R parser do it rather than by
   # hand: a hand-rolled gsub pair got the backslash-quote case wrong on the first
   # run and reported two anchors missing that were in fact present -- exactly the
