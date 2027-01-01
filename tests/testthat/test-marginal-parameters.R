@@ -202,3 +202,55 @@ test_that("marginal_parameters() validates arguments", {
   )
   expect_error(marginal_parameters(fit, unknown = TRUE), "reserved")
 })
+
+test_that("marginal_parameters() defaults to outcome parameters on Gaussian joint mi() fits", {
+  i <- seq_len(32)
+  z <- seq(-1.2, 1.2, length.out = length(i))
+  x <- 0.15 + 0.65 * z + 0.15 * sin(i)
+  w <- 0.10 - 0.35 * z + 0.17 * cos(i / 2)
+  y <- 0.3 + 0.4 * z + 0.7 * x - 0.2 * w + 0.18 * cos(i)
+  dat <- data.frame(y = y, x = x, z = z)
+  dat$x[c(8, 18, 24)] <- NA_real_
+  dat$y[c(4, 24)] <- NA_real_
+
+  fit <- drmTMB(
+    bf(y ~ z + mi(x), sigma ~ 1),
+    data = dat,
+    impute = list(x = x ~ z),
+    missing = miss_control(response = "include", predictor = "model")
+  )
+
+  expect_true(all(c("mi_x", "sigma_mi_x") %in% names(fit$coefficients)))
+
+  fitted_default <- marginal_parameters(fit)
+  fitted_explicit <- marginal_parameters(fit, dpar = c("mu", "sigma"))
+  expect_identical(fitted_default, fitted_explicit)
+  expect_identical(fitted_default$dpar, c("mu", "sigma"))
+  expect_identical(fitted_default$n, c(nrow(dat), nrow(dat)))
+  expect_true(all(is.finite(fitted_default$estimate)))
+
+  fresh <- data.frame(
+    z = c(-0.8, 0.0, 0.8, -0.4, 0.4),
+    x = c(-0.3, 0.2, 0.7, 0.0, 0.5),
+    band = c("low", "low", "high", "low", "high")
+  )
+  fresh_default <- marginal_parameters(fit, newdata = fresh)
+  fresh_explicit <- marginal_parameters(
+    fit,
+    newdata = fresh,
+    dpar = c("mu", "sigma")
+  )
+  expect_identical(fresh_default, fresh_explicit)
+  expect_identical(fresh_default$dpar, c("mu", "sigma"))
+  expect_identical(fresh_default$n, c(nrow(fresh), nrow(fresh)))
+  expect_true(all(is.finite(fresh_default$estimate)))
+
+  grouped_default <- marginal_parameters(fit, newdata = fresh, by = "band")
+  grouped_explicit <- marginal_parameters(
+    fit,
+    newdata = fresh,
+    dpar = c("mu", "sigma"),
+    by = "band"
+  )
+  expect_identical(grouped_default, grouped_explicit)
+})

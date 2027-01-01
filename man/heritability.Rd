@@ -125,9 +125,16 @@ naming why.
 
 Standard errors and confidence intervals use a delta method on the
 working (log-SD) scale: a numeric gradient of the ratio in the log-SD
-parameters, combined with the fixed-parameter covariance
-(\code{object$sdr$cov.fixed}) via the quadratic form, then a Wald interval at
-\code{level}, clamped to \verb{[0, 1]}. This is a delta-method approximation; not a coverage claim.
+parameters, combined with the working-scale parameter covariance via the
+quadratic form, then a Wald interval at \code{level}, clamped to \verb{[0, 1]}. Under
+ML and mean-only REML fits, parameters and covariance come from
+\code{object$opt$par} and \code{object$sdr$cov.fixed}. Under \code{REML = TRUE} with a
+residual-scale random effect, \code{beta_sigma} is marginalized into TMB's
+Laplace random block rather than kept in \code{object$opt$par}; in that case the
+working-scale parameters and their joint covariance come from the
+\code{ADREPORT}ed entries of \code{object$sdr$value} and \code{object$sdr$cov} (requiring
+the default \code{drm_control(se = TRUE, se_report_covariance = TRUE, se_skip_delta_method = FALSE)}). This is a delta-method approximation; not a
+coverage claim.
 For fits with active fixed-effect priors, these interval-returning
 accessors are unavailable. Point-only variance shares remain available in
 \code{summary()$derived}.
