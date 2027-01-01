@@ -1,0 +1,27 @@
+# 2027-01-01: cite receipts and verified pre-Julia refusals for bridge UNCITED cells (Job 37)
+
+- **Goal:** audit all 24 bridge `UNCITED` cells in Job 30's parity scoreboard preview (`antigravity/dashboard-preview-0101`, `2fd2494a1`) against existing receipts, pre-Julia refusal gates, and live two-engine Totoro fits; wire real evidence into `R/julia-bridge.R`, `inst/extdata/julia-capabilities.tsv`, and `tools/write-parity-matrix.R`; and list exact blockers for every cell that remains honestly `UNCITED`.
+- **Where:** Totoro (`<= 8` cores, `OPENBLAS_NUM_THREADS=1`, Julia 1.10.12, per-lane R library and Julia depot) and Mac Studio local git checks.
+- **Changes on `antigravity/uncited-receipts-0101` (off `origin/main` `f2fc24f2f`):**
+  - `R/julia-bridge.R` + regenerated `inst/extdata/julia-capabilities.tsv`, `docs/dev-log/dashboard/julia-capabilities.tsv`, `docs/design/261-reml-by-route.md`: added 4 experimental SD-regression capability rows (`poisson_animal_slope_sd`, `structured_slope_sd_bridge`, `gamma_crossed_and_ord_relmat_sd`, `gamma_nb2_same_group_sd`) matching the 13 newly measured `PARITY_PASS` + `SE_PASS` receipts in `DRModels.jl` `antigravity/uncited-receipts-drmjl-0101` (`c48d579f0`, `docs/dev-log/evidence/parity-classc.tsv:19-31`, `drmtmb_code_hash = 2415fac2e0c32cd5c76e424f3e010673f8ae6689d9d416ab244cc47584762dda`).
+  - `tools/write-parity-matrix.R`: fixed `Hurdle NB2` family lookup from legacy `"nbinom2"` to canonical `"truncated_nbinom2"` (`modifier = "hu"`, restoring its 4 existing `hurdle_nbinom2` receipts when `f6f79bac6` lands); wired explicit matrix rows for the 4 new `RECEIPT` rows (`L79`, `L85`, `L88`, `L100`) and 7 verified pre-Julia registered-gate `REFUSED` rows (`L89`, `L90`, `L93`, `L95`, `L97`, `L98`, `L99`); kept the remaining 11 compound/unreconciled pending rows emitted as `UNCITED`.
+  - `tests/testthat/test-parity-scoreboard.R` + regenerated `inst/extdata/env-skip-census.tsv`, `docs/design/parity-matrix.md`, `docs/design/parity-scoreboard.md`: added 3 TDD tests verifying `Hurdle NB2` lookup, the 4 new SD ledger rows, and the 7 registered-gate `REFUSED` determinations.
+- **Live Totoro evidence (`DRModels.jl/tools/parity_uncited_sd.R`, 1 core, `OPENBLAS_NUM_THREADS=1`, Julia 1.10.12, 3m14s):**
+  - 13/13 live SD-regression bridge fits passed (`PARITY_PASS` and `SE_PASS`, both engines `conv = 0`, max coef diff `1.417e-07`, max `logLik` diff `3.365e-10`, max name-matched SE rel diff `1.123e-06`): `L79` (3 cells), `L100` (6 cells), `L85` (2 cells), `L88` (2 cells).
+  - 7/7 pre-Julia refusal rows verified `REFUSED_BY_DRMTMB` with live fitted positive controls (`L89`, `L90`, `L93`, `L95`, `L97`, `L98`, `L99`).
+  - Defect found on `L86` (`Gamma animal correlated q2 SD`): `engine = "julia"` admits `animal(1 + x | p | id, A = A)` and silently drops the correlation parameter (`df = 7`, `ll = -208.3347` vs native TMB `df = 8`, `ll = -207.5175`, diff `0.8172`). Left `UNCITED` pending a fix.
+- **Targeted tests on Totoro (`antigravity/uncited-receipts-0101` at `da8b3f871` pin):**
+  - `test-parity-matrix.R`: 209 pass, 0 fail
+  - `test-parity-scoreboard.R`: 77 pass, 0 fail (`SCOREBOARD_CELLMAP_CONTRACT_PASS`; `write-parity-scoreboard.R` verified byte-identical across 2 runs)
+  - `test-parity-honesty.R`: 18 pass, 0 fail
+  - `test-reml-route-table.R`: 5 pass, 0 fail
+  - `test-julia-gate-vs-engine.R`: 166 pass, 0 fail
+  - `test-julia-registry-vs-comparison.R`: 3 pass, 0 fail, 1 skip
+  - `test-env-skip-census.R`: 5 pass, 0 fail
+  - `test-071-four-fixture-summary.R`: 186 pass, 0 fail
+  - `test-julia-family-hurdle_nbinom2.R`: 32 pass, 0 fail, 3 live-Julia skips
+  - `test-julia-reml-uncited.R`: 7 pass, 0 fail, 2 live-Julia skips
+  - `test-julia-zi-poisson.R`: 18 pass, 0 fail, 1 live-Julia skip
+  - Total: 726 pass, 0 fail, 7 expected skips.
+  - Local source-tree check (`Rscript --no-init-file tools/run-source-tree-tests.R --check`): pass (53 files).
+- **Claim boundary:** no `docs/design/capability-status.md` rows edited (kept separate from Job 36); 12 bridge rows and 22 `native_Julia` rows remain `UNCITED` with documented blockers; no GitHub push, PR, or CI run performed.
