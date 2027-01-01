@@ -294,12 +294,13 @@ test_that("zi_nbinom2 through engine = \"julia\": declared limits are refused, n
   testthat::skip_if_not_installed("callr")
   res <- drm_zinb2_live()
 
-  # DRM.jl's own words at pin 430ef64cc -- fixed effects only, and zi/hu are
-  # mutually exclusive rather than one quietly winning.
+  # Bare ordinary mean (1 | g) on nbinom2 is refused on the R side before Julia
+  # starts (#1551); zi and hu remain mutually exclusive in DRM.jl.
   expect_match(
     res$err_ranef,
-    "NegBinomial2\\(\\) random effects cannot be combined with `zi`/`hu` yet"
+    "does not yet send a residual-SD label"
   )
+  expect_match(res$err_ranef, "nbinom2")
   expect_match(
     res$err_zi_and_hu,
     "`zi` and `hu` cannot both be specified"
