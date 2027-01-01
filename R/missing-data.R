@@ -37,6 +37,11 @@
 #'   response missing is omitted. `"include"` keeps rows with supported missing
 #'   responses and masks their response likelihood contribution. Both `NA` and
 #'   `NaN` count as a missing response; infinite values are not accepted.
+#'   With `REML = TRUE`, `"include"` keeps missing responses only for bivariate
+#'   Gaussian models with constant `sigma1`, `sigma2` and `rho12`, and with
+#'   fixed-effect or matching `(1 | p | g)` location formulas. A `"drop"` fit
+#'   and an `"include"` fit use different rows, so their REML log-likelihoods
+#'   are not comparable.
 #' @param predictor Predictor missingness policy. `"fail"` errors on missing
 #'   predictors when you pass `missing =` with `predictor = "fail"` or with no
 #'   arguments (`miss_control()`), whether written in the call or stored in an
