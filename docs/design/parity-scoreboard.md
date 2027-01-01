@@ -8,7 +8,7 @@ from the drmTMB source checkout (no Julia is started).
 
 | input | sha |
 |---|---|
-| drmTMB (this repo, HEAD at generation) | `f2fc24f2fa578a7ed0c801256c270a5b0c570d19` |
+| drmTMB (this repo, HEAD at generation) | `c2f3b47bddd70cbbe44f202431d3aca4293d6575` |
 | DRM.jl (read with `git show`, never the working tree) | `da8b3f8711beb5ef3186b890544c2e7850c7f194` |
 
 Julia inputs are read from the pinned commit. R inputs are read from the
@@ -21,10 +21,10 @@ alongside these SHAs when quoting counts or citations.
 `docs/design/capability-status.md` (67 rows). Of these, 45 names match a row of DRM.jl's file
 (48 rows); unmatched names remain UNCITED on the Julia axis.
 
-**UNCITED cells: 38 of 201** (67 capabilities x 3 axes). 23 of the 67 capabilities
+**UNCITED cells: 37 of 201** (67 capabilities x 3 axes). 23 of the 67 capabilities
 carry at least one UNCITED cell.
 
-Per axis: native_R 0 UNCITED, native_Julia 22 UNCITED, **bridge 16 UNCITED**.
+Per axis: native_R 0 UNCITED, native_Julia 22 UNCITED, **bridge 15 UNCITED**.
 
 **33 of 67** capabilities are reachable through `engine = "julia"` with a
 PASSING receipt reached through a committed ledger row (verdict `RECEIPT`).
@@ -73,10 +73,10 @@ about which cells those are.
 | bridge | `RECEIPT` | 33 |
 | bridge | `RECEIPT-NOT-LEDGERED` | 1 |
 | bridge | `RECEIPT-NOT-PASS` | 2 |
-| bridge | `REFUSED` | 10 |
+| bridge | `REFUSED` | 11 |
 | bridge | `FENCED` | 3 |
 | bridge | `OWNER-DECISION` | 2 |
-| bridge | `UNCITED` | 16 |
+| bridge | `UNCITED` | 15 |
 
 ## The scoreboard
 
@@ -116,7 +116,7 @@ about which cells those are.
 | `NB2 relmat/spatial intercept, phylo/relmat slope-only, and ordinary + structured intercept predictor-dependent SDs (native only)` | PARTIAL | UNCITED | UNCITED | PARTIAL (docs/design/capability-status.md:83, `point-fit-recovery`) | UNCITED -- no row of this name in DRM.jl's capability-status.md | UNCITED -- no receipt reaches this capability (its matrix `bridge_route` cites no ledger row) |
 | `Poisson phylo_interaction intercept and slope-only pair-level predictor-dependent SDs (native only)` | PARTIAL | UNCITED | UNCITED | PARTIAL (docs/design/capability-status.md:84, `point-fit-recovery`) | UNCITED -- no row of this name in DRM.jl's capability-status.md | UNCITED -- no receipt reaches this capability (its matrix `bridge_route` cites no ledger row) |
 | `Gamma crossed (distinct groups) and ordinary + relmat intercept predictor-dependent SDs (native only)` | PARTIAL | UNCITED | UNCITED | PARTIAL (docs/design/capability-status.md:85, `point-fit-recovery`) | UNCITED -- no row of this name in DRM.jl's capability-status.md | UNCITED -- no receipt reaches this capability (ledger row(s) `gamma_crossed_and_ord_relmat_sd` carry no receipt row at the ref) |
-| `Gamma animal correlated q2 (intercept + slope) with coefficient-specific SDs (native only)` | PARTIAL | UNCITED | UNCITED | PARTIAL (docs/design/capability-status.md:86, `point-fit-recovery`) | UNCITED -- no row of this name in DRM.jl's capability-status.md | UNCITED -- no receipt reaches this capability (its matrix `bridge_route` cites no ledger row) |
+| `Gamma animal correlated q2 (intercept + slope) with coefficient-specific SDs (native only)` | PARTIAL | UNCITED | REFUSED | PARTIAL (docs/design/capability-status.md:86, `point-fit-recovery`) | UNCITED -- no row of this name in DRM.jl's capability-status.md | refused at R/julia-bridge.R:6351 |
 | `Gamma ordinary + animal/phylo/spatial intercept predictor-dependent SDs (native only)` | PARTIAL | UNCITED | UNCITED | PARTIAL (docs/design/capability-status.md:87, `point-fit-recovery`) | UNCITED -- no row of this name in DRM.jl's capability-status.md | UNCITED -- no receipt reaches this capability (its matrix `bridge_route` cites no ledger row) |
 | Gamma and NB2 same-group intercept + slope with `coef`-selected SDs (native only) | PARTIAL | UNCITED | UNCITED | PARTIAL (docs/design/capability-status.md:88, `point-fit-recovery`) | UNCITED -- no row of this name in DRM.jl's capability-status.md | UNCITED -- no receipt reaches this capability (ledger row(s) `gamma_nb2_same_group_sd` carry no receipt row at the ref) |
 | Zero-inflated Poisson plain independent slope without `sd()` (native only) | PARTIAL | UNCITED | REFUSED | PARTIAL (docs/design/capability-status.md:89, `point-fit-recovery`) | UNCITED -- no row of this name in DRM.jl's capability-status.md | refused at R/julia-bridge.R:4211 |
@@ -152,7 +152,7 @@ about which cells those are.
 
 ## Every UNCITED bridge cell, with what is missing
 
-16 of 67 capabilities have no receipt and no cited refusal on the bridge axis:
+15 of 67 capabilities have no receipt and no cited refusal on the bridge axis:
 
 - `Non-Gaussian phylogenetic location-scale (μ + log σ)` -- UNCITED -- no receipt reaches this capability (its matrix `bridge_route` cites no ledger row)
 - `Poisson animal slope-only coefficient with predictor-dependent SD` -- UNCITED -- no receipt reaches this capability (ledger row(s) `poisson_animal_slope_sd` carry no receipt row at the ref)
@@ -162,7 +162,6 @@ about which cells those are.
 - `NB2 relmat/spatial intercept, phylo/relmat slope-only, and ordinary + structured intercept predictor-dependent SDs (native only)` -- UNCITED -- no receipt reaches this capability (its matrix `bridge_route` cites no ledger row)
 - `Poisson phylo_interaction intercept and slope-only pair-level predictor-dependent SDs (native only)` -- UNCITED -- no receipt reaches this capability (its matrix `bridge_route` cites no ledger row)
 - `Gamma crossed (distinct groups) and ordinary + relmat intercept predictor-dependent SDs (native only)` -- UNCITED -- no receipt reaches this capability (ledger row(s) `gamma_crossed_and_ord_relmat_sd` carry no receipt row at the ref)
-- `Gamma animal correlated q2 (intercept + slope) with coefficient-specific SDs (native only)` -- UNCITED -- no receipt reaches this capability (its matrix `bridge_route` cites no ledger row)
 - `Gamma ordinary + animal/phylo/spatial intercept predictor-dependent SDs (native only)` -- UNCITED -- no receipt reaches this capability (its matrix `bridge_route` cites no ledger row)
 - Gamma and NB2 same-group intercept + slope with `coef`-selected SDs (native only) -- UNCITED -- no receipt reaches this capability (ledger row(s) `gamma_nb2_same_group_sd` carry no receipt row at the ref)
 - Gaussian structured `sigma` intercept (phylo, animal, relmat, spatial) with predictor-dependent SD (native only) -- UNCITED -- no receipt reaches this capability (its matrix `bridge_route` cites no ledger row)

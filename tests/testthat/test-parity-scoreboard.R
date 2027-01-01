@@ -465,4 +465,15 @@ test_that("reconciled SD rows resolve to RECEIPT or REFUSED with zero contradict
   }
 })
 
+test_that("Gamma animal correlated q2 SD row (L86) is wired as a structured_marker_slope refusal", {
+  root <- sb_test_tool_root()
+  skip_if(!nzchar(root), "tools/ is not reachable (installed package)")
+  src <- readLines(file.path(root, "tools", "write-parity-matrix.R"), warn = FALSE)
+  expect_true(any(grepl(
+    'st("Gamma animal correlated q2 (intercept + slope) with coefficient-specific SDs (native only)"',
+    src, fixed = TRUE
+  )))
+  expect_true(any(grepl("gamma_animal_corr_q2_sd_fence", src, fixed = TRUE)))
+})
+
 cat("SCOREBOARD_CELLMAP_CONTRACT_PASS\n")

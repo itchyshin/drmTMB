@@ -380,12 +380,24 @@ test_that("R-only capability rows remain explicit and cannot claim Julia parity"
   ctx <- env$pm_load_context(root, drmjl)
   mat <- env$pm_build_matrix(ctx)
   missing_julia <- setdiff(ctx$r_status$capability, ctx$j_status$capability)
-  expect_gt(length(missing_julia), 0L)
-  rows <- mat[match(missing_julia, mat$capability), , drop = FALSE]
-  expect_false(anyNA(rows$capability))
-  expect_false(any(rows$green))
-  expect_true(all(grepl("UNCITED", rows$native_Julia, fixed = TRUE)))
-  expect_false(any(grepl("^covered", rows$claim_status)))
+  if (length(missing_julia) > 0L) {
+    rows <- mat[match(missing_julia, mat$capability), , drop = FALSE]
+    expect_false(anyNA(rows$capability))
+    expect_false(any(rows$green))
+    expect_true(all(grepl("UNCITED", rows$native_Julia, fixed = TRUE)))
+    expect_false(any(grepl("^covered", rows$claim_status)))
+  }
+  # Even when DRM.jl matches every pending capability name, dropping one pending
+  # capability from j_status must still emit an explicit UNCITED non-green row.
+  pending_one <- env$pm_pending_capabilities()[[1L]]
+  pending_ctx <- ctx
+  pending_ctx$j_status <- ctx$j_status[ctx$j_status$capability != pending_one, , drop = FALSE]
+  pending_mat <- env$pm_build_matrix(pending_ctx)
+  pending_row <- pending_mat[pending_mat$capability == pending_one, , drop = FALSE]
+  expect_identical(nrow(pending_row), 1L)
+  expect_false(pending_row$green)
+  expect_true(grepl("UNCITED", pending_row$native_Julia, fixed = TRUE))
+  expect_false(grepl("^covered", pending_row$claim_status))
   rendered <- env$pm_render(ctx, mat)
   matched <- length(intersect(ctx$r_status$capability, ctx$j_status$capability))
   expect_true(sprintf("| matched exactly (byte-for-byte row name) | %d |", matched) %in% rendered)

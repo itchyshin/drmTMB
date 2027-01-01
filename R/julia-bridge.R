@@ -6465,6 +6465,14 @@ drm_julia_gamma_animal_sd_slope_route_admitted <- function(formula, family_type)
   terms <- drm_julia_collect_structured_terms(formula)
   if (length(terms) != 1L) return(FALSE)
   term <- terms[[1L]]
+  # Labelled `animal(1 + x | p | id)` requests a correlated q2 block; this
+  # bridge marshals independent fields only and would silently drop the
+  # correlation if admitted. Let `drm_julia_refuse_marker_slope_unsupported()`
+  # refuse it pre-Julia.
+  if (!is.null(term$covariance_label) && !is.na(term$covariance_label) &&
+      nzchar(term$covariance_label)) {
+    return(FALSE)
+  }
   if (!identical(term$type, "animal") || !identical(term$dpar, "mu") ||
       !all(vapply(targets, function(target) identical(term$group, target$group), logical(1L))) ||
       length(term$coef_names) != length(targets)) {

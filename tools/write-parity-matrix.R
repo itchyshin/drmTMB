@@ -911,9 +911,9 @@ pm_capability_entries <- function(ctx) {
        boundary = sprintf("the bridge exists on both sides (%s); its control surface is a PERMANENTLY narrow whitelist -- only `optimizer$g_tol`, `optimizer$algorithm` and (q4 only) `optimizer$q4_vcov` cross to DRM.jl, and every other `drm_control()` field refuses before JuliaCall; the two surfaces are not reconcilable, so no parity claim exists for this row;", js("R to Julia bridge (engine=julia)")),
        next_action = "none: the boundary is permanent (drmTMB#1108, 2026-09-05); keep the totality test green (tests/testthat/test-julia-optimizer-controls.R)"),
 
-    # ---- Reconciled SD-regression bridge receipts & pre-Julia refusals (11) --
+    # ---- Reconciled SD-regression bridge receipts & pre-Julia refusals (12) --
     # Measured 2027-01-01 on Totoro (DRModels.jl tools/parity_uncited_sd.R ->
-    # docs/dev-log/evidence/parity-classc.tsv, drmtmb_code_hash 2415fac2).
+    # docs/dev-log/evidence/parity-classc.tsv).
     # Same pin-safe pattern as the REML rows above: receipt cell_ids are quoted
     # in prose rather than via rec() so generation also succeeds at older pins
     # while the scoreboard joins `tsv_ids` -> `parity-classc.tsv` automatically.
@@ -927,6 +927,11 @@ pm_capability_entries <- function(ctx) {
        route_note = "two-field Gamma SD regression marshalled through the bridge for crossed ordinary (1 \\| g1) + (1 \\| g2) and ordinary (1 \\| g2) + relmat(1 \\| id, K) intercepts",
        boundary = sprintf("R status recorded at %s; measured 2027-01-01 on Totoro (DRModels.jl docs/dev-log/evidence/parity-classc.tsv cells gamma_crossed_sd and gamma_ord_relmat_sd, drmtmb_code_hash 2415fac2): both routes PARITY_PASS and SE_PASS across all 7 coefficients (max coef diff 4.581e-08, logLik diff <= 5.707e-11, SE rel <= 3.341e-07); one fixture per route, NOT interval coverage;", rs("Gamma crossed (distinct groups) and ordinary + relmat intercept predictor-dependent SDs (native only)")),
        next_action = "add a matching capability row in DRModels.jl docs/design/capability-status.md (and revisit the legacy native-only wording separately)"),
+    st("Gamma animal correlated q2 (intercept + slope) with coefficient-specific SDs (native only)",
+       gate_ids = "structured_marker_slope",
+       route_note = sprintf("the bridge REFUSES this route before Julia starts, at drm_julia_refuse_marker_slope_unsupported() (%s): drm_julia_gamma_animal_sd_slope_route_admitted() (%s) excludes labelled animal(1 + x \\| p \\| id) blocks so correlated q2 is refused pre-Julia rather than dropping the correlation (measured 2027-01-01 with live unlabelled positive control in DRModels.jl docs/dev-log/evidence/parity-classc.tsv cell gamma_animal_corr_q2_sd_fence)", r("bridge", "drm_julia_refuse_marker_slope_unsupported <- function("), r("bridge", "drm_julia_gamma_animal_sd_slope_route_admitted <- function(")),
+       boundary = sprintf("R status recorded at %s; native-only route through drmTMB today (tests/testthat/test-gamma-animal-q2-correlated-sd.R); engine = \"julia\" refuses labelled animal(1 + x \\| p \\| id) correlated q2 pre-Julia while unlabelled independent animal(1 + x \\| id) keeps fitting.", rs("Gamma animal correlated q2 (intercept + slope) with coefficient-specific SDs (native only)")),
+       next_action = "use engine = \"tmb\" today; lifting requires passing keep_block_label = TRUE plus recov/corpars marshalling for Gamma animal q2 and measuring parity receipts"),
     st("Gamma and NB2 same-group intercept + slope with `coef`-selected SDs (native only)",
        tsv_ids = "gamma_nb2_same_group_sd",
        route_note = "two-field same-group independent (1 \\| id) + (0 + x \\| id) SD regression with coef-selected sd() targets marshalled through the bridge for Gamma and NB2",
