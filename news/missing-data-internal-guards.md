@@ -1,0 +1,1 @@
+* Added internal consistency checks for missing-response masks, and fixed the simulation helper that masked the wrong row when a group held a single observation. Calls to `miss_control()` are accepted as before.
