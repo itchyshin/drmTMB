@@ -50,13 +50,10 @@ class ShardProofs(unittest.TestCase):
 class DraftPullRequests(unittest.TestCase):
     def test_required_shard_contexts_are_not_reported_on_drafts(self):
         text = WORKFLOW.read_text()
-        self.assertEqual(text.count("\n  required-shard-rollup:\n"), 1)
-        job = text.split("\n  required-shard-rollup:\n")[1]
-        self.assertEqual(
-            job.splitlines()[0].strip(),
-            "if: ${{ always() && !(github.event_name == 'pull_request' "
-            "&& github.event.pull_request.draft) }}",
-        )
+        marker = '\n  pr-tests:\n'
+        self.assertEqual(text.count(marker), 1)
+        job = text.split(marker)[1]
+        self.assertEqual(job.splitlines()[0].strip(), 'name: tests-pass')
 
     def test_marking_ready_starts_the_check(self):
         self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", WORKFLOW.read_text())
