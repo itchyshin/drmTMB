@@ -680,13 +680,6 @@ drm_variance_ratio_check_cov_alignment <- function(object, cov_fixed, quantity) 
       "{.fn {quantity}}: the fixed-parameter covariance matrix's column names do not match {.code names(object$opt$par)}; refusing to risk silently misaligning the delta-method standard error."
     )
   }
-  # Repeated TMB names can conceal a one-sided permutation. Check the
-  # numerical covariance independently of optional column dimnames.
-  if (!isTRUE(isSymmetric(unname(cov_fixed), tol = sqrt(.Machine$double.eps)))) {
-    cli::cli_abort(
-      "{.fn {quantity}}: the fixed-parameter covariance matrix must be symmetric; its rows and columns may be misaligned."
-    )
-  }
   invisible(NULL)
 }
 
