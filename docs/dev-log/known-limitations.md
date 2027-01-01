@@ -580,7 +580,8 @@ revisit condition.
   `nu ~ phylo(1 | id, tree = tree)` and exposes extractors, but it has no
   interval, coverage, or broad shape-support claim. Student-t `nu` otherwise
   remains a fixed-effect tail-shape parameter; random effects in `sigma` or
-  `nu`, skew-t shape random effects, correlated Student-t slopes, and latent
+  `nu`, skew-t shape random effects, correlated Student-t slopes beyond one
+  complete-data unlabelled `(1 + x | id)` block in `mu`, and latent
   ID-level skewness syntax such as `skew(id) ~ x` are not yet implemented.
 - Univariate skew-normal location-scale-shape models are implemented for
   residual asymmetry with `family = skew_normal()`.
@@ -695,10 +696,16 @@ revisit condition.
   successes and failures with `family = beta_binomial()`. The first path
   supports `cbind(successes, failures)` responses, fixed-effect `sigma`
   formulas, known trial totals from row sums, and ordinary unlabelled `mu`
-  random intercepts and independent numeric slopes. There are no `sigma`
-  random effects, correlated beta-binomial slopes, known sampling covariance,
-  phylogenetic terms, bivariate or mixed beta-binomial models, or
-  successes/trials response alias. For continuous proportions with exact
+  random intercepts and independent numeric slopes. One unlabelled q1
+  `phylo()` or `relmat()` intercept is admitted on `mu`; `phylo()` combines with
+  ordinary `mu` terms and `relmat()` with one ordinary intercept and complete
+  responses. No SD formula is fitted next to `phylo()` or `relmat()`, including
+  one for the ordinary effect. There are no
+  structured slopes, labelled structured blocks, spatial terms, correlated
+  beta-binomial slopes, known sampling covariance, bivariate or mixed
+  beta-binomial models, or successes/trials response alias. Native TMB also
+  admits one ordinary `sigma` random intercept or independent numeric slope
+  with fixed-effect `mu`. For continuous proportions with exact
   boundaries, `zero_one_beta()` implements fixed-effect `zoi` and `coi`.
   Exact ordinary ML point-fit-only exceptions additionally admit one `zoi`
   random intercept, one same-raw-symbol slope
@@ -916,14 +923,13 @@ revisit condition.
   and matching same-response bivariate `mu`/`sigma` random-slope covariance,
   labelled or cross-formula residual-scale random-slope blocks, slope-specific
   random-effect scale targets, labelled-block random-effect
-  scale targets, bivariate random-effect scale targets, correlated Student-t
-  random slopes, Student-t `sigma` or `nu` random effects beyond the exact
+  scale targets, bivariate random-effect scale targets, Student-t `sigma` or `nu` random effects beyond the exact
   row-specific phylo `nu` gate, Student-t known-covariance
   models, broad Student-t phylogenetic models, richer bivariate Student-t
   models beyond the exact fixed-effect shared-`nu` source slice,
-  correlated Gamma/beta/beta-binomial random slopes and labelled or mixed
-  lognormal correlated neighbours beyond the exact `mc-0720` unlabelled
-  `(1 + x | id)` wedge,
+  labelled, mixed or multi-slope correlated blocks for Student-t, Gamma, beta,
+  beta-binomial, zero-one beta and lognormal beyond one complete-data
+  unlabelled `(1 + x | id)` block in `mu`,
   lognormal/Gamma `sigma` slopes, labelled or combined `sigma` random effects,
   beta/beta-binomial `sigma` random effects beyond the exact beta q1
   `sigma ~ animal()` intercept gate,

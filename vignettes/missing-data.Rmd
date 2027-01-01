@@ -356,6 +356,14 @@ table(
 Use the response-pattern counts before interpreting `rho12`. If complete pairs
 are scarce, `drmTMB` warns that the residual correlation is weakly identified.
 
+Add `REML = TRUE` to fit this model by restricted maximum likelihood on the
+observed response values. This is available when `sigma1`, `sigma2` and `rho12`
+are constant and the location formulas have fixed effects only or the same
+`(1 | p | g)` term in both responses. A restricted log-likelihood depends on
+which response values are used and on the location design. Do not compare the
+REML log-likelihood of this fit with that of a fit to the complete pairs only,
+or with that of a model with other location predictors.
+
 ## Missing predictors
 
 Missing predictors are not handled by dropping a row into the response
@@ -1129,7 +1137,11 @@ calling `impute_model()`, for example
 
 The current implementation deliberately keeps several features out of scope:
 
-- EM, profile, and REML missing-data engines are not implemented.
+- EM and profile missing-data engines are not implemented.
+- `REML = TRUE` keeps rows with a missing response only for a bivariate Gaussian
+  model with constant `sigma1`, `sigma2` and `rho12`, and with fixed effects
+  only or the same `(1 | p | g)` term in both location formulas. Univariate,
+  structured and missing-predictor models need `REML = FALSE`.
 - Two independent `mi()` predictors are supported only for a Gaussian response.
   Both predictor models must use fixed effects: either both are Gaussian, or
   one is Gaussian and one is binary (native engine only). More than two missing

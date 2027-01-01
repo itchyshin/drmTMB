@@ -426,9 +426,10 @@ drm_phylo_augmented_precision <- function(
 # dimnames, and pedigree id/dam/sire -- goes through this function: whole-number
 # doubles are written as plain digits, and character labels in scientific
 # notation that denote a whole number are rewritten the same way. Every other
-# label is kept as is.
+# label is kept as is; dates and date-times are stored as doubles, but their
+# label is the printed date.
 drm_id_labels <- function(x) {
-  if (is.double(x) && !is.factor(x)) {
+  if (is.double(x) && !is.factor(x) && !inherits(x, c("Date", "POSIXt"))) {
     out <- as.character(x)
     whole <- is.finite(x) & x == trunc(x) & abs(x) < 2^53
     out[whole] <- formatC(x[whole], format = "f", digits = 0L)

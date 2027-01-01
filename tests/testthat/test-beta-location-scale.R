@@ -536,7 +536,7 @@ test_that("beta rejects boundary and unsupported inputs", {
     "at most one"
   )
   expect_error(
-    drmTMB(bf(y ~ x + (1 + x | id), sigma ~ 1), family = beta_family(), data = dat),
+    drmTMB(bf(y ~ x + (1 | id) + (1 + x | id), sigma ~ 1), family = beta_family(), data = dat),
     "Only independent"
   )
   expect_error(
