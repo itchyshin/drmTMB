@@ -149,6 +149,17 @@ test_that("AR1 constrains gaps rather than absolute sampling occasions", {
   expect_identical(temporal$observation_node_index, c(3L, 1L, 2L))
 })
 
+test_that("AR1 common gaps remain integers when representable", {
+  expect_identical(temporal_integer_gcd(12L, 18L), 6L)
+  expect_identical(Reduce(temporal_integer_gcd, c(2L, 4L, 6L), 0L), 2L)
+  expect_identical(temporal_integer_gcd(0, 0), 0L)
+  expect_identical(
+    temporal_integer_gcd(0, .Machine$integer.max), .Machine$integer.max
+  )
+  expect_identical(temporal_integer_gcd(1.5e9, 3e9), 1500000000L)
+  expect_identical(temporal_integer_gcd(3e9, 6e9), 3e9)
+})
+
 test_that("large cumulative even AR1 lags retain the intended validation diagnostic", {
   term <- wave7b_temporal_term("ar1")
   # Every native transition fits, but the endpoint lag 3e9 does not fit

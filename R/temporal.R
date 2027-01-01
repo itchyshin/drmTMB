@@ -295,6 +295,11 @@ temporal_integer_gcd <- function(a, b) {
     a <- b
     b <- remainder
   }
+  # Keep the previous integer result type whenever the value fits.
+  if (length(a) == 1L && is.finite(a) &&
+      a <= .Machine$integer.max && a == trunc(a)) {
+    a <- as.integer(a)
+  }
   a
 }
 
