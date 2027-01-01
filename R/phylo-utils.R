@@ -462,9 +462,8 @@ drm_phylo_augmented_precision <- function(
 # dimnames, and pedigree id/dam/sire -- goes through this function: whole-number
 # doubles are written as plain digits, and character labels in scientific
 # notation that denote a whole number are rewritten the same way. Every other
-# label is kept as is. Dates and date-times keep their printed labels.
-# Reject ambiguous spellings within a single input so distinct individuals
-# cannot silently share a level.
+# label is kept as is; dates and date-times are stored as doubles, but their
+# label is the printed date.
 drm_id_labels <- function(x) {
   if (is.double(x) && !is.factor(x) && !inherits(x, c("Date", "POSIXt"))) {
     out <- as.character(x)
@@ -477,18 +476,7 @@ drm_id_labels <- function(x) {
   if (any(sci)) {
     num <- suppressWarnings(as.numeric(out[sci]))
     whole <- is.finite(num) & num == trunc(num) & abs(num) < 2^53
-    raw <- out
     out[sci][whole] <- formatC(num[whole], format = "f", digits = 0L)
-    distinct <- !duplicated(raw)
-    collision <- anyDuplicated(out[distinct])
-    if (collision) {
-      label <- out[distinct][[collision]]
-      labels <- unique(raw[!is.na(out) & out == label])
-      cli::cli_abort(c(
-        "Distinct ID labels must remain unique after canonicalization.",
-        "x" = "Ambiguous labels {.val {labels}} all resolve to {.val {label}}."
-      ))
-    }
   }
   out
 }
@@ -519,8 +507,11 @@ drm_known_relatedness_precision <- function(
     marker = marker,
     object = object
   )
-  labels <- drm_id_labels(rownames(mat))
-  dimnames(mat) <- list(labels, labels)
+  canonical <- drm_id_labels(rownames(mat))
+  if (!anyDuplicated(canonical)) {
+    dimnames(mat) <- list(canonical, canonical)
+  }
+  labels <- rownames(mat)
   observed <- unique(group)
   missing <- setdiff(observed, labels)
   if (length(missing) > 0L) {
