@@ -87,12 +87,20 @@ drm_ordinary_sd_target_members <- function(terms, re, dpar) {
           cli::cli_abort("Internal error: ordinary SD correlation pair metadata is misaligned.")
         }
       }
+      design_value <- as.numeric(re$value[, axis])
+      coef <- term$coef_names[[axis_pos]]
+      if (any(!is.finite(design_value))) {
+        cli::cli_abort("Random-effect coefficient {.field {coef}} for group {.field {term$group}} requires finite predictor values.")
+      }
+      if (all(design_value == 0)) {
+        cli::cli_abort("Random-effect coefficient {.field {coef}} for group {.field {term$group}} has only zero predictor values. Its SD cannot be estimated.")
+      }
       out[[axis]] <- list(
         provider = "ordinary",
         level = "group",
         group = term$group,
         dpar = term_dpars[[term_index]],
-        coef = term$coef_names[[axis_pos]],
+        coef = coef,
         block = block,
         label = re$labels[[axis]],
         source_label = term$label,
@@ -103,7 +111,7 @@ drm_ordinary_sd_target_members <- function(terms, re, dpar) {
         latent_pos0 = as.integer(latent_pos0),
         obs_group_index0 = as.integer(obs_group_index0),
         group_levels = levels_axis,
-        design_value = as.numeric(re$value[, axis])
+        design_value = design_value
       )
     }
   }
@@ -120,8 +128,25 @@ drm_resolve_sd_target <- function(target, members) {
   fun <- target$fun
   level <- target$level
   if (is.null(level)) level <- NA_character_
-  if ((!is.null(fun) && !fun %in% c("sd", "sd1", "sd2")) ||
+  if ((!is.null(fun) && (!is.character(fun) || length(fun) != 1L || is.na(fun))) ||
       length(level) != 1L || (!is.na(level) && !is.character(level))) {
+    cli::cli_abort("Internal error: expected a scalar SD target level and function.")
+  }
+  # parse_sd_lhs() canonicalizes structured spellings for public parameter
+  # keys. Resolve their generic aliases without losing the provider level.
+  canonical_aliases <- c(
+    sd_phylo = "sd", sd_phylo1 = "sd1", sd_phylo2 = "sd2",
+    sd_spatial = "sd", sd_animal = "sd", sd_relmat = "sd"
+  )
+  if (!is.null(fun) && fun %in% names(canonical_aliases)) {
+    alias <- canonical_aliases[[fun]]
+    if (is.na(level) ||
+        !identical(canonicalize_sd_lhs_fun(alias, level)$fun, fun)) {
+      cli::cli_abort("Internal error: inconsistent structured SD target level and function.")
+    }
+    fun <- alias
+  }
+  if (!is.null(fun) && !fun %in% c("sd", "sd1", "sd2")) {
     cli::cli_abort("Internal error: expected a scalar SD target level and function.")
   }
   valid_member_string <- function(value) {
