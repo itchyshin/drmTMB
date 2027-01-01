@@ -13,8 +13,9 @@
 #' fixed-effect cumulative-logit ordinal location models, fixed-effect Poisson
 #' mean, zero-inflated Poisson, negative-binomial mean-dispersion,
 #' zero-inflated negative-binomial mean-dispersion, zero-truncated
-#' negative-binomial mean-dispersion, and hurdle negative-binomial
-#' mean-dispersion models for counts. Student-t, lognormal, Gamma, beta,
+#' negative-binomial mean-dispersion, hurdle negative-binomial
+#' mean-dispersion, and zero-truncated and hurdle Poisson models for counts.
+#' Student-t, lognormal, Gamma, beta,
 #' ordinary Poisson, ordinary negative-binomial, beta-binomial, and
 #' zero-truncated negative-binomial `mu` formulas support ordinary unlabelled
 #' random intercepts and independent numeric slopes where
@@ -78,11 +79,13 @@
 #'   [beta_binomial()], [stats::binomial()] with `link = "logit"`, `"probit"`,
 #'   or `"cloglog"`,
 #'   [cumulative_logit()], [stats::poisson()] with `link = "log"`, [nbinom2()],
-#'   [truncated_nbinom2()], or [biv_gaussian()]. Adding
+#'   [truncated_nbinom2()], [truncated_poisson()], or [biv_gaussian()]. Adding
 #'   `zi ~ predictors` to a Poisson or `nbinom2()` model fits the corresponding
 #'   zero-inflated count model. Adding `hu ~ predictors` to a
 #'   `truncated_nbinom2()` model fits a hurdle count model whose nonzero counts
-#'   use the zero-truncated NB2 component. The current
+#'   use the zero-truncated NB2 component; adding `hu ~ predictors` to a
+#'   `truncated_poisson()` model fits the corresponding hurdle Poisson model
+#'   (fixed effects only). The current
 #'   bivariate Gaussian engine also accepts
 #'   `family = c(gaussian(), gaussian())` and
 #'   `family = list(gaussian(), gaussian())`.
@@ -209,6 +212,15 @@
 #'   known [meta_V()] covariance, and no additional ordinary random effect,
 #' direct-SD formula, or `corpair()` regression. Only point-estimate recovery
 #' has been checked for both; bivariate `relmat(..., Q = Q)` REML is unsupported.
+#'   A bivariate Gaussian model keeps rows with one missing response under
+#'   `missing = miss_control(response = "include")` when the location formulas
+#'   have fixed effects only, or the same `(1 | p | g)` term in `mu1` and `mu2`,
+#'   and `sigma1`, `sigma2` and `rho12` are constant. The restricted likelihood
+#'   then uses every observed response value. It assumes that responses are
+#'   missing at random given the observed data and the predictors. The fit stops
+#'   when a location design loses rank among the rows whose response is observed.
+#'   Univariate, structured and missing-predictor models with an explicit
+#'   missing-data option need `REML = FALSE`.
 #'   Aggregation and ordinary direct `sd()` scale formulae also remain
 #'   unsupported under REML. For `binomial()` models, the bounded native route
 #'   requires exactly one ordinary unlabelled `mu` random intercept or exactly
@@ -241,6 +253,12 @@
 #'   Requests outside the admitted shapes may be refused by the bridge or
 #'   DRModels.jl; do not infer bridge REML support from a family name alone.
 #'
+#'   Restricted log-likelihoods, and AIC or BIC values made from them, can be
+#'   compared only between fits that use the same response values and the same
+#'   fixed-effect mean design. A `"drop"` fit and an `"include"` fit use
+#'   different rows, so their REML log-likelihoods are not comparable. Use
+#'   `REML = FALSE` to compare fixed-effect mean models.
+#'
 #'   Under native `REML = TRUE`, admitted mean fixed-effect coefficients are
 #'   marginalised in the TMB objective rather than estimated as ordinary fixed
 #'   parameters. [summary.drmTMB()] and [vcov.drmTMB()] can still report finite
@@ -272,7 +290,12 @@
 #'   Active priors produce
 #'   penalized/MAP point estimates. Covariance is local penalized-Hessian
 #'   curvature, not calibrated sampling covariance. Confidence intervals and
-#'   likelihood comparisons are not implemented. Cannot be combined with
+#'   likelihood comparisons are not implemented. On such a fit,
+#'   `pd_hessian_unpenalised = TRUE` says that the likelihood alone has
+#'   positive curvature at the penalized estimate; it does not say that a
+#'   finite estimate would exist without the prior (under complete separation
+#'   it can be `TRUE` although the unpenalized likelihood has no maximum).
+#'   Cannot be combined with
 #'   `REML`, `estimator = "mspl"`, or `penalty`.
 #' @param estimator Estimator for the native TMB route. The default `"ml"`
 #'   preserves ordinary maximum likelihood. Experimental `"mspl"` implements
@@ -543,6 +566,7 @@ drmTMB <- function(
   )
   n_rows_before_mspl_filter <- nrow(data)
   input_data <- data
+  input_weights <- if (!is.null(weights_expr)) weights_full
   mspl_frequency_rows <- drm_mspl_filter_frequency_rows(
     data,
     weights_full,
@@ -578,6 +602,12 @@ drmTMB <- function(
   if (
     isTRUE(REML) &&
       drm_reml_missing_engine_engages(
+        missing_control,
+        formula,
+        data
+      ) &&
+      !drm_reml_missing_response_only(
+        family_type,
         missing_control,
         formula,
         data
@@ -759,6 +789,13 @@ drmTMB <- function(
       weights = weights_full,
       missing = missing_control
     ),
+    truncated_poisson = drm_build_truncated_poisson_spec(
+      formula,
+      data,
+      env = formula_env,
+      weights = weights_full,
+      missing = missing_control
+    ),
     biv_gaussian = drm_build_biv_gaussian_spec(
       formula,
       data,
@@ -796,6 +833,17 @@ drmTMB <- function(
     spec$keep <- keep_full
   }
   spec$input_data <- input_data
+  spec$input_weights <- input_weights
+  # For update(): what the call was built from (see drm_call_record()).
+  caller_env <- parent.frame()
+  spec$call_record <- drm_call_record(
+    fit_call, caller_env, formula, input_data,
+    values = list(
+      family = family, control = control, impute = impute, missing = missing,
+      engine = engine, REML = REML, penalty = penalty, estimator = estimator,
+      priors = priors
+    )
+  )
 
   drm_fit_spec(
     spec = spec,
@@ -879,6 +927,17 @@ drm_prior_penalty_hessian <- function(spec, opt) {
   hessian
 }
 
+# Inverse of a symmetric matrix with a positive diagonal, taken after scaling
+# it to unit diagonal. NULL when that is not possible.
+drm_solve_equilibrated <- function(m) {
+  d <- sqrt(diag(m))
+  if (!all(is.finite(d)) || any(d <= 0)) {
+    return(NULL)
+  }
+  scale <- outer(d, d)
+  tryCatch(solve(m / scale) / scale, error = function(e) NULL)
+}
+
 drm_fit_hessian_diagnostics <- function(obj, opt, sdr, spec, prior_active) {
   # Respect skipped uncertainty for ordinary and experimental MSPL fits.
   # Prior fits still need curvature for their convergence classification.
@@ -896,11 +955,16 @@ drm_fit_hessian_diagnostics <- function(obj, opt, sdr, spec, prior_active) {
     is.matrix(covariance) && nrow(covariance) == length(opt$par) &&
       ncol(covariance) == length(opt$par) && all(is.finite(covariance))
   ) {
-    tryCatch(solve(covariance), error = function(e) NULL)
+    # A covariance of coefficients in very different units fails plain
+    # solve() although it is sound; invert it as a correlation matrix then.
+    tryCatch(
+      solve(covariance),
+      error = function(e) drm_solve_equilibrated(covariance)
+    )
   } else if (prior_active) {
     # This is the same marginal fixed-effect Hessian used by TMB::sdreport,
     # without computing or reporting standard errors when they were skipped.
-    hessian <- tryCatch(stats::optimHess(opt$par, obj$fn, obj$gr),
+    hessian <- tryCatch(drm_outer_hessian(obj, opt$par),
       error = function(e) NULL)
     if (!is.null(hessian) && all(is.finite(hessian))) {
       pd_penalized <- !inherits(try(chol(hessian), silent = TRUE), "try-error")
@@ -918,8 +982,13 @@ drm_fit_hessian_diagnostics <- function(obj, opt, sdr, spec, prior_active) {
       hessian_unpenalized,
       names(opt$par)
     )
+    # Eigenvalues in the units of the penalised curvature, so the cut below
+    # does not depend on the units of a predictor.
+    unit <- diag(hessian_penalized)
+    unit <- if (all(is.finite(unit)) && all(unit > 0)) 1 / sqrt(unit) else 1
     values <- tryCatch(
-      eigen((hessian_unpenalized + t(hessian_unpenalized)) / 2,
+      eigen(
+        (hessian_unpenalized + t(hessian_unpenalized)) / 2 * (unit %o% unit),
         symmetric = TRUE, only.values = TRUE)$values,
       error = function(e) numeric()
     )
@@ -942,6 +1011,181 @@ drm_fit_hessian_diagnostics <- function(obj, opt, sdr, spec, prior_active) {
 }
 
 drm_fit_spec <- function(
+  spec,
+  formula,
+  family,
+  control,
+  REML = FALSE,
+  penalty = NULL,
+  estimator = "ml",
+  fit_call = NULL,
+  priors = NULL
+) {
+  if (is.null(fit_call)) {
+    fit_call <- match.call()
+  }
+  fit_once <- function(spec, control) {
+    drm_fit_spec_once(
+      spec = spec, formula = formula, family = family, control = control,
+      REML = REML, penalty = penalty, estimator = estimator,
+      fit_call = fit_call, priors = priors
+    )
+  }
+  if (!drm_skew_normal_slant_restarts_wanted(spec, control)) {
+    return(fit_once(spec, control))
+  }
+  drm_skew_normal_slant_restarts(spec, control, fit_once)
+}
+
+# Slant restarts for a skew-normal fit.
+#
+# In the mean-and-SD parameterisation that `skew_normal()` uses, the score in
+# the slant `nu` is exactly zero at `nu = 0`, so the Gaussian fit is always a
+# stationary point. The start takes the sign of the slant from the sample
+# skewness of the fixed-effect residuals (`skew_normal_nu_start()`). That sign
+# can be wrong when the residuals still contain group effects (`(1 | g)`) or
+# when `sigma` has predictors, because the start is not yet the best fit. The
+# optimiser then walks down to `nu = 0` and stops there with code 0 (19 of 120
+# simulated `(1 | g)` data sets and 8 of 98 with `sigma ~ x`; which ones
+# depended on the units of the response). No such case was seen with a constant
+# `sigma` and `nu` and no random effect, but every fit follows one rule.
+#
+# The fit is therefore rerun from its own estimates with the slant intercept
+# at +2 and at -2 (other `nu` coefficients at 0). Without an intercept, `nu ~ 0 +
+# f` starts from the same constant slant in every row; when the columns cannot
+# give a constant (`nu ~ 0 + x`), the first coefficient is set to +2 or -2. A
+# rerun replaces the fit only when its log-likelihood is higher by more than
+# `gain`, its optimiser converged and no fitted slant exceeds `max_slant`, so a
+# slant that runs away is never preferred. `convergence_status()` is not used:
+# it reads the standard errors, and the chosen fit must not depend on `se`. A
+# user-supplied `start` or `multi_start > 1` switches the reruns off.
+drm_skew_normal_slant_restarts_wanted <- function(spec, control) {
+  identical(spec$model_type, "skew_normal") &&
+    isTRUE(NCOL(spec$X$nu) > 0L) &&
+    length(control$start) == 0L &&
+    is.null(spec[["start_override"]]) &&
+    !isTRUE(control$multi_start > 1L)
+}
+
+drm_skew_normal_slant_restarts <- function(
+  spec,
+  control,
+  fit_once,
+  slants = c(2, -2),
+  gain = 1e-5,
+  max_slant = 100
+) {
+  # The reruns read the estimates from the TMB object, so every run keeps the
+  # whole fit; the user's storage settings are applied once, to the chosen fit.
+  control_run <- control
+  control_run$keep_tmb_object <- TRUE
+  control_run$keep_data <- TRUE
+  control_run$keep_model_frame <- TRUE
+  run <- function(spec) {
+    conditions <- list()
+    fit <- withCallingHandlers(
+      fit_once(spec, control_run),
+      warning = function(w) {
+        conditions[[length(conditions) + 1L]] <<- w
+        invokeRestart("muffleWarning")
+      },
+      message = function(m) {
+        conditions[[length(conditions) + 1L]] <<- m
+        invokeRestart("muffleMessage")
+      }
+    )
+    list(fit = fit, conditions = conditions)
+  }
+  best <- run(spec)
+  estimates <- tryCatch(
+    best$fit$obj$env$parList(
+      best$fit$opt$par,
+      par = best$fit$tmb_state$last.par.best
+    ),
+    error = function(e) NULL
+  )
+  attempts <- data.frame(
+    slant_start = NA_real_,
+    logLik = as.numeric(best$fit$logLik),
+    convergence_status = as.character(convergence_status(best$fit))[[1L]],
+    selected = TRUE,
+    stringsAsFactors = FALSE
+  )
+  usable <- !is.null(estimates) &&
+    all(is.finite(unlist(estimates[names(spec$start)], use.names = FALSE)))
+  if (usable) {
+    restart_spec <- spec
+    for (name in intersect(names(spec$start), names(estimates))) {
+      if (length(spec$start[[name]]) == length(estimates[[name]])) {
+        restart_spec$start[[name]][] <- estimates[[name]]
+      }
+    }
+    unit_slant <- drm_constant_slant(as.matrix(spec$X$nu))
+    for (slant in slants) {
+      restart_spec$start$beta_nu[] <- slant * unit_slant
+      candidate <- tryCatch(run(restart_spec), error = function(e) NULL)
+      row <- data.frame(
+        slant_start = slant,
+        logLik = NA_real_,
+        convergence_status = "error",
+        selected = FALSE,
+        stringsAsFactors = FALSE
+      )
+      if (!is.null(candidate)) {
+        row$logLik <- as.numeric(candidate$fit$logLik)
+        row$convergence_status <-
+          as.character(convergence_status(candidate$fit))[[1L]]
+        best_loglik <- as.numeric(best$fit$logLik)
+        fitted_slant <- as.vector(spec$X$nu %*% candidate$fit$coefficients$nu)
+        if (
+          drm_optimizer_converged(candidate$fit) &&
+            isTRUE(max(abs(fitted_slant)) <= max_slant) &&
+            (!is.finite(best_loglik) || row$logLik > best_loglik + gain)
+        ) {
+          best <- candidate
+          attempts$selected <- FALSE
+          row$selected <- TRUE
+        }
+      }
+      attempts <- rbind(attempts, row)
+    }
+  }
+  for (condition in best$conditions) {
+    if (inherits(condition, "warning")) warning(condition) else message(condition)
+  }
+  # A rerun that was turned down although it is clearly higher means that the
+  # returned fit is not the best one; its own status may still read "converged".
+  missed <- max(c(attempts$logLik, -Inf), na.rm = TRUE) -
+    as.numeric(best$fit$logLik)
+  if (is.finite(missed) && missed > 0.01) {
+    cli::cli_warn(
+      c(
+        "{.fn drmTMB}: a rerun of this {.fn skew_normal} fit from another slant reached a log-likelihood {signif(missed, 3)} higher, but it was not kept.",
+        "x" = "In that rerun the slant {.code nu} ran away or the optimiser did not converge, so the best slant may be infinite.",
+        "i" = "Do not use the reported fit for inference or model comparison. See {.code fit$slant_restart_attempts}, and consider a simpler {.code nu} formula."
+      ),
+      class = "drmTMB_slant_restart_rejected"
+    )
+  }
+  fit <- best$fit
+  fit$slant_restart_attempts <- attempts
+  drm_apply_storage_control(fit, control)
+}
+
+# Coefficients of `X` that give the value 1 in every row, or, when there are
+# none, 1 for the first column and 0 for the others.
+drm_constant_slant <- function(X) {
+  first <- as.numeric(seq_len(ncol(X)) == 1L)
+  intercept <- match("(Intercept)", colnames(X))
+  if (!is.na(intercept)) {
+    return(as.numeric(seq_len(ncol(X)) == intercept))
+  }
+  beta <- qr.coef(qr(X), rep(1, nrow(X)))
+  beta[is.na(beta)] <- 0
+  if (max(abs(X %*% beta - 1)) < 1e-8) as.numeric(beta) else first
+}
+
+drm_fit_spec_once <- function(
   spec,
   formula,
   family,
@@ -997,6 +1241,16 @@ drm_fit_spec <- function(
       control$logsigma_clamp_margin
     )
   }
+  # The clamp band is widened to the response's units, REML or not
+  # (R/rescale-response.R). A fit made on y / sd(y) below takes the band as
+  # set instead.
+  clamp_band_set <- spec$tmb_data$logsigma_clamp[1:2]
+  reml_log_scale <- drm_reml_response_log_scale(spec)
+  reml_clamp_band <- drm_reml_clamp_band(spec, reml_log_scale)
+  if (!is.null(reml_clamp_band)) {
+    spec$tmb_data$logsigma_clamp[1:2] <- reml_clamp_band
+    spec$reml_clamp_band <- reml_clamp_band
+  }
   # Per-group direct-SD ADREPORT is opt-in: it makes the joint ADREPORT covariance
   # n_group x n_group, which `vcov()` reads under REML. See `drm_control()`.
   spec$tmb_data$report_group_sd <- as.integer(isTRUE(control$se_group_sd))
@@ -1007,7 +1261,7 @@ drm_fit_spec <- function(
   }
   spec <- drm_apply_start_override(spec)
   spec <- drm_complete_shared_tmb_parameters(spec)
-  drm_abort_if_nothing_to_estimate(spec, family)
+  drm_abort_if_nothing_to_estimate(spec, family, REML)
 
   # First-slice response rescaling (#1751): fit simple Gaussian / Student-t
   # location-scale models on y / sd(y), then evaluate on the original data with
@@ -1016,11 +1270,16 @@ drm_fit_spec <- function(
   rescale_pre <- NULL
   rescale_plan <- drm_rescale_plan(spec, control, REML, estimator, priors, penalty)
   if (!is.null(rescale_plan)) {
+    spec$tmb_data$logsigma_clamp[1:2] <- clamp_band_set
+    spec$reml_clamp_band <- NULL
     rescale_pre <- drm_rescale_prefit(spec, control, rescale_plan)
     if (!is.null(rescale_pre)) {
       spec$tmb_data$logsigma_clamp[1:2] <-
         spec$tmb_data$logsigma_clamp[1:2] + log(rescale_plan$scale)
       spec$rescale_y <- list(scale = rescale_plan$scale)
+    } else if (!is.null(reml_clamp_band)) {
+      spec$tmb_data$logsigma_clamp[1:2] <- reml_clamp_band
+      spec$reml_clamp_band <- reml_clamp_band
     }
   }
   # Opt-in conditioning of the mu design (#1737): the optimizer and the
@@ -1051,6 +1310,11 @@ drm_fit_spec <- function(
       stop(e)
     }
   )
+  reml_inner_tolerance <- drm_reml_inner_tolerance(obj, reml_log_scale)
+  if (!is.null(reml_inner_tolerance)) {
+    # Read by every later inner solve on this object, the stored fit included.
+    obj$env$inner.control$tol <- reml_inner_tolerance
+  }
   if (isTRUE(mi_quad_abort)) {
     drm_probe_mi_quadrature_objective(obj, obj$par, "starting")
   }
@@ -1369,6 +1633,7 @@ drm_fit_spec <- function(
     optimizer_attempts = optimizer$attempts,
     temporal_start_attempts = optimizer$start_attempts,
     gradient = fit_gradient$gradient,
+    fixed_gradient_error = fit_gradient$error,
     gradient_max_component = fit_gradient$max_component,
     provenance = drm_provenance()
   )
@@ -1409,6 +1674,7 @@ drm_fit_spec <- function(
     fit$prior_held_params <- prior_hessian$prior_held_params
     fit$se_type <- "penalised"
   }
+  drm_warn_if_gradient_not_small(fit)
   drm_warn_if_degenerate_status(fit)
   drm_apply_storage_control(fit, control)
 }
@@ -1503,11 +1769,33 @@ drm_starts_with_design_columns <- function(start, tmb_data) {
 # `gaussian()` with `y ~ 0` and `sigma ~ 0`, TMB returns a fit that reports
 # one parameter the data do not inform. A model with only random effects, or
 # only a scale parameter that has a design column, still has something to
-# estimate and passes.
-drm_abort_if_nothing_to_estimate <- function(spec, family = NULL) {
+# estimate and passes. The optimiser also needs a parameter outside the block
+# that TMB integrates out: `REML = TRUE` with `sigma ~ 0` and no random effect
+# leaves none.
+drm_abort_if_nothing_to_estimate <- function(spec, family = NULL, REML = FALSE) {
   start <- drm_starts_with_design_columns(spec$start, spec$tmb_data)
   if (drm_count_free_tmb_parameters(start, spec$map) > 0L) {
-    return(invisible(spec))
+    outer <- start[!names(start) %in% spec$tmb_random_names]
+    if (drm_count_free_tmb_parameters(outer, spec$map) > 0L) {
+      return(invisible(spec))
+    }
+    cli::cli_abort(
+      c(
+        "This model has nothing left to optimise.",
+        "x" = if (isTRUE(REML)) {
+          "{.code REML = TRUE} integrates the mean coefficients out, and no scale or variance parameter is estimated."
+        } else {
+          "Every parameter is a random effect, and no fixed coefficient or variance parameter is estimated."
+        },
+        "i" = if (isTRUE(REML)) {
+          "Use {.code REML = FALSE}, or give the scale formula a column, for example {.code sigma ~ 1}."
+        } else {
+          "Give at least one formula a column, for example {.code sigma ~ 1}."
+        }
+      ),
+      class = "drmTMB_nothing_to_estimate_error",
+      call = NULL
+    )
   }
   family_name <- if (is.list(family) && is.character(family$family)) {
     family$family[[1L]]
@@ -3994,6 +4282,34 @@ drm_reml_response_is_missing <- function(formula, data) {
   anyNA(data[, intersect(responses, names(data)), drop = FALSE])
 }
 
+# TRUE when the only thing standing between a bivariate Gaussian REML fit and
+# the default engine is a missing response value: the restricted likelihood of
+# the observed entries is then the complete-data one with the missing entries
+# left out (#1741). The fitted shape is checked once the model is built, in
+# drm_validate_reml_spec_biv(). Structured location terms and missing
+# predictors keep their refusals.
+drm_reml_missing_response_only <- function(
+  family_type,
+  missing_control,
+  formula,
+  data
+) {
+  if (
+    !identical(family_type, "biv_gaussian") ||
+      !identical(missing_control$response, "include") ||
+      !identical(missing_control$predictor, "fail") ||
+      !is.data.frame(data) ||
+      drm_reml_formula_has_structured_location(formula)
+  ) {
+    return(FALSE)
+  }
+  predictors <- unlist(lapply(
+    formula$entries,
+    function(entry) all.vars(entry$rhs)
+  ))
+  !anyNA(data[, intersect(predictors, names(data)), drop = FALSE])
+}
+
 drm_abort_reml_structured_missing_response <- function() {
   cli::cli_abort(c(
     paste0(
@@ -4308,6 +4624,74 @@ drm_validate_reml_spec <- function(spec) {
 # additional random or direct-SD layers, corpair regression, known covariance,
 # and incomplete/weighted pairs. (Checks mirror drm_validate_reml_spec for shared
 # model-agnostic fields.)
+# The shapes for which the restricted likelihood of the observed entries has
+# been checked against an independent fit (#1741): location fixed effects, with
+# or without one matching `(1 | p | g)` pair, and constant sigma1, sigma2 and
+# rho12.
+drm_reml_admits_biv_missing_response <- function(spec) {
+  constant <- vapply(
+    c("sigma1", "sigma2", "rho12"),
+    function(dpar) identical(colnames(spec$X[[dpar]]), "(Intercept)"),
+    logical(1L)
+  )
+  re_mu <- spec$random$mu
+  n_blocks <- spec$random$covariance_blocks$n_blocks
+  location_random <- if (isTRUE(re_mu$n_re > 0L)) {
+    identical(re_mu$dpars, c("mu1", "mu2")) &&
+      isTRUE(re_mu$n_cors == 1L) &&
+      isTRUE(all(re_mu$coef_names == "(Intercept)")) &&
+      isTRUE(n_blocks <= 1L)
+  } else {
+    isTRUE(n_blocks == 0L)
+  }
+  all(constant) &&
+    location_random &&
+    isTRUE(spec$random$sigma$n_re == 0L) &&
+    isTRUE(spec$random$mu_sigma$n_cors == 0L) &&
+    !isTRUE(re_mu$cor_model$n_models > 0L) &&
+    !isTRUE(spec$random_scale$mu$n_models > 0L) &&
+    !isTRUE(spec$random_scale$phylo$n_models > 0L) &&
+    !isTRUE(spec$structured$phylo_mu$has) &&
+    !isTRUE(spec$has_known_v)
+}
+
+drm_abort_reml_biv_missing_response <- function() {
+  cli::cli_abort(c(
+    "{.arg REML} with {.code miss_control(response = \"include\")} is not implemented for this bivariate Gaussian model.",
+    "x" = "It needs constant {.code sigma1}, {.code sigma2} and {.code rho12} ({.code ~ 1}), and location formulas with fixed effects only or with the same {.code (1 | p | g)} term in {.code mu1} and {.code mu2}.",
+    "i" = "Set {.code REML = FALSE} for maximum likelihood on the observed entries, or use the default {.code missing = miss_control()} to keep {.code REML = TRUE} on rows with both responses observed."
+  ), class = "drmTMB_reml_missing_response_unsupported")
+}
+
+# REML integrates the mean coefficients out, which needs a mean design of full
+# column rank among the rows that enter the likelihood of that response:
+# response observed and weight above 0.
+drm_abort_if_reml_observed_design_deficient <- function(spec, dpar) {
+  X <- as.matrix(spec$X[[dpar]])
+  response <- sub("mu", "y", dpar)
+  observed <- spec$missing_data[[paste0("observed_", response)]]
+  used <- spec$weights > 0
+  if (!is.null(observed)) {
+    used <- used & observed
+  }
+  X <- X[used, , drop = FALSE]
+  decomposition <- qr(X)
+  if (decomposition$rank == ncol(X)) {
+    return(invisible(NULL))
+  }
+  aliased <- colnames(X)[
+    decomposition$pivot[seq.int(decomposition$rank + 1L, ncol(X))]
+  ]
+  n_used <- nrow(X)
+  n_column <- ncol(X)
+  cli::cli_abort(c(
+    "{.arg REML} needs a full-rank {.code {dpar}} fixed-effect design among the rows where its response is observed.",
+    "x" = "{cli::qty(n_used)}The {n_used} observed row{?s} of response {.code {response}} {cli::qty(n_used)}{?does/do} not determine {cli::qty(aliased)}coefficient{?s} {.val {aliased}} of the {n_column} in {.code {dpar}}.",
+    "i" = "A factor level or a predictor value may occur only in rows whose response is missing (or has weight 0).",
+    "i" = "Drop the term, set {.code REML = FALSE}, or remove the incomplete rows and refit."
+  ), class = "drmTMB_reml_observed_design_rank_deficient")
+}
+
 drm_validate_reml_spec_biv <- function(spec) {
   if (isTRUE(spec$sparse_fixed$mu1) || isTRUE(spec$sparse_fixed$mu2)) {
     cli::cli_abort(c(
@@ -4402,6 +4786,15 @@ drm_validate_reml_spec_biv <- function(spec) {
       "i" = "Remove aliased fixed-effect columns or set {.code REML = FALSE}."
     ))
   }
+  if (
+    !all(spec$missing_data$observed_y1) || !all(spec$missing_data$observed_y2)
+  ) {
+    if (!drm_reml_admits_biv_missing_response(spec)) {
+      drm_abort_reml_biv_missing_response()
+    }
+    drm_abort_if_reml_observed_design_deficient(spec, "mu1")
+    drm_abort_if_reml_observed_design_deficient(spec, "mu2")
+  }
   invisible(TRUE)
 }
 
@@ -4435,6 +4828,194 @@ drm_fit_df <- function(spec, opt) {
     }
   }
   df
+}
+
+# Design matrices that each coefficient block multiplies in src/drmTMB.cpp.
+# A block is listed here only where the template uses it as one whole
+# `X %*% beta` product. `beta_sd_mu` holds up to three designs one after the
+# other and is handled by drm_hessian_sd_mu_column_max().
+drm_hessian_step_designs <- function() {
+  list(
+    beta_mu = c("X_mu", "X_mu_sparse", "X_mu_agg", "X_mi_state_mu"),
+    beta_sigma = c("X_sigma", "X_sigma_agg"),
+    beta_nu = "X_nu",
+    beta_zi = "X_zi",
+    beta_zoi = "X_zi",
+    beta_coi = "X_nu",
+    beta_mu1 = "X_mu1",
+    beta_mu2 = "X_mu2",
+    beta_sigma1 = "X_sigma1",
+    beta_sigma2 = "X_sigma2",
+    beta_rho12 = "X_rho12",
+    beta_sd_sigma = "X_sd_sigma",
+    beta_cor_mu = "X_cor_mu"
+  )
+}
+
+# Largest absolute value of the design column behind each entry of
+# `beta_sd_mu`, which the template reads as [X_sd_mu | X_sd_phylo |
+# X_sd_phylo2] with the offsets it is given as data. An entry whose design is
+# not known for certain is 0, which keeps the default step.
+drm_hessian_sd_mu_column_max <- function(data, n_coef) {
+  out <- rep(0, n_coef)
+  place <- function(out, x, offset) {
+    if (
+      is.matrix(x) && nrow(x) > 0L && length(offset) == 1L &&
+        is.finite(offset) && offset >= 0L && offset + ncol(x) <= n_coef
+    ) {
+      out[offset + seq_len(ncol(x))] <- apply(abs(x), 2L, max)
+    }
+    out
+  }
+  if (identical(as.integer(data$has_sd_mu_model), 1L)) {
+    out <- place(out, data$X_sd_mu, 0L)
+  }
+  if (identical(as.integer(data$has_sd_phylo_model), 1L)) {
+    out <- place(out, data$X_sd_phylo, data$sd_phylo_beta_offset)
+  }
+  if (identical(as.integer(data$has_sd_phylo2_model), 1L)) {
+    out <- place(out, data$X_sd_phylo2, data$sd_phylo2_beta_offset)
+  }
+  out
+}
+
+# Relative finite-difference step for every outer parameter.
+#
+# `stats::optimHess()` moves each parameter by an absolute 1e-3. For a
+# regression coefficient that moves the linear predictor by 1e-3 * max|x|, so
+# a predictor in large units (a day number, a time stamp in seconds) takes a
+# step far outside the range where the gradient is locally linear and the
+# Hessian, and every standard error from it, is wrong although the optimum is
+# right. A predictor in very small units has the opposite fault (a step lost
+# in rounding). The factor returned here is 1 / max|x| for the coefficient of
+# a design column whose largest absolute value is outside [0.1, 10], so that
+# the step moves the linear predictor by 1e-3 at most, and exactly 1 for
+# everything else: columns inside that band, parameters that are not
+# regression coefficients (they are on log or atanh scales), and any block
+# whose design cannot be matched with certainty.
+drm_hessian_step_scale <- function(obj) {
+  par_names <- names(obj$par)
+  out <- rep(1, length(par_names))
+  designs <- drm_hessian_step_designs()
+  data <- obj$env$data
+  for (block in intersect(c(names(designs), "beta_sd_mu"), unique(par_names))) {
+    hits <- which(par_names == block)
+    # `map` ties or fixes entries of the block: one free parameter per level.
+    map <- obj$env$map[[block]]
+    n_coef <- if (is.null(map)) length(hits) else length(map)
+    column_max <- if (identical(block, "beta_sd_mu")) {
+      drm_hessian_sd_mu_column_max(data, n_coef)
+    } else {
+      NULL
+    }
+    for (design in designs[[block]]) {
+      x <- data[[design]]
+      if (is.null(x) || length(dim(x)) != 2L || ncol(x) != n_coef) {
+        next
+      }
+      current <- if (methods::is(x, "sparseMatrix")) {
+        entries <- methods::as(x, "TsparseMatrix")
+        largest <- numeric(ncol(x))
+        if (length(entries@x) > 0L) {
+          by_column <- tapply(abs(entries@x), entries@j + 1L, max)
+          largest[as.integer(names(by_column))] <- by_column
+        }
+        largest
+      } else if (nrow(x) > 0L) {
+        apply(abs(x), 2L, max)
+      } else {
+        rep(0, ncol(x))
+      }
+      column_max <- if (is.null(column_max)) current else pmax(column_max, current)
+    }
+    if (is.null(column_max)) {
+      next
+    }
+    free_max <- if (is.null(map)) {
+      column_max
+    } else {
+      vapply(
+        seq_len(nlevels(map)),
+        function(level) max(c(0, column_max[which(as.integer(map) == level)])),
+        numeric(1L)
+      )
+    }
+    if (length(free_max) != length(hits) || !all(is.finite(free_max))) {
+      next
+    }
+    rescale <- free_max > 10 | (free_max > 0 & free_max < 0.1)
+    out[hits[rescale]] <- 1 / free_max[rescale]
+  }
+  response <- drm_hessian_response_scale(obj)
+  for (block in intersect(names(response), unique(par_names))) {
+    hits <- which(par_names == block)
+    out[hits] <- out[hits] * response[[block]]
+  }
+  out
+}
+
+# Identity-link location coefficients carry the units of the response, so the
+# step 0.001 is many standard errors long when the residual scale is small,
+# and the Hessian then reads the likelihood far from its optimum (random
+# effects on `sigma`, known sampling variances, skew-normal and bivariate
+# fits gave standard errors up to ten times too large at a residual SD of
+# 1e-4). The scale that matters is the fitted `sigma`, not sd(y): a strong
+# predictor leaves sd(y) ordinary and the residual small. The rows with the
+# smallest `sigma` set the precision of a mean coefficient, so the scale is
+# m = 1 / sqrt(mean(1 / sigma^2)) over the rows at the optimum, with a known
+# sampling variance added to sigma^2 row by row (an intercept then has a
+# standard error of m / sqrt(n), and the step is 0.01 sqrt(n) of it or
+# less). A median misses a `sigma` that varies over orders of magnitude. The
+# step of those coefficients is multiplied by m / 0.1 when m < 0.1, each
+# response of a bivariate fit by its own; the factor reaches 1 at m = 0.1, so
+# nothing jumps there and a fit with m >= 0.1 keeps the step. A step that is too short did no measurable harm, so a large
+# residual scale keeps the step too. Named by parameter block; empty when
+# nothing applies (other families, mean coefficients integrated out).
+drm_hessian_response_scale <- function(obj) {
+  code <- as.integer(obj$env$data$model_type)
+  if (length(code) != 1L) return(list())
+  # 1 gaussian, 3 student, 17 skew_normal; 2 biv_gaussian, 20 biv_student.
+  blocks <- if (code %in% c(1L, 3L, 17L)) {
+    c(beta_mu = "sigma")
+  } else if (code %in% c(2L, 20L)) {
+    c(beta_mu1 = "sigma1", beta_mu2 = "sigma2")
+  } else {
+    character()
+  }
+  blocks <- blocks[names(blocks) %in% names(obj$par)]
+  if (length(blocks) == 0L) return(list())
+  last_par <- obj$env$last.par
+  report <- tryCatch(obj$report(obj$env$last.par.best), error = function(e) NULL)
+  obj$env$last.par <- last_par
+  out <- list()
+  for (block in names(blocks)) {
+    variance <- as.numeric(report[[blocks[[block]]]])^2
+    known <- obj$env$data$V_known
+    if (identical(block, "beta_mu") && length(known) == length(variance)) {
+      variance <- variance + known
+    }
+    variance <- variance[is.finite(variance) & variance > 0]
+    if (length(variance) == 0L) next
+    m <- 1 / sqrt(mean(1 / variance))
+    if (m < 0.1) out[[block]] <- m / 0.1
+  }
+  out
+}
+
+# Finite-difference Hessian of the outer objective with the steps of
+# drm_hessian_step_scale(). With every factor equal to 1 this is exactly
+# `stats::optimHess(par, obj$fn, obj$gr)`.
+drm_outer_hessian <- function(obj, par, step_scale = NULL) {
+  if (is.null(step_scale)) {
+    step_scale <- tryCatch(
+      drm_hessian_step_scale(obj),
+      error = function(e) rep(1, length(par))
+    )
+  }
+  stats::optimHess(
+    par, obj$fn, obj$gr,
+    control = list(ndeps = 1e-3 * step_scale)
+  )
 }
 
 drm_compute_uncertainty <- function(obj, opt, control, estimator = "ML", hessian_fixed = NULL) {
@@ -4477,6 +5058,32 @@ drm_compute_uncertainty <- function(obj, opt, control, estimator = "ML", hessian
     TRUE
   } else {
     isTRUE(control$se_report_covariance)
+  }
+  if (is.null(hessian_fixed) && length(opt$par) > 0L) {
+    # sdreport() would take its Hessian with an absolute step. When a
+    # coefficient needs another step, take the Hessian here and hand it over;
+    # otherwise leave sdreport() exactly as it was.
+    step_scale <- tryCatch(drm_hessian_step_scale(obj), error = function(e) NULL)
+    if (!is.null(step_scale) && any(step_scale != 1)) {
+      last_par <- obj$env$last.par
+      hessian_fixed <- tryCatch(
+        drm_outer_hessian(obj, opt$par, step_scale),
+        error = function(e) NULL
+      )
+      obj$env$last.par <- last_par
+      if (!is.null(hessian_fixed) && all(is.finite(hessian_fixed))) {
+        # Curvatures of coefficients in very different units differ by many
+        # orders of magnitude, and solve() then calls a sound Hessian
+        # singular. Invert it in the step units instead, through
+        # solve.drm_rescaled_hessian().
+        hessian_fixed <- structure(
+          hessian_fixed,
+          class = c("drm_rescaled_hessian", "matrix", "array"),
+          standardized = hessian_fixed * outer(step_scale, step_scale),
+          to_original = step_scale
+        )
+      }
+    }
   }
   sdr <- tryCatch(
     TMB::sdreport(
@@ -4614,8 +5221,15 @@ drm_sd_prior_check_score <- function(opt, gradient, target_index = NULL) {
 drm_fit_gradient <- function(obj, opt) {
   gradient <- tryCatch(
     as.numeric(obj$gr(opt$par)),
-    error = function(e) NULL
+    error = function(e) e
   )
+  if (inherits(gradient, "error")) {
+    return(list(
+      gradient = NULL,
+      max_component = NA_character_,
+      error = conditionMessage(gradient)
+    ))
+  }
   if (is.null(gradient) || !all(is.finite(gradient))) {
     return(list(gradient = gradient, max_component = NA_character_))
   }
@@ -4662,6 +5276,37 @@ drm_warn_if_not_converged <- function(opt) {
       "i" = "Treat the estimates and standard errors with caution. Inspect {.code fit$optimizer_attempts} and run {.fn check_drm} to diagnose; consider rescaling the data, within-group replication, or a penalized/MAP fit."
     ),
     class = "drmTMB_convergence_warning"
+  )
+  invisible(TRUE)
+}
+
+# Warn at fit time when the optimizer reported success but the fit is not at a
+# stationary point: the Newton polish did not bring the stored gradient down, or
+# the gradient could not be evaluated (#1452). Same test as step 1 of
+# convergence_status(), so the warning and "not_converged" go together.
+drm_warn_if_gradient_not_small <- function(fit) {
+  if (!identical(as.integer(fit$opt$convergence), 0L)) {
+    return(invisible(FALSE))
+  }
+  gradient_error <- fit[["fixed_gradient_error"]]
+  step <- if (is.null(gradient_error)) drm_newton_step_se(fit) else Inf
+  if (is.na(step) || step <= drm_newton_step_se_tol) {
+    return(invisible(FALSE))
+  }
+  reason <- if (!is.null(gradient_error)) {
+    "The gradient could not be evaluated at the estimates: {gradient_error}"
+  } else if (!all(is.finite(fit$gradient))) {
+    "The gradient at the estimates is not finite."
+  } else {
+    "The largest gradient component is {signif(max(abs(fit$gradient)), 3)}, for {.code {fit$gradient_max_component}}. One more Newton step would move an estimate by {signif(step, 2)} standard errors; the limit is {drm_newton_step_se_tol}."
+  }
+  cli::cli_warn(
+    c(
+      "{.fn drmTMB}: the fit is {.val not_converged} although the optimizer reported convergence (code 0).",
+      "x" = reason,
+      "i" = "Treat the estimates and standard errors with caution. Try a response or predictors in units nearer to 1, and run {.fn check_drm} to diagnose."
+    ),
+    class = c("drmTMB_gradient_not_small_warning", "drmTMB_convergence_warning")
   )
   invisible(TRUE)
 }
@@ -5055,6 +5700,12 @@ drm_family_type <- function(family) {
   ) {
     return("truncated_nbinom2")
   }
+  if (
+    inherits(family, "drm_family") &&
+      identical(family$name, "truncated_poisson")
+  ) {
+    return("truncated_poisson")
+  }
   if (inherits(family, "drm_family") && identical(family$name, "beta")) {
     return("beta")
   }
@@ -5128,7 +5779,7 @@ drm_family_type <- function(family) {
   drm_maybe_abort_foreign_stats_family(family)
   drm_maybe_abort_foreign_near_name_family(family)
   cli::cli_abort(
-    "Currently supported families are {.code gaussian()}, {.fn student}, {.fn skew_normal}, {.fn lognormal}, {.fn biv_lognormal}, {.fn biv_student}, {.code Gamma(link = \"log\")}, {.fn tweedie}, {.fn beta_family}, {.fn zero_one_beta}, {.fn beta_binomial}, {.code binomial(link = \"logit\"/\"probit\"/\"cloglog\")}, {.fn cumulative_logit}, {.code poisson(link = \"log\")}, {.fn nbinom2}, {.fn truncated_nbinom2}, {.fn biv_gaussian}, {.code c(gaussian(), gaussian())}, and {.code list(gaussian(), gaussian())}. Zero-inflated Poisson and NB2 models use the same family route plus a {.code zi ~ ...} formula; hurdle NB2 models use {.fn truncated_nbinom2} plus a {.code hu ~ ...} formula."
+    "Currently supported families are {.code gaussian()}, {.fn student}, {.fn skew_normal}, {.fn lognormal}, {.fn biv_lognormal}, {.fn biv_student}, {.code Gamma(link = \"log\")}, {.fn tweedie}, {.fn beta_family}, {.fn zero_one_beta}, {.fn beta_binomial}, {.code binomial(link = \"logit\"/\"probit\"/\"cloglog\")}, {.fn cumulative_logit}, {.code poisson(link = \"log\")}, {.fn nbinom2}, {.fn truncated_nbinom2}, {.fn truncated_poisson}, {.fn biv_gaussian}, {.code c(gaussian(), gaussian())}, and {.code list(gaussian(), gaussian())}. Zero-inflated Poisson and NB2 models use the same family route plus a {.code zi ~ ...} formula; hurdle NB2 models use {.fn truncated_nbinom2} plus a {.code hu ~ ...} formula, and hurdle Poisson models use {.fn truncated_poisson} plus a {.code hu ~ ...} formula."
   )
 }
 
@@ -6405,6 +7056,11 @@ drm_build_student_ls_spec <- function(
   sigma_re <- extract_random_sigma_terms(sigma_entry$rhs, "sigma")
   sigma_entry$rhs <- sigma_re$rhs
   validate_student_sigma_random_terms(sigma_re$terms)
+  drm_validate_lone_correlated_slope_context(
+    mu_re$terms, "Student-t", include_missing_response,
+    other_terms = length(sigma_re$terms) > 0L || !is.null(mu_spatial$term) ||
+      !is.null(nu_phylo$term)
+  )
   if (length(sd_mu_entries) > 0L && length(sigma_re$terms) > 0L) {
     cli::cli_abort(
       "Student-t SD regression does not yet allow random effects on {.code sigma}."
@@ -6600,7 +7256,8 @@ drm_build_student_ls_spec <- function(
     mu_re$terms,
     re_mu,
     family_label = "Student-t",
-    allow_slopes = TRUE
+    allow_slopes = TRUE,
+    allow_correlated_q2 = TRUE
   )
   sd_mu <- build_sd_mu_structure(sd_mu_entries, sd_mu_targets, re_mu, data_model)
   student_structured_term <- if (!is.null(nu_phylo$term)) {
@@ -7385,7 +8042,8 @@ drm_build_lognormal_ls_spec <- function(
     re_mu,
     family_label = "lognormal",
     allow_slopes = TRUE,
-    allow_correlated_q2 = TRUE
+    allow_correlated_q2 = TRUE,
+    allow_independent_same_group = TRUE
   )
   sd_mu <- build_sd_mu_structure(sd_mu_entries, sd_mu_targets, re_mu, data_model)
   re_sigma <- build_random_sigma_structure(sigma_re$terms, data_model)
@@ -7629,6 +8287,10 @@ drm_build_gamma_ls_spec <- function(
   validate_positive_continuous_mu_random_terms(mu_re$terms, "{.fn Gamma}")
   sigma_re <- extract_random_sigma_terms(sigma_entry$rhs, "sigma")
   sigma_entry$rhs <- sigma_re$rhs
+  drm_validate_lone_correlated_slope_context(
+    mu_re$terms, "Gamma", include_missing_response,
+    other_terms = length(sigma_re$terms) > 0L || !is.null(mu_structured_term)
+  )
   # Joint ordinary mu + sigma random intercepts are admitted only when BOTH
   # carry their own SD formula (model_type 5 builds both blocks independently).
   gamma_joint_ordinary_sd <- length(sd_mu_entries) > 0L &&
@@ -7921,6 +8583,7 @@ drm_build_gamma_ls_spec <- function(
     re_mu,
     family_label = "Gamma",
     allow_slopes = TRUE,
+    allow_correlated_q2 = TRUE,
     allow_independent_same_group = TRUE
   )
   sd_mu <- build_sd_mu_structure(sd_mu_entries, sd_mu_targets, re_mu, data_model)
@@ -8681,6 +9344,11 @@ drm_build_beta_ls_spec <- function(
   sigma_re <- extract_random_sigma_terms(sigma_entry$rhs, "sigma")
   sigma_entry$rhs <- sigma_re$rhs
   validate_beta_sigma_random_terms(sigma_re$terms)
+  drm_validate_lone_correlated_slope_context(
+    mu_re$terms, "Beta", include_missing_response,
+    other_terms = length(sigma_re$terms) > 0L || !is.null(beta_mu_structured_term) ||
+      !is.null(sigma_animal$term)
+  )
   if ((allow_beta_structured_q2_sd || beta_phylo_q2 ||
        !is.null(mu_relmat$term) || !is.null(mu_spatial$term)) &&
       (length(mu_re$terms) > 0L || length(sigma_re$terms) > 0L)) {
@@ -8923,7 +9591,8 @@ drm_build_beta_ls_spec <- function(
     mu_re$terms,
     re_mu,
     family_label = "Beta",
-    allow_slopes = TRUE
+    allow_slopes = TRUE,
+    allow_correlated_q2 = TRUE
   )
   sd_mu <- build_sd_mu_structure(
     sd_mu_entries,
@@ -9265,6 +9934,11 @@ drm_build_zero_one_beta_spec <- function(
     cli::cli_abort("A zero-one-beta coi random effect cannot be combined with a structured mu effect in this q1 gate.")
   }
 
+  drm_validate_lone_correlated_slope_context(
+    mu_re$terms, "zero-one-beta", include_missing_response,
+    other_terms = !is.null(sigma_structured)
+  )
+
   zoi_phylo <- extract_gaussian_mu_phylo_term(zoi_entry, dpar = "zoi")
   zoi_entry$rhs <- zoi_phylo$rhs
   zoi_animal <- extract_gaussian_mu_known_term(zoi_entry, "animal", dpar = "zoi")
@@ -9364,12 +10038,13 @@ drm_build_zero_one_beta_spec <- function(
       )
     }
     if (
-      length(sd_mu_entries) != 1L ||
-        length(mu_re$terms) != 1L ||
-        !(mu_re$terms[[1L]]$type %in% c("intercept", "slope"))
+      !drm_is_lone_correlated_slope(mu_re$terms) &&
+        (length(sd_mu_entries) != 1L ||
+          length(mu_re$terms) != 1L ||
+          !(mu_re$terms[[1L]]$type %in% c("intercept", "slope")))
     ) {
       cli::cli_abort(c(
-        "Zero-one beta random-effect SD regression requires one ordinary {.code mu} intercept or independent slope.",
+        "Zero-one beta random-effect SD regression requires one ordinary {.code mu} intercept or independent slope, or one correlated {.code (1 + x | group)} block.",
         "i" = "Remove additional random-effect terms and select the coefficient with {.code sd(group, coef = \"name\") ~ predictors}."
       ))
     }
@@ -9539,7 +10214,8 @@ drm_build_zero_one_beta_spec <- function(
     mu_re$terms,
     re_mu,
     family_label = "Zero-one beta",
-    allow_slopes = TRUE
+    allow_slopes = TRUE,
+    allow_correlated_q2 = TRUE
   )
   sd_mu <- build_sd_mu_structure(sd_mu_entries, sd_mu_targets, re_mu, data_model)
   re_sigma <- build_random_sigma_structure(sigma_re$terms, data_model)
@@ -9734,21 +10410,48 @@ drm_build_beta_binomial_spec <- function(
   }
   mu_entry$rhs <- meta$rhs
 
+  mu_phylo <- extract_gaussian_mu_phylo_term(mu_entry)
+  mu_entry$rhs <- mu_phylo$rhs
+  mu_relmat <- extract_gaussian_mu_known_term(mu_entry, "relmat")
+  mu_entry$rhs <- mu_relmat$rhs
   mu_animal <- extract_gaussian_mu_known_term(mu_entry, "animal")
   mu_entry$rhs <- mu_animal$rhs
-  validate_beta_animal_mu_structured_term(mu_animal$term)
-  beta_binomial_mu_structured_term <- mu_animal$term
-  if (!is.null(beta_binomial_mu_structured_term) && length(sd_mu_entries) > 0L) {
+  if (sum(!is.null(mu_phylo$term), !is.null(mu_relmat$term),
+          !is.null(mu_animal$term)) > 1L) {
     cli::cli_abort(c(
-      "Beta-binomial animal effects use a structured SD target.",
-      "x" = "An ordinary {.code sd()} formula cannot target {.fn animal}.",
-      "i" = "Use {.code sd(id, level = \"animal\")} with the matching animal term."
+      "A {.fn beta_binomial} model can use only one structured {.code mu} provider in this route.",
+      "x" = "The formula contains more than one of {.fn phylo}, {.fn relmat}, and {.fn animal}.",
+      ">" = "Use one unlabelled structured term in {.code mu}; simultaneous structured providers remain deferred."
     ))
   }
+  validate_beta_binomial_phylo_relmat_mu_term(mu_phylo$term)
+  validate_beta_binomial_phylo_relmat_mu_term(mu_relmat$term)
+  validate_beta_animal_mu_structured_term(mu_animal$term)
+  beta_binomial_mu_structured_term <- if (!is.null(mu_phylo$term)) {
+    mu_phylo$term
+  } else if (!is.null(mu_relmat$term)) {
+    mu_relmat$term
+  } else {
+    mu_animal$term
+  }
+  structured_marker <- if (is.null(beta_binomial_mu_structured_term)) {
+    NA_character_
+  } else {
+    structured_mu_type(beta_binomial_mu_structured_term)
+  }
   if (length(sd_phylo_entries) > 0L && is.null(beta_binomial_mu_structured_term)) {
-    cli::cli_abort(
-      "No animal {.code mu} random-effect term matches the structured SD formula."
-    )
+    cli::cli_abort(c(
+      "No animal {.code mu} random-effect term matches the structured SD formula.",
+      ">" = "Add the matching {.code animal(1 | id, ...)} term, or drop the structured SD formula."
+    ))
+  }
+  if (length(sd_phylo_entries) > 0L &&
+      !identical(structured_marker, "animal")) {
+    cli::cli_abort(c(
+      "Beta-binomial structured SD formulas currently target {.fn animal} only.",
+      "x" = "The {.code mu} formula uses {.fn {structured_marker}}.",
+      ">" = "Fit the q1 {.fn phylo} or {.fn relmat} intercept with a constant structured SD, or use {.fn animal} with {.code sd(id, level = \"animal\")}."
+    ))
   }
   sd_phylo_targets <- parse_sd_phylo_entries(
     sd_phylo_entries,
@@ -9758,10 +10461,40 @@ drm_build_beta_binomial_spec <- function(
   mu_re <- extract_random_mu_terms(mu_entry$rhs, mu_entry$dpar)
   mu_entry$rhs <- mu_re$rhs
   validate_beta_binomial_mu_random_terms(mu_re$terms)
-  if (!is.null(beta_binomial_mu_structured_term) && length(mu_re$terms) > 0L) {
-    cli::cli_abort(
-      "Beta-binomial animal effects cannot yet be combined with ordinary {.code mu} random effects."
-    )
+  # phylo() combines with ordinary intercepts and independent slopes, and
+  # relmat() with exactly one ordinary intercept and complete responses.
+  allow_ordinary_with_structured <- identical(structured_marker, "phylo") ||
+    (identical(structured_marker, "relmat") &&
+       length(mu_re$terms) == 1L &&
+       identical(mu_re$terms[[1L]]$type, "intercept") &&
+       !include_missing_response)
+  if (!is.null(beta_binomial_mu_structured_term) && length(mu_re$terms) > 0L &&
+      !allow_ordinary_with_structured) {
+    cli::cli_abort(c(
+      "A beta-binomial {.fn {structured_marker}} effect cannot be combined with these ordinary {.code mu} random effects.",
+      "i" = "{.fn phylo} combines with ordinary intercepts and independent slopes; {.fn relmat} combines with one ordinary intercept and complete responses.",
+      ">" = "Fit the structured intercept on its own, or drop the structured term and keep the ordinary random effect."
+    ))
+  }
+  if (!is.null(beta_binomial_mu_structured_term) && length(sd_mu_entries) > 0L) {
+    entry <- sd_mu_entries[[1L]]
+    sd_group <- parse_sd_lhs(entry$lhs)$group
+    if (sd_group %in% vapply(mu_re$terms, `[[`, character(1), "group")) {
+      cli::cli_abort(c(
+        "{.fn beta_binomial} does not yet fit an SD formula in a model with {.fn {structured_marker}}.",
+        "x" = "{.code {entry$dpar}} targets the ordinary {.code {sd_group}} effect, next to a {.fn {structured_marker}} effect.",
+        ">" = "Drop {.code {entry$dpar}} and keep a constant SD, or drop the {.fn {structured_marker}} term."
+      ))
+    }
+    cli::cli_abort(c(
+      "Beta-binomial structured effects use a structured SD target.",
+      "x" = "An ordinary {.code {entry$dpar}} formula cannot target {.fn {structured_marker}}.",
+      ">" = if (identical(structured_marker, "animal")) {
+        "Use {.code sd(id, level = \"animal\")} with the matching animal term."
+      } else {
+        "Drop {.code {entry$dpar}}; beta-binomial {.fn phylo} and {.fn relmat} currently admit a constant structured SD only."
+      }
+    ))
   }
   if (length(sd_mu_entries) > 0L) {
     if (include_missing_response || !is.null(impute)) {
@@ -9773,6 +10506,11 @@ drm_build_beta_binomial_spec <- function(
   sigma_re <- extract_random_sigma_terms(sigma_entry$rhs, "sigma")
   sigma_entry$rhs <- sigma_re$rhs
   validate_beta_binomial_sigma_random_terms(sigma_re$terms)
+  drm_validate_lone_correlated_slope_context(
+    mu_re$terms, "beta-binomial", include_missing_response,
+    other_terms = length(sigma_re$terms) > 0L ||
+      !is.null(beta_binomial_mu_structured_term)
+  )
   if (length(sigma_re$terms) > 0L &&
       (include_missing_response || !is.null(impute))) {
     cli::cli_abort(
@@ -9973,7 +10711,8 @@ drm_build_beta_binomial_spec <- function(
     mu_re$terms,
     re_mu,
     family_label = "Beta-binomial",
-    allow_slopes = TRUE
+    allow_slopes = TRUE,
+    allow_correlated_q2 = TRUE
   )
   sd_mu <- build_sd_mu_structure(sd_mu_entries, sd_mu_targets, re_mu, data_model)
   sd_sigma_targets <- drm_scalar_sd_mu_targets(
@@ -11185,7 +11924,7 @@ drm_build_poisson_spec <- function(
   unsupported <- setdiff(dpars[!is_sd_dpar], c("mu", "zi"))
   if (length(unsupported) > 0L) {
     hint <- if ("hu" %in% unsupported) {
-      "Hurdle {.code hu} is not implemented for {.code poisson()} (twin parity: DRModels.jl may accept {.code hu}); use {.fn truncated_nbinom2} with {.code hu ~ ...} for hurdle count models."
+      "Hurdle Poisson models (Bernoulli zero part, zero-truncated Poisson positive part) use {.code family = truncated_poisson()} with an {.code hu ~ ...} formula, for example {.code bf(count ~ x, hu ~ w)}; for overdispersed positive counts use {.fn truncated_nbinom2} with {.code hu ~ ...}. For zero-inflated counts use {.code zi ~ ...} with {.fn poisson}."
     } else {
       drm_unsupported_dpar_hint()
     }
@@ -12820,6 +13559,13 @@ drm_build_truncated_nbinom2_spec <- function(
       "x" = "Denominator syntax such as {.code cbind(successes, failures)} is planned for beta-binomial models, not zero-truncated count models."
     ))
   }
+  if (formula_contains_call(mu_entry$rhs, "mi")) {
+    cli::cli_abort(c(
+      "{.fn mi} missing-predictor models are not implemented for {.fn truncated_nbinom2}.",
+      "x" = "The {.code mu} formula contains {.fn mi}.",
+      "i" = "Impute the predictor before fitting, or drop incomplete rows explicitly; {.fn truncated_nbinom2} will not silently fit complete cases."
+    ))
+  }
 
   meta <- extract_meta_known_v(mu_entry$rhs)
   if (!is.null(meta$V)) {
@@ -12857,14 +13603,19 @@ drm_build_truncated_nbinom2_spec <- function(
         "Truncated NB2 random-effect SD regression currently requires complete responses."
       )
     }
+    # One scalar term, or an independent intercept and slope on one group.
+    # Hurdle models keep the one-term limit set by the validator above.
+    n_groups <- length(unique(vapply(
+      mu_re$terms, function(term) as.character(term$group)[[1L]], character(1L)
+    )))
     if (
-      length(sd_mu_entries) != 1L ||
-        length(mu_re$terms) != 1L ||
-        !mu_re$terms[[1L]]$type %in% c("intercept", "slope")
+      !length(mu_re$terms) %in% 1:2 || n_groups != 1L ||
+        !all(vapply(mu_re$terms, `[[`, character(1L), "type") %in%
+          c("intercept", "slope"))
     ) {
       cli::cli_abort(c(
-        "Random-effect scale formulae for the first truncated NB2 SD slice require one ordinary {.code mu} intercept or one independent {.code mu} slope with a matching {.code sd()} target.",
-        "i" = "Remove additional random-effect terms and target one coefficient with {.code sd(group, coef = \"x\") ~ predictors}."
+        "Random-effect scale formulae for truncated NB2 require one ordinary {.code mu} intercept, one independent {.code mu} slope, or both on the same group.",
+        "i" = "Use {.code (1 | group) + (0 + x | group)} and select each coefficient with {.code sd(group, dpar = \"mu\", coef = \"x\") ~ predictors}."
       ))
     }
   }
@@ -13031,7 +13782,8 @@ drm_build_truncated_nbinom2_spec <- function(
     mu_re$terms,
     re_mu,
     family_label = "truncated NB2",
-    allow_slopes = TRUE
+    allow_slopes = TRUE,
+    allow_independent_same_group = TRUE
   )
   sd_mu <- build_sd_mu_structure(sd_mu_entries, sd_mu_targets, re_mu, data_model)
   if (has_hu && length(sd_mu_entries) > 0L) {
@@ -13170,6 +13922,215 @@ drm_build_truncated_nbinom2_spec <- function(
   } else {
     length(spec$y)
   }
+  spec
+}
+
+# Zero-truncated Poisson and hurdle Poisson (fixed-effect route). Formula
+# parameters: `mu` (log-mean of the untruncated Poisson) and optional `hu`
+# (logit probability of a hurdle zero). There is no `sigma`. Random effects,
+# structured terms, offsets, `meta_V()`, missing-response masking, and `mi()`
+# are refused. The likelihood is written from the math, independently of the
+# NB2 hurdle branch: zero part Bernoulli(hu), positive part
+# y log(mu) - mu - log(y!) - log(1 - exp(-mu)) for y >= 1.
+drm_build_truncated_poisson_spec <- function(
+  formula,
+  data,
+  env = parent.frame(),
+  weights = NULL,
+  missing = miss_control()
+) {
+  entries <- formula$entries
+  dpars <- vapply(entries, `[[`, character(1), "dpar")
+  is_sd_dpar <- startsWith(dpars, "sd(")
+
+  unsupported <- setdiff(dpars[!is_sd_dpar], c("mu", "hu"))
+  if (length(unsupported) > 0L) {
+    cli::cli_abort(c(
+      "{.fn truncated_poisson} models only support {.code mu} and optional {.code hu}.",
+      "x" = "Unsupported parameter{?s}: {.val {unsupported}}.",
+      "i" = if ("sigma" %in% unsupported) {
+        "The Poisson family has no {.code sigma}. Use {.fn truncated_nbinom2} for overdispersed zero-truncated or hurdle counts."
+      } else if ("zi" %in% unsupported) {
+        "{.code zi} is the zero-inflation parameter of {.fn poisson}; a hurdle model uses {.code hu}."
+      } else {
+        drm_unsupported_dpar_hint()
+      }
+    ))
+  }
+  if (any(is_sd_dpar)) {
+    cli::cli_abort(c(
+      "Random-effect scale formulae are not implemented for {.fn truncated_poisson} models.",
+      "i" = "Start with fixed-effect formulas such as {.code bf(count ~ x, hu ~ w)}."
+    ))
+  }
+  if (sum(dpars == "mu") != 1L) {
+    cli::cli_abort(
+      "A {.fn truncated_poisson} model requires exactly one location formula."
+    )
+  }
+  if (sum(dpars == "hu") > 1L) {
+    cli::cli_abort(
+      "A {.fn truncated_poisson} model can have at most one hurdle {.code hu} formula."
+    )
+  }
+
+  mu_entry <- entries[[which(dpars == "mu")]]
+  hu_entry <- if (any(dpars == "hu")) {
+    entries[[which(dpars == "hu")]]
+  } else {
+    NULL
+  }
+  has_hu <- !is.null(hu_entry)
+
+  if (is.na(mu_entry$response)) {
+    cli::cli_abort(
+      "The {.code mu} formula must include a response on the left-hand side."
+    )
+  }
+  if (has_hu && !is.na(hu_entry$response)) {
+    cli::cli_abort(
+      "The {.code hu} formula must be one-sided, for example {.code hu ~ survey_method}."
+    )
+  }
+  if (is_mvbind_lhs(mu_entry$lhs)) {
+    cli::cli_abort(c(
+      "{.fn mvbind} shorthand is only available for two-response Gaussian models.",
+      "x" = "{.fn truncated_poisson} models currently support one count response."
+    ))
+  }
+  if (is_cbind_lhs(mu_entry$lhs)) {
+    cli::cli_abort(c(
+      "{.fn truncated_poisson} models require a single count response.",
+      "x" = "Denominator syntax such as {.code cbind(successes, failures)} is for binomial-type models."
+    ))
+  }
+  if (formula_contains_call(mu_entry$rhs, "mi")) {
+    cli::cli_abort(c(
+      "{.fn mi} missing-predictor models are not implemented for {.fn truncated_poisson}.",
+      "x" = "The {.code mu} formula contains {.fn mi}.",
+      "i" = "Impute the predictor before fitting, or drop incomplete rows explicitly; {.fn truncated_poisson} will not silently fit complete cases."
+    ))
+  }
+  for (entry in c(list(mu_entry), if (has_hu) list(hu_entry))) {
+    drm_reject_phase1_terms(entry$rhs, entry$dpar)
+  }
+
+  f_mu <- drm_entry_formula(mu_entry, response = TRUE)
+  f_hu <- if (has_hu) drm_entry_formula(hu_entry, response = FALSE) else NULL
+  vars <- unique(c(all.vars(f_mu), if (has_hu) all.vars(f_hu)))
+  if (length(vars) > 0L) {
+    keep <- stats::complete.cases(drm_subset_model_columns(data, vars))
+  } else {
+    keep <- rep(TRUE, nrow(data))
+  }
+  data_model <- data[keep, , drop = FALSE]
+  weights_model <- subset_likelihood_weights(
+    weights,
+    keep,
+    nrow(data),
+    sum(keep)
+  )
+
+  mf_mu <- stats::model.frame(f_mu, data = data_model, na.action = stats::na.omit)
+  mf_hu <- if (has_hu) {
+    stats::model.frame(f_hu, data = data_model, na.action = stats::na.omit)
+  } else {
+    NULL
+  }
+  y <- stats::model.response(mf_mu)
+  if (length(y) == 0L) {
+    cli::cli_abort(
+      "No complete observations remain after applying model missingness rules."
+    )
+  }
+  count_tolerance <- sqrt(.Machine$double.eps)
+  invalid_count <- !all(is.finite(y)) ||
+    any(abs(y - round(y)) > count_tolerance)
+  if (has_hu && (invalid_count || any(y < 0))) {
+    cli::cli_abort(c(
+      "{.fn truncated_poisson} hurdle models require non-negative integer count response values.",
+      "x" = "The response {.val {mu_entry$response}} contains negative, non-integer, or non-finite values after missing-row filtering."
+    ))
+  }
+  if (!has_hu && (invalid_count || any(y <= 0))) {
+    cli::cli_abort(c(
+      "{.fn truncated_poisson} models require positive integer count response values.",
+      "x" = "The response {.val {mu_entry$response}} contains zero, negative, non-integer, or non-finite values after missing-row filtering.",
+      "i" = "Add an {.code hu ~ 1} formula to model the zeros as a hurdle, or use {.fn poisson} with {.code zi ~ ...} for zero-inflated counts."
+    ))
+  }
+  if (!any(y > 0)) {
+    cli::cli_abort(c(
+      "{.fn truncated_poisson} models need at least one positive count.",
+      "x" = "The positive-count Poisson component cannot be estimated from all-zero responses."
+    ))
+  }
+
+  X_mu <- stats::model.matrix(
+    stats::delete.response(stats::terms(mf_mu)),
+    mf_mu
+  )
+  X_hu <- if (has_hu) stats::model.matrix(stats::terms(mf_hu), mf_hu) else NULL
+  if (has_hu && nrow(X_hu) != length(y)) {
+    cli::cli_abort("Internal model-frame mismatch in hurdle Poisson model.")
+  }
+  if (has_hu && ncol(X_hu) == 0L) {
+    cli::cli_abort(c(
+      "Cannot fit a zero-column {.code hu} formula in a hurdle Poisson model.",
+      "i" = "Use a formula with an intercept or predictors, such as {.code hu ~ 1} or {.code hu ~ survey_method}."
+    ))
+  }
+  start <- if (has_hu) {
+    hurdle_poisson_start(y, X_mu, X_hu)
+  } else {
+    truncated_poisson_start(y, X_mu)
+  }
+
+  spec <- list(
+    model_type = if (has_hu) "hurdle_poisson" else "truncated_poisson",
+    y = as.numeric(y),
+    weights = weights_model,
+    V_known = rep(0, length(y)),
+    V_known_diag = rep(0, length(y)),
+    V_known_type = "none",
+    has_known_v = FALSE,
+    X = if (has_hu) list(mu = X_mu, hu = X_hu) else list(mu = X_mu),
+    terms = if (has_hu) {
+      list(
+        mu = stats::delete.response(stats::terms(mf_mu)),
+        hu = stats::terms(mf_hu)
+      )
+    } else {
+      list(mu = stats::delete.response(stats::terms(mf_mu)))
+    },
+    model_frame = if (has_hu) {
+      list(mu = mf_mu, hu = mf_hu)
+    } else {
+      list(mu = mf_mu)
+    },
+    random = list(
+      mu = empty_random_mu_structure(length(y)),
+      sigma = empty_random_sigma_structure(nrow(data_model))
+    ),
+    random_scale = list(
+      mu = empty_sd_mu_structure(0L),
+      phylo = empty_sd_phylo_structure()
+    ),
+    structured = list(phylo_mu = empty_phylo_mu_structure()),
+    missing_data = NULL,
+    data = data_model,
+    variables = vars,
+    keep = keep,
+    dpars = if (has_hu) c("mu", "hu") else "mu",
+    start = start,
+    map = truncated_poisson_map(has_hu),
+    random_names = NULL
+  )
+  spec$tmb_data <- add_covariance_block_tmb_data(
+    make_tmb_data(spec),
+    spec
+  )
+  spec$nobs <- length(spec$y)
   spec
 }
 
@@ -14344,7 +15305,7 @@ drm_reject_phase1_terms <- function(rhs, dpar, allow_offset = FALSE) {
       "x" = "The {.code {dpar}} formula contains structured marker{?s}: {.val {structured}}.",
       "i" = "Implemented structured paths cover the fitted Gaussian {.fn phylo}, {.fn spatial}, {.fn animal}, and {.fn relmat} slices, ordinary Poisson/NB2 q=1 {.code mu} intercept slices for {.fn phylo}, {.fn phylo_interaction}, {.fn spatial}, {.fn animal}, and {.fn relmat}, ordinary Poisson/NB2 q=1 {.code mu} unlabelled one-slope slices for {.fn phylo}, {.fn spatial}, {.fn animal}, and {.fn relmat}, ordinary NB2 q=1 {.code sigma} unlabelled one-slope slices for {.fn phylo}, {.fn spatial}, {.fn animal}, and {.fn relmat}, zero-one-beta q=1 unlabelled intercept slices on exactly one of {.code mu}, {.code sigma}, {.code zoi}, or {.code coi} for {.fn phylo}, {.fn animal}, {.fn relmat}, and {.fn phylo_interaction} (the {.fn spatial} provider is deferred for the {.code zoi}/{.code coi} atoms pending the mesh/SPDE lane), one strict-Beta q=1 unlabelled {.code mu} intercept slice for {.fn relmat}, and binomial q=1 unlabelled {.code mu} intercept slices for {.fn phylo} or {.fn relmat}.",
       "i" = "Structured non-Gaussian paths beyond those gates, including ordinal, shape, hurdle, labelled count covariance, structured count slope-only routes outside the admitted Poisson animal direct-SD and fixed-covariance spatial gates, multiple structured count slopes, structured count scale routes outside the NB2 one-slope gate, and zero-one-beta structured slopes, labels, q>=2 fields, or simultaneous endpoints, remain deferred until family-specific recovery evidence is stable.",
-      "i" = "Beta-binomial structured {.code mu} effects admit only {.fn animal} intercept and one-slope terms; beta-binomial {.fn phylo} and {.fn relmat} are deferred (not a statistical limit; DRModels.jl fits BetaBinomial {.fn phylo}), tracked in drmTMB issue 1282."
+      "i" = "Beta-binomial structured {.code mu} effects admit one unlabelled q1 {.fn animal}, {.fn phylo}, or {.fn relmat} intercept (drmTMB issue 1282)."
     )
     cli::cli_abort(message)
   }
@@ -15020,8 +15981,42 @@ validate_truncated_nbinom2_sigma_random_terms <- function(terms) {
   ))
 }
 
+# Exactly one unlabelled `(1 + x | group)` block and no other ordinary term.
+drm_is_lone_correlated_slope <- function(terms) {
+  length(terms) == 1L &&
+    identical(terms[[1L]]$type, "correlated_slope") &&
+    is.null(terms[[1L]]$covariance_label)
+}
+
+# The correlated block is admitted for complete responses and as the model's
+# only random effect. `other_terms` is TRUE when any other one is present.
+drm_validate_lone_correlated_slope_context <- function(
+  terms,
+  family_label,
+  include_missing_response = FALSE,
+  other_terms = FALSE
+) {
+  if (!drm_is_lone_correlated_slope(terms)) {
+    return(invisible(terms))
+  }
+  if (isTRUE(include_missing_response)) {
+    cli::cli_abort(c(
+      "Correlated {family_label} {.code (1 + x | group)} blocks are not implemented with missing-response integration.",
+      "i" = "Use complete data, or the independent form {.code (1 | group) + (0 + x | group)}."
+    ))
+  }
+  if (isTRUE(other_terms)) {
+    cli::cli_abort(c(
+      "A correlated {family_label} {.code (1 + x | group)} block cannot yet be combined with another random or structured effect.",
+      "x" = "The {.code mu} formula contains {.code {terms[[1L]]$label}}.",
+      "i" = "Remove the other effect, or use the independent form {.code (1 | group) + (0 + x | group)} where the family admits it."
+    ))
+  }
+  invisible(terms)
+}
+
 validate_student_mu_random_terms <- function(terms) {
-  if (length(terms) == 0L) {
+  if (length(terms) == 0L || drm_is_lone_correlated_slope(terms)) {
     return(invisible(terms))
   }
   unsupported <- vapply(
@@ -15038,7 +16033,7 @@ validate_student_mu_random_terms <- function(terms) {
       "Only independent {.fn student} {.code mu} random intercepts and slopes are implemented in this slice.",
       "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
       "i" = "Use syntax like {.code bf(y ~ x + (1 | id) + (0 + x | id), sigma ~ z, nu ~ 1)}.",
-      "i" = "The only structured Student-t gate is the row-specific {.code spatial(1 | id, coords = coords)} {.code mu} route; correlated Student-t slopes, labelled covariance blocks, other structured effects, scale random effects, and shape random effects remain planned until separate recovery tests exist."
+      "i" = "The only structured Student-t gate is the row-specific {.code spatial(1 | id, coords = coords)} {.code mu} route; one unlabelled {.code (1 + x | id)} block is admitted on its own; labelled or larger covariance blocks, other structured effects, scale random effects, and shape random effects remain planned until separate recovery tests exist."
     ))
   }
   invisible(terms)
@@ -15195,7 +16190,7 @@ validate_skew_normal_random_terms <- function(terms, dpar) {
 }
 
 validate_zero_one_beta_mu_random_terms <- function(terms) {
-  if (length(terms) == 0L) {
+  if (length(terms) == 0L || drm_is_lone_correlated_slope(terms)) {
     return(invisible(terms))
   }
   unsupported <- vapply(
@@ -15212,7 +16207,7 @@ validate_zero_one_beta_mu_random_terms <- function(terms) {
       "Only independent {.fn zero_one_beta} {.code mu} random intercepts and slopes are implemented in this slice.",
       "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
       "i" = "Use {.code bf(y ~ x + (1 | id) + (0 + x | id), sigma ~ z)}.",
-      "i" = "Correlated zero-one-beta slopes, scale/inflation random effects, and labelled covariance blocks remain planned until separate recovery tests exist."
+      "i" = "One unlabelled {.code (1 + x | id)} block is also admitted on its own; scale/inflation random effects beside it and labelled or larger covariance blocks remain planned until separate recovery tests exist."
     ))
   }
   invisible(terms)
@@ -15613,31 +16608,7 @@ validate_binomial_mu_random_terms <- function(terms) {
 }
 
 validate_positive_continuous_mu_random_terms <- function(terms, family_label) {
-  if (length(terms) == 0L) {
-    return(invisible(terms))
-  }
-  has_correlated_block <- vapply(
-    terms,
-    function(term) term$type %in% c("correlated_slope", "correlated_block"),
-    logical(1L)
-  )
-  if (any(has_correlated_block)) {
-    # Wave 3 admits exactly one complete-data unlabelled lognormal (1 + x | g)
-    # block. Gamma and every other positive-continuous neighbour stay rejected.
-    lognormal_wedge <-
-      identical(family_label, "{.fn lognormal}") &&
-      length(terms) == 1L &&
-      identical(terms[[1L]]$type, "correlated_slope") &&
-      is.null(terms[[1L]]$covariance_label)
-    if (!lognormal_wedge) {
-      labels <- vapply(terms, `[[`, character(1L), "label")
-      cli::cli_abort(c(
-        "Only independent {family_label} {.code mu} random intercepts and slopes are implemented in this slice.",
-        "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
-        "i" = "Use syntax like {.code bf(y ~ x + (1 | id) + (0 + x | id), sigma ~ z)}.",
-        "i" = "Ordinary {.fn lognormal} also admits one complete-data unlabelled {.code (1 + x | id)} block; Gamma and labelled covariance blocks remain rejected."
-      ))
-    }
+  if (length(terms) == 0L || drm_is_lone_correlated_slope(terms)) {
     return(invisible(terms))
   }
   unsupported <- vapply(
@@ -15654,7 +16625,7 @@ validate_positive_continuous_mu_random_terms <- function(terms, family_label) {
       "Only independent {family_label} {.code mu} random intercepts and slopes are implemented in this slice.",
       "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
       "i" = "Use syntax like {.code bf(y ~ x + (1 | id) + (0 + x | id), sigma ~ z)}.",
-      "i" = "Ordinary {.fn lognormal} also admits one complete-data unlabelled {.code (1 + x | id)} block; correlated Gamma slopes, labelled covariance blocks, structured effects, and scale random effects remain planned until separate recovery tests exist."
+      "i" = "One complete-data unlabelled {.code (1 + x | id)} block is also admitted on its own; labelled or larger covariance blocks, structured effects, and scale random effects remain planned until separate recovery tests exist."
     ))
   }
   invisible(terms)
@@ -15742,7 +16713,7 @@ validate_tweedie_random_terms <- function(terms, dpar) {
 }
 
 validate_beta_mu_random_terms <- function(terms) {
-  if (length(terms) == 0L) {
+  if (length(terms) == 0L || drm_is_lone_correlated_slope(terms)) {
     return(invisible(terms))
   }
   unsupported <- vapply(
@@ -15759,7 +16730,7 @@ validate_beta_mu_random_terms <- function(terms) {
       "Only independent {.fn beta} {.code mu} random intercepts and slopes are implemented in this slice.",
       "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
       "i" = "Use syntax like {.code bf(prop ~ x + (1 | id) + (0 + x | id), sigma ~ z)} for strict {.code (0, 1)} responses.",
-      "i" = "The row-specific structured beta gates are the unlabelled {.fn animal} routes, one exact unlabelled q1 {.fn phylo} intercept, and one exact unlabelled q1 {.fn relmat} intercept in {.code mu}, with family {.code sigma} fixed-effect-only for these structured routes; correlated beta slopes, labelled covariance blocks, other structured effects, exact-boundary mass, and mixed bounded-response models remain planned until separate recovery tests exist."
+      "i" = "The row-specific structured beta gates are the unlabelled {.fn animal} routes, one exact unlabelled q1 {.fn phylo} intercept, and one exact unlabelled q1 {.fn relmat} intercept in {.code mu}, with family {.code sigma} fixed-effect-only for these structured routes. One unlabelled {.code (1 + x | id)} block is also admitted on its own; labelled or larger covariance blocks, other structured effects, exact-boundary mass, and mixed bounded-response models remain planned until separate recovery tests exist."
     ))
   }
   invisible(terms)
@@ -16041,6 +17012,40 @@ validate_truncated_nbinom2_relmat_hu_structured_term <- function(term) {
   invisible(NULL)
 }
 
+validate_beta_binomial_phylo_relmat_mu_term <- function(term) {
+  if (is.null(term)) {
+    return(invisible(NULL))
+  }
+  marker <- structured_mu_type(term)
+  example <- if (identical(marker, "relmat")) {
+    "relmat(1 | id, K = K)"
+  } else {
+    "phylo(1 | species, tree = tree)"
+  }
+  if (!identical(marker, "phylo") && !identical(marker, "relmat")) {
+    cli::cli_abort(c(
+      "{.fn beta_binomial} phylo/relmat validation received an unexpected structured marker.",
+      "x" = "Requested structured effect type: {.val {marker}}.",
+      ">" = "Use {.code phylo(1 | species, tree = tree)} or {.code relmat(1 | id, K = K)}."
+    ))
+  }
+  if (!is.null(term$covariance_label)) {
+    cli::cli_abort(c(
+      "{.fn beta_binomial} {.fn {marker}} {.code mu} effects currently support only an unlabelled q1 intercept.",
+      "x" = "Requested labelled structured term: {.code {term$label}}.",
+      ">" = "Use {.code {example}}; labelled covariance blocks remain deferred."
+    ))
+  }
+  if (!structured_term_is_intercept_only(term)) {
+    cli::cli_abort(c(
+      "{.fn beta_binomial} {.fn {marker}} {.code mu} effects currently support only an intercept-only q1 term.",
+      "x" = "Requested structured coefficient{?s}: {.val {term$coef_names}}.",
+      ">" = "Use {.code {example}}; structured slopes, q2/q4 fields, and simultaneous providers remain deferred."
+    ))
+  }
+  invisible(NULL)
+}
+
 validate_beta_animal_mu_structured_term <- function(term) {
   if (is.null(term)) {
     return(invisible(NULL))
@@ -16251,7 +17256,7 @@ validate_beta_sigma_random_terms <- function(terms) {
 }
 
 validate_beta_binomial_mu_random_terms <- function(terms) {
-  if (length(terms) == 0L) {
+  if (length(terms) == 0L || drm_is_lone_correlated_slope(terms)) {
     return(invisible(terms))
   }
   unsupported <- vapply(
@@ -16268,7 +17273,7 @@ validate_beta_binomial_mu_random_terms <- function(terms) {
       "Only independent {.fn beta_binomial} {.code mu} random intercepts and slopes are implemented in this slice.",
       "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
       "i" = "Use syntax like {.code bf(cbind(success, failure) ~ x + (1 | id) + (0 + x | id), sigma ~ z)} for counted successes out of known trials.",
-      "i" = "Correlated beta-binomial slopes, labelled covariance blocks, structured effects, scale random effects, zero-one inflation, and mixed bounded-response models remain planned until separate recovery tests exist."
+      "i" = "One unlabelled {.code (1 + x | id)} block is also admitted on its own; labelled or larger covariance blocks, structured slopes, {.code sigma} random effects next to {.code mu} random effects, zero-one inflation, and mixed bounded-response models remain planned until separate recovery tests exist."
     ))
   }
   invisible(terms)
@@ -18843,7 +19848,11 @@ build_mesh_spatial_mu_structure <- function(term, data, env) {
     ),
     kappa_fixed = kappa,
     mesh = mesh,
-    observation_ids = as.character(model_ids)
+    observation_ids = as.character(model_ids),
+    # Fitted labels of the grouping column, kept so predict(newdata=) can say
+    # when it is given a label the fit did not see, also after the data are
+    # dropped.
+    group_levels = unique(drm_id_labels(data[[term$group]]))
   )
 }
 
@@ -23092,7 +24101,7 @@ gaussian_ls_start <- function(
   if (!is.finite(y_scale) || y_scale <= 0) {
     y_scale <- 1
   }
-  sigma_floor <- max(1e-4, 0.05 * y_scale)
+  sigma_floor <- max(drm_start_sd_floor(y_scale), 0.05 * y_scale)
   # For a pure meta-analysis (positive known V, no location random effects) use a
   # variance-weighted DerSimonian-Laird moment start for the between-study
   # variance (issue #710.3); otherwise keep the median(V) moment start.
@@ -23170,6 +24179,30 @@ gaussian_ls_start <- function(
   )
 }
 
+# Put `value` in the first coefficient of a start vector. A formula without
+# columns, such as `sigma ~ 0`, has no coefficient: the start then stays empty,
+# so no parameter is estimated or counted for it.
+drm_start_first <- function(beta, value) {
+  if (length(beta) > 0L) {
+    beta[[1L]] <- value
+  }
+  beta
+}
+
+# Smallest standard deviation a Gaussian start value may take. A fixed 1e-4 is
+# far above the truth for a response in very small units (and can sit outside a
+# clamp band that follows the response), so below sd(y) = 0.01 the floor shrinks
+# in proportion. At sd(y) >= 0.01 it is 1e-4 exactly, as before.
+drm_start_sd_floor <- function(y_scale) {
+  if (
+    length(y_scale) != 1L || !is.finite(y_scale) || y_scale <= 0 ||
+      y_scale >= 1e-2
+  ) {
+    return(1e-4)
+  }
+  1e-2 * y_scale
+}
+
 gaussian_sigma_fixed_start <- function(
   resid,
   X_sigma,
@@ -23179,7 +24212,7 @@ gaussian_sigma_fixed_start <- function(
 ) {
   beta_sigma <- numeric(ncol(X_sigma))
   names(beta_sigma) <- colnames(X_sigma)
-  beta_sigma[[1L]] <- log(sigma0)
+  beta_sigma <- drm_start_first(beta_sigma, log(sigma0))
   if (ncol(X_sigma) <= 1L || sum(observed_y) <= ncol(X_sigma)) {
     return(beta_sigma)
   }
@@ -23325,7 +24358,7 @@ student_nu_start <- function(
   }
   nu0 <- max(min(nu0, 30), 3)
   beta_nu <- numeric(ncol(X_nu))
-  beta_nu[[1L]] <- log(nu0 - 2)
+  beta_nu <- drm_start_first(beta_nu, log(nu0 - 2))
   beta_nu
 }
 
@@ -23573,7 +24606,7 @@ beta_ls_start <- function(
   ratio <- min(max(ratio, 1e-4), 0.95)
   sigma0 <- sqrt(ratio / (1 - ratio))
   beta_sigma <- rep(0, ncol(X_sigma))
-  beta_sigma[[1L]] <- log(max(sigma0, 1e-4))
+  beta_sigma <- drm_start_first(beta_sigma, log(max(sigma0, 1e-4)))
   link_y <- stats::qlogis(pmin(pmax(y, 1e-4), 1 - 1e-4))
   resid <- link_y - eta_mu
   resid[!observed_y] <- 0
@@ -23720,7 +24753,7 @@ beta_binomial_start <- function(
   beta_sigma <- rep(0, ncol(X_sigma))
   names(beta_mu) <- colnames(X_mu)
   names(beta_sigma) <- colnames(X_sigma)
-  beta_sigma[[1L]] <- log(0.35)
+  beta_sigma <- drm_start_first(beta_sigma, log(0.35))
   eta_mu <- as.vector(X_mu %*% beta_mu)
   link_y <- stats::qlogis((successes + 0.5) / (trials + 1))
   resid <- link_y - eta_mu
@@ -23979,7 +25012,7 @@ zero_one_beta_start <- function(
     beta_mu[[1L]] <- stats::qlogis(
       min(max(mean(y_obs[interior]), 1e-4), 1 - 1e-4)
     )
-    beta_sigma[[1L]] <- log(0.5)
+    beta_sigma <- drm_start_first(beta_sigma, log(0.5))
   }
   names(beta_mu) <- colnames(X_mu)
   names(beta_sigma) <- colnames(X_sigma)
@@ -23995,8 +25028,8 @@ zero_one_beta_start <- function(
   beta_coi <- numeric(ncol(X_coi))
   names(beta_zoi) <- colnames(X_zoi)
   names(beta_coi) <- colnames(X_coi)
-  beta_zoi[[1L]] <- stats::qlogis(zoi0)
-  beta_coi[[1L]] <- stats::qlogis(coi0)
+  beta_zoi <- drm_start_first(beta_zoi, stats::qlogis(zoi0))
+  beta_coi <- drm_start_first(beta_coi, stats::qlogis(coi0))
 
   eta_mu <- as.vector(X_mu %*% beta_mu)
   link_y <- stats::qlogis(pmin(pmax(y, 1e-4), 1 - 1e-4))
@@ -24289,8 +25322,7 @@ nbinom2_start <- function(
     0.3
   }
   sigma0 <- min(max(sigma0, 0.05), 2)
-  beta_sigma <- numeric(ncol(X_sigma))
-  beta_sigma[[1L]] <- log(sigma0)
+  beta_sigma <- drm_start_first(numeric(ncol(X_sigma)), log(sigma0))
   sigma_re_start <- gaussian_sigma_re_start(re_sigma)
   beta_sd_sigma <- numeric(ncol(sd_sigma$X))
   if (sd_sigma$n_models > 0L) {
@@ -24421,7 +25453,7 @@ hurdle_nbinom2_start <- function(
   phylo_start <- gaussian_phylo_start(as.numeric(y == 0), phylo_mu)
   hu0 <- min(max(mean(y == 0), 0.02), 0.8)
   beta_hu <- numeric(ncol(X_hu))
-  beta_hu[[1L]] <- stats::qlogis(hu0)
+  beta_hu <- drm_start_first(beta_hu, stats::qlogis(hu0))
   nb$beta_zi <- beta_hu
   nb$u_phylo <- phylo_start$u_phylo
   nb$log_sd_phylo <- phylo_start$log_sd_phylo
@@ -24439,6 +25471,43 @@ hurdle_nbinom2_map <- function(
     sd_mu = sd_mu
   )
   out$beta_zi <- NULL
+  out
+}
+
+truncated_poisson_start <- function(y, X_mu) {
+  # Moment-corrected start: fit the untruncated Poisson GLM, then shift the
+  # intercept down so that mean(mu / (1 - exp(-mu))) matches mean(y).
+  base <- poisson_start(y, X_mu)
+  beta_mu <- base$beta_mu
+  for (iter in seq_len(25L)) {
+    mu <- exp(as.vector(X_mu %*% beta_mu))
+    pos_mean <- mu / pmax(-expm1(-mu), 1e-12)
+    shift <- log(mean(y) / mean(pos_mean))
+    if (!is.finite(shift) || abs(shift) < 1e-6) break
+    beta_mu[[1L]] <- beta_mu[[1L]] + shift
+  }
+  base$beta_mu <- beta_mu
+  base
+}
+
+hurdle_poisson_start <- function(y, X_mu, X_hu) {
+  pos <- y > 0
+  out <- truncated_poisson_start(
+    y[pos],
+    X_mu[pos, , drop = FALSE]
+  )
+  hu0 <- min(max(mean(y == 0), 0.02), 0.8)
+  beta_hu <- numeric(ncol(X_hu))
+  beta_hu[[1L]] <- stats::qlogis(hu0)
+  out$beta_zi <- beta_hu
+  out
+}
+
+truncated_poisson_map <- function(has_hu = FALSE) {
+  out <- poisson_map()
+  if (isTRUE(has_hu)) {
+    out$beta_zi <- NULL
+  }
   out
 }
 
@@ -24568,7 +25637,7 @@ gamma_ls_start <- function(
     beta_sd_mu <- 0
   }
   beta_sigma <- rep(0, ncol(X_sigma))
-  beta_sigma[[1L]] <- log(max(cv0, 1e-3))
+  beta_sigma <- drm_start_first(beta_sigma, log(max(cv0, 1e-3)))
   c(
     list(
       beta_mu = beta_mu,
@@ -24640,7 +25709,7 @@ tweedie_ls_start <- function(
   }
   sigma0 <- sqrt(min(max(phi0, 1e-4), 9))
   beta_sigma <- numeric(ncol(X_sigma))
-  beta_sigma[[1L]] <- log(max(sigma0, 1e-4))
+  beta_sigma <- drm_start_first(beta_sigma, log(max(sigma0, 1e-4)))
   beta_nu <- numeric(ncol(X_nu))
   beta_nu[[1L]] <- stats::qlogis(nu0 - 1)
   y_scale <- stats::sd(log_y_start)
@@ -24863,7 +25932,7 @@ gaussian_phylo_start <- function(y, phylo_mu) {
   )
   list(
     u_phylo = rep(0, q * phylo_mu$n_re),
-    log_sd_phylo = log(pmax(endpoint_scale, 1e-4))
+    log_sd_phylo = log(pmax(endpoint_scale, drm_start_sd_floor(y_scale)))
   )
 }
 
@@ -24889,7 +25958,8 @@ gaussian_sd_phylo_start <- function(y_scale, sd_phylo) {
       nomatch = 0L
     )
     if (intercept > 0L) {
-      out[[coef_index[[intercept]]]] <- log(max(0.25 * scale, 1e-4))
+      out[[coef_index[[intercept]]]] <-
+        log(max(0.25 * scale, drm_start_sd_floor(scale)))
     }
   }
   names(out) <- colnames(sd_phylo$X)
@@ -24924,7 +25994,10 @@ biv_gaussian_phylo_start <- function(phylo_mu, y_scale) {
   )
   list(
     u_phylo = rep(0, q * phylo_mu$n_re),
-    log_sd_phylo = log(pmax(0.25 * endpoint_scale, 1e-4)),
+    log_sd_phylo = log(pmax(
+      0.25 * endpoint_scale,
+      vapply(endpoint_scale, drm_start_sd_floor, numeric(1L))
+    )),
     eta_cor_phylo = 0,
     theta_phylo = if (q > 2L) {
       rep(0, phylo_mu_theta_count(phylo_mu))
@@ -24976,7 +26049,7 @@ gaussian_mu_re_start <- function(
     if (!is.finite(sd0) || sd0 <= 0) {
       sd0 <- 0.25
     }
-    log_sd_mu[[k]] <- log(max(sd0, 1e-4))
+    log_sd_mu[[k]] <- log(max(sd0, drm_start_sd_floor(y_scale)))
   }
 
   list(
@@ -25075,7 +26148,8 @@ biv_gaussian_start <- function(
   resid2[!observed_y2] <- 0
   V1 <- V_known_diag[seq.int(1L, by = 2L, length.out = length(y1))]
   V2 <- V_known_diag[seq.int(2L, by = 2L, length.out = length(y1))]
-  sigma_floor <- 1e-4
+  sigma_floor1 <- drm_start_sd_floor(stats::sd(y1[observed_y1]))
+  sigma_floor2 <- drm_start_sd_floor(stats::sd(y2[observed_y2]))
   # Between-study variance start per endpoint: use variance-weighted DL when this
   # is a meta-analysis (positive known V, no location random effects) and fall
   # back to the median(V) moment start otherwise (issue #710.3).
@@ -25083,12 +26157,12 @@ biv_gaussian_start <- function(
   tau2_1_fallback <- max(
     stats::var(resid1[observed_y1]) -
       stats::median(V1[observed_y1], na.rm = TRUE),
-    sigma_floor^2
+    sigma_floor1^2
   )
   tau2_2_fallback <- max(
     stats::var(resid2[observed_y2]) -
       stats::median(V2[observed_y2], na.rm = TRUE),
-    sigma_floor^2
+    sigma_floor2^2
   )
   sigma1 <- sqrt(
     if (no_location_re && any(V1[observed_y1] > 0)) {
@@ -25098,7 +26172,7 @@ biv_gaussian_start <- function(
           V1[observed_y1],
           tau2_1_fallback
         ),
-        sigma_floor^2
+        sigma_floor1^2
       )
     } else {
       tau2_1_fallback
@@ -25112,7 +26186,7 @@ biv_gaussian_start <- function(
           V2[observed_y2],
           tau2_2_fallback
         ),
-        sigma_floor^2
+        sigma_floor2^2
       )
     } else {
       tau2_2_fallback
@@ -25152,17 +26226,17 @@ biv_gaussian_start <- function(
     resid = resid1,
     X_sigma = X_sigma1,
     sigma0 = sigma1,
-    sigma_floor = sigma_floor,
+    sigma_floor = sigma_floor1,
     observed_y = observed_y1
   )
   beta_sigma2 <- gaussian_sigma_fixed_start(
     resid = resid2,
     X_sigma = X_sigma2,
     sigma0 = sigma2,
-    sigma_floor = sigma_floor,
+    sigma_floor = sigma_floor2,
     observed_y = observed_y2
   )
-  beta_rho12[1L] <- atanh(rho)
+  beta_rho12 <- drm_start_first(beta_rho12, atanh(rho))
 
   y1_scale <- stats::sd(resid1[observed_y1])
   y2_scale <- stats::sd(resid2[observed_y2])
@@ -25239,7 +26313,10 @@ biv_gaussian_mu_re_start <- function(re_mu, y_scale) {
     return(list(u_mu = 0, log_sd_mu = 0, eta_cor_mu = 0))
   }
   dpar_index <- match(re_mu$dpars, c("mu1", "mu2"))
-  log_sd_mu <- log(pmax(0.25 * y_scale[dpar_index], 1e-4))
+  log_sd_mu <- log(pmax(
+    0.25 * y_scale[dpar_index],
+    vapply(y_scale[dpar_index], drm_start_sd_floor, numeric(1L))
+  ))
   list(
     u_mu = rep(0, re_mu$n_re),
     log_sd_mu = log_sd_mu,
@@ -25380,7 +26457,10 @@ covariance_block_re_start <- function(registry, y_scale = c(1, 1)) {
         if (is.na(response)) {
           response <- 1L
         }
-        return(pmax(0.25 * y_scale[[response]], 1e-4))
+        return(pmax(
+          0.25 * y_scale[[response]],
+          drm_start_sd_floor(y_scale[[response]])
+        ))
       }
       0.2
     },
@@ -26142,7 +27222,8 @@ make_tmb_data_core <- function(spec) {
       phylo_block,
       model_type = 3L,
       X_nu = spec$X$nu,
-      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L)
+      has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+      n_mu_re_cors = spec$random$mu$n_cors
     ))
   }
   if (identical(spec$model_type, "skew_normal")) {
@@ -26192,6 +27273,7 @@ make_tmb_data_core <- function(spec) {
       phylo_block,
       model_type = 5L,
       has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+      n_mu_re_cors = spec$random$mu$n_cors,
       X_sd_phylo = sd_phylo$X,
       has_sd_phylo_model = as.integer(sd_phylo$n_models > 0L),
       sd_phylo_beta_offset = sd_phylo_beta_offset(spec),
@@ -26233,6 +27315,7 @@ make_tmb_data_core <- function(spec) {
       phylo_block,
       model_type = 10L,
       has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+      n_mu_re_cors = spec$random$mu$n_cors,
       X_sd_phylo = sd_phylo$X,
       has_sd_phylo_model = as.integer(sd_phylo$n_models > 0L),
       phylo_mu_sd_row = if (sd_phylo$n_models > 0L) {
@@ -26284,6 +27367,7 @@ make_tmb_data_core <- function(spec) {
       phylo_block,
       model_type = 14L,
       has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L),
+      n_mu_re_cors = spec$random$mu$n_cors,
       X_sd_phylo = if (sd_phylo$n_models > 0L) {
         sd_phylo$X
       } else {
@@ -26410,6 +27494,64 @@ make_tmb_data_core <- function(spec) {
       model_type = 12L,
       X_zi = spec$X$hu,
       has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L)
+    ))
+  }
+  if (spec$model_type %in% c("truncated_poisson", "hurdle_poisson")) {
+    return(list(
+      model_type = if (identical(spec$model_type, "hurdle_poisson")) 22L else 21L,
+      link_code = 0L,
+      y = spec$y,
+      trials = tmb_trials,
+      weights = spec$weights,
+      offset_mu = offset_mu,
+      V_known = spec$V_known_diag,
+      V_known_matrix = dummy_matrix,
+      V_known_type = 0L,
+      y1 = numeric(1),
+      y2 = numeric(1),
+      X_mu = spec$X$mu,
+      X_sigma = dummy_matrix,
+      X_nu = dummy_matrix,
+      X_zi = if (identical(spec$model_type, "hurdle_poisson")) spec$X$hu else dummy_matrix,
+      X_sd_mu = dummy_matrix,
+      has_sd_mu_model = 0L,
+      X_sd_phylo = dummy_matrix,
+      report_group_sd = 0L,
+      has_sd_phylo_model = 0L,
+      sd_phylo_beta_offset = 0L,
+      X_mu1 = dummy_matrix,
+      X_mu2 = dummy_matrix,
+      X_sigma1 = dummy_matrix,
+      X_sigma2 = dummy_matrix,
+      X_rho12 = dummy_matrix,
+      X_cor_mu = dummy_matrix,
+      has_cor_mu_model = 0L,
+      n_mu_re_terms = 0L,
+      n_mu_re_cors = 0L,
+      mu_re_index = matrix(0L, nrow = 1L, ncol = 1L),
+      mu_re_value = dummy_matrix,
+      mu_re_term = 0L,
+      mu_re_dpar = 0L,
+      mu_re_pos = 0L,
+      mu_re_cor_id = -1L,
+      mu_re_pair_index = -1L,
+      mu_re_sd_row = -1L,
+      n_sigma_re_terms = 0L,
+      n_sigma_re_cors = 0L,
+      n_mu_sigma_re_cors = 0L,
+      sigma_re_index = matrix(0L, nrow = 1L, ncol = 1L),
+      sigma_re_value = dummy_matrix,
+      sigma_re_term = 0L,
+      sigma_re_dpar = 0L,
+      sigma_re_cor_id = -1L,
+      sigma_re_pair_index = -1L,
+      sigma_re_cross_cor = 0L,
+      sigma_re_cross_mu = 0L,
+      has_phylo_mu = 0L,
+      phylo_mu_sd_row = 0L,
+      phylo_mu_node_index = 0L,
+      Q_phylo = dummy_sparse,
+      log_det_Q_phylo = 0
     ))
   }
   if (identical(spec$model_type, "zi_nbinom2")) {
@@ -26719,6 +27861,18 @@ split_tmb_parameters <- function(par, spec) {
     out <- list(mu = beta_mu, sigma = beta_sigma, zi = beta_zi)
     out <- split_tmb_mu_random_scale_parameters(out, par, spec)
     return(split_tmb_sigma_random_scale_parameters(out, par, spec))
+  }
+  if (identical(spec$model_type, "truncated_poisson")) {
+    beta_mu <- unname(par$beta_mu)
+    names(beta_mu) <- colnames(spec$X$mu)
+    return(list(mu = beta_mu))
+  }
+  if (identical(spec$model_type, "hurdle_poisson")) {
+    beta_mu <- unname(par$beta_mu)
+    beta_hu <- unname(par$beta_zi)
+    names(beta_mu) <- colnames(spec$X$mu)
+    names(beta_hu) <- colnames(spec$X$hu)
+    return(list(mu = beta_mu, hu = beta_hu))
   }
   if (identical(spec$model_type, "hurdle_nbinom2")) {
     beta_mu <- unname(par$beta_mu)
@@ -27057,7 +28211,9 @@ split_tmb_sdpars <- function(par, spec) {
         "nbinom2",
         "zi_nbinom2",
         "truncated_nbinom2",
-        "hurdle_nbinom2"
+        "hurdle_nbinom2",
+        "truncated_poisson",
+        "hurdle_poisson"
       )
   ) {
     return(list())
@@ -27305,7 +28461,8 @@ split_tmb_corpars <- function(par, spec) {
       "nbinom2",
       "lognormal"
     ) &&
-      !count_phylo_q2
+      !count_phylo_q2 &&
+      !isTRUE(spec$random$mu$n_cors > 0L)
   ) {
     return(list())
   }
@@ -27624,7 +28781,9 @@ split_tmb_random_effects <- function(par, spec) {
         "nbinom2",
         "zi_nbinom2",
         "truncated_nbinom2",
-        "hurdle_nbinom2"
+        "hurdle_nbinom2",
+        "truncated_poisson",
+        "hurdle_poisson"
       )
   ) {
     return(list())

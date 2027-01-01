@@ -3103,13 +3103,27 @@ Type objective_function<Type>::operator()()
             drm_softclamp_log_sd(eta_sd, use_logsigma_clamp, logsigma_clamp), sd_logscale_overflow_guard_hit);
         }
       }
+      vector<Type> rho_mu_re(n_mu_re_cors);
+      for (int j = 0; j < n_mu_re_cors; ++j) {
+        rho_mu_re(j) = Type(0.99999999) * tanh(eta_cor_mu(j));
+      }
       for (int i = 0; i < y.size(); ++i) {
         for (int j = 0; j < n_mu_re_terms; ++j) {
           int idx = mu_re_index(i, j);
+          int cor_id = mu_re_cor_id(idx);
           int sd_row = mu_re_sd_row(idx);
           Type sd_current = sd_mu_re(mu_re_term(idx));
-          if (sd_row >= 0) sd_current = sd_mu_group(sd_row);
-          mu(i) += mu_re_value(i, j) * sd_current * u_mu(idx);
+          if (sd_row >= 0) {
+            sd_current = sd_mu_group(sd_row);
+          }
+          Type u_cond = u_mu(idx);
+          if (cor_id >= 0 && mu_re_pos(idx) == 1) {
+            Type rho = rho_mu_re(cor_id);
+            int pair_idx = mu_re_pair_index(idx);
+            u_cond = rho * u_mu(pair_idx) +
+              sqrt(Type(1.0) - rho * rho) * u_mu(idx);
+          }
+          mu(i) += mu_re_value(i, j) * sd_current * u_cond;
         }
       }
       for (int j = 0; j < u_mu.size(); ++j) {
@@ -3130,6 +3144,12 @@ Type objective_function<Type>::operator()()
       }
       ADREPORT(log_sd_mu);
       ADREPORT(sd_mu_re);
+      if (n_mu_re_cors > 0) {
+        REPORT(eta_cor_mu);
+        REPORT(rho_mu_re);
+        ADREPORT(eta_cor_mu);
+        ADREPORT(rho_mu_re);
+      }
     }
     if (has_phylo_mu == 1) {
       int n_phylo = Q_phylo.rows();
@@ -3618,16 +3638,27 @@ Type objective_function<Type>::operator()()
             drm_softclamp_log_sd(eta_sd, use_logsigma_clamp, logsigma_clamp), sd_logscale_overflow_guard_hit);
         }
       }
+      vector<Type> rho_mu_re(n_mu_re_cors);
+      for (int j = 0; j < n_mu_re_cors; ++j) {
+        rho_mu_re(j) = Type(0.99999999) * tanh(eta_cor_mu(j));
+      }
       for (int i = 0; i < y.size(); ++i) {
         for (int j = 0; j < n_mu_re_terms; ++j) {
           int idx = mu_re_index(i, j);
+          int cor_id = mu_re_cor_id(idx);
           int sd_row = mu_re_sd_row(idx);
           Type sd_current = sd_mu_re(mu_re_term(idx));
           if (sd_row >= 0) {
             sd_current = sd_mu_group(sd_row);
           }
-          eta_mu(i) +=
-            mu_re_value(i, j) * sd_current * u_mu(idx);
+          Type u_cond = u_mu(idx);
+          if (cor_id >= 0 && mu_re_pos(idx) == 1) {
+            Type rho = rho_mu_re(cor_id);
+            int pair_idx = mu_re_pair_index(idx);
+            u_cond = rho * u_mu(pair_idx) +
+              sqrt(Type(1.0) - rho * rho) * u_mu(idx);
+          }
+          eta_mu(i) += mu_re_value(i, j) * sd_current * u_cond;
         }
       }
       for (int j = 0; j < u_mu.size(); ++j) {
@@ -3638,6 +3669,12 @@ Type objective_function<Type>::operator()()
       REPORT(sd_mu_re);
       ADREPORT(log_sd_mu);
       ADREPORT(sd_mu_re);
+      if (n_mu_re_cors > 0) {
+        REPORT(eta_cor_mu);
+        REPORT(rho_mu_re);
+        ADREPORT(eta_cor_mu);
+        ADREPORT(rho_mu_re);
+      }
       if (has_sd_mu_model == 1) {
         REPORT(beta_sd_mu);
         REPORT(log_sd_mu_group);
@@ -4134,16 +4171,27 @@ Type objective_function<Type>::operator()()
             drm_softclamp_log_sd(eta_sd, use_logsigma_clamp, logsigma_clamp), sd_logscale_overflow_guard_hit);
         }
       }
+      vector<Type> rho_mu_re(n_mu_re_cors);
+      for (int j = 0; j < n_mu_re_cors; ++j) {
+        rho_mu_re(j) = Type(0.99999999) * tanh(eta_cor_mu(j));
+      }
       for (int i = 0; i < y.size(); ++i) {
         for (int j = 0; j < n_mu_re_terms; ++j) {
           int idx = mu_re_index(i, j);
+          int cor_id = mu_re_cor_id(idx);
           int sd_row = mu_re_sd_row(idx);
           Type sd_current = sd_mu_re(mu_re_term(idx));
           if (sd_row >= 0) {
             sd_current = sd_mu_group(sd_row);
           }
-          eta_mu(i) +=
-            mu_re_value(i, j) * sd_current * u_mu(idx);
+          Type u_cond = u_mu(idx);
+          if (cor_id >= 0 && mu_re_pos(idx) == 1) {
+            Type rho = rho_mu_re(cor_id);
+            int pair_idx = mu_re_pair_index(idx);
+            u_cond = rho * u_mu(pair_idx) +
+              sqrt(Type(1.0) - rho * rho) * u_mu(idx);
+          }
+          eta_mu(i) += mu_re_value(i, j) * sd_current * u_cond;
         }
       }
       for (int j = 0; j < u_mu.size(); ++j) {
@@ -4154,6 +4202,12 @@ Type objective_function<Type>::operator()()
       REPORT(sd_mu_re);
       ADREPORT(log_sd_mu);
       ADREPORT(sd_mu_re);
+      if (n_mu_re_cors > 0) {
+        REPORT(eta_cor_mu);
+        REPORT(rho_mu_re);
+        ADREPORT(eta_cor_mu);
+        ADREPORT(rho_mu_re);
+      }
       if (has_sd_mu_model == 1) {
         REPORT(beta_sd_mu);
         REPORT(log_sd_mu_group);
@@ -4321,14 +4375,27 @@ Type objective_function<Type>::operator()()
             drm_softclamp_log_sd(eta_sd, use_logsigma_clamp, logsigma_clamp), sd_logscale_overflow_guard_hit);
         }
       }
+      vector<Type> rho_mu_re(n_mu_re_cors);
+      for (int j = 0; j < n_mu_re_cors; ++j) {
+        rho_mu_re(j) = Type(0.99999999) * tanh(eta_cor_mu(j));
+      }
       for (int i = 0; i < y.size(); ++i) {
         for (int j = 0; j < n_mu_re_terms; ++j) {
           int idx = mu_re_index(i, j);
+          int cor_id = mu_re_cor_id(idx);
           int sd_row = mu_re_sd_row(idx);
-          Type sd = sd_row >= 0 ? sd_mu_group(sd_row) :
-            sd_mu_re(mu_re_term(idx));
-          eta_mu(i) +=
-            mu_re_value(i, j) * sd * u_mu(idx);
+          Type sd_current = sd_mu_re(mu_re_term(idx));
+          if (sd_row >= 0) {
+            sd_current = sd_mu_group(sd_row);
+          }
+          Type u_cond = u_mu(idx);
+          if (cor_id >= 0 && mu_re_pos(idx) == 1) {
+            Type rho = rho_mu_re(cor_id);
+            int pair_idx = mu_re_pair_index(idx);
+            u_cond = rho * u_mu(pair_idx) +
+              sqrt(Type(1.0) - rho * rho) * u_mu(idx);
+          }
+          eta_mu(i) += mu_re_value(i, j) * sd_current * u_cond;
         }
       }
       for (int j = 0; j < u_mu.size(); ++j) {
@@ -4349,6 +4416,12 @@ Type objective_function<Type>::operator()()
       }
       ADREPORT(log_sd_mu);
       ADREPORT(sd_mu_re);
+      if (n_mu_re_cors > 0) {
+        REPORT(eta_cor_mu);
+        REPORT(rho_mu_re);
+        ADREPORT(eta_cor_mu);
+        ADREPORT(rho_mu_re);
+      }
     }
     if (n_sigma_re_terms > 0) {
       vector<Type> sd_sigma_re = exp(log_sd_sigma);
@@ -4567,14 +4640,27 @@ Type objective_function<Type>::operator()()
             drm_softclamp_log_sd(eta_sd, use_logsigma_clamp, logsigma_clamp), sd_logscale_overflow_guard_hit);
         }
       }
+      vector<Type> rho_mu_re(n_mu_re_cors);
+      for (int j = 0; j < n_mu_re_cors; ++j) {
+        rho_mu_re(j) = Type(0.99999999) * tanh(eta_cor_mu(j));
+      }
       for (int i = 0; i < y.size(); ++i) {
         for (int j = 0; j < n_mu_re_terms; ++j) {
           int idx = mu_re_index(i, j);
+          int cor_id = mu_re_cor_id(idx);
           int sd_row = mu_re_sd_row(idx);
-          Type sd = sd_row >= 0 ? sd_mu_group(sd_row) :
-            sd_mu_re(mu_re_term(idx));
-          eta_mu(i) +=
-            mu_re_value(i, j) * sd * u_mu(idx);
+          Type sd_current = sd_mu_re(mu_re_term(idx));
+          if (sd_row >= 0) {
+            sd_current = sd_mu_group(sd_row);
+          }
+          Type u_cond = u_mu(idx);
+          if (cor_id >= 0 && mu_re_pos(idx) == 1) {
+            Type rho = rho_mu_re(cor_id);
+            int pair_idx = mu_re_pair_index(idx);
+            u_cond = rho * u_mu(pair_idx) +
+              sqrt(Type(1.0) - rho * rho) * u_mu(idx);
+          }
+          eta_mu(i) += mu_re_value(i, j) * sd_current * u_cond;
         }
       }
       for (int j = 0; j < u_mu.size(); ++j) {
@@ -4595,11 +4681,17 @@ Type objective_function<Type>::operator()()
       }
       ADREPORT(log_sd_mu);
       ADREPORT(sd_mu_re);
+      if (n_mu_re_cors > 0) {
+        REPORT(eta_cor_mu);
+        REPORT(rho_mu_re);
+        ADREPORT(eta_cor_mu);
+        ADREPORT(rho_mu_re);
+      }
     }
     if (has_phylo_mu == 1) {
       int n_phylo = Q_phylo.rows();
       if (log_sd_phylo.size() != 1 || u_phylo.size() != n_phylo) {
-        error("beta_binomial animal effects require one q1 field");
+        error("beta_binomial structured effects require one q1 field");
       }
       vector<Type> log_sd_phylo_group(X_sd_phylo.rows());
       vector<Type> sd_phylo_group(X_sd_phylo.rows());
@@ -4619,12 +4711,12 @@ Type objective_function<Type>::operator()()
       }
       for (int i = 0; i < y.size(); ++i) {
         int node = phylo_mu_node_index(i);
+        // With one constant SD the prior below already gives u_phylo variance
+        // sd^2 * Q^{-1}, so only the unit-scale direct-SD field is multiplied.
         Type field = u_phylo(node);
         if (has_sd_phylo_model == 1) {
           int sd_row = phylo_mu_sd_row(i);
           if (sd_row >= 0) field *= sd_phylo_group(sd_row);
-        } else {
-          field *= exp(log_sd_phylo(0));
         }
         eta_mu(i) += phylo_mu_value(i, 0) * field;
       }
@@ -4649,6 +4741,9 @@ Type objective_function<Type>::operator()()
       REPORT(log_sd_phylo);
       REPORT(quadratic);
       ADREPORT(log_sd_phylo);
+      vector<Type> sd_phylo = exp(log_sd_phylo);
+      REPORT(sd_phylo);
+      ADREPORT(sd_phylo);
       if (has_sd_phylo_model == 1) {
         REPORT(beta_sd_mu);
         REPORT(log_sd_phylo_group);
@@ -6308,6 +6403,64 @@ Type objective_function<Type>::operator()()
     REPORT(fitted_mean);
     ADREPORT(beta_mu);
     ADREPORT(beta_sigma);
+    ADREPORT(beta_zi);
+  } else if (model_type == 21) {
+    // Zero-truncated Poisson (positive counts only).
+    //   log p(y) = y log(mu) - mu - log(y!) - log(1 - exp(-mu)),  y >= 1.
+    // log(1 - exp(-mu)) is computed with drm_log1mexp() on log P(0) = -mu.
+    vector<Type> eta_mu = X_mu * beta_mu;
+    vector<Type> mu = exp(eta_mu);
+    vector<Type> trunc_prob(y.size());
+    vector<Type> positive_mean(y.size());
+    for (int i = 0; i < y.size(); ++i) {
+      Type log_trunc_prob = drm_log1mexp(-mu(i));
+      trunc_prob(i) = exp(log_trunc_prob);
+      positive_mean(i) = mu(i) / trunc_prob(i);
+      if (observed_y(i) == 1) {
+        nll -= weights(i) * (dpois(y(i), mu(i), true) - log_trunc_prob);
+      }
+    }
+    REPORT(eta_mu);
+    REPORT(mu);
+    REPORT(trunc_prob);
+    REPORT(positive_mean);
+    ADREPORT(beta_mu);
+  } else if (model_type == 22) {
+    // Hurdle Poisson: zero part Bernoulli(hu); positive part zero-truncated
+    // Poisson. hu = logit^{-1}(eta_hu) carried in X_zi / beta_zi, as for the
+    // hurdle NB2 route (model_type 12).
+    vector<Type> eta_mu = X_mu * beta_mu;
+    vector<Type> eta_hu = X_zi * beta_zi;
+    vector<Type> mu = exp(eta_mu);
+    vector<Type> hu = Type(1.0) / (Type(1.0) + exp(-eta_hu));
+    vector<Type> trunc_prob(y.size());
+    vector<Type> positive_mean(y.size());
+    vector<Type> fitted_mean(y.size());
+    for (int i = 0; i < y.size(); ++i) {
+      Type log_trunc_prob = drm_log1mexp(-mu(i));
+      trunc_prob(i) = exp(log_trunc_prob);
+      positive_mean(i) = mu(i) / trunc_prob(i);
+      fitted_mean(i) = (Type(1.0) - hu(i)) * positive_mean(i);
+      if (observed_y(i) == 1) {
+        Type log_hu = -logspace_add(Type(0.0), -eta_hu(i));
+        Type log_one_minus_hu = -logspace_add(Type(0.0), eta_hu(i));
+        int yi = (int) asDouble(y(i));
+        if (yi == 0) {
+          nll -= weights(i) * log_hu;
+        } else {
+          nll -= weights(i) * (
+            log_one_minus_hu + dpois(y(i), mu(i), true) - log_trunc_prob);
+        }
+      }
+    }
+    REPORT(eta_mu);
+    REPORT(mu);
+    REPORT(eta_hu);
+    REPORT(hu);
+    REPORT(trunc_prob);
+    REPORT(positive_mean);
+    REPORT(fitted_mean);
+    ADREPORT(beta_mu);
     ADREPORT(beta_zi);
   } else if (model_type == 9) {
     vector<Type> eta_mu = offset_mu + X_mu * beta_mu;
