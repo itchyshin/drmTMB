@@ -137,3 +137,14 @@ test_that("beta_binomial fitted q() is the discrete right inverse on [0, 1]", {
   expect_true(all(is.nan(fd$q(1.1))))
   expect_true(all(is.na(fd$q(NA_real_)) & !is.nan(fd$q(NA_real_))))
 })
+
+test_that("beta_binomial fitted d()/p() accept counts that are integers up to rounding", {
+  obj <- fit_issue_2181_beta_binomial()
+  fd <- obj$fd
+
+  k <- 0.1 * 3 * 10
+  expect_false(k == 3)
+  expect_equal(fd$d(k), fd$d(3))
+  expect_equal(fd$d(k, log = TRUE), fd$d(3, log = TRUE))
+  expect_equal(fd$p(3 - 1e-12), fd$p(3))
+})
