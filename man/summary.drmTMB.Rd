@@ -90,7 +90,8 @@ a structured \code{sigma} effect without a verified unit-diagonal correlation
 (measured on the rows the design uses), or a fit that carries a \code{sigma}
 random effect while the \code{log(sigma)} soft clamp bent the assembled
 predictor for at least one observation (\code{clamp_limited}; a clamp-active
-\code{sigma ~ 1} fit still returns its constant clamped scale), has no
+\code{sigma ~ 1} fit still returns its constant clamped scale), or for which
+that check could not be made (\code{clamp_check_unavailable}), has no
 closed-form marginal residual variance here and is
 refused (a \code{residual_variance.message} attribute on the empty result names
 the reason, and is also shown under the (empty) derived table when
