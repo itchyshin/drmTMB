@@ -784,7 +784,7 @@ pm_capability_entries <- function(ctx) {
        boundary = sprintf("%s; sigma ~ 1 only; NOT interval coverage;", rec("classc", "cell_id", "gaussian_relmat"))),
     st("Non-Gaussian phylogenetic random intercept (mean)",
        tsv_ids = c("phylo_count_large_p", "phylo_gamma_beta_binomial"),
-       boundary = sprintf("native R is scope-limited (%s); %s; %s; NOT interval coverage;", rs("mixes `scope-limited` (lognormal, gamma, poisson"), rec("classc", "cell_id", "poisson_phylo_p3000"), rec("phylo_ng", "cell_id", "phylo_gamma"))),
+       boundary = sprintf("native R is scope-limited (%s, fitting 10 of 16 non-Gaussian families at runtime while cells.tsv mc-0037/mc-0063/mc-0544 still lag as rejected_by_design, and DRModels.jl fits the same 10 of 16 families natively while both engines refuse the remaining 6); %s; %s; %s; %s; NOT interval coverage;", rs("mixes `scope-limited` (lognormal, gamma, poisson"), rec("classc", "cell_id", "poisson_phylo_p3000"), rec("phylo_ng", "cell_id", "phylo_gamma"), rec("phylo_ng", "cell_id", "phylo_binomial"), rec("phylo_ng", "cell_id", "phylo_beta"))),
     # RE-MEASURED 2026-09-05 on origin/main: the SLOPE half of this row is no
     # longer admitted-without-a-row. drmTMB #1146 (commit d240e3515) registered
     # the `structured_marker_slope` gate, and drm_julia_marker_slope_pin_supports()
@@ -798,7 +798,7 @@ pm_capability_entries <- function(ctx) {
        # mu+sigma half is still admitted and unledgered. The gate is cited in
        # the route note instead.
        route_note = sprintf("coupled mu+sigma phylo route admitted for the registry's locscale_phylo families (%s; %s); the SLOPE route's families are declared (%s) but %s refuses `phylo(1 + x | g)` before Julia today; NO TSV row names either", locscale_phylo, r("registry", "spec(\"nbinom2\""), slope_phylo, pm_cite_gates(ctx, "structured_marker_slope")),
-       boundary = sprintf("native R is scope-limited: implemented for nbinom2 only, rejected for the rest (%s); the COUPLED route still admits nbinom2/gamma/beta without a ledger row -- an admitted-without-row class the fixed-effect test does NOT cover. The SLOPE route is no longer in that class: it is a registered refusal as of drmTMB #1146, measured pre-Julia for nbinom2.", rs("`Non-Gaussian")),
+       boundary = sprintf("native R is scope-limited: scale-axis phylo is implemented for nbinom2 (`mc-0421`, `interval_feasible`) and zero_one_beta (`mc-0593`, `point_fit_recovery`), rejected for 10 non-Gaussian families (including gamma `mc-0256`), and coupled `mu + sigma` phylo is `not_implemented` (`mc-0426`; %s); DRModels.jl natively implements coupled `(1 | p | phylo(species))` for NegBinomial2 and Gamma (2 of 16 non-Gaussian families); on the bridge, the COUPLED route admits nbinom2/gamma/beta in the registry without a TSV row (and live 2027-01-01 probing fails in `drm_bridge` `coef_labels` / `FunctionTerm`). The SLOPE route is a registered refusal as of drmTMB #1146, measured pre-Julia for nbinom2.", rs("phylogenetic location-scale (\u03bc + log \u03c3)` is `scope-limited`")),
        next_action = "ledger the COUPLED phylo route with receipts, or fence it; the slope route needs no fence (it has one) but its gate lifts only when the pin can fit the construct"),
     st("Tweedie random intercept (mean)",
        gate_ids = "fe_only_random_effects",
@@ -899,7 +899,7 @@ pm_capability_entries <- function(ctx) {
     # ---- Bivariate structure and missing data (5) --------------------------
     st("Bivariate structured random effect on all four axes (q4 PLSM)",
        tsv_ids = "biv_q4_phylo_reml", gate_ids = c("biv_invalid_partial_phylo", "biv_rho12_phylo"),
-       boundary = sprintf("native R is point-fit-recovery (%s); the only ledgered bridge cell is the REML q4 row; the ML q4 route has no TSV row of its own;", rs("predominantly `diagnostic_only`")),
+       boundary = sprintf("native R is point-fit-recovery (%s: single-target high-info `animal` mc-0137..0140 and `relmat` mc-0159..0162 reach `interval_feasible`, while flagship ML `phylo` mc-0093..0096 and `spatial` mc-0115..0118 stay `diagnostic_only` without usable `vcov()`, re-confirmed 2027-01-01 on 0.9.0); the only ledgered bridge cell is the REML q4 row; the ML q4 route has no TSV row of its own;", rs("predominantly `diagnostic_only`")),
        next_action = "ledger the ML q4 bridge route (tests/testthat/test-julia-phylo-q4-corpairs.R exercises it)"),
     st("Cross-family bivariate (different families for y1 y2)",
        tsv_ids = "cross_family_latent", gate_ids = c("xfam_missing_route", "xfam_rho12_formula", "xfam_dispersionless_sigma"),
@@ -908,7 +908,7 @@ pm_capability_entries <- function(ctx) {
        next_action = "none: the boundary is signed (D-179 #3); do not spend simulation-recovery compute here"),
     st("Missing-response handling (native, per fitted route)",
        tsv_ids = "gaussian_response_mask", gate_ids = "base_missing_response_nongaussian",
-       boundary = sprintf("the bridge covers Gaussian masks only; non-Gaussian masks are gated; DRM.jl's native row is `missing` because outside the q4 engine it is auto listwise deletion (%s);", jsl("the same underlying operation as `drm_listwise`"))),
+       boundary = sprintf("the bridge covers Gaussian masks only; non-Gaussian masks are gated; DRM.jl implements masked/partial-pair `miss_control(response = \"include\")` on bivariate `Gaussian`/`LogNormal`/`Student` and univariate `Gaussian`, while its native row stays `missing` under #49 because on the 13 univariate non-Gaussian routes it is auto listwise deletion (%s);", jsl("the same underlying operation as `drm_listwise`"))),
     st("Missing-predictor imputation (mi())",
        gate_ids = c("base_impute", "base_missing_predictor_model"),
        route_note = "the joint mi() payload reaches DRM.jl through the joint bridge (tests/testthat/test-julia-joint-call.R); NO TSV row",

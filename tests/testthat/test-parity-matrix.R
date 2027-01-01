@@ -474,3 +474,47 @@ test_that("capability-status.md ledger projection matches cells.tsv for Gaussian
     "point-fit-recovery"
   )
 })
+
+test_that("non-Gaussian phylo capability ledger and parity-matrix prose reflect cells.tsv and runtime routes", {
+  tool <- pm_test_tool_path()
+  if (!nzchar(tool)) {
+    expect_identical(tool, "")
+    return(invisible(NULL))
+  }
+  root <- normalizePath(testthat::test_path("..", ".."))
+  env <- pm_test_source_tool(tool)
+  status_lines <- readLines(file.path(root, "docs", "design", "capability-status.md"), warn = FALSE)
+  r_status <- env$pm_parse_status_table(status_lines)
+  cells <- utils::read.delim(
+    file.path(root, "docs", "dev-log", "dashboard", "capability-ledger", "cells.tsv"),
+    stringsAsFactors = FALSE, check.names = FALSE, quote = "", encoding = "UTF-8"
+  )
+  tool_text <- paste(readLines(tool, warn = FALSE), collapse = "\n")
+  status_text <- paste(status_lines, collapse = "\n")
+
+  # Non-Gaussian phylo location-scale: cells.tsv implements scale-side phylo on
+  # BOTH nbinom2 (mc-0421, interval_feasible) and zero_one_beta (mc-0593,
+  # point_fit_recovery), while gamma (mc-0256) is rejected_by_design and coupled
+  # mu+sigma (mc-0426) is not_implemented -> scope-limited.
+  expect_identical(cells$capability_status[cells$cell_id == "mc-0421"], "implemented")
+  expect_identical(cells$evidence_tier[cells$cell_id == "mc-0421"], "interval_feasible")
+  expect_identical(cells$capability_status[cells$cell_id == "mc-0593"], "implemented")
+  expect_identical(cells$evidence_tier[cells$cell_id == "mc-0593"], "point_fit_recovery")
+  expect_identical(cells$capability_status[cells$cell_id == "mc-0256"], "rejected_by_design")
+  expect_identical(cells$capability_status[cells$cell_id == "mc-0426"], "not_implemented")
+  expect_identical(
+    r_status$status[r_status$capability == "Non-Gaussian phylogenetic location-scale (\u03bc + log \u03c3)"],
+    "scope-limited"
+  )
+  expect_false(grepl("implemented for nbinom2 only", tool_text, fixed = TRUE))
+  expect_true(grepl("mc-0593", tool_text, fixed = TRUE))
+  expect_true(grepl("mc-0426", tool_text, fixed = TRUE))
+
+  # Non-Gaussian phylo mean: cells.tsv still lags as rejected_by_design on
+  # beta_binomial (mc-0037), binomial (mc-0063), and tweedie (mc-0544), while
+  # runtime builders admit all three; capability-status.md must distinguish
+  # runtime-admitted beta_binomial/tweedie from the 6 runtime-rejected families.
+  expect_true(all(cells$capability_status[cells$cell_id %in% c("mc-0037", "mc-0063", "mc-0544")] == "rejected_by_design"))
+  expect_true(grepl("mc-0037", status_text, fixed = TRUE))
+  expect_true(grepl("mc-0544", status_text, fixed = TRUE))
+})

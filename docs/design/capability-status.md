@@ -177,11 +177,14 @@ the rejected q=2 labelled slope (`mc-0284`) and unimplemented univariate q=4
 placeholder (`mc-0324`), neither of which is a random intercept. `Non-Gaussian
 phylogenetic random intercept (mean)`
 mixes `scope-limited` (lognormal, gamma, poisson, nbinom2, beta,
-cumulative_logit, zero_one_beta; plus runtime-admitted binomial,
-`parity-phylo-nongaussian.tsv:3`) and `rejected` (student, beta_binomial,
-skew_normal, tweedie, truncated_nbinom2, hurdle_nbinom2, zi_poisson, zi_nbinom2)
-cells across families, so it is reported at the coarser `scope-limited` level
-here. `Non-Gaussian
+cumulative_logit, zero_one_beta; plus runtime-admitted binomial
+[`parity-phylo-nongaussian.tsv:3`, `mc-0063`], beta_binomial
+[`R/drmTMB.R:10378`, `mc-0037`], and tweedie [`R/drmTMB.R:8801`, `mc-0544`],
+whose `cells.tsv` rows still lag as `rejected_by_design`, making 10 of 16
+non-Gaussian families fitted at runtime) and 6 runtime-`rejected` families
+(student, skew_normal, truncated_nbinom2, hurdle_nbinom2, zi_poisson,
+zi_nbinom2) across the 16-family census, so it is reported at the coarser
+`scope-limited` level here. `Non-Gaussian
 phylogenetic location-scale (μ + log σ)` is `scope-limited` on the `sigma`
 axis with `structure_provider = phylo` in `cells.tsv`: `implemented` for
 `nbinom2` (`interval_feasible`, mc-0421) and `zero_one_beta`
@@ -224,7 +227,7 @@ location-scale (q4, all axes)`) is `implemented`: all eight `q4`
 block-diagonal `mc-0212..0215` (`ev-mc-0212/0213-phylo-q4-location-profile-high`,
 `ev-mc-0214/0215-phylo-q4-scale-profile-high`) and dense shared-label
 `mc-0216..0219` (`ev-mc-0216..0219-phylo-dense-q4-highinfo-profile`), with
-`R/drmTMB.R:1122-1152` and `tests/testthat/test-reml-bivariate.R:280-324`
+`R/drmTMB.R:2605-2636` (`drm_apply_estimator_spec()`, validated at `R/drmTMB.R:4607-4719`) and `tests/testthat/test-reml-bivariate.R:280-324`
 marginalising fixed effects across all four axes (the `none` cells `mc-0220..0222`
 are `q6`/`q8`/`q12`, not `q4`).
 
@@ -348,7 +351,8 @@ by hand from the bridge fit's `sdpars`/`sigma()` matches
 cells with `structure_provider` in `{phylo, spatial, animal, relmat}` on
 `mu1`/`mu2`/`sigma1`/`sigma2` under ML: predominantly `diagnostic_only` /
 `point_fit_recovery` evidence tiers on the flagship `phylo` (`mc-0093..0096`,
-`diagnostic_only`, `singular convergence (7)` without usable `vcov()`) and
+`diagnostic_only`, `singular convergence (7)` or `false convergence (8)`
+without finite `vcov()`, re-confirmed 2027-01-01 on `drmTMB 0.9.0`) and
 `spatial` (`mc-0115..0118`, demoted 2026-08-15 to `diagnostic_only`) slices,
 even though single-target high-information `animal` (`mc-0137..0140`) and
 `relmat` (`mc-0159..0162`) profiles reach `interval_feasible` -- so
