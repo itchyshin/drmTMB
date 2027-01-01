@@ -1,23 +1,15 @@
+
 on:
-  # NO push-to-branch trigger (owner decision, 2026-09-06). Every merge to main was
-  # running the full sharded check again: MEASURED 25 push-to-main runs in one day,
-  # on top of the pull_request run that had already checked the same content. The
-  # house rule is `[pull_request, workflow_dispatch]`; this workflow predated it.
-  #
-  # `tags: ["v*"]` is DELIBERATELY KEPT. It is not the per-merge cost -- it is what
-  # runs the full ubuntu + macOS + Windows matrix for a release tag, which is the
-  # one time cross-OS coverage actually matters. Dropping `push:` wholesale would
-  # have removed that too.
   push:
+    branches: [main, master]
     tags: ["v*"]
   pull_request:
     branches: [main, master]
-    # ready_for_review starts the full check when a draft is marked ready.
-    # Draft PRs skip the heavy jobs (CI speed-up, Shinichi approved recs 1-4,
-    # 4:14 PM MT 29 Nov 2026); the four required shard contexts stay
-    # unreported on a draft (see required-shard-rollup below).
     types: [opened, synchronize, reopened, ready_for_review]
-  workflow_dispatch:
+  workflow_dispatch: null
+  schedule:
+    - cron: 20 4 * * 0
+
 
 name: R-CMD-check
 
@@ -34,107 +26,44 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Routine runs (pull_request) check Linux only to keep CI cheap.
-  # The full ubuntu + macOS + windows matrix runs only for release tags (v*) and
-  # on demand via workflow_dispatch -- e.g. before a CRAN submission, or to
-  # exercise cross-OS portability of compiled TMB code on a specific branch.
-  os-matrix:
-    # Draft PRs skip the sharded check; R-CMD-check then skips via `needs`.
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    runs-on: ubuntu-24.04
-    outputs:
-      matrix: ${{ steps.set-matrix.outputs.matrix }}
-    steps:
-      - id: set-matrix
-        run: |
-          FULL="${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') }}"
-          if [ "$FULL" = "true" ]; then
-            # A release/tag run is the CRAN-shaped one: each OS runs the whole
-            # suite in a single job (shard 0 == unsharded), exactly as before.
-            echo 'matrix={"config":[{"os":"ubuntu-latest","r":"release"},{"os":"macos-latest","r":"release"},{"os":"windows-latest","r":"release"}],"shard":[0]}' >> "$GITHUB_OUTPUT"
-          else
-            # A 150-minute 4-way check was cancelled while tests were still
-            # running. Split the same radix-ordered test files eight ways;
-            # hosted completion times for this split have not yet been measured.
-            echo 'matrix={"config":[{"os":"ubuntu-latest","r":"release"}],"shard":[1,2,3,4,5,6,7,8]}' >> "$GITHUB_OUTPUT"
-          fi
 
   R-CMD-check:
-    needs: os-matrix
-    # Keep public check names stable while selecting the known passing Linux image.
-    runs-on: ${{ matrix.config.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.config.os }}
-    # Give every routine shard the same bounded 150-minute limit. Full
-    # dispatch and tag jobs remain unsharded with their existing 180-minute limit.
+    runs-on: ${{ vars.USE_TOTORO == 'true' && startsWith(matrix.config.os, 'ubuntu') && github.event_name != 'pull_request' && fromJSON('["self-hosted","totoro"]') || matrix.config.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.config.os }}
     timeout-minutes: ${{ matrix.shard == 0 && 180 || 150 }}
-
-    name: ${{ matrix.config.os }} (${{ matrix.config.r }})${{ matrix.shard != 0 && format(' shard {0}/8', matrix.shard) || '' }}
-
+    name: ${{ format('{0} ({1})', matrix.config.os, matrix.config.r) }}${{ matrix.shard != 0 && format(' shard {0}/8', matrix.shard) || '' }}
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.os-matrix.outputs.matrix) }}
-
+      matrix: ${{ fromJSON((github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) && '{"include":[{"config":{"os":"ubuntu-latest","r":"release"},"shard":1},{"config":{"os":"ubuntu-latest","r":"release"},"shard":2},{"config":{"os":"ubuntu-latest","r":"release"},"shard":3},{"config":{"os":"ubuntu-latest","r":"release"},"shard":4},{"config":{"os":"ubuntu-latest","r":"release"},"shard":5},{"config":{"os":"ubuntu-latest","r":"release"},"shard":6},{"config":{"os":"ubuntu-latest","r":"release"},"shard":7},{"config":{"os":"ubuntu-latest","r":"release"},"shard":8}]}' || '{"include":[{"config":{"os":"ubuntu-latest","r":"release"},"shard":1},{"config":{"os":"ubuntu-latest","r":"release"},"shard":2},{"config":{"os":"ubuntu-latest","r":"release"},"shard":3},{"config":{"os":"ubuntu-latest","r":"release"},"shard":4},{"config":{"os":"ubuntu-latest","r":"release"},"shard":5},{"config":{"os":"ubuntu-latest","r":"release"},"shard":6},{"config":{"os":"ubuntu-latest","r":"release"},"shard":7},{"config":{"os":"ubuntu-latest","r":"release"},"shard":8},{"config":{"os":"macos-latest","r":"release"},"shard":0},{"config":{"os":"windows-latest","r":"release"},"shard":0},{"config":{"os":"ubuntu-latest","r":"oldrel-1"},"shard":1},{"config":{"os":"ubuntu-latest","r":"oldrel-1"},"shard":2},{"config":{"os":"ubuntu-latest","r":"oldrel-1"},"shard":3},{"config":{"os":"ubuntu-latest","r":"oldrel-1"},"shard":4},{"config":{"os":"ubuntu-latest","r":"oldrel-1"},"shard":5},{"config":{"os":"ubuntu-latest","r":"oldrel-1"},"shard":6},{"config":{"os":"ubuntu-latest","r":"oldrel-1"},"shard":7},{"config":{"os":"ubuntu-latest","r":"oldrel-1"},"shard":8}]}') }}
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-      R_KEEP_PKG_SOURCE: yes
+      R_KEEP_PKG_SOURCE: "yes"
       NOT_CRAN: true
-      # "k/8" on routine runs, empty on the shard 0 (release/tag) combos above.
-      # tests/testthat.R treats an unset/empty value as "run everything", so a
-      # local devtools::test() and the CRAN lane are both unaffected.
       DRMTMB_TEST_SHARD: ${{ matrix.shard != 0 && format('{0}/8', matrix.shard) || '' }}
-
     steps:
       - uses: actions/checkout@v6.0.2
-
       - uses: r-lib/actions/setup-pandoc@v2
-
+        if: ${{ runner.environment != 'self-hosted' }}
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: ${{ matrix.config.r }}
           use-public-rspm: true
-
+        if: ${{ runner.environment != 'self-hosted' }}
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::rcmdcheck
           needs: check
-
-      # Files under tools/tests/ are listed explicitly rather than run via
-      # `unittest discover`, so that adding one to CI is a deliberate act and a
-      # guard cannot rejoin -- or silently leave -- without review. A guard that
-      # no runner invokes is worse than no guard, because the evidence record
-      # still credits it. See
-      # docs/dev-log/after-task/2026-08-03-b4-ci-mc-0207-pin-drift.md.
-      #
-      # 6 of 9 run. (This count read "5 of 7" before Arc 7b: it had missed
-      # test_b4_ci_guard.py, which already existed and was already wired. A
-      # stale count in the comment whose whole purpose is to stop guards going
-      # stale is worth correcting rather than propagating.)
-      #
-      # test_b4_ci_c2/c3/c4 are still EXCLUDED, for a reason that is
-      # NOT the mc-0207 pin drift (that is fixed -- all four pass locally):
-      # their check paths call selected_source(), which reads
-      # `git show 574c1108e...:<ledger>` -- and SOURCE_COMMIT 574c1108e is not
-      # on origin at all. It exists only on a local-only branch
-      # (codex/lane-b-q1-preflight-admission), so no fetch can make it reachable
-      # from a CI runner. c1 is wired because its check_current() was written
-      # "without source-history access" and needs no such lookup; that is the
-      # pattern c2/c3/c4 would have to adopt. Resolving this needs an owner
-      # decision -- push the source branch to origin, or port c1's no-git path
-      # to the other three -- and until then the exclusion stays named here
-      # rather than hidden behind `discover`.
-      #
-      # test_profile_truth_gate.py (Arc 7b) sweeps the 31-cell profile contract
-      # surface for interval LOCATION -- whether each retained interval actually
-      # contains its DGP's true value. It is wired here in the same change that
-      # created it, for the reason the pin-drift note above records. The
-      # emit-profile-truth-manifest.R --check step guards the derived truth
-      # manifest it reads: if a fixture builder's true value changes and the
-      # manifest is not regenerated, that step fails rather than the gate
-      # silently checking against a stale truth.
-      #
-      # test_codecov_workflow.py is wired in the same change that added
-      # test-coverage.yaml / codecov-upload.yaml. It reads those files and
-      # fails if the producer gains OIDC or a Codecov token, or if the
-      # uploader is no longer a main-only workflow_run OIDC job.
+        if: ${{ runner.environment != 'self-hosted' }}
+      - name: Use preinstalled R and Pandoc on Totoro
+        if: ${{ runner.environment == 'self-hosted' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v R
+          command -v Rscript
+          command -v pandoc
+          Rscript -e 'p <- c("rcmdcheck"); missing <- p[!vapply(p, requireNamespace, logical(1), quietly=TRUE)]; if (length(missing)) stop("Missing preinstalled R packages on Totoro: ", paste(missing, collapse=", "))'
+          R --version | head -n 1
+          { echo "TZ=UTC"; echo "NOT_CRAN=true"; echo "_R_CHECK_SYSTEM_CLOCK_=FALSE"; } >> "$GITHUB_ENV"
       - name: Validate generated capability ledger
         if: runner.os == 'Linux'
         run: |
@@ -154,56 +83,14 @@ jobs:
           python3 -m unittest tools/tests/test_codecov_workflow.py
           Rscript --no-init-file tools/emit-profile-truth-manifest.R --check
           Rscript --no-init-file tools/check-capability-runtime.R
-
-      # Prong B Tier 1 fence-integrity guard (docs/dev-log/handover/
-      # 2026-08-03-prong-b-next-lane-brief.md). R/profile.R's profile-status
-      # predicates decide, per random-effect target, whether
-      # `confint(method = "profile")` may run at all. This guard checks that
-      # decision surface directly rather than trusting a diff review: a
-      # pure-R predicate-domain enumeration (no TMB fitting, sub-second) plus
-      # a real drmTMB() fitted battery, both checked against a hard-coded
-      # intended-outcome table (14 named routes open, zi_nbinom2 ordinary
-      # sigma q1 and zero_one_beta structured mu/zoi/coi stay fenced). Run
-      # after tools/check-capability-runtime.R so the TMB shared object it
-      # just (re)built is already current -- this step then loads the
-      # package in place with pkgload::load_all() and does not recompile.
       - name: Profile-fence integrity (Prong B Tier 1)
         if: runner.os == 'Linux'
         run: |
           Rscript --no-init-file tools/check-profile-fence-integrity.R
-
-      # Evidence-citation guard. The equivalent assertion in
-      # tests/testthat/test-estimator-surface-conformance.R CANNOT FAIL under
-      # `R CMD check`: .Rbuildignore excludes ^docs$, so the conformance TSV is
-      # absent from the built tarball and that test's skip_if_not() skips the
-      # whole block. That is precisely why four citations rotted on main while
-      # CI stayed green. This step runs from the SOURCE CHECKOUT, where docs/
-      # exists. It reads files only -- no package load, no fits -- so it costs
-      # milliseconds, and it sits before check-r-package deliberately: a broken
-      # citation should fail the job in seconds, not after a 40-minute check.
       - name: Evidence citations resolve
         if: runner.os == 'Linux'
         run: |
           Rscript --no-init-file tools/check-evidence-citations.R
-
-      # Julia bridge glue, mock-driven (#1081). No runner has Julia, so every
-      # live engine test skips here and the suite's teardown line says the
-      # bridge is UNTESTED. That line counts LIVE tests only: the marshalling
-      # code paths (payload serialization, coef_labels, joint dispatch, xfam
-      # routing, structured-RE fixtures) ARE executed by mock-driven
-      # assertions in the files below -- measured 2026-09-04 without Julia:
-      # 1212 expectations passed across these 11 files in 11.4 s. This step runs
-      # exactly those files, prints the tally, and FAILS unless > 0 passed
-      # with 0 failures and 0 errors, so a green run carries a counted claim
-      # about the glue rather than silence. It is NOT live-engine evidence:
-      # a mock that replaces the Julia call cannot see a signature mismatch
-      # with DRM.jl; that stays with the local DRM_JL_PATH lane.
-      # Runs after check-capability-runtime.R built the shared object, so
-      # pkgload::load_all() here does not recompile. Placed BEFORE the receipt
-      # step so a designed-red receipt (see below) never hides whether the
-      # glue step ran. suppressMessages() drops the per-file teardown line
-      # (tests/testthat/teardown-julia-bridge-summary.R) that would otherwise
-      # print eleven times; the tally below is the one counted claim.
       - name: Julia bridge glue executes (mock-driven, no Julia)
         if: runner.os == 'Linux'
         env:
@@ -238,153 +125,134 @@ jobs:
               stop("mock-driven bridge glue did not execute cleanly (see tally above)")
             }
           '
-
-      # Receipt staleness MOVED 2026-09-06 to .github/workflows/receipt-staleness.yaml,
-      # which runs on push to main. It ran here, on the PR merge preview, and so
-      # re-staled EVERY open PR whenever main moved -- including PRs touching no R/
-      # file (#1296 changed one test and went red on it). Measured: 16 merges in one
-      # afternoon against four live PRs. The guard's claim -- "a receipt must not
-      # drift from the source it certifies" -- is about MAIN, which is where drift
-      # enters and where it is now checked, on every merge, in ~2 minutes.
       - uses: r-lib/actions/check-r-package@v2
         with:
           upload-snapshots: true
+          args: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))) && 'c("--no-manual", "--as-cran")' || 'c("--no-manual")' }}
+    if: ${{ (github.event_name != 'pull_request') && (!(github.event_name == 'pull_request' && github.event.pull_request.draft)) }}
 
-      - name: Record successful shard
-        if: ${{ github.event_name == 'pull_request' && matrix.shard != 0 }}
-        env:
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          SHARD: ${{ matrix.shard }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/r-check-proof"
-          printf '%s:%s:%s\n' "$RUN_ID" "$RUN_ATTEMPT" "$SHARD" > "$RUNNER_TEMP/r-check-proof/proof.txt"
-
-      - name: Upload successful shard record
-        if: ${{ github.event_name == 'pull_request' && matrix.shard != 0 }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: r-check-proof-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
-          path: ${{ runner.temp }}/r-check-proof/proof.txt
-          if-no-files-found: error
-          retention-days: 1
-
-  # THE BLIND SPOT THIS CLOSES. Every job above checks the built TARBALL, and
-  # .Rbuildignore removes tools/, docs/, pkgdown/, bench/, _pkgdown.yml and the
-  # simulation-results tree under inst/sim. A test whose premise is such a path hits
-  # its own skip_if(!file.exists(...)) and SKIPS -- and testthat prints a skip
-  # inside the same green summary as a pass. The premise is absent because of
-  # the BUILD, not the environment, so that skip is permanent: those tests have
-  # never once run in CI.
-  #
-  # Measured at origin/main df1aca4a6 by running the affected files twice, once
-  # in the source tree and once inside the extracted `R CMD build` tarball:
-  # 35 files change behaviour, 24,348 passing assertions collapse to 855, and
-  # 24 of the 35 contribute ZERO assertions to the tarball run. Two user-facing
-  # defects reached main inside that gap -- the reader-contract linter had
-  # silently stopped policing six vignettes (#1207) and nine exported functions
-  # were missing from the printable cheatsheets (#1208) -- and both were found
-  # by a full source-tree run, not by CI.
-  #
-  # This is deliberately NOT a fifth shard and NOT a second `R CMD check`: it is
-  # one ubuntu job that loads the package in place with pkgload::load_all() and
-  # runs only the derived subset. Measured locally (macOS, R 4.6.0, warm object
-  # files): 3m42s for all 35 files. The runner also pays a dependency install
-  # and one TMB compile, so budget well under the 75 the shards get.
-  #
-  # The file set is DERIVED from .Rbuildignore at run time and cross-checked
-  # against tools/source-tree-tests.txt, so a new test with a build-excluded
-  # premise cannot quietly join the blind spot, and an existing one cannot
-  # quietly leave the lane.
   source-tree-tests:
-    # Skipped on draft PRs. A skipped non-matrix job still reports this
-    # required context, and it runs in full once the PR is ready.
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    runs-on: ubuntu-24.04
+    if: ${{ (github.event_name != 'pull_request') && (!(github.event_name == 'pull_request' && github.event.pull_request.draft)) }}
+    runs-on: ${{ vars.USE_TOTORO == 'true' && github.event_name != 'pull_request' && fromJSON('["self-hosted","totoro"]') || 'ubuntu-24.04' }}
     name: source-tree tests (blind spot)
     timeout-minutes: 45
-
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-      R_KEEP_PKG_SOURCE: yes
+      R_KEEP_PKG_SOURCE: "yes"
       NOT_CRAN: true
-
     steps:
       - uses: actions/checkout@v6.0.2
-
       - uses: r-lib/actions/setup-pandoc@v2
-
+        if: ${{ runner.environment != 'self-hosted' }}
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: release
           use-public-rspm: true
-
+        if: ${{ runner.environment != 'self-hosted' }}
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::pkgload, any::testthat
           needs: check
-
-      # Fails in milliseconds, before the compile, if the derived set and the
-      # committed manifest disagree -- a stale manifest is how this guard would
-      # rot, and it should not cost a build to say so.
+        if: ${{ runner.environment != 'self-hosted' }}
+      - name: Use preinstalled R and Pandoc on Totoro
+        if: ${{ runner.environment == 'self-hosted' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v R
+          command -v Rscript
+          command -v pandoc
+          Rscript -e 'p <- c("pkgload", "testthat"); missing <- p[!vapply(p, requireNamespace, logical(1), quietly=TRUE)]; if (length(missing)) stop("Missing preinstalled R packages on Totoro: ", paste(missing, collapse=", "))'
+          R --version | head -n 1
+          { echo "TZ=UTC"; echo "NOT_CRAN=true"; echo "_R_CHECK_SYSTEM_CLOCK_=FALSE"; } >> "$GITHUB_ENV"
       - name: Source-tree test manifest is current
         run: Rscript --no-init-file tools/run-source-tree-tests.R --check
-
       - name: Run the tests R CMD check cannot reach
         run: Rscript --no-init-file tools/run-source-tree-tests.R
 
-  # Check all eight records for this run attempt before producing the four
-  # existing required contexts. A partial rerun must rerun all shard jobs.
-  validate-shard-records:
-    if: ${{ always() }}
-    needs: [os-matrix, R-CMD-check]
-    runs-on: ubuntu-24.04
+  pr-tests:
+    name: tests-pass
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false }}
+    runs-on: ${{ vars.USE_TOTORO == 'true' && github.event_name != 'pull_request' && fromJSON('["self-hosted","totoro"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 360
     env:
-      # True only for a draft PR, where the shards are skipped by design.
-      # On a ready PR (or any other event) a skipped or failed shard fails here.
-      IS_DRAFT_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      NOT_CRAN: "true"
+      R_KEEP_PKG_SOURCE: "yes"
     steps:
-      - name: Draft PR - sharded check skipped by design
-        if: ${{ env.IS_DRAFT_PR == 'true' }}
-        run: echo "Draft PR - R CMD check shards skipped by design; they run when the PR is marked ready for review."
-      - name: Require successful matrix
-        if: ${{ env.IS_DRAFT_PR != 'true' }}
-        env:
-          MATRIX_RESULT: ${{ needs.R-CMD-check.result }}
-          SETUP_RESULT: ${{ needs.os-matrix.result }}
-        run: test "$SETUP_RESULT" = success && test "$MATRIX_RESULT" = success
       - uses: actions/checkout@v6.0.2
-        if: ${{ env.IS_DRAFT_PR != 'true' }}
-      - name: Test shard-record validator
-        if: ${{ env.IS_DRAFT_PR != 'true' }}
-        run: python3 tools/tests/test_r_check_shards.py
-      - name: Download shard records
-        if: ${{ github.event_name == 'pull_request' && env.IS_DRAFT_PR != 'true' }}
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: r-check-proof-${{ github.run_id }}-${{ github.run_attempt }}-*
-          path: ${{ runner.temp }}/r-check-proofs
-      - name: Require all eight distinct shard records
-        if: ${{ github.event_name == 'pull_request' && env.IS_DRAFT_PR != 'true' }}
+          fetch-depth: 0
+      - name: changed-files
+        id: changed-files
+        shell: bash
         env:
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: bash tools/validate-check-shards.sh
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags origin "$BASE_SHA" || true
+          python3 .github/ci/select_tests.py R drmTMB
+      - name: Documentation-only change
+        if: steps.changed-files.outputs.mode == 'skip'
+        shell: bash
+        run: |
+          echo "Documentation-only change; tests skipped."
+      - uses: r-lib/actions/setup-pandoc@v2
+        if: ${{ (steps.changed-files.outputs.mode != 'skip' && steps.changed-files.outputs.mode != '') && (runner.environment != 'self-hosted') }}
+      - uses: r-lib/actions/setup-r@v2
+        if: ${{ (steps.changed-files.outputs.mode != 'skip' && steps.changed-files.outputs.mode != '') && (runner.environment != 'self-hosted') }}
+        with:
+          r-version: release
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        if: ${{ (steps.changed-files.outputs.mode != 'skip' && steps.changed-files.outputs.mode != '') && (runner.environment != 'self-hosted') }}
+        with:
+          extra-packages: any::pkgload, any::testthat
+          needs: check
+      - name: Use preinstalled R and Pandoc on Totoro
+        if: ${{ (steps.changed-files.outputs.mode != 'skip' && steps.changed-files.outputs.mode != '') && (runner.environment == 'self-hosted') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v R
+          command -v Rscript
+          command -v pandoc
+          Rscript -e 'p <- c("pkgload", "testthat"); missing <- p[!vapply(p, requireNamespace, logical(1), quietly=TRUE)]; if (length(missing)) stop("Missing preinstalled R packages on Totoro: ", paste(missing, collapse=", "))'
+          R --version | head -n 1
+          { echo "TZ=UTC"; echo "NOT_CRAN=true"; echo "_R_CHECK_SYSTEM_CLOCK_=FALSE"; } >> "$GITHUB_ENV"
+      - name: Run tests related to changed files
+        if: steps.changed-files.outputs.mode == 'selected'
+        shell: bash
+        timeout-minutes: 30
+        env:
+          CI_TEST_MODE: ${{ steps.changed-files.outputs.mode }}
+          CI_TEST_FILTER: ${{ steps.changed-files.outputs.test_filter }}
+        run: |
+          Rscript .github/ci/run-pr-tests.R drmTMB
+      - name: Run full suite (fallback)
+        if: steps.changed-files.outputs.mode == 'full'
+        shell: bash
+        env:
+          CI_TEST_MODE: ${{ steps.changed-files.outputs.mode }}
+          CI_TEST_FILTER: ${{ steps.changed-files.outputs.test_filter }}
+        run: |
+          Rscript .github/ci/run-pr-tests.R drmTMB
 
-  # Skipped as a whole on a draft PR, so the four "shard N/4" contexts are not
-  # reported there. Reporting them green on a draft would leave passes on the
-  # commit that still count after it is marked ready, before the shards finish.
-  required-shard-rollup:
-    if: ${{ always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    needs: [validate-shard-records]
-    runs-on: ubuntu-24.04
-    name: ubuntu-latest (release) shard ${{ matrix.shard }}/4
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
+  tests-pass:
+    name: ${{ github.event_name == 'pull_request' && 'tests-pass (non-PR)' || 'tests-pass' }}
+    needs: [R-CMD-check, source-tree-tests]
+    if: ${{ (always() && github.event_name != 'pull_request') && (!(github.event_name == 'pull_request' && github.event.pull_request.draft)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Require validated shard records
+      - name: Require every test job to succeed
+        shell: bash
         env:
-          VALIDATION_RESULT: ${{ needs.validate-shard-records.result }}
-        run: test "$VALIDATION_RESULT" = success
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          results = json.loads(os.environ["RESULTS"])
+          for name, value in results.items():
+              print(name, value["result"])
+          sys.exit(0 if results and all(v["result"] == "success" for v in results.values()) else 1)
+          PY
