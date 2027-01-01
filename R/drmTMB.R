@@ -16159,7 +16159,7 @@ validate_skew_normal_mu_random_terms <- function(terms) {
       "Only independent {.fn skew_normal} {.code mu} random intercepts and slopes are implemented in this slice.",
       "x" = "Unsupported random-effect term{?s}: {.code {labels}}.",
       "i" = "Use {.code bf(y ~ x + (1 | id) + (0 + x | id), sigma ~ z)}.",
-      "i" = "Correlated skew-normal slopes, labelled covariance blocks, and scale/shape random effects remain planned until separate recovery tests exist."
+      "i" = "Correlated skew-normal slopes and labelled covariance blocks remain planned until separate recovery tests exist."
     ))
   }
   invisible(terms)
