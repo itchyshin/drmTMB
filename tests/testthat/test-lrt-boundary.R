@@ -165,13 +165,11 @@ test_that("lrt_boundary refuses malformed comparisons", {
   reduced_subset <- drmTMB(bf(y ~ x, sigma ~ 1), family = gaussian(), data = dat[-1L, ])
   expect_error(lrt_boundary(fits$full, reduced_subset), "same observations")
 
-  # q must match the number of dropped parameters, else the mixture is suspect.
-  expect_warning(
-    t2 <- lrt_boundary(fits$full, fits$reduced, q = 2),
-    class = "drmTMB_lrt_boundary_df_mismatch"
+  # q must satisfy 1 <= q <= df (matching DRModels.jl src/chibar.jl).
+  expect_error(
+    lrt_boundary(fits$full, fits$reduced, q = 2),
+    "1 <= q <= df"
   )
-  expect_identical(t2$q, 2L)
-  expect_identical(t2$df, 1)
   expect_no_warning(lrt_boundary(fits$full, fits$reduced, q = 1))
 
   # Penalized (MAP) fits have no chi-square reference (DRM.jl
