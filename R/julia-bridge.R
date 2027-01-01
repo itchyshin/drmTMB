@@ -934,8 +934,12 @@ drmTMB_julia_bridge <- function(
     data = data,
     env = env,
     method = if (isTRUE(REML) && reml_supported) "REML" else "ML",
-    control_overrides = control_overrides
+    control_overrides = control_overrides,
+    link = family$link
   )
+  # Kept so that profile / bootstrap refits send the same family tag as the fit
+  # (`model_type` can differ, e.g. "hurdle_nbinom2" or a binomial link).
+  bridge_payload$family_tag <- family_tag
   resolved_priors <- NULL
   sd_groups <- character()
   prior_version <- NULL
@@ -5703,8 +5707,14 @@ drm_julia_ordinary_laplace_families <- function() {
 # families above, exactly one ordinary mean intercept bar `(1 | g)` whose group
 # has the one ordinary `sd(g, ...)` entry, only fixed-effect `sigma` / `nu`
 # entries besides, and no offset. Every other shape returns FALSE, so DRM.jl
-# keeps its default integrator there rather than refusing the call.
-drm_julia_ordinary_laplace_admitted <- function(formula, family_type, method) {
+# keeps its default integrator there rather than refusing the call. DRM.jl's
+# binomial Laplace route is logit-only, so other links return FALSE (#2299).
+drm_julia_ordinary_laplace_admitted <- function(formula, family_type, method,
+                                                link = NULL) {
+  if (identical(family_type, "binomial") &&
+      isTRUE(link %in% c("probit", "cloglog"))) {
+    return(FALSE)
+  }
   if (!identical(method, "ML") ||
       !(family_type %in% drm_julia_ordinary_laplace_families())) {
     return(FALSE)
@@ -5755,7 +5765,8 @@ drm_julia_bridge_payload <- function(
   data,
   env,
   method = "ML",
-  control_overrides = list()
+  control_overrides = list(),
+  link = NULL
 ) {
   phylo_payload <- drm_julia_phylo_payload(
     formula = formula,
@@ -5798,7 +5809,7 @@ drm_julia_bridge_payload <- function(
   if (
     is.null(phylo_payload) &&
       is.null(options$marginal) &&
-      drm_julia_ordinary_laplace_admitted(formula, family_type, method)
+      drm_julia_ordinary_laplace_admitted(formula, family_type, method, link)
   ) {
     options$marginal <- "Laplace"
   }
@@ -7072,6 +7083,7 @@ drmTMB_julia_binomial_phylo_interaction_sd_bridge <- function(
   family_tag <- drm_julia_structured_family_tag(
     "binomial", formula, link = family$link
   )
+  payload$family_tag <- family_tag
   result <- drm_julia_call_structured(
     formula = payload$formula, family = family_tag, data = payload$data,
     matrix = payload$matrix, kwarg = payload$kwarg,
@@ -7522,6 +7534,24 @@ drm_julia_call_q2_phylo_point_export <- function(
   )
 }
 
+# Family tag for a bridge refit. Fits saved before `family_tag` was stored fall
+# back to `model_type`, with the labels the bridge changes mapped back.
+drm_julia_replay_family_tag <- function(object) {
+  tag <- object$bridge_payload$family_tag
+  if (!is.null(tag)) {
+    return(tag)
+  }
+  model_type <- object$model$model_type
+  if (identical(model_type, "hurdle_nbinom2")) {
+    return("truncated_nbinom2")
+  }
+  if (identical(model_type, "binomial") &&
+      isTRUE(object$family$link %in% c("probit", "cloglog"))) {
+    return(paste0("binomial_", object$family$link))
+  }
+  model_type
+}
+
 drm_julia_call_inference <- function(
   object,
   target,
@@ -7549,7 +7579,7 @@ drm_julia_call_inference <- function(
   JuliaCall::julia_call(
     "drmTMB_drm_bridge_inference",
     payload$formula,
-    object$model$model_type,
+    drm_julia_replay_family_tag(object),
     as.list(payload$data),
     payload$tree,
     if (length(payload$options) == 0L) NULL else payload$options,
@@ -7618,7 +7648,7 @@ drm_julia_call_fixef_inference <- function(
   JuliaCall::julia_call(
     "drmTMB_drm_bridge_fixef_inference",
     payload$formula,
-    object$model$model_type,
+    drm_julia_replay_family_tag(object),
     as.list(payload$data),
     payload$tree,
     K,
@@ -13568,6 +13598,7 @@ drmTMB_julia_structured_bridge <- function(
     env = env
   )
 
+  payload$family_tag <- family_tag
   result <- drm_julia_call_structured(
     formula = payload$formula,
     family = family_tag,
