@@ -1,0 +1,1 @@
+* `skew_normal()` now supports ordinary independent random intercepts and slopes on `sigma` and `nu` on the TMB engine; random effects on `nu` require nonzero fixed slant support on measured rows with positive weight (Refs #1632).
