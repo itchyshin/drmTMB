@@ -1333,6 +1333,37 @@ drm_profile_curve <- function(
     ))
   }
 
+  missing_optimum <- drm_profile_missing_optimum_message(object)
+  if (!is.null(missing_optimum)) {
+    return(data.frame(
+      parm = target$parm,
+      target_class = target$target_class,
+      dpar = target$dpar,
+      term = target$term,
+      level = level,
+      profile_value = NA_real_,
+      profile_value_link = NA_real_,
+      objective = NA_real_,
+      delta_objective = NA_real_,
+      delta_deviance = NA_real_,
+      estimate = target$estimate,
+      link_estimate = target$link_estimate,
+      profile_pass = profile_pass,
+      elapsed = 0,
+      profile_controls = profile_controls,
+      profile_source = "TMB::tmbprofile via stats::profile.drmTMB",
+      conf.low = NA_real_,
+      conf.high = NA_real_,
+      conf.status = "profile_failed",
+      profile.message = missing_optimum,
+      scale = target$scale,
+      transformation = target$transformation,
+      tmb_parameter = target$tmb_parameter,
+      index = target$index,
+      stringsAsFactors = FALSE
+    ))
+  }
+
   lincomb <- profile_lincomb(object, target)
   elapsed <- system.time({
     prof <- drm_tmbprofile(
@@ -2317,6 +2348,27 @@ drm_profile_response_newdata_confint <- function(
   labels <- profile_newdata_parm_labels(dpar, newdata)
   plan <- profile_parallel_plan(nrow(X), parallel = parallel, workers = workers)
   transformation <- profile_newdata_transformation(object, dpar)
+  missing_optimum <- drm_profile_missing_optimum_message(object)
+  if (!is.null(missing_optimum)) {
+    out <- data.frame(
+      parm = labels,
+      level = rep(level, length(labels)),
+      lower = rep(NA_real_, length(labels)),
+      upper = rep(NA_real_, length(labels)),
+      scale = rep("response", length(labels)),
+      transformation = rep(transformation, length(labels)),
+      tmb_parameter = rep(internal, length(labels)),
+      index = rep(NA_integer_, length(labels)),
+      method = rep("profile", length(labels)),
+      profile.engine = rep("tmbprofile", length(labels)),
+      conf.status = rep("profile_failed", length(labels)),
+      profile.boundary = rep(TRUE, length(labels)),
+      profile.message = rep(missing_optimum, length(labels)),
+      stringsAsFactors = FALSE
+    )
+    row.names(out) <- NULL
+    return(drm_as_confint_table(out))
+  }
   worker <- function(i) {
     lincomb <- rep(0, length(object$opt$par))
     lincomb[positions[seq_len(ncol(X))]] <- as.numeric(X[i, ])
@@ -4303,6 +4355,24 @@ drm_profile_failed_confint_row <- function(
   )
 }
 
+# Profile likelihood intervals require a finite maximum-likelihood optimum to
+# anchor the likelihood-ratio cutoff. When `drm_mle_nonexistent()` detects that
+# no finite MLE exists (for example an all-zero Poisson response where sending
+# the intercept to -Inf attains the same supremum for every finite slope,
+# issue #2259), `TMB::tmbprofile()` and endpoint root-finders can still return
+# artificial finite bounds from numerical overflow or arbitrary inner-optimizer
+# stops. Withhold those limits before running the profile solver.
+drm_profile_missing_optimum_message <- function(object) {
+  if (drm_is_mspl(object) || isTRUE(object$penalised)) {
+    return(NULL)
+  }
+  hit <- drm_mle_nonexistent(object)
+  if (is.null(hit)) {
+    return(NULL)
+  }
+  paste0("mle_nonexistent (", hit$reason, ")")
+}
+
 # TMB::tmbprofile() can corrupt a flat-ridge bracket search with one isolated
 # low objective value before it resets to the fitted-value neighbourhood in the
 # opposite direction. This is a trace pattern, not an objective-gap cutoff:
@@ -4360,6 +4430,16 @@ drm_profile_target_tmbprofile_confint <- function(
   refine_endpoints = FALSE,
   ...
 ) {
+  missing_optimum <- drm_profile_missing_optimum_message(object)
+  if (!is.null(missing_optimum)) {
+    return(drm_profile_failed_confint_row(
+      target = target,
+      level = level,
+      profile_engine = "tmbprofile",
+      message = missing_optimum,
+      profile_boundary = TRUE
+    ))
+  }
   lincomb <- profile_lincomb(object, target)
   profile_args <- list(...)
   if (!"ytol" %in% names(profile_args)) {
@@ -4478,6 +4558,16 @@ drm_profile_target_endpoint_confint <- function(
   endpoint_plan = profile_serial_plan(),
   profile_endpoint_max_eval = NULL
 ) {
+  missing_optimum <- drm_profile_missing_optimum_message(object)
+  if (!is.null(missing_optimum)) {
+    return(drm_profile_failed_confint_row(
+      target = target,
+      level = level,
+      profile_engine = "endpoint",
+      message = missing_optimum,
+      profile_boundary = TRUE
+    ))
+  }
   result <- drm_profile_endpoint_result(
     object = object,
     target = target,
