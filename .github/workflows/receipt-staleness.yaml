@@ -35,7 +35,7 @@ on:
   # receipts are recertified, failing on every merge only spends runner time.
   # Restore `push: branches: [main]` once this guard is green again.
   schedule:
-    - cron: "29 9 * * 1"
+    - cron: 29 9 * * 1
   workflow_dispatch:
 
 concurrency:
