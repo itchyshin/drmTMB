@@ -119,10 +119,11 @@ drm_validate_quantile_residual_seed <- function(seed, nsim) {
     return(NULL)
   }
   if (!is.numeric(seed) || length(seed) != 1L || !is.finite(seed) ||
-      seed != trunc(seed) || abs(as.double(seed)) > .Machine$integer.max) {
-    cli::cli_abort("{.arg seed} must be {.val NULL} or a single number that is a finite, representable integer.")
+      abs(trunc(as.double(seed))) > .Machine$integer.max) {
+    cli::cli_abort("{.arg seed} must be {.val NULL} or a single finite number within the integer range.")
   }
-  if (as.double(seed) + (as.double(nsim) - 1) > .Machine$integer.max) {
+  # A fractional seed is truncated, as set.seed() does.
+  if (trunc(as.double(seed)) + (as.double(nsim) - 1) > .Machine$integer.max) {
     cli::cli_abort("The sequence of {.arg seed} values for {.arg nsim} realizations exceeds the integer range.")
   }
   as.integer(seed)

@@ -163,7 +163,7 @@ make_mesh <- function(coords, kappa, mesh = NULL, crs = attr(coords, "crs"), ...
     # scale() commonly produces a one-column matrix. It still supplies
     # exactly one coordinate per observation; expanded columns do not.
     is.numeric(x) && length(x) == nrow(coords) &&
-      (is.null(dim(x)) || (is.matrix(x) && ncol(x) == 1L))
+      (length(dim(x)) <= 1L || (is.matrix(x) && ncol(x) == 1L))
   }, logical(1)))) {
     cli::cli_abort("{.arg coords} must contain finite numeric planar coordinates.")
   }
