@@ -683,6 +683,8 @@ test-julia-workflow-g.R	engine-drm-jl	environment	skips	3
 test-julia-workflow-g.R	suggests-package	environment	runs	3
 test-julia-zero-one-beta-sd.R	engine-drm-jl	environment	skips	4
 test-julia-zero-one-beta-sd.R	suggests-package	environment	runs	2
+test-julia-zi-fitted-distribution.R	engine-drm-jl	environment	skips	1
+test-julia-zi-fitted-distribution.R	suggests-package	environment	runs	3
 test-julia-zi-poisson.R	engine-drm-jl	environment	skips	1
 test-julia-zi-poisson.R	suggests-package	environment	runs	3
 test-large-argument-kernels.R	cran-lane	environment	runs	1

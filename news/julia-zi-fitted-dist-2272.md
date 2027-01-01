@@ -1,0 +1,1 @@
+* `fitted_distribution()` and plug-in quantile calculations on `engine = "julia"` zero-inflated Poisson and NB2 fits now include the fitted zero-inflation probability `zi`, matching the TMB engine (refs #2272).
