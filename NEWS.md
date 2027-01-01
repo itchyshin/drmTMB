@@ -3,6 +3,10 @@
 * With `engine = "julia"`, `predict_parameters()` without `dpar` now works on a
   fit with two or more `sd()` formulas: private `sdtarget_...` coefficient
   blocks are no longer selected, only the public `sd(group)` names (#2300).
+* `engine = "julia"`: profile and bootstrap intervals now refit with the same
+  family tag as the fit. A hurdle NB2 profile no longer fails on the
+  `hurdle_nbinom2` label, and a probit or cloglog binomial refit is no longer
+  sent as logit (#2297).
 * New `truncated_poisson()` family. With an `hu ~ ...` formula it fits a
   fixed-effect hurdle Poisson model (zero part Bernoulli(`hu`), positive part
   zero-truncated Poisson), the Poisson analogue of `truncated_nbinom2()` plus
@@ -15,6 +19,10 @@
 * `truncated_nbinom2()` now refuses `mi()` in the `mu` formula with a message
   instead of silently fitting the complete cases (`truncated_poisson()` gets
   the same refusal).
+* `engine = "julia"`: a probit or cloglog binomial model with `(1 | g)` and
+  `sd(g)` no longer stops in DRModels.jl. `marginal = "Laplace"` is now sent for
+  the logit link only; the other links use DRModels.jl's default integrator, so
+  they can differ slightly from `engine = "tmb"` (#2299).
 * Zero-truncated and hurdle count quantiles (`fitted_distribution()$q`,
   `predict(type = "quantile")`) and `simulate()` draws for
   `truncated_nbinom2()` (with or without `hu`) no longer return 0 on the
