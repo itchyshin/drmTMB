@@ -28,14 +28,17 @@ the length of \code{statistic}.
 
 \code{lrt_boundary()} returns a list of class \code{drm_lrt_boundary} with
 elements \code{statistic} (\code{2 * (logLik(full) - logLik(reduced))}), \code{q},
-\code{pvalue} (\code{chibar_pvalue(statistic, q)}), \code{pvalue_naive} (the
-\eqn{\chi^2(q)} upper tail at \code{max(statistic, 0)}, for comparison; always
-\code{pvalue <= pvalue_naive}), and \code{df} (\code{df(full) - df(reduced)}, the number
-of extra parameters in \code{full}; \code{DRM.jl} does not report it). The two
-fits must be on the same observations. For \code{engine = "julia"} fits only
-the number of observations is checked, not which rows they are. When \code{df}
-differs from \code{q}, a \code{drmTMB_lrt_boundary_df_mismatch} warning says the
-mixture may not apply.
+\code{pvalue}, \code{pvalue_naive}, and \code{df} (\code{df(full) - df(reduced)}, the number
+of extra parameters in \code{full}; \code{DRM.jl} does not report it). Let
+\code{r = df - q} be the number of additional regular (interior) restrictions.
+\code{q} must satisfy \verb{1 <= q <= df}. When \code{r == 0}, \code{pvalue} is
+\code{chibar_pvalue(statistic, q)}; when \code{r > 0}, the same binomial weights
+sit on \eqn{\chi^2(r + k)} for \eqn{k = 0, \dots, q} (Self & Liang 1987;
+Stram & Lee 1994), matching \code{DRModels.jl}. \code{pvalue_naive} is the
+\eqn{\chi^2(\text{df})} upper tail at \code{max(statistic, 0)} (always
+\code{pvalue <= pvalue_naive}). The two fits must be on the same observations.
+For \code{engine = "julia"} fits only the number of observations is checked,
+not which rows they are.
 }
 \description{
 \code{chibar_pvalue()} and \code{lrt_boundary()} are the chi-bar-square (\eqn{\bar\chi^2})
