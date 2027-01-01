@@ -22,7 +22,8 @@ on:
 name: R-CMD-check
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # 1 Jan 2027: group by PR number so a newer push to the same PR cancels the older run.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   # Cancel superseded PR runs, never a tag run. This guard was written when merges
   # to main also ran here and could be cancelled by the next merge, leaving that
   # merge with no completed evidence -- green BY ABSENCE (measured 2026-09-03: run
