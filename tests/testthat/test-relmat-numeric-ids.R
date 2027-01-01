@@ -12,6 +12,13 @@ test_that("drm_id_labels() writes whole-number doubles as plain digits", {
   expect_identical(drmTMB:::drm_id_labels(c("1e+05", "x")), c("100000", "x"))
 })
 
+test_that("drm_id_labels() keeps the printed form of dates and date-times", {
+  day <- as.Date(c("2026-05-01", NA))
+  time <- as.POSIXct("2026-05-01 06:30:00", tz = "UTC")
+  expect_identical(drmTMB:::drm_id_labels(day), c("2026-05-01", NA))
+  expect_identical(drmTMB:::drm_id_labels(time), "2026-05-01 06:30:00")
+})
+
 new_numeric_id_relmat_data <- function() {
   set.seed(1)
   ids <- c(100000, 200000, 300000, 400000, 500000, 600000)
@@ -37,6 +44,20 @@ test_that("relmat() matches double ids such as 100000 to matrix labels", {
   fit_int <- drmTMB(bf(y ~ x + relmat(1 | line, K = K)), data = d_int)
   expect_equal(logLik(fit_double), logLik(fit_int), tolerance = 1e-8)
   expect_equal(fit_double$opt$par, fit_int$opt$par, tolerance = 1e-6)
+})
+
+test_that("relmat() and animal() match a date column to text labels", {
+  sim <- new_numeric_id_relmat_data()
+  d <- sim$data
+  d$line <- as.Date("2026-05-01") + d$line / 100000
+  K <- sim$K
+  dimnames(K) <- rep(list(as.character(unique(d$line))), 2L)
+  d_text <- transform(d, line = as.character(line))
+  fit_text <- drmTMB(bf(y ~ x + relmat(1 | line, K = K)), data = d_text)
+  fit_date <- drmTMB(bf(y ~ x + relmat(1 | line, K = K)), data = d)
+  expect_equal(logLik(fit_date), logLik(fit_text), tolerance = 1e-8)
+  fit_date <- drmTMB(bf(y ~ x + animal(1 | line, A = K)), data = d)
+  expect_equal(logLik(fit_date), logLik(fit_text), tolerance = 1e-8)
 })
 
 test_that("animal() matches double ids to integer pedigree ids", {

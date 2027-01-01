@@ -313,7 +313,9 @@ expand_double_bar_term <- function(expr, data) {
   pieces <- flatten_plus_terms(bar[[2L]])
   is_zero <- vapply(pieces, is_zero_term, logical(1))
   is_one <- vapply(pieces, is_intercept_one, logical(1))
-  slopes <- pieces[!is_zero & !is_one]
+  # Repeated additive formula terms denote one slope, not independent
+  # variance components with identical random-effect design columns.
+  slopes <- unique(pieces[!is_zero & !is_one])
 
   for (slope in slopes) {
     if (!is.symbol(slope)) {
@@ -872,15 +874,16 @@ parse_structured_marker_call <- function(expr, marker, dpar) {
 
   if (identical(marker, "temporal")) {
     bad <- setdiff(marker_arg_names, c("time", "structure"))
-    if (
-      length(marker_args) != 2L ||
-        length(bad) > 0L ||
-        !all(c("time", "structure") %in% marker_arg_names)
-    ) {
+    time_hits <- which(marker_arg_names == "time")
+    if (length(time_hits) != 1L || length(bad) > 0L) {
       cli::cli_abort(c(
-        "{.fn temporal} requires named {.arg time} and {.arg structure} arguments.",
-        "x" = "Use {.code temporal(1 | id, time = occasion, structure = \"ar1\")} or {.code temporal(1 | id, time = elapsed, structure = \"ou\").}"
+        "{.fn temporal} requires a single named {.arg time} argument and an optional {.arg structure}.",
+        "x" = "Use {.code temporal(1 | id, time = occasion)}, {.code temporal(1 | id, time = occasion, structure = \"ar1\")}, or {.code temporal(1 | id, time = elapsed, structure = \"ou\")}."
       ))
+    }
+    structure_hits <- which(marker_arg_names == "structure")
+    if (length(structure_hits) > 1L) {
+      cli::cli_abort("{.arg structure} in {.fn temporal} cannot be repeated.")
     }
     if (
       !identical(term$coef_names, "(Intercept)") ||
@@ -892,9 +895,13 @@ parse_structured_marker_call <- function(expr, marker, dpar) {
         "i" = "Use {.code temporal(1 | id, time = occasion, structure = \"ar1\")}, {.code temporal(1 | id, time = elapsed, structure = \"ou\")}, or {.code temporal(1 | id, time = occasion, structure = \"homtoep\")}."
       ))
     }
-    time_arg <- marker_args[[match("time", marker_arg_names)]]
-    structure_arg <- marker_args[[match("structure", marker_arg_names)]]
-    if (!is.symbol(time_arg)) {
+    time_arg <- marker_args[[time_hits]]
+    structure_arg <- if (length(structure_hits) == 0L) {
+      formals(temporal)$structure
+    } else {
+      marker_args[[structure_hits]]
+    }
+    if (!is.symbol(time_arg) || !nzchar(as.character(time_arg))) {
       cli::cli_abort(c(
         "{.arg time} in {.fn temporal} must name an occasion variable.",
         "x" = "Use {.code temporal(1 | id, time = occasion, structure = \"ar1\")} or {.code temporal(1 | id, time = elapsed, structure = \"ou\").}"
@@ -962,6 +969,9 @@ parse_structured_marker_call <- function(expr, marker, dpar) {
       ))
     }
     tolerance_hits <- which(marker_arg_names == "tolerance")
+    if (length(tolerance_hits) > 1L) {
+      cli::cli_abort("{.arg tolerance} in {.fn phylo} cannot be repeated.")
+    }
     tolerance <- if (length(tolerance_hits) == 0L) {
       sqrt(.Machine$double.eps)
     } else {
@@ -972,7 +982,7 @@ parse_structured_marker_call <- function(expr, marker, dpar) {
       if (
         !is.numeric(tolerance_value) ||
           length(tolerance_value) != 1L ||
-          is.na(tolerance_value) ||
+          !is.finite(tolerance_value) ||
           tolerance_value <= 0
       ) {
         cli::cli_abort(c(
@@ -1053,9 +1063,7 @@ parse_structured_marker_call <- function(expr, marker, dpar) {
   }
 
   bad <- setdiff(marker_arg_names, c("coords", "mesh"))
-  has_coords <- any(marker_arg_names == "coords")
-  has_mesh <- any(marker_arg_names == "mesh")
-  if (length(bad) > 0L || identical(has_coords, has_mesh)) {
+  if (length(bad) > 0L || length(marker_args) != 1L) {
     cli::cli_abort(c(
       "{.fn spatial} requires exactly one of {.arg coords} or {.arg mesh}.",
       "x" = "Use syntax like {.code spatial(1 | site, coords = coords)} or {.code spatial(1 | site, mesh = mesh)}."

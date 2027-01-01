@@ -473,6 +473,13 @@ predict_parameters_interval <- function(
   }
 
   se_link <- predict_parameters_link_se(basis, n)
+  if (identical(dpar, "sigma")) {
+    # sigma at the Poisson limit of nbinom2() is not determined by the data, so
+    # it has no Wald interval (#1535).
+    se_link[
+      drm_nb2_poisson_limit_undetermined_rows(object, as.matrix(basis$X))
+    ] <- NA_real_
+  }
   ok <- is.finite(se_link)
   z <- stats::qnorm(1 - (1 - conf.level) / 2)
 
