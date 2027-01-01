@@ -35,6 +35,19 @@ phase18_run_meta_v_power <- function(
   cores = 1L,
   backend = "none"
 ) {
+  phase18_power_grid_string(sample_size, "sample_size")
+  phase18_power_grid_frame(base_conditions, "base_conditions", sample_size)
+  phase18_power_grid_counts(base_conditions[[sample_size]], sample_size)
+  if ("n_study" %in% names(base_conditions)) {
+    phase18_power_grid_counts(base_conditions[["n_study"]], "n_study")
+  }
+  for (adapter in c("phase18_dgp_meta_v_cell", "phase18_fit_meta_v",
+                    "phase18_summarise_meta_v_fit")) {
+    if (!is.function(get0(adapter, envir = environment(), inherits = TRUE))) {
+      stop("Meta-analysis power adapter `", adapter,
+           "` must be sourced and must be a function.", call. = FALSE)
+    }
+  }
   phase18_run_power_grid(
     surface = "meta_v_power",
     base_conditions = base_conditions,

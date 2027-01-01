@@ -111,7 +111,7 @@ test_that("stored distinct-group scalar components add in formula order", {
     data$x * c(-0.3, 0.25, -0.3, 0.25)
   expect_equal(predict(fit, dpar = "mu", type = "response"), expected)
   expect_equal(
-    predict(fit, newdata = data.frame(q = c(0, 1), x = c(3, -2), g = "new", h = TRUE), dpar = "mu", type = "link"),
+    predict(fit, newdata = data.frame(q = c(0, 1), x = c(3, -2), g = "a", h = TRUE), dpar = "mu", type = "link"),
     c(0.4, 0.5)
   )
 })
@@ -317,11 +317,14 @@ test_that("live: sd(g) ~ x fit gives TMB-equal fitted, residuals and predict (#1
     x = c(0.2, -0.5), z = c(1, -1),
     id = factor(c("new", "1"), levels = c(levels(id), "new"))
   )
-  # The native engine refuses the unseen level (#1898); the Julia engine still
-  # returns the population-level value.
-  expect_error(predict(fit_tmb, newdata = unseen, dpar = "mu"),
-               class = "drmTMB_newdata_group_level")
-  expect_equal(as.numeric(predict(fit_julia, newdata = unseen, dpar = "mu")),
+  # Both engines refuse the unseen level (#1898, DRModels.jl#1564) and agree
+  # when the grouping column is left out.
+  for (fit in list(fit_tmb, fit_julia)) {
+    expect_error(predict(fit, newdata = unseen, dpar = "mu"),
+                 class = "drmTMB_newdata_group_level")
+  }
+  expect_equal(as.numeric(predict(fit_julia, newdata = unseen[c("x", "z")],
+                                  dpar = "mu")),
                as.numeric(predict(fit_tmb, newdata = unseen[c("x", "z")],
                                   dpar = "mu")),
                tolerance = 1e-4)
