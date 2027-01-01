@@ -183,6 +183,7 @@ test-conv-boundary-unitfree.R	cran-lane	environment	runs	3
 test-conv-gradient-cut.R	cran-lane	environment	runs	7
 test-convergence-vignette-purl.R	build-premise	build	skips	1
 test-convergence-vignette-purl.R	suggests-package	environment	runs	1
+test-correlated-slopes-docs.R	build-premise	build	skips	3
 test-count-correlated-q2-sd-oracle-b29b.R	cran-lane	environment	runs	2
 test-count-gamma-correlated-q2-oracle-b31no.R	cran-lane	environment	runs	5
 test-count-iid-slope-sd-missing-include.R	cran-lane	environment	runs	4

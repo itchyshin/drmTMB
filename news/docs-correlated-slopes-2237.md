@@ -1,0 +1,1 @@
+* Family help pages and vignettes (`beta_family()`, `beta_binomial()`, `student()`, `zero_one_beta()`, formula grammar, and model map) now reflect correlated `(1 + x | id)` slope support in `mu` (refs #2237).
