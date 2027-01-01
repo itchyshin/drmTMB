@@ -25,6 +25,8 @@ print.drmTMB <- function(x, ...) {
     nbinom2 = "negative binomial 2 mean-dispersion",
     truncated_nbinom2 = "zero-truncated negative binomial 2 mean-dispersion",
     hurdle_nbinom2 = "hurdle negative binomial 2 mean-dispersion",
+    truncated_poisson = "zero-truncated Poisson mean",
+    hurdle_poisson = "hurdle Poisson mean",
     zi_nbinom2 = "zero-inflated negative binomial 2 mean-dispersion",
     biv_gaussian = "bivariate Gaussian location-scale-coscale",
     biv_lognormal = "bivariate lognormal location-scale-coscale",
@@ -2496,6 +2498,14 @@ vcov.drmTMB <- function(object, ..., dpar = NULL, type = "model", robust = FALSE
     mean_labels <- labels[startsWith(labels, "mu:")]
     out <- out[mean_labels, mean_labels, drop = FALSE]
   }
+  # A sigma coefficient of an nbinom2 fit at the Poisson limit has a flat
+  # likelihood, so its curvature gives no standard error (#1535).
+  at_limit <- drm_nb2_poisson_limit_design(object)$undetermined
+  if (any(at_limit)) {
+    blank <- which(startsWith(labels, "sigma:"))[at_limit]
+    out[blank, ] <- NA_real_
+    out[, blank] <- NA_real_
+  }
   if (!is.null(dpar)) {
     out <- drm_vcov_subset_dpar(object, out, dpar)
   }
@@ -2528,7 +2538,7 @@ drm_vcov_allow_nan <- function(object) {
 
 drm_vcov_subset_dpar <- function(object, vcov, dpar) {
   dpar <- drm_resolve_fitted_dpar_name(dpar, names(object$coefficients))
-  keep <- paste0(dpar, ":", names(object$coefficients[[dpar]]))
+  keep <- drm_dpar_coefficient_labels(dpar, object$coefficients[[dpar]])
   if (!all(keep %in% rownames(vcov))) {
     cli::cli_abort(c(
       "No covariance rows are available for {.code dpar = {.val {dpar}}}.",
@@ -3352,8 +3362,14 @@ model.frame.drmTMB_julia <- function(formula, ...) {
 #'   or date column that another `dpar` uses as a number. The rule also covers `spatial(coords = )`,
 #'   `phylo()`, `phylo_interaction()`, `animal()` and `relmat()` terms. A tree
 #'   tip without data is not in the fit, whereas an `animal()` or `relmat()`
-#'   level without data is in the fit when the matrix or pedigree lists it. The
-#'   grouping column of a `spatial(mesh = )` term is not checked. `newdata` rows always omit fitted
+#'   level without data is in the fit when the matrix or pedigree lists it. A
+#'   `spatial(mesh = )` term is different. Its field lives on the mesh vertices
+#'   and its grouping column only labels observations, so a label that is not
+#'   in the fit is not an error. The returned value is the fixed-effect
+#'   prediction without the spatial field, for fitted and new labels alike, and
+#'   a message says so when `newdata` holds a label the fit did not see;
+#'   `predict()` does not place new rows on the mesh from coordinates.
+#'   `newdata` rows always omit fitted
 #'   random effects; the first such request in a session emits a one-time
 #'   message when the fit includes random effects that `newdata = NULL` would
 #'   condition on. The check is per fit, not per `dpar`, so the message can also
@@ -4192,18 +4208,16 @@ simulate.drmTMB <- function(
         mu <- drm_marginal_predict(object, "mu", re_draws)
         sigma <- drm_marginal_predict(object, "sigma", re_draws)
         size <- drm_nbinom2_size(sigma)
-        p0 <- truncated_nbinom2_p0(mu, sigma)
-        u <- p0 + pmax(stats::runif(length(mu)), .Machine$double.eps) * (1 - p0)
-        stats::qnbinom(u, size = size, mu = mu)
+        r <- pmax(stats::runif(length(mu)), .Machine$double.eps)
+        drm_truncated_qnbinom2(r, size = size, mu = mu)
       })
     } else {
       mu <- predict(object, dpar = "mu")
       sigma <- predict(object, dpar = "sigma")
       size <- drm_nbinom2_size(sigma)
-      p0 <- truncated_nbinom2_p0(mu, sigma)
       sims <- replicate(nsim, {
-        u <- p0 + pmax(stats::runif(length(mu)), .Machine$double.eps) * (1 - p0)
-        stats::qnbinom(u, size = size, mu = mu)
+        r <- pmax(stats::runif(length(mu)), .Machine$double.eps)
+        drm_truncated_qnbinom2(r, size = size, mu = mu)
       })
     }
     sims <- drm_simulate_data_frame(sims, nsim)
@@ -4220,33 +4234,52 @@ simulate.drmTMB <- function(
         mu <- drm_marginal_predict(object, "mu", re_draws)
         sigma <- drm_marginal_predict(object, "sigma", re_draws)
         size <- drm_nbinom2_size(sigma)
-        p0 <- truncated_nbinom2_p0(mu, sigma)
         hurdle_zero <- stats::runif(length(mu)) < hu
-        u <- p0 + pmax(stats::runif(length(mu)), .Machine$double.eps) * (1 - p0)
+        r <- pmax(stats::runif(length(mu)), .Machine$double.eps)
         ifelse(
           hurdle_zero,
           0L,
-          stats::qnbinom(u, size = size, mu = mu)
+          drm_truncated_qnbinom2(r, size = size, mu = mu)
         )
       })
     } else {
       mu <- predict(object, dpar = "mu")
       sigma <- predict(object, dpar = "sigma")
       size <- drm_nbinom2_size(sigma)
-      p0 <- truncated_nbinom2_p0(mu, sigma)
       sims <- replicate(nsim, {
         hurdle_zero <- stats::runif(length(mu)) < hu
-        u <- p0 + pmax(stats::runif(length(mu)), .Machine$double.eps) * (1 - p0)
+        r <- pmax(stats::runif(length(mu)), .Machine$double.eps)
         ifelse(
           hurdle_zero,
           0L,
-          stats::qnbinom(u, size = size, mu = mu)
+          drm_truncated_qnbinom2(r, size = size, mu = mu)
         )
       })
     }
     sims <- drm_simulate_data_frame(sims, nsim)
     names(sims) <- paste0("sim_", seq_len(nsim))
     sims[] <- lapply(sims, function(col) drm_mask_missing_and_zero_weight_values(object, col))
+    return(sims)
+  }
+
+  if (
+    object$model$model_type %in% c("truncated_poisson", "hurdle_poisson")
+  ) {
+    has_hu <- identical(object$model$model_type, "hurdle_poisson")
+    hu <- if (has_hu) predict(object, dpar = "hu") else NULL
+    mu <- predict(object, dpar = "mu")
+    sims <- replicate(nsim, {
+      r <- pmax(stats::runif(length(mu)), .Machine$double.eps)
+      positive <- drm_truncated_qpois(r, mu)
+      if (has_hu) {
+        ifelse(stats::runif(length(mu)) < hu, 0L, positive)
+      } else {
+        positive
+      }
+    })
+    sims <- as.data.frame(sims)
+    names(sims) <- paste0("sim_", seq_len(nsim))
+    sims[] <- lapply(sims, function(col) drm_mask_missing_response_values(object, col))
     return(sims)
   }
 
@@ -4813,6 +4846,25 @@ residuals.drmTMB <- function(
       response / sqrt(hurdle_nbinom2_variance(mu, sigma, hu))
     ))
   }
+  if (
+    object$model$model_type %in% c("truncated_poisson", "hurdle_poisson")
+  ) {
+    mu <- predict(object, dpar = "mu")
+    hu <- if (identical(object$model$model_type, "hurdle_poisson")) {
+      predict(object, dpar = "hu")
+    } else {
+      0
+    }
+    fitted_mean <- truncated_poisson_mean(mu, hu)
+    response <- object$model$y - fitted_mean
+    if (type == "response") {
+      return(drm_mask_missing_response_values(object, response))
+    }
+    return(drm_mask_missing_response_values(
+      object,
+      response / sqrt(truncated_poisson_variance(mu, hu))
+    ))
+  }
   if (identical(object$model$model_type, "zi_nbinom2")) {
     mu <- predict(object, dpar = "mu")
     sigma <- predict(object, dpar = "sigma")
@@ -4999,6 +5051,8 @@ sigma.drmTMB <- function(object, ...) {
   if (
     identical(object$model$model_type, "poisson") ||
       identical(object$model$model_type, "zi_poisson") ||
+      identical(object$model$model_type, "truncated_poisson") ||
+      identical(object$model$model_type, "hurdle_poisson") ||
       identical(object$model$model_type, "binomial") ||
       identical(object$model$model_type, "cumulative_logit")
   ) {
@@ -5066,7 +5120,8 @@ round.drmTMB_biv_sigma <- function(x, digits = 0) {
 #' (measured on the rows the design uses), or a fit that carries a `sigma`
 #' random effect while the `log(sigma)` soft clamp bent the assembled
 #' predictor for at least one observation (`clamp_limited`; a clamp-active
-#' `sigma ~ 1` fit still returns its constant clamped scale), has no
+#' `sigma ~ 1` fit still returns its constant clamped scale), or for which
+#' that check could not be made (`clamp_check_unavailable`), has no
 #' closed-form marginal residual variance here and is
 #' refused (a `residual_variance.message` attribute on the empty result names
 #' the reason, and is also shown under the (empty) derived table when
@@ -5786,14 +5841,11 @@ drm_constant_residual_sigma <- function(object) {
   # hybrid, matching e86359fe2's conf.status = "clamp_limited" treatment of
   # the same defect in predict_parameters().
   if (isTRUE(object$model$model_type %in% drm_clamped_scale_families())) {
-    report <- tryCatch(
-      object$obj$report(object$tmb_state$last.par.best),
-      error = function(e) NULL
-    )
-    if (
-      !is.null(report) &&
-        !is.null(drm_logsigma_clamp_active(report, object$model$tmb_data))
-    ) {
+    clamp_active <- drm_sigma_clamp_active_at_optimum(object)
+    if (is.na(clamp_active)) {
+      return(structure(NA_real_, reason = "clamp_check_unavailable"))
+    }
+    if (clamp_active) {
       return(structure(NA_real_, reason = "clamp_limited"))
     }
   }
@@ -5802,6 +5854,30 @@ drm_constant_residual_sigma <- function(object) {
     return(structure(NA_real_, reason = attr(omega2_sum, "reason")))
   }
   exp(b0 + omega2_sum)
+}
+
+# Is the log(sigma) clamp active at the optimum? TRUE or FALSE from the TMB
+# report; without a report, the answer drm_apply_storage_control() recorded
+# before it removed the TMB object; NA when there is neither.
+drm_sigma_clamp_active_at_optimum <- function(object) {
+  report <- tryCatch(
+    object$obj$report(object$tmb_state$last.par.best),
+    error = function(e) NULL
+  )
+  if (!is.null(report)) {
+    return(!is.null(drm_logsigma_clamp_active(report, object$model$tmb_data)))
+  }
+  # A missing report cannot establish that the assembled predictor is
+  # inside the clamp band. Probe the band's configuration through the
+  # same diagnostic, rather than duplicating its disabled-band rules.
+  probe <- list(log_sigma = c(-.Machine$double.xmax, .Machine$double.xmax))
+  if (is.null(drm_logsigma_clamp_active(
+    probe, object$model$tmb_data, fields = "log_sigma"
+  ))) {
+    return(FALSE)
+  }
+  recorded <- object[["sigma_clamp_active"]]
+  if (is.null(recorded)) NA else recorded
 }
 
 # Sum of squared working-scale SDs (omega_k^2) across every random effect
@@ -5990,6 +6066,12 @@ drm_residual_sigma_na_reason_text <- function(reason) {
       "This fit has a structured sigma random effect whose correlation",
       "matrix's diagonal was not checked, so a single scalar residual",
       "variance is not defined."
+    ),
+    clamp_check_unavailable = paste(
+      "This fit has a log(sigma) soft clamp, but the TMB report is",
+      "unavailable, so clamp activity at the optimum could not be checked.",
+      "The closed-form marginal residual variance cannot be verified.",
+      "Refit the model."
     ),
     clamp_limited = paste(
       "This fit's log(sigma) soft clamp is active at the optimum, so the",
@@ -6200,10 +6282,11 @@ drm_summary_add_parameter_standard_errors <- function(object, parameters) {
   targets <- drm_profile_targets(object)
   matched <- match(parameters$parm, targets$parm)
   cov_fixed <- object$sdr$cov.fixed
+  at_dispersion_limit <- drm_nb2_poisson_limit_targets(object, targets)
 
   for (i in seq_len(nrow(parameters))) {
     target_row <- matched[[i]]
-    if (is.na(target_row)) {
+    if (is.na(target_row) || at_dispersion_limit[[target_row]]) {
       next
     }
     target <- targets[target_row, , drop = FALSE]
@@ -7065,6 +7148,38 @@ drm_check_newdata_group_levels <- function(object, newdata, dpar) {
       )
     }
   }
+  drm_inform_newdata_mesh_labels(object, newdata, dpar)
+  invisible(NULL)
+}
+
+# A `spatial(mesh = )` field is indexed by mesh vertex, and the fitted rows
+# reach it through their row names. Its grouping column only labels
+# observations, so a label the fit did not see is not an unknown level of the
+# field, and predict() adds no field value for fitted or new labels. The label
+# is therefore not refused, but the user is told what the value is (#1991).
+drm_inform_newdata_mesh_labels <- function(object, newdata, dpar) {
+  mesh <- object$model$structured$mesh_spatial_mu
+  if (
+    !isTRUE(mesh$has) || !identical(dpar, "mu") || is.null(mesh$group_levels) ||
+      !mesh$group %in% names(newdata)
+  ) {
+    return(invisible(NULL))
+  }
+  group <- mesh$group
+  unknown <- setdiff(
+    drm_id_labels(unique(newdata[[group]])),
+    mesh$group_levels
+  )
+  if (length(unknown) > 0L) {
+    cli::cli_inform(
+      c(
+        "{cli::qty(unknown)}{.arg newdata} has label{?s} in {.var {group}} that the mesh fit did not see: {.val {unknown}}.",
+        "i" = "A {.code spatial(mesh = )} field lives on the mesh vertices, and {.var {group}} only labels observations. The prediction is the fixed-effect value without the spatial field, for fitted and new labels alike.",
+        "i" = "Leave {.var {group}} out of {.arg newdata} to avoid this message."
+      ),
+      class = "drmTMB_newdata_mesh_label_message"
+    )
+  }
   invisible(NULL)
 }
 
@@ -7302,6 +7417,15 @@ validate_fixed_effect_basis_covariance <- function(covariance) {
 }
 
 drm_fixed_effect_basis_covariance <- function(object, dpar, terms) {
+  if (identical(dpar, "sigma") && drm_nb2_poisson_limit(object)) {
+    # vcov() is NA for the coefficients at the Poisson limit. A prediction row
+    # away from the limit is still determined, so keep the raw block here;
+    # predict_parameters_link_se() gives NA for the rows at the limit (#1535).
+    at_sigma <- which(names(object$opt$par) == "beta_sigma")
+    out <- drm_sdreport_cov_fixed(object)[at_sigma, at_sigma, drop = FALSE]
+    dimnames(out) <- list(terms, terms)
+    return(out)
+  }
   labels <- paste0(dpar, ":", terms)
   V <- drm_vcov_allow_nan(object)
   missing <- setdiff(labels, row.names(V))
@@ -7464,6 +7588,25 @@ hurdle_nbinom2_variance <- function(mu, sigma, hu) {
     (1 - hu) * positive_var + hu * (1 - hu) * positive_mean^2,
     .Machine$double.eps
   )
+}
+
+# Zero-truncated Poisson positive part, optionally mixed with a hurdle zero of
+# probability `hu` (hu = 0 gives the plain zero-truncated Poisson). With
+# q = 1 - exp(-mu): positive mean m = mu / q, positive variance
+# m * (1 + mu - m); hurdle mean (1 - hu) m and variance
+# (1 - hu) v + hu (1 - hu) m^2.
+truncated_poisson_positive_mean <- function(mu) {
+  mu / pmax(-expm1(-mu), .Machine$double.eps)
+}
+
+truncated_poisson_mean <- function(mu, hu = 0) {
+  (1 - hu) * truncated_poisson_positive_mean(mu)
+}
+
+truncated_poisson_variance <- function(mu, hu = 0) {
+  m <- truncated_poisson_positive_mean(mu)
+  v <- m * (1 + mu - m)
+  pmax((1 - hu) * v + hu * (1 - hu) * m^2, .Machine$double.eps)
 }
 
 beta_binomial_proportion_variance <- function(mu, sigma, trials) {
@@ -7630,6 +7773,14 @@ drm_fitted_response <- function(object) {
     zi <- predict.drmTMB(object, dpar = "zi")
     return((1 - zi) * mu)
   }
+  if (identical(object$model$model_type, "truncated_poisson")) {
+    return(truncated_poisson_mean(predict.drmTMB(object, dpar = "mu")))
+  }
+  if (identical(object$model$model_type, "hurdle_poisson")) {
+    mu <- predict.drmTMB(object, dpar = "mu")
+    hu <- predict.drmTMB(object, dpar = "hu")
+    return(truncated_poisson_mean(mu, hu))
+  }
   if (
     identical(object$model$model_type, "gaussian") ||
       identical(object$model$model_type, "student") ||
@@ -7759,6 +7910,8 @@ drm_dpar_link <- function(object, dpar) {
     nbinom2 = c(mu = "log", sigma = "log"),
     truncated_nbinom2 = c(mu = "log", sigma = "log"),
     hurdle_nbinom2 = c(mu = "log", sigma = "log", hu = "logit"),
+    truncated_poisson = c(mu = "log"),
+    hurdle_poisson = c(mu = "log", hu = "logit"),
     zi_nbinom2 = c(mu = "log", sigma = "log", zi = "logit"),
     biv_gaussian = c(
       mu1 = "identity",
@@ -7808,10 +7961,19 @@ rho_response <- function(eta, guard = 0.999999) {
   guard * tanh(eta)
 }
 
+# `dpar:name` labels of one coefficient block. A parameter without
+# coefficients (`sigma ~ 0`) gets no label; paste0() alone would give "sigma:".
+drm_dpar_coefficient_labels <- function(dpar, coefficients) {
+  if (length(coefficients) == 0L) {
+    return(character())
+  }
+  paste0(dpar, ":", names(coefficients))
+}
+
 coefficient_labels <- function(object) {
   unlist(
     lapply(names(object$coefficients), function(dpar) {
-      paste0(dpar, ":", names(object$coefficients[[dpar]]))
+      drm_dpar_coefficient_labels(dpar, object$coefficients[[dpar]])
     }),
     use.names = FALSE
   )
@@ -7836,8 +7998,8 @@ has_mu_random_intercepts <- has_mu_random_effects
 has_phylo_mu_effect <- function(object) {
   object$model$model_type %in%
     c(
-      "gaussian", "biv_gaussian", "poisson", "nbinom2", "zi_nbinom2", "lognormal",
-      "gamma", "beta", "zero_one_beta"
+      "gaussian", "biv_gaussian", "beta_binomial", "poisson", "nbinom2",
+      "zi_nbinom2", "lognormal", "gamma", "beta", "zero_one_beta"
     ) &&
     isTRUE(object$model$structured$phylo_mu$has) &&
     identical(structured_mu_type(object$model$structured$phylo_mu), "phylo")
@@ -7853,8 +8015,8 @@ has_spatial_mu_effect <- function(object) {
 has_structured_mu_effect <- function(object) {
   object$model$model_type %in%
     c(
-      "gaussian", "biv_gaussian", "binomial", "poisson", "nbinom2", "lognormal",
-      "gamma", "beta", "zero_one_beta"
+      "gaussian", "biv_gaussian", "binomial", "beta_binomial", "poisson",
+      "nbinom2", "lognormal", "gamma", "beta", "zero_one_beta"
     ) &&
     (isTRUE(object$model$structured$phylo_mu$has) ||
       isTRUE(object$model$structured$phylo_mu2$has))
