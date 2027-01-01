@@ -70,7 +70,7 @@ structure providers across the other families.
 | Gaussian random intercept (mean) | implemented |
 | Gaussian random slope (mean) | implemented |
 | Gaussian random effect on sigma (scale) | implemented |
-| Gaussian phylogenetic random intercept (mean) | scope-limited |
+| Gaussian phylogenetic random intercept (mean) | implemented |
 | Gaussian spatial random intercept (mean) | implemented |
 | Gaussian animal-model random intercept (mean) | implemented |
 | Gaussian relmat random intercept (mean) | implemented |
@@ -165,18 +165,29 @@ asymmetry -- Poisson/NegBinomial2 fitting a *correlated* two-SD model under
 the same formula (`has_phylo_mu_q2_covariance = 1`) -- is a different
 capability, not this row.
 
-`Gaussian phylogenetic random intercept (mean)` is `scope-limited`: the
-per-family reference table records "phylo=scope-limited (implemented 4;
-rejected 1; not implemented 1)" for gaussian `mu`. `Non-Gaussian phylogenetic
-random intercept (mean)` mixes `scope-limited` (lognormal, gamma, poisson,
-nbinom2, beta) and `rejected` (student, binomial) cells across families, so it
-is reported at the coarser `scope-limited` level here. `Non-Gaussian
+`Gaussian phylogenetic random intercept (mean)` is `implemented`: both q=1
+Gaussian `mu` phylogenetic random-intercept cells in `cells.tsv` are
+`capability_status = implemented` and `location_checked = passed` at
+`interval_feasible` or better -- ML `mc-0272` (`inference_ready_with_caveats`,
+receipt `ev-mc-0272-campaign-rewire`, SR475 coverage 0.9832) and REML
+`mc-0274` (`interval_feasible`, receipt
+`ev-mc-0274-arc2-phylo-mu-sd-profile`). The coarser per-family summary
+"phylo=scope-limited (implemented 4; rejected 1; not implemented 1)" reflects
+the rejected q=2 labelled slope (`mc-0284`) and unimplemented univariate q=4
+placeholder (`mc-0324`), neither of which is a random intercept. `Non-Gaussian
+phylogenetic random intercept (mean)` mixes `scope-limited` (lognormal, gamma,
+poisson, nbinom2, beta, cumulative_logit, zero_one_beta; plus runtime-admitted
+binomial, `parity-phylo-nongaussian.tsv:3`) and `rejected` (student,
+beta_binomial, skew_normal, tweedie, truncated_nbinom2, hurdle_nbinom2,
+zi_poisson, zi_nbinom2) cells across families, so it is reported at the
+coarser `scope-limited` level here. `Non-Gaussian
 phylogenetic location-scale (μ + log σ)` is `scope-limited` on the `sigma`
 axis with `structure_provider = phylo` in `cells.tsv`: `implemented` for
 `nbinom2` (`interval_feasible`, mc-0421) and `zero_one_beta`
 (`point_fit_recovery`, mc-0593), `rejected_by_design` for `beta`,
 `beta_binomial`, `gamma`, `hurdle_nbinom2`, `lognormal`, `skew_normal`,
-`student`, `truncated_nbinom2`, `tweedie`, and `zi_nbinom2`.
+`student`, `truncated_nbinom2`, `tweedie`, and `zi_nbinom2`, with no native
+coupled `mu + sigma` phylogenetic route (`mc-0426` `not_implemented`).
 
 ## Estimation and inference
 

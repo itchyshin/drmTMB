@@ -391,3 +391,37 @@ test_that("R-only capability rows remain explicit and cannot claim Julia parity"
   ctx$r_status <- rbind(ctx$r_status, extra)
   expect_error(env$pm_build_matrix(ctx), "unreviewed synthetic capability", fixed = TRUE)
 })
+
+test_that("capability-status.md ledger projection matches cells.tsv for Gaussian phylo intercept", {
+  tool <- pm_test_tool_path()
+  if (!nzchar(tool)) {
+    expect_identical(tool, "")
+    return(invisible(NULL))
+  }
+  root <- normalizePath(testthat::test_path("..", ".."))
+  env <- pm_test_source_tool(tool)
+  r_status <- env$pm_parse_status_table(
+    readLines(file.path(root, "docs", "design", "capability-status.md"), warn = FALSE)
+  )
+  cells <- utils::read.delim(
+    file.path(root, "docs", "dev-log", "dashboard", "capability-ledger", "cells.tsv"),
+    stringsAsFactors = FALSE, check.names = FALSE, quote = "", encoding = "UTF-8"
+  )
+
+  # Both q1 Gaussian mu phylo random-intercept cells (ML mc-0272 and REML mc-0274)
+  # are implemented and location-checked at interval_feasible or better in cells.tsv.
+  g_phylo_q1 <- cells[cells$cell_id %in% c("mc-0272", "mc-0274"), , drop = FALSE]
+  expect_identical(nrow(g_phylo_q1), 2L)
+  expect_true(all(g_phylo_q1$capability_status == "implemented"))
+  expect_true(all(g_phylo_q1$location_checked == "passed"))
+  expect_true(all(g_phylo_q1$evidence_tier %in% c("interval_feasible", "inference_ready_with_caveats", "inference_ready")))
+
+  row_g <- r_status$status[r_status$capability == "Gaussian phylogenetic random intercept (mean)"]
+  expect_identical(row_g, "implemented")
+
+  # Negative control: non-Gaussian phylo mean still mixes implemented and rejected_by_design
+  # families in cells.tsv (e.g. mc-0037 beta_binomial), so its status stays scope-limited.
+  expect_identical(cells$capability_status[cells$cell_id == "mc-0037"], "rejected_by_design")
+  row_ng <- r_status$status[r_status$capability == "Non-Gaussian phylogenetic random intercept (mean)"]
+  expect_identical(row_ng, "scope-limited")
+})
