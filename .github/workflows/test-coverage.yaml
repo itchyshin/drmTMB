@@ -19,7 +19,7 @@ concurrency:
 jobs:
 
   test-coverage:
-    runs-on: ${{ vars.USE_TOTORO == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","totoro"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 180
     name: ubuntu-24.04 (release) coverage shard ${{ matrix.shard }}/9
     strategy:

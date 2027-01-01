@@ -28,7 +28,7 @@ concurrency:
 jobs:
 
   R-CMD-check:
-    runs-on: ${{ vars.USE_TOTORO == 'true' && startsWith(matrix.config.os, 'ubuntu') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","totoro"]') || matrix.config.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.config.os }}
+    runs-on: ${{ vars.USE_TOTORO == 'true' && startsWith(matrix.config.os, 'ubuntu') && github.event_name != 'pull_request' && fromJSON('["self-hosted","totoro"]') || matrix.config.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.config.os }}
     timeout-minutes: ${{ matrix.shard == 0 && 180 || 150 }}
     name: ${{ format('{0} ({1})', matrix.config.os, matrix.config.r) }}${{ matrix.shard != 0 && format(' shard {0}/8', matrix.shard) || '' }}
     strategy:
@@ -133,7 +133,7 @@ jobs:
 
   source-tree-tests:
     if: ${{ (github.event_name != 'pull_request') && (!(github.event_name == 'pull_request' && github.event.pull_request.draft)) }}
-    runs-on: ${{ vars.USE_TOTORO == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","totoro"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.USE_TOTORO == 'true' && github.event_name != 'pull_request' && fromJSON('["self-hosted","totoro"]') || 'ubuntu-24.04' }}
     name: source-tree tests (blind spot)
     timeout-minutes: 45
     env:
@@ -173,7 +173,7 @@ jobs:
   pr-tests:
     name: tests-pass
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false }}
-    runs-on: ${{ vars.USE_TOTORO == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","totoro"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.USE_TOTORO == 'true' && github.event_name != 'pull_request' && fromJSON('["self-hosted","totoro"]') || 'ubuntu-24.04' }}
     timeout-minutes: 360
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
