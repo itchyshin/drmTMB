@@ -6,7 +6,7 @@ Researchers should be able to repeat seeded simulations, distinguish each group 
 
 ## 2. Implemented
 
-The summary helper uses separate keys for each grouping column. Each metric uses the finite observations available to it. The bootstrap validates counts and statistic names and records failed refits. Serial callbacks draw from the random stream after simulation. Multicore callbacks get a seed for each replicate before dispatch.
+The summary helper uses separate keys for each grouping column. Non-finite observations are not dropped, so a metric computed from them shows it. The bootstrap validates counts and statistic names and records failed refits. Serial callbacks draw from the random stream after simulation. Multicore callbacks get a seed for each replicate before dispatch.
 
 ## 3a. Decisions and Rejected Alternatives
 

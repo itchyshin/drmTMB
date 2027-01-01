@@ -222,29 +222,29 @@ test_that("wave10b aggregation retains factor levels and exact numeric groups", 
   expect_true(is.na(out$key[2L]))
 })
 
-test_that("wave10b aggregation excludes non-finite observations per metric", {
+test_that("wave10b aggregation does not hide non-finite observations", {
   e <- wave10b_sim_env()
-  x <- wave10b_summary()
-  x$estimate <- c(1, Inf, NA, NaN)
-  x$truth <- c(-Inf, 2, NA, Inf)
-  x$error <- c(-1, NaN, Inf, NA)
-  x$elapsed <- c(Inf, 3, NA, NaN)
-  x$warning_count <- c(NA, 1, NA, Inf)
-  x$converged <- c(TRUE, NA, NA, NA)
-  x$pdHess <- c(NA, FALSE, NA, NA)
+  x <- wave10b_summary()[c(1L, 1L, 1L, 1L), ]
+  x$estimate <- c(2.1, NaN, NaN, NaN)
+  x$error <- x$estimate - x$truth
   out <- e$phase18_aggregate_parameters(x)
-  expect_identical(out$n_replicate, c(2L, 2L))
-  expect_equal(out$mean_estimate, c(1, NA_real_))
-  expect_equal(out$mean_truth, c(2, NA_real_))
-  expect_equal(out$bias, c(-1, NA_real_))
-  expect_equal(out$rmse, c(1, NA_real_))
-  expect_equal(out$mean_abs_error, c(1, NA_real_))
-  expect_equal(out$mean_elapsed, c(3, NA_real_))
-  expect_equal(out$warning_rate, c(1, NA_real_))
-  expect_equal(out$convergence_rate, c(1, NA_real_))
-  expect_equal(out$pdHess_rate, c(0, NA_real_))
-  expect_identical(out$empirical_se, rep(NA_real_, 2L))
-  expect_false(any(vapply(out, function(z) any(is.numeric(z) && any(is.nan(z))), logical(1))))
+  expect_identical(out$n_replicate, 4L)
+  for (metric in c("mean_estimate", "bias", "rmse", "mean_abs_error",
+                   "empirical_se")) {
+    expect_true(is.na(out[[metric]]), info = metric)
+  }
+  expect_equal(out$mean_truth, 2)
+
+  x <- wave10b_summary()
+  x$elapsed <- c(Inf, 3, 2, 2)
+  x$warning_count <- c(NA, 1, 0, 0)
+  x$converged <- c(TRUE, NA, TRUE, TRUE)
+  x$pdHess <- c(TRUE, TRUE, NA, FALSE)
+  out <- e$phase18_aggregate_parameters(x)
+  expect_equal(out$mean_elapsed, c(Inf, 2))
+  expect_equal(out$warning_rate, c(NA, 0))
+  expect_equal(out$convergence_rate, c(NA, 1))
+  expect_equal(out$pdHess_rate, c(1, NA))
   x$error <- NA
   expect_identical(e$phase18_aggregate_parameters(x)$rmse, rep(NA_real_, 2L))
 })

@@ -76,57 +76,56 @@ phase18_aggregate_parameter_group <- function(x, by) {
       !all(required %in% names(x))) {
     stop("`x` must contain all required columns with unique names.", call. = FALSE)
   }
-  finite_values <- function(column) {
+  # Non-finite values are not dropped: a metric computed from NA, NaN or Inf
+  # values must show it, because n_replicate counts every replicate.
+  numeric_values <- function(column) {
     z <- x[[column]]
     if (!is.null(dim(z)) ||
         !(is.numeric(z) || (is.logical(z) && all(is.na(z))))) {
       stop("`", column, "` must be a numeric vector.", call. = FALSE)
     }
-    z <- as.numeric(z)
-    z[is.finite(z)]
-  }
-  finite_mean <- function(z) {
-    if (length(z)) mean(z) else NA_real_
+    as.numeric(z)
   }
   flag_rate <- function(column) {
     z <- x[[column]]
     if (!is.null(dim(z)) || !(is.logical(z) || is.numeric(z))) {
       stop("`", column, "` must be a logical or numeric vector.", call. = FALSE)
     }
-    finite_mean(as.logical(z[is.finite(z)]))
+    mean(as.logical(z))
   }
-  error <- finite_values("error")
-  estimate <- finite_values("estimate")
-  truth <- finite_values("truth")
-  elapsed <- finite_values("elapsed")
-  warning_count <- finite_values("warning_count")
-  rmse <- if (!length(error)) {
-    NA_real_
+  error <- numeric_values("error")
+  estimate <- numeric_values("estimate")
+  truth <- numeric_values("truth")
+  elapsed <- numeric_values("elapsed")
+  warning_count <- numeric_values("warning_count")
+  # Rescale only finite non-zero values, to avoid overflow and underflow.
+  scale <- max(abs(error))
+  rmse <- if (is.finite(scale) && scale > 0) {
+    scale * sqrt(mean((error / scale)^2))
   } else {
-    scale <- max(abs(error))
-    if (scale == 0) 0 else scale * sqrt(mean((error / scale)^2))
+    sqrt(mean(error^2))
   }
-  empirical_se <- if (length(estimate) < 2L) {
-    NA_real_
+  scale <- max(abs(estimate))
+  empirical_se <- if (is.finite(scale) && scale > 0) {
+    scale * stats::sd(estimate / scale)
   } else {
-    scale <- max(abs(estimate))
-    if (scale == 0) 0 else scale * stats::sd(estimate / scale)
+    stats::sd(estimate)
   }
 
   data.frame(
     x[1L, by, drop = FALSE],
     n_replicate = nrow(x),
     artifact_grain = "aggregate",
-    mean_truth = finite_mean(truth),
-    mean_estimate = finite_mean(estimate),
-    bias = finite_mean(error),
+    mean_truth = mean(truth),
+    mean_estimate = mean(estimate),
+    bias = mean(error),
     rmse = rmse,
-    mean_abs_error = finite_mean(abs(error)),
+    mean_abs_error = mean(abs(error)),
     empirical_se = empirical_se,
     convergence_rate = flag_rate("converged"),
     pdHess_rate = flag_rate("pdHess"),
-    warning_rate = finite_mean(warning_count > 0),
-    mean_elapsed = finite_mean(elapsed),
+    warning_rate = mean(warning_count > 0),
+    mean_elapsed = mean(elapsed),
     stringsAsFactors = FALSE,
     check.names = FALSE
   )
