@@ -344,7 +344,7 @@ drm_julia_capability_comparison <- function() {
       "bf(y ~ x, sigma ~ 1), family = beta_family(), engine = \"julia\"",
       "bf(y ~ x, zi ~ x), family = poisson(), engine = \"julia\"",
       "bf(y ~ x, sigma ~ 1, zi ~ 1), family = nbinom2(), engine = \"julia\"",
-      "bf(y ~ x, sigma ~ 1, hu ~ 1), family = truncated_nbinom2(), engine = \"julia\" -- ONE call on both engines since 2026-09-05; the bridge also still accepts the older nbinom2() + hu spelling, which native refuses",
+      "bf(y ~ x, sigma ~ 1, hu ~ 1), family = truncated_nbinom2(), engine = \"julia\" -- ONE call on both engines since 2026-09-05; the legacy nbinom2 + hu alias is fenced on the bridge",
       "bf(y ~ x + (1 | g), sigma ~ 1), family = gaussian(), engine = \"julia\"",
       "bf(y ~ x + (1 + x | g), sigma ~ 1), family = gaussian(), engine = \"julia\"",
       "bf(y ~ x, sigma ~ (1 | g)), family = gaussian(), engine = \"julia\"",
@@ -564,7 +564,7 @@ drm_julia_capability_comparison <- function() {
       "G3 and G4 are met (2026-09-07); keep the fe_beta interval trio green in DRM.jl tools/parity_intervals.R. Bootstrap is scored OVERLAP ONLY, per the #1187 precedent -- do not add an endpoint-equality bootstrap gate.",
       "G3 and G4 are met (2026-09-07); keep the zi_poisson interval trio green in DRM.jl tools/parity_intervals.R. Bootstrap is scored OVERLAP ONLY, per the #1187 precedent -- do not add an endpoint-equality bootstrap gate.",
       "G3 and G4 are met (2026-09-07); keep the zi_nbinom2 interval trio green in DRM.jl tools/parity_intervals.R. Bootstrap is scored OVERLAP ONLY, per the #1187 precedent -- do not add an endpoint-equality bootstrap gate.",
-      "Two follow-ups remain, neither blocking this row at partial. (1) DONE: fitted()/residuals() on this route agree with native (DRModels.jl #1424; re-measured 2026-12-31, FITTED_MAXDIFF 7.667e-13, residuals the same). (2) engine = \"julia\" is still MORE PERMISSIVE than native about count modifiers: nbinom2() + hu and poisson() + hu route through the bridge and are refused natively ('nbinom2() models only support mu, sigma, and optional zi. Unsupported parameter: hu', measured 2026-09-05). Fencing that needs tests/testthat/test-parity-matrix.R and tools/write-parity-matrix.R to drop their bridge_family = nbinom2 pin for this route, so it is an integrator change, not a family leaf's. (3) G3: no profile/bootstrap receipt through engine = \"julia\" on this route, so promotion beyond partial is not open.",
+      "Two follow-ups remain, neither blocking this row at partial. (1) DONE: fitted()/residuals() on this route agree with native (DRModels.jl #1424; re-measured 2026-12-31, FITTED_MAXDIFF 7.667e-13, residuals the same). (2) PARTIALLY DONE: the legacy nbinom2 + hu bridge alias is now fenced before Julia starts (drm_julia_refuse_nbinom2_hu_alias(), matching native refusal 'nbinom2() models only support mu, sigma, and optional zi. Unsupported parameter: hu'); poisson + hu remains separate. (3) G3: bank the hurdle_nbinom2 profile/bootstrap receipt through engine = \"julia\" before promoting beyond partial.",
       "Wave-1 bar for r_bridge_status experimental -> partial (design/192) needs the unopted non-interactive route check, not run here. Keep the census re-runnable against future DRM.jl pins (census.R); the REML cell is the one ordinary-RE shape DRM.jl #624 admits.",
       "Two defects to fix outside this row, then re-measure: (a) surface the recov_ block through sdpars/corpars in drm_julia_structured_parameters() with native labels; (b) add a random-slope predicate to drm_julia_reml_supported() so the REML refusal is drmTMB's own. Do not widen REML here (DRM.jl #624 scope).",
       "Do not promote on parity: a same-target comparison needs a matching integrator (a Laplace option in DRM.jl's sigma-RE route, or an AGHQ option in drmTMB's). Until then the honest claim is 'fits, different marginal approximation'; keep REML refused on both sides.",
@@ -765,6 +765,7 @@ drmTMB_julia_bridge <- function(
     ))
   }
   family_type <- drm_julia_bridge_family_type(family)
+  drm_julia_refuse_nbinom2_hu_alias(formula, family_type)
   if (identical(family_type, "binomial") &&
       drm_julia_binomial_phylo_interaction_sd_route_admitted(formula)) {
     drm_julia_refuse_reml_unsupported(
@@ -2912,6 +2913,42 @@ drm_julia_refuse_biv_partial_inputs <- function(formula, data) {
     )
   }
   invisible(NULL)
+}
+
+# Fence the retired `nbinom2() + hu ~ ...` hurdle alias on the Julia bridge.
+# Native `engine = "tmb"` refuses `hu` with `nbinom2()` ("nbinom2() models
+# only support mu, sigma, and optional zi") and spells hurdle NB2 as
+# `family = truncated_nbinom2()` plus `hu ~ ...`. Since DRModels.jl #662,
+# `truncated_nbinom2()` + `hu ~ ...` fits identically on both engines, so
+# leaving the legacy `nbinom2() + hu` spelling open on `engine = "julia"` would
+# allow calls that native `engine = "tmb"` refuses. Refuse in R before Julia
+# boots; when both `zi` and `hu` appear on `nbinom2()`, keep the mutual-exclusion
+# wording so `zi_nbinom2` refusal checks stay clear and consistent.
+drm_julia_refuse_nbinom2_hu_alias <- function(formula, family_type) {
+  if (
+    !identical(family_type, "nbinom2") ||
+      !drm_julia_formula_has_dpar(formula, "hu")
+  ) {
+    return(invisible(NULL))
+  }
+  if (drm_julia_formula_has_dpar(formula, "zi")) {
+    cli::cli_abort(
+      c(
+        "`zi` and `hu` cannot both be specified with {.fn nbinom2} on {.code engine = \"julia\"}.",
+        x = "Native {.code engine = \"tmb\"} refuses {.code hu} with {.fn nbinom2}, and zero-inflation ({.code zi}) and hurdle ({.code hu}) parts are mutually exclusive.",
+        i = "Use {.code family = nbinom2()} with {.code zi ~ ...} for zero-inflated NB2, or {.code family = truncated_nbinom2()} with {.code hu ~ ...} for hurdle NB2."
+      ),
+      class = "drmTMB_julia_nbinom2_hu_alias_unsupported"
+    )
+  }
+  cli::cli_abort(
+    c(
+      "{.code engine = \"julia\"} does not accept {.fn nbinom2} with a hurdle {.code hu} formula.",
+      x = "The legacy {.code nbinom2() + hu} bridge alias is fenced because native {.code engine = \"tmb\"} refuses {.code hu} with {.fn nbinom2} ({.fn nbinom2} supports {.code mu}, {.code sigma}, and optional {.code zi}).",
+      i = "Use {.code family = truncated_nbinom2()} with {.code hu ~ ...} for hurdle NB2 (identical on both {.code engine = \"tmb\"} and {.code engine = \"julia\"}), or {.code zi ~ ...} with {.fn nbinom2} for zero-inflated NB2."
+    ),
+    class = "drmTMB_julia_nbinom2_hu_alias_unsupported"
+  )
 }
 
 drm_julia_refuse_unadmitted_predictor_dpars <- function(formula, family_type) {
@@ -13544,6 +13581,7 @@ drmTMB_julia_structured_bridge <- function(
     ))
   }
   family_type <- drm_julia_bridge_family_type(family)
+  drm_julia_refuse_nbinom2_hu_alias(formula, family_type)
   missing_control <- drm_parse_missing_control(missing)
   if (!drm_julia_missing_supported(missing_control, family_type)) {
     cli::cli_abort(c(

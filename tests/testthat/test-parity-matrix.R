@@ -67,13 +67,14 @@ pm_test_tsv_rows_for_family <- function(tsv, family, modifier = NULL) {
   if (is.null(modifier)) hit & !any_mod & !has_re_term else hit & pm_test_syntax_has_modifier(tsv$syntax, modifier)
 }
 
-# Native modifier model types as the BRIDGE spells them (hurdle NB2 reaches
-# DRM.jl as nbinom2() + `hu ~`; native drmTMB spells it truncated_nbinom2()).
+# Native modifier model types as the BRIDGE spells them (hurdle NB2 uses the
+# canonical truncated_nbinom2() + `hu ~` spelling on both engines; the legacy
+# nbinom2() + `hu ~` alias is fenced on the bridge).
 pm_test_modifier_routes <- function() {
   data.frame(
     model_type = c("zi_poisson", "zi_nbinom2", "hurdle_nbinom2"),
     native_family = c("poisson", "nbinom2", "truncated_nbinom2"),
-    bridge_family = c("poisson", "nbinom2", "nbinom2"),
+    bridge_family = c("poisson", "nbinom2", "truncated_nbinom2"),
     modifier = c("zi", "zi", "hu"),
     stringsAsFactors = FALSE
   )
