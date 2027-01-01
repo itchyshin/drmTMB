@@ -49,9 +49,16 @@ test_that("Gamma SD regression maps an independent slope to group SD rows", {
 
   expect_error(
     drm_build_gamma_ls_spec(
-      bf(y ~ x + (1 + x | id), sigma ~ 1, sd(id) ~ w), dat
+      bf(y ~ x + (1 | id) + (1 + x | id), sigma ~ 1, sd(id) ~ w), dat
     ),
     "Unsupported random-effect term"
+  )
+  # The bare selector is ambiguous for a block with two SDs.
+  expect_error(
+    drm_build_gamma_ls_spec(
+      bf(y ~ x + (1 + x | id), sigma ~ 1, sd(id) ~ w), dat
+    ),
+    "Ambiguous"
   )
   expect_error(
     drm_build_gamma_ls_spec(
