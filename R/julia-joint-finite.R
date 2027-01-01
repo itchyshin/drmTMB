@@ -260,7 +260,7 @@ drm_julia_finite_joint_contract <- function(result, prepared) {
 
 drm_julia_finite_factor_data <- function(data, variable, levels, ordered, allow_missing=FALSE) {
   if (!is.data.frame(data) || !drm_julia_finite_names(variable) || length(variable) != 1L ||
-      sum(names(data) %in% variable) != 1L) {
+      !variable %in% names(data)) {
     cli::cli_abort("Finite-state prediction requires predictor data with one matching column.")
   }
   if (!drm_julia_finite_names(levels, 3L)) {
