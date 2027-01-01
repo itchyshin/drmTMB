@@ -442,4 +442,27 @@ test_that("capability-status.md ledger projection matches cells.tsv for Gaussian
     r_status$status[r_status$capability == "REML (Gaussian fixed-effect location-scale)"],
     "point-fit-recovery"
   )
+
+  # All eight q4 bivariate-phylogenetic REML location-scale cells across mu1, mu2,
+  # sigma1, sigma2 (block-diagonal mc-0212..0215 and dense mc-0216..0219) are
+  # implemented at interval_feasible in cells.tsv, whereas flagship ML phylo q4
+  # (mc-0093..0096) remains diagnostic_only (negative control).
+  q4_reml_ids <- sprintf("mc-%04d", 212:219)
+  q4_reml <- cells[cells$cell_id %in% q4_reml_ids, , drop = FALSE]
+  expect_identical(nrow(q4_reml), 8L)
+  expect_setequal(unique(q4_reml$dpar), c("mu1", "mu2", "sigma1", "sigma2"))
+  expect_true(all(q4_reml$capability_status == "implemented"))
+  expect_true(all(q4_reml$location_checked == "passed"))
+  expect_true(all(q4_reml$evidence_tier == "interval_feasible"))
+  expect_identical(
+    r_status$status[r_status$capability == "REML bivariate phylogenetic location-scale (q4, all axes)"],
+    "implemented"
+  )
+  q4_ml_phylo <- cells[cells$cell_id %in% sprintf("mc-%04d", 93:96), , drop = FALSE]
+  expect_identical(nrow(q4_ml_phylo), 4L)
+  expect_true(all(q4_ml_phylo$evidence_tier == "diagnostic_only"))
+  expect_identical(
+    r_status$status[r_status$capability == "Bivariate structured random effect on all four axes (q4 PLSM)"],
+    "point-fit-recovery"
+  )
 })
