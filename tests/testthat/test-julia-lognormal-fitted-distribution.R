@@ -129,7 +129,10 @@ test_that("Julia lognormal fitted_distribution() keeps an offset on stored and f
   expect_equal(same_rows$q(0.5), exp(meanlog))
 })
 
-test_that("Julia lognormal random-intercept fitted_distribution() uses meanlog with the group effect at zero", {
+# A bare (1 | g) is refused for lognormal on the Julia engine; the admitted
+# random-intercept route also has an sd(g) formula. Only the Julia call is
+# mocked, so the public admission checks run.
+test_that("Julia lognormal sd(g) fitted_distribution() uses meanlog with the group effect at zero", {
   g <- factor(rep(c("a", "b", "c", "d"), each = 2))
   x <- seq(-1, 1, length.out = 8)
   meanlog <- 0.2 + 0.4 * x
@@ -137,17 +140,28 @@ test_that("Julia lognormal random-intercept fitted_distribution() uses meanlog w
   # Responses differ by group; the stored median holds the fixed part only.
   dat <- data.frame(y = exp(meanlog + rep(c(-0.5, -0.1, 0.2, 0.4), each = 2)),
                     x = x, g = g)
-  fit <- drm_julia_lognormal_fitted_distribution_fit(
-    data = dat,
-    formula = bf(y ~ x + (1 | g), sigma ~ 1),
-    mu_coef = c("(Intercept)" = 0.2, x = 0.4),
-    sigma_coef = c("(Intercept)" = -0.3),
-    stored_mu = exp(meanlog),
-    stored_sigma = sdlog
+  testthat::local_mocked_bindings(
+    drm_julia_call_bridge = function(formula, family, data, tree, options) {
+      coef_names <- c("mu_(Intercept)", "mu_x", "sigma_(Intercept)",
+                      "sd_(Intercept)")
+      list(
+        coef_names = coef_names,
+        coefficients = c(0.2, 0.4, -0.3, -1),
+        vcov = diag(0.01, 4), loglik = -12.5, nobs = nrow(data),
+        converged = TRUE, fitted = exp(meanlog),
+        residuals = data$y - exp(meanlog), sigma = sdlog,
+        dpars = list(mu = exp(meanlog), sigma = sdlog)
+      )
+    }
   )
+  fit <- function(form) {
+    drmTMB(form, family = lognormal(), data = dat, engine = "julia")
+  }
+  expect_error(fit(bf(y ~ x + (1 | g), sigma ~ 1)), "fixed-effect")
+  jul <- fit(bf(y ~ x + (1 | g), sigma ~ 1, sd(g) ~ 1))
 
-  training <- fitted_distribution(fit)
-  same_rows <- fitted_distribution(fit, newdata = dat)
+  training <- fitted_distribution(jul)
+  same_rows <- fitted_distribution(jul, newdata = dat)
 
   expect_equal(training$params$mu, meanlog)
   expect_equal(same_rows$params$mu, meanlog)

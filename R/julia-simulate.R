@@ -26,8 +26,9 @@ drm_julia_simulate_missing_data <- function(object) {
 #' @description
 #' Julia-engine fixed-effect fits, including zero-inflated Poisson and NB2 and
 #' hurdle NB2 fits, simulate from the fitted family. Fits with `meta_V()` and
-#' hurdle Poisson fits are refused. Models with `offset()` cannot be simulated
-#' either, because `engine = "julia"` refuses them.
+#' hurdle Poisson fits are refused. `engine = "julia"` accepts `offset()` only in
+#' the `mu` formula of a fixed-effect lognormal model, and such a fit can be
+#' simulated. Other models with `offset()` are refused at fitting.
 #'
 #' Julia-engine Binomial fits with predictor-dependent SDs support marginal
 #' simulation for independent ordinary random intercepts, coefficient-specific
