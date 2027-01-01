@@ -136,10 +136,13 @@ drm_julia_bridge_check_coef_labels <- function(coef_names, bridge_payload) {
   if (length(detail) == 0L) {
     return(invisible(NULL))
   }
-  names(detail) <- rep_len("x", length(detail))
+  # Labels may contain braces. Only interpolate the completed strings, never
+  # use their contents as cli format expressions.
+  detail_lines <- sprintf("{detail[[%d]]}", seq_along(detail))
+  names(detail_lines) <- rep_len("x", length(detail_lines))
   cli::cli_abort(c(
     "DRM.jl returned coefficient names that do not match drmTMB's base-R {.fn model.matrix} spelling.",
-    detail,
+    detail_lines,
     i = "DRM.jl must supply {.code bridge_formula_labels_v1} (design 258 section 7) for this formula construct, or its raw names must equal drmTMB's own base-R spelling exactly."
   ), call. = FALSE)
 }

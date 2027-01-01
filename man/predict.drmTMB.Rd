@@ -31,8 +31,14 @@ instead, so a new numeric value is allowed; so is a new value of a numeric
 or date column that another \code{dpar} uses as a number. The rule also covers \code{spatial(coords = )},
 \code{phylo()}, \code{phylo_interaction()}, \code{animal()} and \code{relmat()} terms. A tree
 tip without data is not in the fit, whereas an \code{animal()} or \code{relmat()}
-level without data is in the fit when the matrix or pedigree lists it. The
-grouping column of a \code{spatial(mesh = )} term is not checked. \code{newdata} rows always omit fitted
+level without data is in the fit when the matrix or pedigree lists it. A
+\code{spatial(mesh = )} term is different. Its field lives on the mesh vertices
+and its grouping column only labels observations, so a label that is not
+in the fit is not an error. The returned value is the fixed-effect
+prediction without the spatial field, for fitted and new labels alike, and
+a message says so when \code{newdata} holds a label the fit did not see;
+\code{predict()} does not place new rows on the mesh from coordinates.
+\code{newdata} rows always omit fitted
 random effects; the first such request in a session emits a one-time
 message when the fit includes random effects that \code{newdata = NULL} would
 condition on. The check is per fit, not per \code{dpar}, so the message can also
