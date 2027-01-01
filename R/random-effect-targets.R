@@ -87,12 +87,20 @@ drm_ordinary_sd_target_members <- function(terms, re, dpar) {
           cli::cli_abort("Internal error: ordinary SD correlation pair metadata is misaligned.")
         }
       }
+      design_value <- as.numeric(re$value[, axis])
+      coef <- term$coef_names[[axis_pos]]
+      if (any(!is.finite(design_value))) {
+        cli::cli_abort("Random-effect coefficient {.field {coef}} for group {.field {term$group}} requires finite predictor values.")
+      }
+      if (all(design_value == 0)) {
+        cli::cli_abort("Random-effect coefficient {.field {coef}} for group {.field {term$group}} has only zero predictor values. Its SD cannot be estimated.")
+      }
       out[[axis]] <- list(
         provider = "ordinary",
         level = "group",
         group = term$group,
         dpar = term_dpars[[term_index]],
-        coef = term$coef_names[[axis_pos]],
+        coef = coef,
         block = block,
         label = re$labels[[axis]],
         source_label = term$label,
@@ -103,7 +111,7 @@ drm_ordinary_sd_target_members <- function(terms, re, dpar) {
         latent_pos0 = as.integer(latent_pos0),
         obs_group_index0 = as.integer(obs_group_index0),
         group_levels = levels_axis,
-        design_value = as.numeric(re$value[, axis])
+        design_value = design_value
       )
     }
   }
