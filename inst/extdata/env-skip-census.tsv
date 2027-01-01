@@ -653,6 +653,7 @@ test-julia-reml-phylo-mean.R	suggests-package	environment	runs	3
 test-julia-reml-uncited.R	build-premise	build	skips	1
 test-julia-reml-uncited.R	engine-drm-jl	environment	skips	2
 test-julia-reml-uncited.R	suggests-package	environment	runs	3
+test-julia-replay-family-tag.R	suggests-package	environment	runs	1
 test-julia-sd-sigma-predictor-refusal.R	cran-lane	environment	runs	1
 test-julia-sigma-phylo-reml.R	engine-drm-jl	environment	skips	2
 test-julia-sigma-phylo-reml.R	suggests-package	environment	runs	4
