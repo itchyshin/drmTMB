@@ -1,0 +1,1 @@
+* `predict(..., dpar = "zi")` on `engine = "julia"` zero-inflated Poisson and NB2 fits now maps `model_type` to `zi_poisson`/`zi_nbinom2` locally so the logit link resolves instead of refusing, matching TMB and `simulate()` (refs #2269).
