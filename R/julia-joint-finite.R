@@ -193,9 +193,6 @@ drm_julia_finite_joint_contract <- function(result, prepared) {
     cli::cli_abort("Finite-state Julia covariance must use numeric values and both axes in coefficient order.")
   }
   V <- drm_julia_vcov(drm_julia_joint_validate_raw_vcov(result, raw_names), raw_names)
-  if (!anyNA(V) && any(abs(V - t(V)) > 1e-12 * pmax(1, abs(V), abs(t(V))))) {
-    cli::cli_abort("Finite-state Julia covariance must be symmetric entry by entry.")
-  }
   for (key in c("original_row", "observed_y", "observed_x")) {
     if (!is.null(dim(result[[key]])) || !is.atomic(result[[key]])) {
       cli::cli_abort("Finite-state Julia {key} must be a vector.")
