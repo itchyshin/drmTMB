@@ -186,7 +186,7 @@ test_that("Student-t models reject unsupported early-phase terms clearly", {
 
   expect_error(
     drmTMB(
-      bf(y ~ x + (1 + x | id), sigma ~ 1),
+      bf(y ~ x + (1 | id) + (1 + x | id), sigma ~ 1),
       family = student(),
       data = dat
     ),
