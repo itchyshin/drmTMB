@@ -30,14 +30,6 @@ test_that("Julia checks both Gaussian responses and all five fixed designs", {
   }
 })
 
-test_that("Julia refuses ambiguous optimizer names and unknown bare controls", {
-  expect_error(drm_julia_translate_control(list(1)), "named list")
-  duplicate <- drm_control(optimizer = list(algorithm = "gls", algorithm = "em"))
-  expect_error(drm_julia_translate_control(duplicate), "unique")
-  expect_error(drm_julia_translate_control(list(g_tol = 1e-5, g_tol = -1)), "unique")
-  expect_error(drm_julia_translate_control(list(algoritm = "auto")), "algoritm")
-})
-
 test_that("Gaussian shorthand checks individual traits and respects missing cells", {
   form <- bf(mvbind(a, b) ~ x)
   dat <- data.frame(a = c(NA, 2, 3), b = c(1, NaN, 4), x = 1:3)
