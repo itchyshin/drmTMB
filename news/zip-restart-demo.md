@@ -1,0 +1,1 @@
+* `?drm_control` and the new `demo("zip-restart")` show how to restart a zero-inflated Poisson fit with a group random intercept from `log(y + 0.5)` count coefficients and several group SDs. Optimiser defaults are unchanged (refs #2153).
