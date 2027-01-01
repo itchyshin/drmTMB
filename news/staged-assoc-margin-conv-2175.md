@@ -1,1 +1,1 @@
-* `associate_pairs()` now rejects non-converged or degenerate margins before stage two of staged association; other non-converged statuses are recorded (refs #2175).
+* `associate_pairs()` and `biv_associate()` now refuse a margin whose `convergence_status` is `"not_converged"`; other statuses, including `"degenerate"`, are accepted, recorded, and printed (refs #2175).

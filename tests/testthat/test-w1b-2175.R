@@ -1,5 +1,5 @@
 # Regression tests for issue #2175: staged association must refuse unconverged
-# or degenerate margins and record/display margin convergence status.
+# margins and record/display margin convergence status.
 
 w1b_2175_data <- function() {
   set.seed(91L)
@@ -66,21 +66,31 @@ testthat::test_that("associate_pairs() and biv_associate() refuse not_converged 
   )
 })
 
-testthat::test_that("associate_pairs() refuses degenerate margins and records converged margin status (#2175)", {
+testthat::test_that("associate_pairs() records degenerate and converged margin status (#2175)", {
   d <- w1b_2175_data()
   g_ok <- drmTMB(bf(y ~ x, sigma ~ x), stats::gaussian(), d)
   b_ok <- drmTMB(bf(b ~ x), stats::binomial(), d)
 
-  g_deg <- g_ok
-  g_deg$pd_hessian <- FALSE
-  testthat::expect_identical(convergence_status(g_deg), "degenerate")
-
-  err <- testthat::expect_error(
-    associate_pairs(g_deg, b_ok, kernel = latent_normal(), association = ~ 1),
-    regexp = "fit_1.*degenerate",
-    class = "drmTMB_unconverged_margin_error"
+  # An aliased covariate leaves the margin "degenerate" with the same fitted
+  # values, so the association is still valid and must not be refused.
+  d$x2 <- 2 * d$x
+  g_alias <- suppressWarnings(
+    drmTMB(bf(y ~ x + x2, sigma ~ x), stats::gaussian(), d)
   )
-  testthat::expect_false(grepl("optimizer code", conditionMessage(err), fixed = TRUE))
+  testthat::expect_identical(convergence_status(g_alias), "degenerate")
+  aliased <- associate_pairs(g_alias, b_ok, kernel = latent_normal(), association = ~ 1)
+  testthat::expect_identical(aliased$status, "interior")
+  testthat::expect_equal(
+    aliased$eta,
+    associate_pairs(g_ok, b_ok, kernel = latent_normal(), association = ~ 1)$eta,
+    tolerance = 1e-5
+  )
+  testthat::expect_identical(
+    aliased$diagnostics$margin_convergence_status,
+    c(fit_1 = "degenerate", fit_2 = "converged")
+  )
+  aliased_text <- paste(utils::capture.output(print(aliased), type = "message"), collapse = "\n")
+  testthat::expect_match(aliased_text, "margin convergence: fit_1=degenerate", fixed = TRUE)
 
   assoc <- associate_pairs(g_ok, b_ok, kernel = latent_normal(), association = ~ 1)
   wrapped <- biv_associate(

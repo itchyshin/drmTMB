@@ -1210,10 +1210,9 @@ drm_pair_validate_fit <- function(fit, name) {
 drm_pair_validate_margin_convergence <- function(fit, name) {
   info <- drm_convergence_info(fit)
   status <- info$convergence_status
-  if (status %in% c("not_converged", "degenerate")) {
+  if (identical(status, "not_converged")) {
     code_detail <- if (
-      identical(status, "not_converged") &&
-        length(info$optimizer_code) == 1L &&
+      length(info$optimizer_code) == 1L &&
         !is.na(info$optimizer_code) &&
         !identical(as.integer(info$optimizer_code), 0L)
     ) {
