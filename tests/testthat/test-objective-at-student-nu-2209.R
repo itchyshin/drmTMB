@@ -63,3 +63,28 @@ test_that("unnamed student nu starts still resolve via design-matrix colnames", 
     tolerance = 1e-6
   )
 })
+
+test_that("unnamed NB2 sigma starts resolve via design-matrix colnames", {
+  set.seed(22093)
+  dat <- data.frame(y = stats::rnbinom(80, size = 3, mu = 5), x = stats::rnorm(80))
+  fit <- drmTMB(bf(y ~ x, sigma ~ 1), family = nbinom2(), data = dat)
+  expect_true(is_converged(fit))
+  fit$model$start$beta_sigma <- unname(fit$model$start$beta_sigma)
+  expect_null(names(fit$model$start$beta_sigma))
+  expect_identical(colnames(fit$model$X$sigma), "(Intercept)")
+
+  sigma_hat <- unname(fixef(fit)$sigma[["(Intercept)"]])
+  anchor <- objective_at(
+    fit, at = list("fixef:sigma:(Intercept)" = sigma_hat)
+  )
+  expect_equal(
+    as.numeric(anchor), -as.numeric(stats::logLik(fit)), tolerance = 1e-6
+  )
+
+  off <- objective_at(
+    fit, at = list("fixef:sigma:(Intercept)" = sigma_hat + 0.5)
+  )
+  expect_length(off, 1L)
+  expect_true(is.finite(off))
+  expect_false(isTRUE(all.equal(as.numeric(off), as.numeric(anchor))))
+})
