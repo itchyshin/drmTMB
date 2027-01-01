@@ -1,0 +1,1 @@
+* Marginal simulation (`simulate(..., re.form = NA)`) on a Gaussian fixed-kappa mesh spatial fit now draws the mesh field scaled by the fitted constant spatial SD instead of failing for lack of a modelled SD formula (refs DRModels.jl#2138, #968).
