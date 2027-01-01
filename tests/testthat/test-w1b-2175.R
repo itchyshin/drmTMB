@@ -68,12 +68,12 @@ testthat::test_that("associate_pairs() and biv_associate() refuse not_converged 
 
 testthat::test_that("associate_pairs() records degenerate and converged margin status (#2175)", {
   d <- w1b_2175_data()
+  d$x2 <- 2 * d$x
   g_ok <- drmTMB(bf(y ~ x, sigma ~ x), stats::gaussian(), d)
   b_ok <- drmTMB(bf(b ~ x), stats::binomial(), d)
 
   # An aliased covariate leaves the margin "degenerate" with the same fitted
   # values, so the association is still valid and must not be refused.
-  d$x2 <- 2 * d$x
   g_alias <- suppressWarnings(
     drmTMB(bf(y ~ x + x2, sigma ~ x), stats::gaussian(), d)
   )
