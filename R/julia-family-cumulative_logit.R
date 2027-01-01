@@ -89,12 +89,14 @@ drm_julia_cumulative_logit_ordinal_slot <- function(out) {
   raw <- out$coefficients$cutpoints
   got <- names(raw)
   if (is.null(raw) || !identical(got, expected)) {
+    # Ordered levels and echoed labels may contain literal cli braces.
+    mismatch <- paste0(
+      "drmTMB expects (", paste(expected, collapse = ", "),
+      "); DRM.jl returned (", paste(got, collapse = ", "), ")."
+    )
     cli::cli_abort(c(
       "DRM.jl returned cutpoint labels that do not match drmTMB's ordered levels.",
-      x = paste0(
-        "drmTMB expects (", paste(expected, collapse = ", "),
-        "); DRM.jl returned (", paste(got, collapse = ", "), ")."
-      ),
+      x = "{mismatch}",
       i = "Report this: the bridge's cutpoint label echo (design 258 section 8.9) is out of step."
     ), call. = FALSE)
   }

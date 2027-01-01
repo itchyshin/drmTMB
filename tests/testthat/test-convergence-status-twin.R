@@ -306,14 +306,17 @@ test_that("cars response scaled by 1e4 is not_converged when the gradient is lar
   d2$dist <- cars$dist * 1e4
   # User start values keep the fit on the original response scale (no internal
   # rescaling, #1751), where the optimizer stops with a large gradient.
-  fit <- drmTMB(
-    fml,
-    family = gaussian(),
-    data = d2,
-    control = drm_control(
-      logsigma_clamp = c(-30, 30),
-      start = list("fixef:sigma:speed" = 0)
-    )
+  expect_warning(
+    fit <- drmTMB(
+      fml,
+      family = gaussian(),
+      data = d2,
+      control = drm_control(
+        logsigma_clamp = c(-30, 30),
+        start = list("fixef:sigma:speed" = 0)
+      )
+    ),
+    class = "drmTMB_gradient_not_small_warning"
   )
   expect_null(fit$model$rescale_y)
   expect_identical(fit$opt$convergence, 0L)
