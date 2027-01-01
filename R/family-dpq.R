@@ -719,6 +719,10 @@ drm_beta_binomial_recycle <- function(y, params) {
 }
 
 drm_beta_binomial_dpmf <- function(y, params, log = FALSE) {
+  # Like dbinom(), an empty count gives an empty result.
+  if (length(y) == 0L) {
+    return(numeric(0))
+  }
   y <- drm_beta_binomial_recycle(y, params)
   native <- drm_beta_shapes(params$mu, params$sigma)
   alpha <- native$shape1

@@ -148,3 +148,8 @@ test_that("beta_binomial fitted d()/p() accept counts that are integers up to ro
   expect_equal(fd$d(k, log = TRUE), fd$d(3, log = TRUE))
   expect_equal(fd$p(3 - 1e-12), fd$p(3))
 })
+
+test_that("beta_binomial fitted d() of an empty count is empty, as dbinom()", {
+  fd <- fit_issue_2181_beta_binomial()$fd
+  expect_identical(fd$d(numeric(0)), numeric(0))
+})
