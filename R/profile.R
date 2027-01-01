@@ -1811,6 +1811,7 @@ drm_julia_profile_target_union <- function(object) {
   out <- rbind(
     drm_julia_wald_targets(object),
     drm_julia_wald_scale_targets(object),
+    drm_julia_wald_re_targets(object),
     drm_julia_profile_targets(object),
     drm_julia_binomial_q2_correlation_targets(object),
     # #1144: the ordinal rows of a `cumulative_logit()` bridge fit. Same

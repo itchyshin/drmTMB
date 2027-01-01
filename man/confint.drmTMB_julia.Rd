@@ -67,9 +67,12 @@ For a \code{drmTMB_julia} fit, \code{confint()} exposes two interval families:
 \itemize{
 \item \code{method = "wald"} (the default) builds symmetric Wald intervals for the
 fixed-effect coefficients (mu, sigma, ...) on the linear-predictor (link)
-scale, using the fixed-effect covariance DRM.jl marshals back through the
-bridge (\code{vcov(object)}). This mirrors the native drmTMB Wald path, whose
-fixed-effect rows are also reported on the link scale.
+scale, response-scale distributional-scale aliases (\code{sigma}, \code{sigma1},
+\code{sigma2}), and ordinary random-effect SD (and correlated random-slope SD
+and correlation) rows on the response scale, using the working-scale
+covariance DRM.jl marshals back through the bridge (\code{vcov(object)} and
+\code{object$bridge$vcov}). This mirrors the native drmTMB Wald path on the
+same log-SD and guarded-atanh working scales.
 \item \code{method = "profile"} / \code{method = "bootstrap"} re-enter DRM.jl's inference
 primitive. Two target families are supported:
 \itemize{
