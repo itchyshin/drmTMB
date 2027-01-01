@@ -12402,6 +12402,36 @@ drm_julia_treatment_contrasts <- function(frame) {
   stats::setNames(rep(list("contr.treatment"), length(coded)), coded)
 }
 
+# Joint missing-predictor fits (`drmTMB_julia_joint`) build their design
+# matrices in R before Julia fits them, so prediction reuses the fit-time
+# contrasts recorded on `object$joint` (such as `contr.poly` for an ordinal
+# `mi()` predictor; Refs #2176). Non-joint Julia fits keep treatment coding.
+drm_julia_predict_contrasts <- function(object, entry, frame) {
+  if (!inherits(object, "drmTMB_julia_joint")) {
+    return(drm_julia_treatment_contrasts(frame))
+  }
+  design_contrasts <- object$joint$design_contrasts
+  if (is.list(design_contrasts) && entry$dpar %in% names(design_contrasts)) {
+    fit_contrasts <- design_contrasts[[entry$dpar]]
+    fit_contrasts <- fit_contrasts[names(fit_contrasts) %in% names(frame)]
+    return(if (length(fit_contrasts) > 0L) fit_contrasts else NULL)
+  }
+  coded <- names(frame)[vapply(
+    frame,
+    function(col) is.factor(col) || is.character(col) || is.logical(col),
+    logical(1L)
+  )]
+  if (length(coded) == 0L) {
+    return(NULL)
+  }
+  stats::setNames(
+    lapply(coded, function(nm) {
+      if (is.ordered(frame[[nm]])) "contr.poly" else "contr.treatment"
+    }),
+    coded
+  )
+}
+
 # Build a fixed-effect dpar design matrix, reconstructing model terms from the
 # fit's TRAINING data so factor contrasts and column ordering match the fitted
 # coefficients. Structured and ordinary random-effect terms contribute nothing
@@ -12444,7 +12474,7 @@ drm_julia_predict_design <- function(object, entry, newdata) {
     train_terms,
     newdata_frame,
     xlev = xlev,
-    contrasts.arg = drm_julia_treatment_contrasts(newdata_frame)
+    contrasts.arg = drm_julia_predict_contrasts(object, entry, newdata_frame)
   )
   if (
     identical(object$model$model_type, "cumulative_logit") &&
