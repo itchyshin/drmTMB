@@ -227,7 +227,7 @@ location-scale (q4, all axes)`) is `implemented`: all eight `q4`
 block-diagonal `mc-0212..0215` (`ev-mc-0212/0213-phylo-q4-location-profile-high`,
 `ev-mc-0214/0215-phylo-q4-scale-profile-high`) and dense shared-label
 `mc-0216..0219` (`ev-mc-0216..0219-phylo-dense-q4-highinfo-profile`), with
-`R/drmTMB.R:2605-2636` (`drm_apply_estimator_spec()`, validated at `R/drmTMB.R:4607-4719`) and `tests/testthat/test-reml-bivariate.R:280-324`
+`R/drmTMB.R:2605-2636` (`drm_apply_estimator_spec()`, with bivariate REML validation in `R/drmTMB.R:4607-4792` and q4 phylo admission at `:4745-4772`) and `tests/testthat/test-reml-bivariate.R:281-324`
 marginalising fixed effects across all four axes (the `none` cells `mc-0220..0222`
 are `q6`/`q8`/`q12`, not `q4`).
 

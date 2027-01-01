@@ -517,4 +517,10 @@ test_that("non-Gaussian phylo capability ledger and parity-matrix prose reflect 
   expect_true(all(cells$capability_status[cells$cell_id %in% c("mc-0037", "mc-0063", "mc-0544")] == "rejected_by_design"))
   expect_true(grepl("mc-0037", status_text, fixed = TRUE))
   expect_true(grepl("mc-0544", status_text, fixed = TRUE))
+
+  # Bivariate REML q4 phylo citation must span full drm_validate_reml_spec_biv()
+  # (4607-4792, with q4 phylo admission at 4745-4772), not truncate at 4719.
+  expect_false(grepl("R/drmTMB.R:4607-4719", status_text, fixed = TRUE))
+  expect_true(grepl("R/drmTMB.R:4607-4792", status_text, fixed = TRUE))
+  expect_true(grepl(":4745-4772", status_text, fixed = TRUE))
 })
