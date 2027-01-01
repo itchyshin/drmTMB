@@ -114,6 +114,38 @@ test_that("numeric group ids are checked", {
   )
 })
 
+test_that("date and date-time groups are checked by their labels", {
+  set.seed(12251564)
+  index <- rep(0:7, each = 6L)
+  d <- data.frame(x = stats::rnorm(48))
+  d$y <- 0.3 + 0.5 * d$x + stats::rnorm(8, sd = 0.6)[index + 1L] +
+    stats::rnorm(48, sd = 0.4)
+  groups <- list(
+    as.Date("2026-05-01") + index,
+    as.POSIXct("2026-05-01 06:30:00", tz = "UTC") + 3600 * index
+  )
+  for (g in groups) {
+    d$g <- g
+    fit <- drmTMB(
+      bf(y ~ x + (1 | g), sigma ~ 1),
+      data = d,
+      control = drm_control(se = FALSE)
+    )
+    population <- predict(fit, newdata = data.frame(x = 0), dpar = "mu")
+    new <- data.frame(x = 0, g = g[[1L]])
+    expect_equal(predict(fit, newdata = new, dpar = "mu"), population)
+    expect_equal(
+      predict(fit, newdata = d, dpar = "mu"),
+      predict(fit, newdata = d["x"], dpar = "mu")
+    )
+    new$g <- g[[1L]] + 1e7
+    expect_error(
+      predict(fit, newdata = new, dpar = "mu"),
+      class = "drmTMB_newdata_group_level"
+    )
+  }
+})
+
 test_that("labelled bivariate covariance blocks are checked", {
   set.seed(11261303)
   n_id <- 30L

@@ -192,6 +192,25 @@ student <- function() {
 #' `skew_normal()` models are admitted through `engine = "julia"`; see
 #' `vignette("julia-engine", package = "drmTMB")`.
 #'
+#' The score in `nu` is zero at `nu = 0`, so the Gaussian fit is always a
+#' stationary point of the skew-normal likelihood. A fit could stop there
+#' although a better fit exists, because the starting sign of the slant is taken
+#' from the skewness of preliminary residuals, which can have the wrong sign when
+#' the model has random effects or predictors for `sigma`. Every fit that
+#' estimates `nu` is therefore rerun twice from its own estimates, with the `nu`
+#' intercept at 2 and at -2, or with one slant of 2 or -2 in every row when `nu`
+#' has no intercept, as in `nu ~ 0 + f`. A rerun replaces the first fit only when
+#' its log-likelihood is higher by more than `1e-5`, its optimiser converged and
+#' no fitted slant is above 100 in absolute value; a warning is given when a clearly better
+#' rerun is turned down for this. The choice does not depend on
+#' `se`. The three attempts are listed in `fit$slant_restart_attempts`. The reruns
+#' make a skew-normal fit take about two to five times as long. They are skipped
+#' when [drm_control()] is given `start` or `multi_start` above 1. Two reruns do
+#' not prove that the best fit was found, in particular when `nu` has predictors.
+#' When the residual SD of the response is very small (about 0.001), the Hessian
+#' can fail and [convergence_status()] is then `"degenerate"`; express such a
+#' response in a smaller unit.
+#'
 #' @return A `drm_family` object.
 #' @export
 #'
@@ -548,7 +567,7 @@ drm_maybe_abort_foreign_inflation_family <- function(family) {
   } else if (zero_inflated) {
     c("i" = "For zero-inflated counts use {.code poisson(link = \"log\")} or {.fn nbinom2} plus a {.code zi ~ ...} formula.")
   } else {
-    c("i" = "For zero-truncated counts use {.fn truncated_nbinom2}; for hurdle counts add a {.code hu ~ ...} formula to it.")
+    c("i" = "For zero-truncated counts use {.fn truncated_poisson} or {.fn truncated_nbinom2}; for hurdle counts add a {.code hu ~ ...} formula to it.")
   }
   cli::cli_abort(
     c(
@@ -674,10 +693,16 @@ zero_one_beta <- function() {
 #' Mixed-model support includes ordinary `mu` random intercepts and
 #' independent numeric slopes such as
 #' `bf(cbind(successes, failures) ~ x + (1 | id) + (0 + x | id),
-#' sigma ~ z)`. Correlated slopes, labelled covariance blocks, `sigma` random
-#' effects, `zoi`/`coi`, `meta_V(V = V)`, phylogenetic or spatial terms,
-#' bivariate beta-binomial models, and a `successes/trials` response alias are
-#' not implemented.
+#' sigma ~ z)`. One unlabelled q1 `phylo(1 | species, tree = tree)`,
+#' `relmat(1 | id, K = K)` or `animal(1 | id, A = A)` intercept is also admitted
+#' on `mu`. `phylo()` can be combined with the ordinary terms above; `relmat()`
+#' can be combined with one ordinary random intercept when no response is
+#' missing; `animal()` cannot be combined with ordinary terms. No SD formula is
+#' fitted in a model with `phylo()` or `relmat()`. When `mu` has fixed effects
+#' only, `sigma` can have one ordinary random intercept or independent numeric
+#' slope. Correlated slopes, labelled covariance blocks, `zoi`/`coi`,
+#' `meta_V(V = V)`, spatial terms, structured slopes, bivariate beta-binomial
+#' models, and a `successes/trials` response alias are not implemented.
 #'
 #' @return A `drm_family` object.
 #' @export
@@ -827,6 +852,50 @@ nbinom2 <- function() {
       n_response = 1L,
       dpars = c("mu", "sigma"),
       links = c(mu = "log", sigma = "log")
+    ),
+    class = "drm_family"
+  )
+}
+
+#' Zero-truncated Poisson response family
+#'
+#' `truncated_poisson()` defines a one-response positive-count distribution:
+#' the Poisson distribution conditional on `y > 0`, with a formula for the
+#' untruncated Poisson mean `mu`.
+#'
+#' Adding `hu ~ predictors` to the model formula fits the corresponding hurdle
+#' Poisson model: `hu` is the probability of a hurdle zero, and nonzero counts
+#' are drawn from the zero-truncated Poisson component. This is the Poisson
+#' analogue of the hurdle NB2 route (`truncated_nbinom2()` plus `hu`). Without
+#' `hu`, the response must be strictly positive. The zero-inflated Poisson
+#' model is a different model, fitted with [poisson()] and a `zi` formula.
+#'
+#' The implemented contract is `log(mu) = eta_mu` and, when `hu` is present,
+#' `logit(hu) = eta_hu`. The positive-count log-density is
+#' `y * log(mu) - mu - lgamma(y + 1) - log(1 - exp(-mu))`. The response mean is
+#' `(1 - hu) * mu / (1 - exp(-mu))`, which is what [fitted()] returns;
+#' `predict(dpar = "mu", type = "response")` returns the untruncated component
+#' mean `mu`, as for the other hurdle and zero-inflated count routes. The
+#' Poisson family has no `sigma`; use [truncated_nbinom2()] for overdispersed
+#' positive or hurdle counts.
+#'
+#' This first slice is fixed-effect only: random effects, structured effects,
+#' offsets, missing-response masking, and `mi()` predictors are not
+#' implemented and are refused with a message.
+#'
+#' @return A `drm_family` object.
+#' @export
+#'
+#' @examples
+#' truncated_poisson()
+truncated_poisson <- function() {
+  structure(
+    list(
+      name = "truncated_poisson",
+      family = "truncated_poisson",
+      n_response = 1L,
+      dpars = "mu",
+      links = c(mu = "log")
     ),
     class = "drm_family"
   )

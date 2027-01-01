@@ -548,7 +548,13 @@ test_that("check_drm() reports weak random-slope design notes", {
   expect_equal(fit$opt$convergence, 0)
   expect_equal(design$status, "note")
   expect_match(design$message, "weak within-group design variation")
-  expect_true(attr(chk, "ok"))
+  expect_equal(convergence_status(fit), "boundary")
+  expect_true("re_cor" %in% convergence_info(fit)$boundary_params$kind)
+  expect_false(attr(chk, "ok"))
+  expect_equal(
+    chk$check[chk$status %in% c("warning", "error")],
+    "convergence_status"
+  )
 })
 
 test_that("check_drm() records known sampling covariance summaries", {
