@@ -1,5 +1,10 @@
 # drmTMB 0.9.0
 
+* When a boundary test also tests regular restrictions, `lrt_boundary()`
+  now counts those restrictions in both p-values. If the parameter count
+  differs from `q`, a warning asks you to check the assumptions. For example,
+  a slope for a random-effect standard deviation becomes unidentified
+  when that standard deviation is zero.
 * `engine = "julia"`: profile and bootstrap intervals now refit with the same
   family tag as the fit. A hurdle NB2 profile no longer fails on the
   `hurdle_nbinom2` label, and a probit or cloglog binomial refit is no longer

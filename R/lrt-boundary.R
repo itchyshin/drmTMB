@@ -2,7 +2,7 @@
 #'
 #' `chibar_pvalue()` and `lrt_boundary()` are the chi-bar-square (\eqn{\bar\chi^2})
 #' boundary-corrected likelihood-ratio machinery for testing `q` **variance
-#' components = 0**, ported term-for-term from `DRM.jl`'s `src/chibar.jl`
+#' components = 0**, originally ported from `DRM.jl`'s `src/chibar.jl`
 #' (`chibar_pvalue`, lines 83-95; `lrt_boundary`, lines 134-140, at DRM.jl
 #' pin `430ef64cc`). Testing a variance at zero is a *boundary* problem: the
 #' null value sits on the edge of the parameter space, so the usual
@@ -10,7 +10,7 @@
 #' wrong and **conservative** (its p-values are too large, so the test loses
 #' power). Under the regularity conditions of Self and Liang (1987) and Stram
 #' and Lee (1994) the statistic follows a mixture of \eqn{\chi^2}
-#' distributions instead:
+#' distributions. The following cases test variance components alone.
 #'
 #' * `q = 1` (one boundary parameter, e.g. dropping one `(1 | g)`): the null
 #'   is \eqn{0.5\,\chi^2_0 + 0.5\,\chi^2_1}, so `p = 0.5 * P(chisq_1 > stat)`.
@@ -35,9 +35,9 @@
 #' parametric null simulated from the reduced fit.
 #'
 #' @section Assumptions:
-#' * The `q` parameters dropped between `full` and `reduced` are variances
-#'   tested at the boundary `0`, and `reduced` is `full` with exactly those
-#'   components removed (nested models, same data).
+#' * The models are nested and use the same data. Count all variances
+#'   tested at zero in `q`. Any additional restrictions must be regular
+#'   (e.g. a fixed slope that remains identifiable under the null).
 #' * For `q = 2` the two components are independent (zero information
 #'   correlation). With correlated components the 0.25/0.5/0.25 weights
 #'   depend on the information matrix and this mixture is only approximate.
@@ -54,9 +54,9 @@
 #'
 #' A negative statistic (the reduced model fit *better*, which signals
 #' non-nested models or a fit that did not converge) is returned as-is but is
-#' clamped to `0` inside both p-values, which then take their boundary values
-#' (`0.5` for `q = 1`, `0.75` for `q = 2`; `1` for the naive p-value). Inspect
-#' `statistic` directly in that case.
+#' clamped to `0` inside both p-values. With any regular restrictions both
+#' p-values then equal `1`. Otherwise the mixture gives `0.5` for `q = 1` or
+#' `0.75` for `q = 2`, and the naive p-value is `1`.
 #'
 #' @param statistic Likelihood-ratio statistic(s),
 #'   `2 * (logLik(full) - logLik(reduced))`. Vectorised; `NA` propagates.
@@ -71,14 +71,19 @@
 #'
 #'   `lrt_boundary()` returns a list of class `drm_lrt_boundary` with
 #'   elements `statistic` (`2 * (logLik(full) - logLik(reduced))`), `q`,
-#'   `pvalue` (`chibar_pvalue(statistic, q)`), `pvalue_naive` (the
-#'   \eqn{\chi^2(q)} upper tail at `max(statistic, 0)`, for comparison; always
-#'   `pvalue <= pvalue_naive`), and `df` (`df(full) - df(reduced)`, the number
-#'   of extra parameters in `full`; `DRM.jl` does not report it). The two
-#'   fits must be on the same observations. For `engine = "julia"` fits only
-#'   the number of observations is checked, not which rows they are. When `df`
-#'   differs from `q`, a `drmTMB_lrt_boundary_df_mismatch` warning says the
-#'   mixture may not apply.
+#'   `pvalue` (mixture upper tail), `pvalue_naive` (ordinary chi-square
+#'   upper tail) and `df` (the number of extra parameters in `full`).
+#'   When `df = q`, the mixture gives `chibar_pvalue(statistic, q)`.
+#'   When `df > q`, each component gains `df - q` degrees of freedom
+#'   with the same weights. A warning reminds you that the additional
+#'   parameters must remain identifiable under the null. For example, a
+#'   slope for a random-effect standard deviation is unidentified when
+#'   that standard deviation is zero. The naive test uses `df` degrees of freedom
+#'   in both cases. Both fits must use the same observations. For
+#'   `engine = "julia"` fits, the check covers only
+#'   the number of observations. When `df < q`,
+#'   a `drmTMB_lrt_boundary_df_mismatch` warning flags the invalid count.
+#'   Check `q` before interpreting either p-value.
 #'
 #' @references
 #' Self, S. G. and Liang, K.-Y. (1987). Asymptotic properties of maximum
@@ -157,19 +162,33 @@ lrt_boundary <- function(full, reduced, q = 1L) {
   drm_abort_unless_same_likelihood_rows(full, reduced, "lrt_boundary")
   drm_lrtest_weights_guard(reduced, full, fn = "lrt_boundary")
   df <- df_full - df_reduced
-  if (df != q) {
+  if (df > q) {
+    cli::cli_warn(c(
+      "The shifted mixture assumes the extra parameters are identifiable under the null.",
+      "i" = "Check that all {df - q} additional restrictions are regular. A slope for a standard deviation tested at zero does not qualify."
+    ), class = "drmTMB_lrt_boundary_df_mismatch")
+  } else if (df < q) {
     cli::cli_warn(c(
       "{.arg full} has {df} more parameter{?s} than {.arg reduced}, but {.arg q} = {q}.",
-      "i" = "The chi-bar-square mixture assumes the two fits differ in exactly {q} variance component{?s} tested at zero, with every other parameter shared. If the extra parameters include interior ones (a mean or scale coefficient, a random-effect correlation), the mixture and its p-value do not apply."
+      "i" = "The number of variance components tested at zero cannot exceed the number of additional parameters. Check {.arg q} before interpreting the p-values."
     ), class = "drmTMB_lrt_boundary_df_mismatch")
   }
 
   statistic <- 2 * (ll_full - ll_reduced)
+  s <- max(statistic, 0)
+  r <- df - q
+  if (r > 0) {
+    # DRModels.jl _chibar_shifted_pvalue: all components now have positive df.
+    weights <- if (q == 1L) c(0.5, 0.5) else c(0.25, 0.5, 0.25)
+    pvalue <- sum(weights * stats::pchisq(s, df = r + (0:q), lower.tail = FALSE))
+  } else {
+    pvalue <- chibar_pvalue(statistic, q)
+  }
   out <- list(
     statistic = statistic,
     q = as.integer(q),
-    pvalue = chibar_pvalue(statistic, q),
-    pvalue_naive = stats::pchisq(max(statistic, 0), df = q, lower.tail = FALSE),
+    pvalue = pvalue,
+    pvalue_naive = stats::pchisq(s, df = max(df, q), lower.tail = FALSE),
     df = df
   )
   class(out) <- "drm_lrt_boundary"
@@ -184,7 +203,7 @@ print.drm_lrt_boundary <- function(x, ...) {
     x$statistic, x$q, if (x$q == 1L) "" else "s", x$df
   ))
   cat(sprintf("  p-value (chi-bar-square) = %s\n", format.pval(x$pvalue, digits = 4)))
-  cat(sprintf("  p-value (naive chisq_%d)   = %s\n", x$q, format.pval(x$pvalue_naive, digits = 4)))
+  cat(sprintf("  p-value (naive chisq_%d)   = %s\n", max(x$df, x$q), format.pval(x$pvalue_naive, digits = 4)))
   if (x$statistic < 0) {
     cat("  note: negative statistic clamped to 0 in both p-values; check that the models are nested and converged.\n")
   }
