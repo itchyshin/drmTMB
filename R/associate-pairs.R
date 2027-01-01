@@ -408,9 +408,6 @@ association <- function(object, ...) {
 #' @export
 association.drm_pair_association <- function(object, type = c("coefficient", "fitted"), ...) {
   type <- match.arg(type)
-  if (...length()) {
-    cli::cli_abort("Unused association arguments; {.arg ...} must be empty.")
-  }
   if (identical(object$status, "boundary_unresolved")) {
     cli::cli_abort(c(
       "The association maximum is boundary-unresolved.",
@@ -514,9 +511,6 @@ print.summary.drm_pair_association <- function(x, ...) {
 
 #' @export
 fitted.drm_pair_association <- function(object, ...) {
-  if (...length()) {
-    cli::cli_abort("Unused fitted arguments; {.arg ...} must be empty.")
-  }
   drm_pair_validate_frozen_predictions(object)
   if (identical(object$components$pair_class, "bernoulli_bernoulli")) {
     out <- data.frame(
@@ -633,8 +627,7 @@ predict.drm_pair_association <- function(
   if (length(dots)) {
     cli::cli_abort("Unused prediction argument{?s}: {.arg {names(dots)}}.")
   }
-  if (!is.logical(se.fit) || !is.null(dim(se.fit)) ||
-      length(se.fit) != 1L || is.na(se.fit)) {
+  if (length(se.fit) != 1L || is.na(se.fit) || !is.logical(se.fit)) {
     cli::cli_abort("{.arg se.fit} must be one non-missing logical value.")
   }
   interval <- match.arg(interval)
@@ -686,7 +679,6 @@ predict.drm_pair_association <- function(
       !identical(dim(covariance), c(ncol(design), ncol(design)))) {
     cli::cli_abort("Association prediction design does not match the stored alpha covariance.")
   }
-  drm_pair_validate_alpha_covariance(covariance, ncol(design))
   link_variance <- rowSums((design %*% covariance) * design)
   if (any(!is.finite(link_variance)) || any(link_variance <= 0)) {
     cli::cli_abort(c(
@@ -742,18 +734,7 @@ simulate.drm_pair_association <- function(object, nsim = 1, seed = NULL, ...) {
   ) {
     cli::cli_abort("Cannot simulate a boundary-unresolved association fit.")
   }
-  if (...length()) {
-    cli::cli_abort("Unused simulation arguments; {.arg ...} must be empty.")
-  }
-  if (!drm_pair_finite_scalar(nsim) || nsim <= 0 ||
-      nsim != floor(nsim) || nsim > .Machine$integer.max) {
-    cli::cli_abort("{.arg nsim} must be a positive whole number within the finite integer range.")
-  }
   nsim <- drm_abort_unless_positive_finite_whole(nsim)
-  if (!is.null(seed) && (!drm_pair_finite_scalar(seed) ||
-      seed != floor(seed) || abs(seed) > .Machine$integer.max)) {
-    cli::cli_abort("{.arg seed} must be NULL or one finite whole number within the integer range.")
-  }
   n_frozen <- drm_pair_validate_frozen_predictions(object, simulation = TRUE)
   eta <- object$eta_internal
   if (!drm_pair_finite_vector(eta) || any(abs(eta) >= 1) ||
@@ -952,7 +933,7 @@ confint.drm_pair_association <- function(
     }
     if (!is.null(parm) &&
         !identical(parm, "eta") &&
-        !(drm_pair_finite_scalar(parm) && parm == 1)) {
+        !(is.numeric(parm) && length(parm) == 1L && isTRUE(parm == 1))) {
       cli::cli_abort("For {.code type = \"eta\"}, {.arg parm} must be NULL, {.val eta}, or 1.")
     }
     prediction <- predict(
@@ -977,7 +958,6 @@ confint.drm_pair_association <- function(
   if (!drm_pair_finite_vector(coefficients)) {
     cli::cli_abort("Stored association coefficients must be finite numeric values.")
   }
-  drm_pair_validate_alpha_covariance(inference$covariance, length(coefficients))
   if (!drm_pair_finite_vector(inference$se) ||
       length(inference$se) != length(coefficients) || any(inference$se < 0)) {
     cli::cli_abort("Stored alpha standard errors must be finite, non-negative, and aligned with the coefficients.")
@@ -1043,7 +1023,7 @@ emm_basis.drm_pair_association <- function(object, ...) {
 }
 
 drm_pair_finite_vector <- function(x) {
-  is.numeric(x) && is.null(dim(x)) && length(x) > 0L && all(is.finite(x))
+  is.numeric(x) && length(dim(x)) <= 1L && length(x) > 0L && all(is.finite(x))
 }
 
 drm_pair_finite_scalar <- function(x) {
@@ -1051,18 +1031,8 @@ drm_pair_finite_scalar <- function(x) {
 }
 
 drm_pair_validate_level <- function(level) {
-  if (!drm_pair_finite_scalar(level) || level <= 0 || level >= 1) {
+  if (length(level) != 1L || !is.finite(level) || level <= 0 || level >= 1) {
     cli::cli_abort("{.arg level} must be one finite number strictly between zero and one.")
-  }
-  invisible(NULL)
-}
-
-drm_pair_validate_alpha_covariance <- function(covariance, p) {
-  if (!is.matrix(covariance) || !is.numeric(covariance) ||
-      !identical(dim(covariance), c(p, p)) || any(!is.finite(covariance)) ||
-      !isSymmetric(unname(covariance)) ||
-      is.null(tryCatch(chol(covariance), error = function(e) NULL))) {
-    cli::cli_abort("Stored alpha covariance must be finite, symmetric, positive definite, and aligned with the coefficients.")
   }
   invisible(NULL)
 }
@@ -1072,13 +1042,14 @@ drm_pair_alpha_indices <- function(parm, coefficient_names, raw_terms = NULL) {
     return(seq_along(coefficient_names))
   }
   if (is.numeric(parm)) {
-    if (!drm_pair_finite_vector(parm) || any(parm != floor(parm)) ||
-        any(parm < 1) || any(parm > length(coefficient_names))) {
+    index <- as.integer(parm)
+    if (any(!is.finite(parm)) || any(index != parm) || any(index < 1L) ||
+        any(index > length(coefficient_names))) {
       cli::cli_abort("Numeric {.arg parm} values must index the available alpha coefficients.")
     }
-    return(as.integer(parm))
+    return(index)
   }
-  if (!is.character(parm) || !is.null(dim(parm))) {
+  if (!is.character(parm)) {
     cli::cli_abort("{.arg parm} must be NULL, numeric, or character.")
   }
   index <- match(parm, coefficient_names)
@@ -1086,7 +1057,7 @@ drm_pair_alpha_indices <- function(parm, coefficient_names, raw_terms = NULL) {
   if (any(missing) && !is.null(raw_terms)) {
     index[missing] <- match(parm[missing], raw_terms)
   }
-  if (!length(parm) || anyNA(parm) || any(!nzchar(parm)) || anyNA(index)) {
+  if (anyNA(index)) {
     cli::cli_abort(c(
       "Unknown association coefficient in {.arg parm}.",
       i = "Available alpha coefficients: {.val {coefficient_names}}.",
@@ -1266,7 +1237,6 @@ drm_pair_association_design <- function(association, data, pair_class) {
       "Cannot construct the complete association model frame: {conditionMessage(error)}"
     )
   )
-  drm_pair_validate_predictor_values(data, all.vars(association), newdata = FALSE)
   association_terms <- stats::terms(model_frame)
   matrix <- tryCatch(stats::model.matrix(association_terms, data = model_frame),
     error = function(error) cli::cli_abort("Cannot construct the association design: {conditionMessage(error)}"))
@@ -1288,26 +1258,6 @@ drm_pair_association_design <- function(association, data, pair_class) {
     xlevels = stats::.getXlevels(association_terms, model_frame),
     column_names = colnames(matrix), fingerprint = drm_pair_fingerprint(matrix)
   )
-}
-
-drm_pair_validate_predictor_values <- function(data, variables, newdata) {
-  invalid <- vapply(variables, function(variable) {
-    value <- data[[variable]]
-    anyNA(value) || (is.numeric(value) && any(!is.finite(value)))
-  }, logical(1L))
-  if (any(invalid)) {
-    if (newdata) {
-      cli::cli_abort(c(
-        "The new-data association design does not match the fitted design.",
-        i = "Predictors must be complete and finite: {variables[invalid]}."
-      ))
-    }
-    cli::cli_abort(c(
-      "The association design must retain every paired analysis row and contain finite numeric columns.",
-      i = "Remove missing or non-finite association covariates before fitting."
-    ))
-  }
-  invisible(NULL)
 }
 
 drm_pair_association_newdata_design <- function(object, newdata) {
@@ -1344,7 +1294,6 @@ drm_pair_association_newdata_design <- function(object, newdata) {
       "Cannot construct the new-data association design: {conditionMessage(error)}"
     )
   )
-  drm_pair_validate_predictor_values(newdata, variables, newdata = TRUE)
   if (nrow(matrix) != nrow(newdata) || !is.numeric(matrix) ||
       any(!is.finite(matrix)) ||
       !identical(colnames(matrix), design$column_names)) {
