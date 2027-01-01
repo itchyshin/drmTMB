@@ -32,8 +32,8 @@ Audit all 13 status-word disagreements in `docs/design/capability-status-join.md
 
 ## 5. Checks Run
 
-- `testthat::test_file("tests/testthat/test-parity-matrix.R")` (Totoro, R 4.6.1): RED verified before each of commits R-1, R-2, and R-3; GREEN (`195/0` offline, `205/0` at-pin on the preview).
-- `testthat::test_file("tests/testthat/test-parity-scoreboard.R")` and `test-parity-fenced-boundaries.R` (Totoro, R 4.6.1): `47/0` and `PASS` on the combined preview.
+- `testthat::test_file("tests/testthat/test-parity-matrix.R")` (Totoro, R 4.6.1): RED verified before each of commits R-1, R-2, and R-3; GREEN (`204/0` offline with `2` at-pin skips; `221/0` at-pin with `0` skips on the preview, including `16` offline `rs()` citation-anchor assertions).
+- `testthat::test_file("tests/testthat/test-parity-scoreboard.R")`, `test-parity-fenced-boundaries.R`, and `test-env-skip-census.R` (Totoro, R 4.6.1): `47/0`, `22/0`, and `5/0` at-pin (`32/0`, `22/0`, and `5/0` offline).
 - `Rscript --no-init-file tools/run-source-tree-tests.R --check` (Mac Studio): `53 files` in sync.
 - `Rscript --no-init-file tools/write-env-skip-census.R --check` (Mac Studio): `2268 skip call sites` in sync (`0` diff).
 - `python3 tools/capability_ledger.py --check` (Mac Studio): `OK (31 generated outputs)`.
