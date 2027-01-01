@@ -33,6 +33,62 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Can this PR's diff change anything the checks read? Same pattern as the
+  # `changes` job in DRModels.jl: the required jobs still run and report, they
+  # just do no work for a prose-only diff. Do NOT use `paths-ignore`, which
+  # leaves required contexts pending for ever. Push (tags) and workflow_dispatch
+  # always run everything, and so does any error here: jobs skip work only on an
+  # explicit code=false.
+  #
+  # The allow-list is deliberately short, because tests and tools read most of
+  # docs/ (also NEWS.md, README.md, vignettes/ and inst/). A file counts as
+  # prose only if it is an added or modified .md file directly inside one of the
+  # four dev-log folders below, is not a README.md, and no tracked file outside
+  # those folders mentions its name. Deletions and renames run everything.
+  changes:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 0
+      - id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          prose='^docs/dev-log/(after-task|check-log\.d|handover|recovery-checkpoints)/[A-Za-z0-9._-]+\.md$'
+          outside=(. ':!docs/dev-log/after-task' ':!docs/dev-log/check-log.d'
+            ':!docs/dev-log/handover' ':!docs/dev-log/recovery-checkpoints')
+
+          # Succeeds only if every changed file is safe to ignore.
+          prose_only() {
+            local changed status path name found
+            [ "$EVENT_NAME" = "pull_request" ] || return 1
+            changed=$(git diff --no-renames --name-status "$BASE_SHA" HEAD) || return 1
+            [ -n "$changed" ] || return 1
+            while IFS=$'\t' read -r status path; do
+              echo "changed: $status $path"
+              [[ "$status" == [AM] ]] || return 1
+              [[ "$path" =~ $prose ]] || return 1
+              name=${path##*/}
+              [ "$name" != "README.md" ] || return 1
+              # git grep: 0 = mentioned, 1 = not mentioned, other = error.
+              found=0
+              git grep -q -F -e "${name%.md}" HEAD -- "${outside[@]}" || found=$?
+              [ "$found" -eq 1 ] || return 1
+            done <<< "$changed"
+          }
+
+          if prose_only; then code=false; else code=true; fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "code=$code"
+          if [ "$code" = "false" ]; then
+            echo "Prose-only change: R tests and checks skipped; required jobs still report." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   # Routine runs (pull_request) check Linux only to keep CI cheap.
   # The full ubuntu + macOS + windows matrix runs only for release tags (v*) and
   # on demand via workflow_dispatch -- e.g. before a CRAN submission, or to
@@ -59,7 +115,10 @@ jobs:
           fi
 
   R-CMD-check:
-    needs: os-matrix
+    needs: [os-matrix, changes]
+    # Run even if `changes` failed (the steps then do everything). Still skipped
+    # on drafts, where os-matrix is skipped.
+    if: ${{ !cancelled() && needs.os-matrix.result == 'success' }}
     # Keep public check names stable while selecting the known passing Linux image.
     runs-on: ${{ matrix.config.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.config.os }}
     # Give every routine shard the same bounded 150-minute limit. Full
@@ -83,15 +142,19 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6.0.2
+        if: needs.changes.outputs.code != 'false'
 
       - uses: r-lib/actions/setup-pandoc@v2
+        if: needs.changes.outputs.code != 'false'
 
       - uses: r-lib/actions/setup-r@v2
+        if: needs.changes.outputs.code != 'false'
         with:
           r-version: ${{ matrix.config.r }}
           use-public-rspm: true
 
       - uses: r-lib/actions/setup-r-dependencies@v2
+        if: needs.changes.outputs.code != 'false'
         with:
           extra-packages: any::rcmdcheck
           needs: check
@@ -135,7 +198,7 @@ jobs:
       # fails if the producer gains OIDC or a Codecov token, or if the
       # uploader is no longer a main-only workflow_run OIDC job.
       - name: Validate generated capability ledger
-        if: runner.os == 'Linux'
+        if: needs.changes.outputs.code != 'false' && runner.os == 'Linux'
         run: |
           python3 tools/capability_ledger.py --check
           # --check does not detect a stale C14/C17 receipt against current
@@ -167,7 +230,7 @@ jobs:
       # just (re)built is already current -- this step then loads the
       # package in place with pkgload::load_all() and does not recompile.
       - name: Profile-fence integrity (Prong B Tier 1)
-        if: runner.os == 'Linux'
+        if: needs.changes.outputs.code != 'false' && runner.os == 'Linux'
         run: |
           Rscript --no-init-file tools/check-profile-fence-integrity.R
 
@@ -181,7 +244,7 @@ jobs:
       # milliseconds, and it sits before check-r-package deliberately: a broken
       # citation should fail the job in seconds, not after a 40-minute check.
       - name: Evidence citations resolve
-        if: runner.os == 'Linux'
+        if: needs.changes.outputs.code != 'false' && runner.os == 'Linux'
         run: |
           Rscript --no-init-file tools/check-evidence-citations.R
 
@@ -204,7 +267,7 @@ jobs:
       # (tests/testthat/teardown-julia-bridge-summary.R) that would otherwise
       # print eleven times; the tally below is the one counted claim.
       - name: Julia bridge glue executes (mock-driven, no Julia)
-        if: runner.os == 'Linux'
+        if: needs.changes.outputs.code != 'false' && runner.os == 'Linux'
         env:
           NOT_CRAN: true
         run: |
@@ -246,6 +309,7 @@ jobs:
       # drift from the source it certifies" -- is about MAIN, which is where drift
       # enters and where it is now checked, on every merge, in ~2 minutes.
       - uses: r-lib/actions/check-r-package@v2
+        if: needs.changes.outputs.code != 'false'
         with:
           upload-snapshots: true
 
@@ -296,9 +360,11 @@ jobs:
   # premise cannot quietly join the blind spot, and an existing one cannot
   # quietly leave the lane.
   source-tree-tests:
+    needs: changes
     # Skipped on draft PRs. A skipped non-matrix job still reports this
-    # required context, and it runs in full once the PR is ready.
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    # required context, and it runs once the PR is ready. `!cancelled()` keeps
+    # a failed `changes` job from skipping it.
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     runs-on: ubuntu-24.04
     name: source-tree tests (blind spot)
     timeout-minutes: 45
@@ -310,15 +376,19 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6.0.2
+        if: needs.changes.outputs.code != 'false'
 
       - uses: r-lib/actions/setup-pandoc@v2
+        if: needs.changes.outputs.code != 'false'
 
       - uses: r-lib/actions/setup-r@v2
+        if: needs.changes.outputs.code != 'false'
         with:
           r-version: release
           use-public-rspm: true
 
       - uses: r-lib/actions/setup-r-dependencies@v2
+        if: needs.changes.outputs.code != 'false'
         with:
           extra-packages: any::pkgload, any::testthat
           needs: check
@@ -327,9 +397,11 @@ jobs:
       # committed manifest disagree -- a stale manifest is how this guard would
       # rot, and it should not cost a build to say so.
       - name: Source-tree test manifest is current
+        if: needs.changes.outputs.code != 'false'
         run: Rscript --no-init-file tools/run-source-tree-tests.R --check
 
       - name: Run the tests R CMD check cannot reach
+        if: needs.changes.outputs.code != 'false'
         run: Rscript --no-init-file tools/run-source-tree-tests.R
 
   # Check all eight records for this run attempt before producing the four
