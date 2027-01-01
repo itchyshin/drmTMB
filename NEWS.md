@@ -27,7 +27,6 @@
   of the reported CDF, so `q(p(y))` returns `y` at every jump of the CDF, and
   the CDF is evaluated in whichever tail keeps precision, so it no longer
   returns `NaN` at very small `mu`.
-* `check_drm()` now uses per-response reference scales when checking bivariate random-effect SD boundaries (refs #2211).
 * `exceedance()` now computes upper-tail probabilities directly via `lower.tail = FALSE` for Gaussian and other continuous families, avoiding cancellation to 0 in extreme upper tails (refs #2225).
 * With `engine = "julia"`, rows are no longer recycled in the two-predictor
   payload, the family check now holds for a family given by name, and error
