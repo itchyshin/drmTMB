@@ -65,18 +65,10 @@ miss_control <- function(
   omitted_response <- missing(response)
   omitted_predictor <- missing(predictor)
   omitted_engine <- missing(engine)
-  if (!omitted_response && (!is.character(response) || length(response) != 1L ||
-    !is.null(dim(response)) || is.na(response))) {
-    cli::cli_abort("{.arg response} must be a single character string.")
-  }
-  if (!omitted_predictor && (!is.character(predictor) || length(predictor) != 1L ||
-    !is.null(dim(predictor)) || is.na(predictor))) {
-    cli::cli_abort("{.arg predictor} must be a single character string.")
-  }
   response <- match.arg(response)
   predictor <- match.arg(predictor)
 
-  if (!is.character(engine) || length(engine) != 1L || !is.null(dim(engine)) || is.na(engine)) {
+  if (!is.character(engine) || length(engine) != 1L || is.na(engine)) {
     cli::cli_abort("{.arg engine} must be a single character string.")
   }
   if (engine %in% c("em", "profile")) {
@@ -171,27 +163,9 @@ drm_validate_complete_predictors <- function(formula, data) {
   if (!length(check_cols)) {
     return(invisible(NULL))
   }
-  duplicate_cols <- intersect(check_cols, names(data)[duplicated(names(data))])
-  if (length(duplicate_cols)) {
-    cli::cli_abort("Ambiguous duplicate predictor columns: {.val {duplicate_cols}}.")
-  }
-  incomplete <- function(x) {
-    if (anyNA(x, recursive = TRUE)) {
-      return(TRUE)
-    }
-    if (is.list(x) && !inherits(x, "POSIXlt")) {
-      return(any(vapply(x, function(element) {
-        is.null(element) || incomplete(element)
-      }, logical(1L))))
-    }
-    if (is.numeric(x) || is.complex(x) || inherits(x, c("POSIXt", "Date", "difftime"))) {
-      return(any(!is.finite(x)))
-    }
-    FALSE
-  }
   na_cols <- check_cols[vapply(
     check_cols,
-    function(col) incomplete(data[[col]]),
+    function(col) anyNA(data[[col]]),
     logical(1L)
   )]
   if (length(na_cols) > 0L) {

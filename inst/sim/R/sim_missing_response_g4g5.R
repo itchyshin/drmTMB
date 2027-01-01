@@ -193,8 +193,8 @@ mr_g4g5_mask_mcar <- function(data, response, seed, fraction = 0.25, group = NUL
     stop("`fraction` must be one fraction strictly between zero and one.", call. = FALSE)
   }
   if (!is.numeric(seed) || length(seed) != 1L || !is.null(dim(seed)) ||
-      !is.finite(seed) || seed != trunc(seed) || abs(seed) > .Machine$integer.max) {
-    stop("`seed` must be one finite integer in the supported range.", call. = FALSE)
+      !is.finite(seed) || abs(trunc(seed)) > .Machine$integer.max) {
+    stop("`seed` must be one finite number in the supported range.", call. = FALSE)
   }
   if (!is.null(group) && (!valid_column(group) || !is.atomic(data[[group]]) ||
       !is.null(dim(data[[group]])) || anyNA(data[[group]]))) {
