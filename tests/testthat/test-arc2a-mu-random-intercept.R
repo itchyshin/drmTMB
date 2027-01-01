@@ -85,7 +85,7 @@ test_that("zero_one_beta mu supports an ordinary random intercept", {
   fit <- drmTMB(bf(y ~ x + (1 | id)), family = zero_one_beta(), data = dat)
   expect_mu_random_intercept_recovered(fit, "zero_one_beta", u_id, sd_id)
   expect_error(
-    drmTMB(bf(y ~ x + (1 + x | id)), family = zero_one_beta(), data = dat),
+    drmTMB(bf(y ~ x + (1 | id) + (1 + x | id)), family = zero_one_beta(), data = dat),
     "random intercept"
   )
 })
