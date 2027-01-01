@@ -453,9 +453,9 @@ test_that("reconciled SD rows resolve to RECEIPT or REFUSED with zero contradict
   }
 
   ref_routes <- c(
-    "gate `ordinary_mean_re_unlabelled` (inst/extdata/julia-gates.tsv:18); the bridge REFUSES this route before Julia starts, at drm_julia_refuse_ordinary_mean_re_unlabelled() (R/julia-bridge.R:4171)",
-    "gate `structured_marker_slope` (inst/extdata/julia-gates.tsv:15); the bridge REFUSES this route before Julia starts, at drm_julia_refuse_marker_slope_unsupported() (R/julia-bridge.R:6311)",
-    "gate `base_missing_response_nongaussian` (inst/extdata/julia-gates.tsv:6); the bridge REFUSES this route before Julia starts, at drm_julia_missing_supported() (R/julia-bridge.R:2154)"
+    "gate `ordinary_mean_re_unlabelled` (inst/extdata/julia-gates.tsv:18); the bridge REFUSES this route before Julia starts, at drm_julia_refuse_ordinary_mean_re_unlabelled() (R/julia-bridge.R:4211)",
+    "gate `structured_marker_slope` (inst/extdata/julia-gates.tsv:15); the bridge REFUSES this route before Julia starts, at drm_julia_refuse_marker_slope_unsupported() (R/julia-bridge.R:6351)",
+    "gate `base_missing_response_nongaussian` (inst/extdata/julia-gates.tsv:6); the bridge REFUSES this route before Julia starts, at drm_julia_missing_supported() (R/julia-bridge.R:2193)"
   )
   for (rt in ref_routes) {
     cell <- env$sb_bridge_cell(env, ctx, "Refused SD Cap", rt)
