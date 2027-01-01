@@ -20,7 +20,14 @@
 \item{object}{A \code{drmTMB_julia} fit.}
 
 \item{newdata}{Optional data frame. When supplied, predictions are
-population-level (random effects set to zero).}
+population-level (random effects set to zero). If \code{newdata} includes the
+grouping column of an ordinary or structured random effect on the requested
+\code{dpar}, a missing value or a level that is not in the fit is an error; leave
+the column out for a population-level prediction. A column that the
+fixed-effect terms also use is exempt, as in \code{\link[=predict.drmTMB]{predict.drmTMB()}}. Only levels
+with data are in a Julia-engine fit, so an \code{animal()} or \code{relmat()} level
+that is in the matrix but has no data is refused here, although
+\code{engine = "tmb"} accepts it.}
 
 \item{dpar}{Distributional parameter to predict. Defaults to \code{"mu"}.
 For \code{type = "quantile"} on a bivariate
