@@ -282,3 +282,11 @@ test_that("aligned delta covariance gives the analytical focal-versus-residual S
   expect_equal(result$estimate, p, tolerance = 1e-14)
   expect_equal(result$se, expected_se, tolerance = 1e-8)
 })
+
+test_that("variance-ratio alignment accepts a rounding-asymmetric covariance", {
+  fixture <- wave7b_cov_fixture()
+  rounded <- fixture$cov
+  rounded[1L, 2L] <- rounded[1L, 2L] + 1e-4
+  expect_false(isSymmetric(unname(rounded)))
+  expect_null(drm_variance_ratio_check_cov_alignment(fixture$object, rounded, "icc"))
+})
