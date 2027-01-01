@@ -15,7 +15,12 @@ miss_control(
 complete-case fitting; for a bivariate Gaussian model, a row with either
 response missing is omitted. \code{"include"} keeps rows with supported missing
 responses and masks their response likelihood contribution. Both \code{NA} and
-\code{NaN} count as a missing response; infinite values are not accepted.}
+\code{NaN} count as a missing response; infinite values are not accepted.
+With \code{REML = TRUE}, \code{"include"} keeps missing responses only for bivariate
+Gaussian models with constant \code{sigma1}, \code{sigma2} and \code{rho12}, and with
+fixed-effect or matching \code{(1 | p | g)} location formulas. A \code{"drop"} fit
+and an \code{"include"} fit use different rows, so their REML log-likelihoods
+are not comparable.}
 
 \item{predictor}{Predictor missingness policy. \code{"fail"} errors on missing
 predictors when you pass \verb{missing =} with \code{predictor = "fail"} or with no

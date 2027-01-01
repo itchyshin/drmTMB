@@ -118,3 +118,17 @@ test_that("engine = 'julia' matches native drmTMB on ordinary (1 | g) + sd(g) ce
     )
   }
 })
+
+test_that("binomial Laplace dispatch is logit-only", {
+  dat <- data.frame(s = 1, f = 1, x = 0, z = 0, g = "a")
+  form <- drmTMB::bf(cbind(s, f) ~ x + (1 | g), sd(g) ~ z)
+  marginal <- function(link) {
+    drmTMB:::drm_julia_bridge_payload(
+      formula = form, family_type = "binomial", data = dat,
+      env = environment(), link = link
+    )$options$marginal
+  }
+  expect_identical(marginal("logit"), "Laplace")
+  expect_null(marginal("probit"))
+  expect_null(marginal("cloglog"))
+})
