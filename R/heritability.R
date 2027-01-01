@@ -380,11 +380,21 @@ drm_variance_ratio <- function(
     )
   }
   resid_group <- if (length(sigma_extra_positions) == 0L) {
-    list(positions = resid_position, value = function(t) exp(2 * t[[1L]]))
+    list(
+      positions = resid_position,
+      value = function(t) {
+        exp(2 * drm_clamped_sigma_eta(object, "sigma", t[[1L]]))
+      }
+    )
   } else {
     list(
       positions = c(resid_position, sigma_extra_positions),
-      value = function(t) exp(2 * t[[1L]] + 2 * sum(exp(2 * t[-1L])))
+      value = function(t) {
+        exp(
+          2 * drm_clamped_sigma_eta(object, "sigma", t[[1L]]) +
+            2 * sum(exp(2 * t[-1L]))
+        )
+      }
     )
   }
   mu_groups <- lapply(positions[denom_idx], function(p) {

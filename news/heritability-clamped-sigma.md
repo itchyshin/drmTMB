@@ -1,0 +1,1 @@
+* `heritability()`, `icc()`, and `repeatability()` now evaluate the residual variance through the fitted soft-clamped residual scale `sigma(fit)` and carry that clamp through the delta-method gradient (refs DRModels.jl#2138, DRModels.jl#2059).
