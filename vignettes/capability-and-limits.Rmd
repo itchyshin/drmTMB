@@ -234,8 +234,10 @@ Outside Gaussian response models, missing predictors are limited to the
 binary-predictor routes and the `nbinom2()` Gaussian-predictor route listed
 above. Do not combine multiple missing predictors, response masking and `mi()`
 in one fit, or random/structured/zero-inflated response terms with `mi()`.
-Multivariate missing-predictor models and missing-data EM, profile, and REML
-methods are not available.
+Multivariate missing-predictor models and missing-data EM and profile methods
+are not available. REML with missing responses is available only for bivariate
+Gaussian models with constant `sigma1`, `sigma2` and `rho12`, and with fixed
+effects only or the same `(1 | p | g)` term in both location formulas.
 
 ## Important limits and next tutorial
 

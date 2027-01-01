@@ -21,3 +21,10 @@ test_that("reserved corpair() formula entries name rho12 as the residual route",
     "residual"
   )
 })
+test_that("corpair() help says which q=2 routes are fitted (#531)", {
+  help <- readLines(drm_pkg_path("man/corpair.Rd"), warn = FALSE)
+  text <- gsub("[[:space:]]+", " ", paste(help, collapse = " "))
+  expect_match(text, "location-location regressions are fitted", fixed = TRUE)
+  expect_no_match(text, "still requires a TMB template", fixed = TRUE)
+  expect_no_match(text, "planned q=2", fixed = TRUE)
+})
