@@ -101,7 +101,7 @@ evidence cell names the PRs and the build the new numbers came from.
 
 - **Source**: TSV (`inst/extdata/julia-capabilities.tsv`)
 - **Formula**: `same phylo-mean cell as above, missing=miss_control(response="include")`
-- **Native TMB**: REFUSES -- measured this run: `REML is not implemented with explicit missing-data engines yet` (native_reml_probe.R, row 7) -- a DIFFERENT refusal reason than the phylo-mean gate above; response="include" itself trips a generic missing-data-engine gate for ANY family
+- **Native TMB**: REFUSES -- measured this run: `REML is not implemented with explicit missing-data engines yet` (native_reml_probe.R, row 7) -- a DIFFERENT refusal reason than the phylo-mean gate above; response="include" itself trips a generic missing-data-engine gate for this univariate model (since #1741 the gate admits only bivariate Gaussian location models with constant sigma1, sigma2 and rho12)
 - **Native DRM.jl**: REFUSES -- DRM.jl's sparse phylo-mean REML gate excludes a model carrying missing responses (has_missing_response), so the cell that now fits at gaussian_phylo_mean does not fit with an explicit response engine
 - **Bridge (`engine = "julia"`)**: REFUSES -- measured this run (2026-09-05, after the gaussian_phylo_mean widening): still the drmTMB-side mean-only-phylo refusal, because the bridge withdraws the new REML admission when `missing` requests a non-default response engine -- so the user gets drmTMB's message, not DRM.jl's raw ArgumentError
 - **Agree?**: YES -- Agree on REFUSE, for two DIFFERENT reasons across engines (TMB: missing-data-engine gate; bridge: the phylo-mean REML admission is withdrawn under a non-default response engine). Noted, not a defect. This row did NOT flip when gaussian_phylo_mean did.
