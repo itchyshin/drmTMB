@@ -31,6 +31,8 @@ test_that("mesh coordinates distinguish scalar matrix columns from expansion", {
 
   nested$y <- scale(c(0, 0, 1))
   expect_equal(as.numeric(coordinates(nested)[, 2L]), as.numeric(nested$y))
+  nested$y <- array(c(0, 0, 1))
+  expect_equal(as.numeric(coordinates(nested)[, 2L]), c(0, 0, 1))
   nested$y <- I(matrix(c(FALSE, FALSE, TRUE), ncol = 1L))
   expect_error(coordinates(nested), "finite numeric planar coordinates")
   nested$y <- I(array(c(0, 0, 1), dim = c(3L, 1L, 1L)))
@@ -146,13 +148,16 @@ test_that("quantile residual seed validation rejects unsafe coercions", {
   validate <- drmTMB:::drm_validate_quantile_residual_seed
   limit <- .Machine$integer.max
   invalid <- list(numeric(), c(1, 2), NA_integer_, NaN, Inf, -Inf,
-                  0.5, -1.5, as.double(limit) + 1, -as.double(limit) - 1,
+                  as.double(limit) + 1, -as.double(limit) - 1,
                   "1", TRUE, list(1), 1 + 1i, factor("1"),
                   matrix(c(1, 2)), data.frame(seed = 1))
   for (seed in invalid) {
     expect_error(validate(seed, 1L), "seed")
   }
   expect_null(validate(NULL, 3L))
+  # fractional seeds stay truncated, as set.seed() does
+  expect_identical(validate(1.5, 1L), 1L)
+  expect_identical(validate(-1.5, 2L), -1L)
   expect_identical(validate(0, 1L), 0L)
   expect_identical(validate(-42, 2L), -42L)
   expect_identical(validate(c(named = 12), 1L), 12L)
@@ -175,7 +180,7 @@ test_that("quantile residual seeds use the full representable integer range", {
 test_that("invalid seeds fail before a fitted distribution is accessed", {
   residuals <- drmTMB:::drm_quantile_residuals
   stub <- structure(list(), class = "drmTMB")
-  for (seed in list(Inf, -Inf, NaN, 0.25, numeric(), 2147483648)) {
+  for (seed in list(Inf, -Inf, NaN, numeric(), 2147483648)) {
     expect_error(residuals(stub, seed = seed), "seed")
   }
   expect_error(residuals(stub, seed = .Machine$integer.max, nsim = 2L),
