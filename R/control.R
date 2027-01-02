@@ -468,15 +468,23 @@ drm_parse_control <- function(control) {
 # The Julia bridge's reading of a bare `control = list(...)` (#2276). The bridge
 # has its own allowlist, so it must see every entry the caller wrote:
 # `drm_control()` would drop unknown `nlminb()` names with a warning, and a
-# repeated name would be read once, from its first value. The constructor still
-# runs for its other checks (named entries, reserved names).
+# repeated name would be read once, from its first value. A name repeated with
+# identical values is unambiguous and is kept once. The constructor still runs
+# for its other checks (named entries, reserved names).
 drm_control_julia_bare <- function(control) {
   labels <- names(control)
   duplicated_names <- unique(labels[duplicated(labels) & nzchar(labels)])
   if (length(duplicated_names) > 0L) {
-    cli::cli_abort(
-      "{.arg control} names must be unique. Repeated: {.val {duplicated_names}}."
+    conflicting <- Filter(
+      function(name) length(unique(control[labels == name])) > 1L,
+      duplicated_names
     )
+    if (length(conflicting) > 0L) {
+      cli::cli_abort(
+        "{.arg control} names must be unique. Repeated with different values: {.val {conflicting}}."
+      )
+    }
+    control <- control[!(duplicated(labels) & nzchar(labels))]
   }
   parsed <- withCallingHandlers(
     drm_control(optimizer = control),

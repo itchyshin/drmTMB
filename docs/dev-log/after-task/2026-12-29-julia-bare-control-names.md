@@ -1,11 +1,12 @@
 # After task: Julia bare optimizer control names (Refs #2276)
 
 ## Goal
-Refuse unknown and repeated names in a bare `control` list on `engine = "julia"`.
+Refuse unknown and conflicting repeated names in a bare `control` list on `engine = "julia"`.
 
 ## Implemented
 `drm_control_julia_bare()` in `R/control.R` runs the constructor's checks but
-keeps every entry the caller wrote. It refuses repeated names first.
+keeps every entry the caller wrote. It first refuses a name repeated with
+different values; a name repeated with identical values is kept once.
 
 ## Mathematical contract
 No change to any likelihood or estimator.

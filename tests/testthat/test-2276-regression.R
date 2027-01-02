@@ -27,6 +27,15 @@ test_that("a duplicate key in a bare list is refused by name", {
   )
 })
 
+test_that("a duplicate key with identical values is read once", {
+  same <- stats::setNames(list(1e-8, 1e-8), c("g_tol", "g_tol"))
+  expect_identical(drm_julia_translate_control(same), list(g_tol = 1e-8))
+  expect_identical(
+    drm_julia_nondefault_control_fields(same),
+    drm_julia_nondefault_control_fields(list(g_tol = 1e-8))
+  )
+})
+
 test_that("default-only Julia routes report the same refused keys", {
   expect_identical(
     drm_julia_nondefault_control_fields(list(unsupported = 1)),
