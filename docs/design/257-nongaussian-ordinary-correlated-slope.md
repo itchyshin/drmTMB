@@ -1,5 +1,9 @@
 # 257 — Non-Gaussian ordinary correlated `(1 + x | g)` (binomial wedge)
 
+> **Update, 31 December 2026 (#1742).** `REML = TRUE` is no longer in the refusal lists below. It is
+> open for every one-response family with an ordinary `mu` random
+> effect, this correlated block included, where it is approximate and experimental. See `docs/design/224-aghq-coxreid-nongaussian-reml-alignment.md`.
+
 **Date:** 2026-08-16  
 **Lane:** stacked `cursor/ng-correlated-slope-impl` (#1059, Wave 1), then
 `cursor/ng-correlated-slope-wave2` (#1060, Wave 2), then
@@ -409,3 +413,32 @@ drmTMB(
 `obj$report()` carries `eta_cor_mu` and `rho_mu_re`. It does **not** carry
 `logsech_mu_re`. Do not rewrite lognormal onto the binomial log-sech
 factorisation in this wave. Later Wave 3 families remain one cell at a time.
+
+## Wave 4: Gamma, Student-t, beta, beta-binomial, zero-one beta (2026-12-28)
+
+These five families now admit the lognormal block of Wave 3: one complete-data
+unlabelled `(1 + x | g)` in `mu`, ML-Laplace, as the model's only random or
+structured effect. Statements above that call them rejected describe the
+earlier waves. Location is the linear predictor on each family's own link: log
+for Gamma, identity for Student-t, and logit for the three bounded families.
+Group-level correlation is `rho_re`, never residual `rho12`.
+
+```text
+eta_mu,ij = X_ij beta + b_0j + x_ij b_1j
+b_0j = sd0_j u_0j
+b_1j = sd1_j (rho u_0j + sqrt(1 - rho^2) u_1j),   u_0j, u_1j ~ Normal(0, 1)
+rho = 0.99999999 tanh(eta_cor_mu)
+```
+
+`sd0_j` and `sd1_j` are constant, or `exp(W_j alpha)` when
+`sd(g, dpar = "mu", coef = ...) ~ w` names that coefficient. The report symbols
+are `eta_cor_mu` and `rho_mu_re`, as for Poisson, NB2 and lognormal; there is no
+`logsech_mu_re`. The model types are 3, 5, 10, 14 and 15.
+
+The rejection matrix is the Wave 3 one (labels, more than one slope, a second
+term on the same or another group, REML, missing responses, a slope predictor
+that is constant within every group) plus any random effect on another
+distributional parameter and any structured effect. `engine = "julia"` is
+unchanged. No capability-ledger cell is added here: these are point fits with
+one recovery data set per family, and the ledger rows need the maintainer's
+decision. Intervals, coverage and `supported` are not claimed.

@@ -181,10 +181,12 @@ test_that("binomial q2 rejection matrix stays closed", {
   sim <- mspl_q2_data(n_group = 10L, n_each = 8L, seed = 20260813L)
   q2 <- bf(cbind(success, failure) ~ x + (1 + x | id))
 
-  expect_error(
-    drmTMB(q2, family = binomial(), data = sim$data, REML = TRUE),
-    "Correlated q = 2 binomial random effects are not implemented with",
-    fixed = TRUE
+  # REML is open for this block since #1742 (values: test-reml-all-families.R).
+  expect_identical(
+    suppressWarnings(
+      drmTMB(q2, family = binomial(), data = sim$data, REML = TRUE)
+    )$estimator,
+    "REML"
   )
 
   missing_dat <- sim$data
@@ -220,15 +222,15 @@ test_that("binomial q2 rejection matrix stays closed", {
     fixed = TRUE
   )
 
-  # Wave 3 admits ordinary lognormal `(1 + x | g)` as mc-0720. Gamma stays
-  # the next red positive-continuous neighbour.
+  # Waves 3 and 4 admit this block for lognormal, Gamma, Student-t and the
+  # bounded families. Tweedie stays a red positive-response neighbour.
   expect_error(
     drmTMB(
       bf(y ~ x + (1 + x | id)),
-      family = stats::Gamma(link = "log"),
+      family = tweedie(),
       data = transform(sim$data, y = pmax(success, 1))
     ),
-    "Only independent"
+    "random intercept"
   )
 
   const_dat <- sim$data

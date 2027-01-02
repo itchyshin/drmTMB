@@ -168,14 +168,37 @@ revisit condition.
   It has no qualified interval, forecast, `newdata`, variance, or
   decay-inference claim; interval-calibration gates G10--G13 have not run. It is not the future
   separable phylogeny-by-OU field.
-- Binomial `REML = TRUE` is a diagnostic-only O2 route for one ordinary
-  unlabelled location (`mu`) random intercept (`mc-0060`) or independent
-  slope (`mc-0062`). Its joint-Laplace result and uncertainty agree with the
-  overlapping `glmmTMB(REML = TRUE)` calculation in deterministic checks, but
-  no recovery or coverage campaign authorizes scientific reporting.
-  Fixed-only binomial REML has no admitted variance component; correlated,
-  labelled, structured, and missing-response forms remain unavailable. Other
-  non-Gaussian public REML routes are not implemented. The retained
+- Non-Gaussian `REML = TRUE` (#1742) is approximate, and experimental unless the
+  model has a shape that passed the labelling simulation (below). It covers
+  every one-response family that accepts an ordinary `mu` random effect (so not
+  `truncated_poisson()`), when the model has at least one,
+  including the earlier binomial cells `mc-0060` and `mc-0062`. The
+  joint-Laplace result agrees with `glmmTMB(REML = TRUE)` in the ten families
+  compared. `cumulative_logit()` differs by design: it also integrates the
+  thresholds, in the coordinates first cutpoint and log gaps, and the result
+  depends on those coordinates. The maintainer kept this choice on 31 December
+  2026 after a simulation; with 10 groups and five slopes it overshot the group SD
+  by 15%. In a tougher simulation (6 to 40 groups) leaving the thresholds out had
+  less bias and a lower RMSE. The optional Gamma penalty on a random-intercept SD
+  (`priors`, off by default, ordinal REML only) lowered both, but biases an SD of
+  0.25 upward by about a third; it was simulated with one random intercept only,
+  and no interval exists for such a fit. For two levels some such data sets have no finite REML maximum. The labelling
+  simulation (`docs/dev-log/simulation-artifacts/2026-12-31-reml-label-plan/`)
+  judged the group SD in 21 models with one random intercept. 17 passed; yes/no
+  data (logit, probit, rare events) and `cumulative_logit()` failed, because with
+  10 groups REML more often gave a far too large SD. `drm_reml_shape_simulated()`
+  holds the rule: one random intercept, at least 10 groups with 5 rows on average
+  (20 in a zero-inflated model), a
+  `mu` intercept, at most five slopes with two of them between groups, constant other
+  parameters, no weights or priors, and the native engine. Binomial and
+  beta-binomial data also need at least 8 trials in every row and the logit link.
+  Other shapes stay experimental. The rule does not look at the size of the SD (0.3
+  to 1.2 simulated), very rare events, or data larger than those simulated (25
+  groups, 20 rows per group on average, 30 trials). On the variance scale no model passed, Gaussian
+  included. The simulation did not test the intervals the package reports, so
+  their coverage is unknown. Fixed-only,
+  structured, explicit missing-data and two-response non-Gaussian forms, and
+  random effects outside `mu`, are refused. The retained
   cumulative-logit AGHQ plus Cox-Reid campaign (O3) concerns a
   package-private estimator and supplies no `drmTMB()` fit or reporting
   permission; public `mc-0227` stays ML `point_fit_recovery`.
@@ -580,7 +603,8 @@ revisit condition.
   `nu ~ phylo(1 | id, tree = tree)` and exposes extractors, but it has no
   interval, coverage, or broad shape-support claim. Student-t `nu` otherwise
   remains a fixed-effect tail-shape parameter; random effects in `sigma` or
-  `nu`, skew-t shape random effects, correlated Student-t slopes, and latent
+  `nu`, skew-t shape random effects, correlated Student-t slopes beyond one
+  complete-data unlabelled `(1 + x | id)` block in `mu`, and latent
   ID-level skewness syntax such as `skew(id) ~ x` are not yet implemented.
 - Univariate skew-normal location-scale-shape models are implemented for
   residual asymmetry with `family = skew_normal()`.
@@ -922,14 +946,13 @@ revisit condition.
   and matching same-response bivariate `mu`/`sigma` random-slope covariance,
   labelled or cross-formula residual-scale random-slope blocks, slope-specific
   random-effect scale targets, labelled-block random-effect
-  scale targets, bivariate random-effect scale targets, correlated Student-t
-  random slopes, Student-t `sigma` or `nu` random effects beyond the exact
+  scale targets, bivariate random-effect scale targets, Student-t `sigma` or `nu` random effects beyond the exact
   row-specific phylo `nu` gate, Student-t known-covariance
   models, broad Student-t phylogenetic models, richer bivariate Student-t
   models beyond the exact fixed-effect shared-`nu` source slice,
-  correlated Gamma/beta/beta-binomial random slopes and labelled or mixed
-  lognormal correlated neighbours beyond the exact `mc-0720` unlabelled
-  `(1 + x | id)` wedge,
+  labelled, mixed or multi-slope correlated blocks for Student-t, Gamma, beta,
+  beta-binomial, zero-one beta and lognormal beyond one complete-data
+  unlabelled `(1 + x | id)` block in `mu`,
   lognormal/Gamma `sigma` slopes, labelled or combined `sigma` random effects,
   beta/beta-binomial `sigma` random effects beyond the exact beta q1
   `sigma ~ animal()` intercept gate,

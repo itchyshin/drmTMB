@@ -116,9 +116,10 @@ test_that("Poisson q2 rejection matrix stays closed", {
   sim <- poisson_q2_data(n_group = 10L, n_each = 8L, seed = 20260819L)
   q2 <- bf(count ~ x + (1 + x | id))
 
-  expect_error(
-    drmTMB(q2, family = stats::poisson(link = "log"), data = sim$data, REML = TRUE),
-    "Gaussian and binomial models"
+  # REML is open for this block since #1742 (values: test-reml-all-families.R).
+  expect_identical(
+    suppressWarnings(drmTMB(q2, family = stats::poisson(link = "log"), data = sim$data, REML = TRUE))$estimator,
+    "REML"
   )
 
   missing_dat <- sim$data
@@ -146,9 +147,9 @@ test_that("Poisson q2 rejection matrix stays closed", {
   expect_error(
     drmTMB(
       q2,
-      family = stats::Gamma(link = "log"),
+      family = tweedie(),
       data = transform(sim$data, count = pmax(count, 1))
     ),
-    "Only independent"
+    "random intercept"
   )
 })

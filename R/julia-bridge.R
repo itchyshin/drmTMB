@@ -934,8 +934,12 @@ drmTMB_julia_bridge <- function(
     data = data,
     env = env,
     method = if (isTRUE(REML) && reml_supported) "REML" else "ML",
-    control_overrides = control_overrides
+    control_overrides = control_overrides,
+    link = family$link
   )
+  # Kept so that profile / bootstrap refits send the same family tag as the fit
+  # (`model_type` can differ, e.g. "hurdle_nbinom2" or a binomial link).
+  bridge_payload$family_tag <- family_tag
   resolved_priors <- NULL
   sd_groups <- character()
   prior_version <- NULL
@@ -5703,8 +5707,14 @@ drm_julia_ordinary_laplace_families <- function() {
 # families above, exactly one ordinary mean intercept bar `(1 | g)` whose group
 # has the one ordinary `sd(g, ...)` entry, only fixed-effect `sigma` / `nu`
 # entries besides, and no offset. Every other shape returns FALSE, so DRM.jl
-# keeps its default integrator there rather than refusing the call.
-drm_julia_ordinary_laplace_admitted <- function(formula, family_type, method) {
+# keeps its default integrator there rather than refusing the call. DRM.jl's
+# binomial Laplace route is logit-only, so other links return FALSE (#2299).
+drm_julia_ordinary_laplace_admitted <- function(formula, family_type, method,
+                                                link = NULL) {
+  if (identical(family_type, "binomial") &&
+      isTRUE(link %in% c("probit", "cloglog"))) {
+    return(FALSE)
+  }
   if (!identical(method, "ML") ||
       !(family_type %in% drm_julia_ordinary_laplace_families())) {
     return(FALSE)
@@ -5755,7 +5765,8 @@ drm_julia_bridge_payload <- function(
   data,
   env,
   method = "ML",
-  control_overrides = list()
+  control_overrides = list(),
+  link = NULL
 ) {
   phylo_payload <- drm_julia_phylo_payload(
     formula = formula,
@@ -5798,7 +5809,7 @@ drm_julia_bridge_payload <- function(
   if (
     is.null(phylo_payload) &&
       is.null(options$marginal) &&
-      drm_julia_ordinary_laplace_admitted(formula, family_type, method)
+      drm_julia_ordinary_laplace_admitted(formula, family_type, method, link)
   ) {
     options$marginal <- "Laplace"
   }
@@ -6179,7 +6190,7 @@ drm_julia_merge_options <- function(base, overrides) {
 #
 # The `engine = "tmb"` hint stays CAREFULLY bounded. TMB does not offer a
 # general REML fit for every cell this bridge refuses -- outside Gaussian it
-# has only a diagnostic-only binomial route -- and promising otherwise would
+# needs an ordinary `mu` random effect (#1742) -- and promising otherwise would
 # replace a silent wrong answer with a confident wrong pointer.
 drm_julia_refuse_reml_unsupported <- function(REML, cell) {
   if (!isTRUE(REML)) {
@@ -6189,7 +6200,7 @@ drm_julia_refuse_reml_unsupported <- function(REML, cell) {
     "{.code engine = \"julia\"} cannot fit {cell} models by {.code REML = TRUE}.",
     x = "Refusing rather than fitting by maximum likelihood instead: ML and REML differ precisely on the variance components REML exists to correct, so a silent downgrade would move heritability, repeatability and ICC without saying so.",
     i = "The DRM.jl bridge supports REML only for documented Gaussian cells. Ask for maximum likelihood explicitly with {.code REML = FALSE}, or simplify to a documented Gaussian REML cell.",
-    i = "Native {.code engine = \"tmb\"} fits Gaussian cells by REML, and has a separate diagnostic-only binomial REML route for an ordinary unlabelled {.code mu} random intercept or independent slope. It does not offer a general REML fit for every cell this bridge refuses."
+    i = "Native {.code engine = \"tmb\"} fits Gaussian cells by REML, and approximately for one-response families with an ordinary {.code mu} random effect. It does not offer a general REML fit for every cell this bridge refuses."
   ))
 }
 
@@ -7072,6 +7083,7 @@ drmTMB_julia_binomial_phylo_interaction_sd_bridge <- function(
   family_tag <- drm_julia_structured_family_tag(
     "binomial", formula, link = family$link
   )
+  payload$family_tag <- family_tag
   result <- drm_julia_call_structured(
     formula = payload$formula, family = family_tag, data = payload$data,
     matrix = payload$matrix, kwarg = payload$kwarg,
@@ -7522,6 +7534,24 @@ drm_julia_call_q2_phylo_point_export <- function(
   )
 }
 
+# Family tag for a bridge refit. Fits saved before `family_tag` was stored fall
+# back to `model_type`, with the labels the bridge changes mapped back.
+drm_julia_replay_family_tag <- function(object) {
+  tag <- object$bridge_payload$family_tag
+  if (!is.null(tag)) {
+    return(tag)
+  }
+  model_type <- object$model$model_type
+  if (identical(model_type, "hurdle_nbinom2")) {
+    return("truncated_nbinom2")
+  }
+  if (identical(model_type, "binomial") &&
+      isTRUE(object$family$link %in% c("probit", "cloglog"))) {
+    return(paste0("binomial_", object$family$link))
+  }
+  model_type
+}
+
 drm_julia_call_inference <- function(
   object,
   target,
@@ -7549,7 +7579,7 @@ drm_julia_call_inference <- function(
   JuliaCall::julia_call(
     "drmTMB_drm_bridge_inference",
     payload$formula,
-    object$model$model_type,
+    drm_julia_replay_family_tag(object),
     as.list(payload$data),
     payload$tree,
     if (length(payload$options) == 0L) NULL else payload$options,
@@ -7618,7 +7648,7 @@ drm_julia_call_fixef_inference <- function(
   JuliaCall::julia_call(
     "drmTMB_drm_bridge_fixef_inference",
     payload$formula,
-    object$model$model_type,
+    drm_julia_replay_family_tag(object),
     as.list(payload$data),
     payload$tree,
     K,
@@ -10351,7 +10381,7 @@ print.drmTMB_julia <- function(x, ...) {
   }
   cli::cli_text("  observations: {x$nobs}")
   if (!is.null(x$estimator)) {
-    cli::cli_text("  estimator: {x$estimator}")
+    cli::cli_text("  estimator: {x$estimator}{drm_reml_status_detail(x)}")
   }
   cli::cli_text("  logLik: {format(x$logLik, digits = 4)}")
   if (isTRUE(x$fit_failed)) {
@@ -12372,6 +12402,36 @@ drm_julia_treatment_contrasts <- function(frame) {
   stats::setNames(rep(list("contr.treatment"), length(coded)), coded)
 }
 
+# Joint missing-predictor fits (`drmTMB_julia_joint`) build their design
+# matrices in R before Julia fits them, so prediction reuses the fit-time
+# contrasts recorded on `object$joint` (such as `contr.poly` for an ordinal
+# `mi()` predictor; Refs #2176). Non-joint Julia fits keep treatment coding.
+drm_julia_predict_contrasts <- function(object, entry, frame) {
+  if (!inherits(object, "drmTMB_julia_joint")) {
+    return(drm_julia_treatment_contrasts(frame))
+  }
+  design_contrasts <- object$joint$design_contrasts
+  if (is.list(design_contrasts) && entry$dpar %in% names(design_contrasts)) {
+    fit_contrasts <- design_contrasts[[entry$dpar]]
+    fit_contrasts <- fit_contrasts[names(fit_contrasts) %in% names(frame)]
+    return(if (length(fit_contrasts) > 0L) fit_contrasts else NULL)
+  }
+  coded <- names(frame)[vapply(
+    frame,
+    function(col) is.factor(col) || is.character(col) || is.logical(col),
+    logical(1L)
+  )]
+  if (length(coded) == 0L) {
+    return(NULL)
+  }
+  stats::setNames(
+    lapply(coded, function(nm) {
+      if (is.ordered(frame[[nm]])) "contr.poly" else "contr.treatment"
+    }),
+    coded
+  )
+}
+
 # Build a fixed-effect dpar design matrix, reconstructing model terms from the
 # fit's TRAINING data so factor contrasts and column ordering match the fitted
 # coefficients. Structured and ordinary random-effect terms contribute nothing
@@ -12414,7 +12474,7 @@ drm_julia_predict_design <- function(object, entry, newdata) {
     train_terms,
     newdata_frame,
     xlev = xlev,
-    contrasts.arg = drm_julia_treatment_contrasts(newdata_frame)
+    contrasts.arg = drm_julia_predict_contrasts(object, entry, newdata_frame)
   )
   if (
     identical(object$model$model_type, "cumulative_logit") &&
@@ -12850,9 +12910,9 @@ drm_julia_predict_quantile <- function(object, newdata, dpar, prob) {
 # a wrong interval the user cannot see is worse than a named boundary.
 # Reconstructing V_known from the retained formula is a separate change with
 # its own receipt, not this leaf's.
-drm_julia_quantile_refuse_meta_v <- function(object) {
+drm_julia_has_meta_v <- function(object) {
   entries <- object$formula$entries
-  has_meta <- length(entries) > 0L && any(vapply(
+  length(entries) > 0L && any(vapply(
     entries,
     function(entry) {
       formula_contains_call(entry$rhs, "meta_V") ||
@@ -12860,7 +12920,10 @@ drm_julia_quantile_refuse_meta_v <- function(object) {
     },
     logical(1L)
   ))
-  if (!has_meta) {
+}
+
+drm_julia_quantile_refuse_meta_v <- function(object) {
+  if (!drm_julia_has_meta_v(object)) {
     return(invisible(FALSE))
   }
   cli::cli_abort(c(
@@ -13552,6 +13615,7 @@ drmTMB_julia_structured_bridge <- function(
     env = env
   )
 
+  payload$family_tag <- family_tag
   result <- drm_julia_call_structured(
     formula = payload$formula,
     family = family_tag,

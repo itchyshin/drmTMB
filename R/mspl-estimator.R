@@ -371,6 +371,17 @@ drm_lognormal_correlated_q2 <- function(spec) {
     identical(re$coef_names[[1L]], "(Intercept)")
 }
 
+# Family label for the other families that admit one lone (1 + x | g) block,
+# or NULL when the model has none.
+drm_lone_correlated_slope_label <- function(spec) {
+  label <- c(
+    gamma = "Gamma", student = "Student-t", beta = "Beta",
+    beta_binomial = "beta-binomial", zero_one_beta = "zero-one-beta"
+  )[spec$model_type]
+  if (is.na(label) || !isTRUE(spec$random$mu$n_cors == 1L)) return(NULL)
+  unname(label)
+}
+
 drm_binomial_q2_slope_unique_n <- function(values, group_index) {
   counts <- vapply(
     split(values, group_index),
@@ -408,7 +419,7 @@ drm_validate_binomial_q2_slope_variation <- function(re) {
   drm_validate_q2_slope_variation(re, family_label = "binomial")
 }
 
-drm_validate_binomial_q2_context <- function(spec, REML = FALSE) {
+drm_validate_binomial_q2_context <- function(spec) {
   if (drm_nbinom2_correlated_q2(spec)) {
     drm_validate_q2_slope_variation(spec$random$mu, family_label = "NB2")
     return(invisible(spec))
@@ -417,13 +428,12 @@ drm_validate_binomial_q2_context <- function(spec, REML = FALSE) {
     drm_validate_q2_slope_variation(spec$random$mu, family_label = "lognormal")
     return(invisible(spec))
   }
-  if (!drm_binomial_correlated_q2(spec)) return(invisible(spec))
-  if (isTRUE(REML)) {
-    cli::cli_abort(c(
-      "Correlated q = 2 binomial random effects are not implemented with {.arg REML}.",
-      "i" = "Use {.code REML = FALSE}, or use the separately validated q = 1 binomial REML route."
-    ))
+  lone_slope_label <- drm_lone_correlated_slope_label(spec)
+  if (!is.null(lone_slope_label)) {
+    drm_validate_q2_slope_variation(spec$random$mu, family_label = lone_slope_label)
+    return(invisible(spec))
   }
+  if (!drm_binomial_correlated_q2(spec)) return(invisible(spec))
   observed <- spec$missing_data$observed_y
   if (length(observed) && any(!observed)) {
     cli::cli_abort(c(

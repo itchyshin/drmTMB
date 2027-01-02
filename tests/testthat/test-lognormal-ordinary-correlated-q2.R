@@ -117,9 +117,10 @@ test_that("Lognormal q2 rejection matrix stays closed", {
   sim <- lognormal_q2_data(n_group = 10L, n_each = 8L, seed = 20260819L)
   q2 <- bf(y ~ x + (1 + x | id), sigma ~ 1)
 
-  expect_error(
-    drmTMB(q2, family = lognormal(), data = sim$data, REML = TRUE),
-    "Gaussian and binomial models"
+  # REML is open for this block since #1742 (values: test-reml-all-families.R).
+  expect_identical(
+    suppressWarnings(drmTMB(q2, family = lognormal(), data = sim$data, REML = TRUE))$estimator,
+    "REML"
   )
 
   missing_dat <- sim$data
@@ -139,15 +140,6 @@ test_that("Lognormal q2 rejection matrix stays closed", {
     drmTMB(
       bf(y ~ x + (1 | id) + (1 + x | id), sigma ~ 1),
       family = lognormal(),
-      data = sim$data
-    ),
-    "Only independent"
-  )
-
-  expect_error(
-    drmTMB(
-      q2,
-      family = stats::Gamma(link = "log"),
       data = sim$data
     ),
     "Only independent"

@@ -32,7 +32,8 @@
 #'   are used.
 #' @param dpar Optional character vector of distributional parameters to
 #'   summarise, including fitted random-effect scale model names such as
-#'   `"sd(id)"`. `NULL` summarises all fitted distributional parameters.
+#'   `"sd(id)"`. `NULL` summarises all fitted outcome distributional parameters
+#'   (excluding imputation submodel parameters on joint `mi()` fits).
 #' @param by Optional character vector of columns in `newdata` used to define
 #'   marginal groups. `NULL` averages over all prediction rows for each
 #'   distributional parameter.
@@ -82,6 +83,9 @@ marginal_parameters.drmTMB <- function(
   type <- match.arg(type)
   validate_marginal_parameters_newdata(newdata)
   by_info <- marginal_parameters_by_columns(newdata, by)
+  if (is.null(dpar)) {
+    dpar <- marginal_parameters_default_dpars(object)
+  }
 
   pred <- predict_parameters(
     object,
@@ -91,6 +95,80 @@ marginal_parameters.drmTMB <- function(
     include_newdata = length(by_info$output) > 0L
   )
   marginalise_parameter_predictions(pred, by = by_info$output)
+}
+
+marginal_parameters_default_dpars <- function(object) {
+  available <- names(object$coefficients)
+  if (length(available) == 0L) {
+    return(NULL)
+  }
+  imputation <- marginal_parameters_imputation_dpars(object)
+  model_dpars <- object$model$dpars
+  if (is.character(model_dpars) && length(model_dpars) > 0L) {
+    outcome <- available[available %in% model_dpars]
+    outcome <- setdiff(outcome, imputation)
+    if (length(outcome) > 0L) {
+      return(outcome)
+    }
+  }
+  outcome <- setdiff(available, imputation)
+  if (length(outcome) == 0L) {
+    return(NULL)
+  }
+  outcome
+}
+
+marginal_parameters_imputation_dpars <- function(object) {
+  available <- names(object$coefficients)
+  if (length(available) == 0L) {
+    return(character())
+  }
+  from_metadata <- character()
+  predictors <- list(
+    object$model$missing_predictor,
+    object$model$missing_predictor2
+  )
+  if (is.list(object$missing_data$predictors)) {
+    predictors <- c(predictors, unname(object$missing_data$predictors))
+  }
+  for (predictor in predictors) {
+    if (!is.list(predictor) || isFALSE(predictor$enabled)) {
+      next
+    }
+    variable <- predictor$variable
+    if (
+      !is.character(variable) ||
+        length(variable) != 1L ||
+        is.na(variable) ||
+        !nzchar(variable)
+    ) {
+      next
+    }
+    from_metadata <- c(
+      from_metadata,
+      paste0("mi_", variable),
+      paste0("sigma_mi_", variable),
+      paste0("zoi_mi_", variable),
+      paste0("coi_mi_", variable),
+      paste0("sd_mi_group_", variable)
+    )
+    struct_type <- predictor$structured$type
+    if (
+      is.character(struct_type) &&
+        length(struct_type) == 1L &&
+        !is.na(struct_type) &&
+        nzchar(struct_type)
+    ) {
+      from_metadata <- c(
+        from_metadata,
+        paste0("sd_mi_", struct_type, "_", variable)
+      )
+    }
+  }
+  prefix_matches <- available[
+    grepl("^(mi|sigma_mi|zoi_mi|coi_mi|sd_mi)_", available)
+  ]
+  intersect(available, unique(c(from_metadata, prefix_matches)))
 }
 
 validate_marginal_parameters_newdata <- function(newdata) {
@@ -119,29 +197,38 @@ marginal_parameters_by_columns <- function(newdata, by) {
       i = "Available columns: {.val {names(newdata)}}."
     ))
   }
-  reserved <- c(
-    "row",
-    "row_label",
-    "dpar",
-    "component",
-    "type",
-    "estimate",
-    "conf.status",
-    "interval_source"
-  )
-  output <- ifelse(by %in% reserved, paste0("newdata_", by), by)
+  output_names <- predict_parameters_newdata_names(names(newdata))
+  output <- output_names[match(by, names(newdata))]
   list(input = by, output = output)
 }
 
 marginalise_parameter_predictions <- function(pred, by) {
+  # `n` is the output's row count, so a grouping column of that name moves aside.
+  if ("n" %in% by) {
+    renamed <- make.unique(c(names(pred), "newdata_n"), sep = "_")
+    renamed <- renamed[[length(renamed)]]
+    names(pred)[names(pred) == "n"] <- renamed
+    by[by == "n"] <- renamed
+  }
   group_cols <- c("dpar", "component", "type", by)
-  keys <- do.call(
-    paste,
-    c(pred[group_cols], sep = "\r")
-  )
-  key_levels <- unique(keys)
-  rows <- lapply(key_levels, function(key) {
-    idx <- which(keys == key)
+  # Match values before grouping so formatting cannot merge distinct keys.
+  values <- do.call(c, unname(lapply(pred[group_cols], function(x) {
+    if (is.matrix(x)) {
+      return(lapply(seq_len(ncol(x)), function(j) x[, j, drop = TRUE]))
+    }
+    list(x)
+  })))
+  codes <- lapply(values, function(x) {
+    if (is.factor(x)) x <- as.integer(x)
+    match(x, x)
+  })
+  ord <- do.call(order, unname(codes))
+  changed <- Reduce(`|`, lapply(codes, function(x) diff(x[ord]) != 0L))
+  keys <- integer(nrow(pred))
+  keys[ord] <- cumsum(c(TRUE, changed))
+  # Number groups in first-seen order, not lexicographic order.
+  groups <- split(seq_along(keys), match(keys, unique(keys)))
+  rows <- lapply(unname(groups), function(idx) {
     first <- idx[[1L]]
     out <- pred[first, group_cols, drop = FALSE]
     out$estimate <- marginal_parameter_group_mean(
@@ -155,7 +242,17 @@ marginalise_parameter_predictions <- function(pred, by) {
     row.names(out) <- NULL
     out
   })
-  out <- do.call(rbind, rows)
+  out <- {
+    result <- do.call(rbind, rows)
+    # Binding factor rows can turn missing codes into an explicit NA level.
+    # Recover the original grouping values without re-encoding them.
+    first_rows <- which(!duplicated(keys))
+    original_groups <- pred[first_rows, group_cols, drop = FALSE]
+    for (column in group_cols) {
+      result[[column]] <- original_groups[[column]]
+    }
+    result
+  }
   row.names(out) <- NULL
   out
 }

@@ -95,6 +95,26 @@ drm_quantile_residuals <- function(object, seed = NULL, nsim = 1L, response = NU
   drm_warn_adequacy_spike(fd$status, object$model$model_type)
   y <- drm_quantile_residual_response_y(object, response)
 
+  # Gaussian marginals (ordinary or biv_gaussian response k): the probability-
+  # integral-transform quantile residual equals the standardized residual
+  # (y - mu) / obs_sigma without a CDF round-trip. pnorm() in the tail can
+  # return exactly 1, and qnorm(1) is Inf (#2223).
+  if (identical(fd$model_type, "gaussian") ||
+      identical(fd$model_type, "biv_gaussian")) {
+    z <- drm_gaussian_standardized_quantile_residual(fd, y)
+    if (nsim == 1L) {
+      return(drm_quantile_residual_mask(object, z, response))
+    }
+    cols <- replicate(
+      nsim,
+      drm_quantile_residual_mask(object, z, response),
+      simplify = FALSE
+    )
+    out <- matrix(unlist(cols), ncol = nsim)
+    colnames(out) <- paste0("sim", seq_len(nsim))
+    return(out)
+  }
+
   if (nsim == 1L) {
     u <- drm_quantile_residual_u(fd, y, seed = seed)
     return(drm_quantile_residual_mask(object, stats::qnorm(u), response))
@@ -167,6 +187,14 @@ drm_quantile_residual_mask <- function(object, value, response) {
   }
   value[!observed] <- NA_real_
   value
+}
+
+# Standardized quantile residual for N(mu, obs_sigma^2) marginals (gaussian and
+# biv_gaussian response slices). Matches (y - mu) / obs_sigma with obs_sigma
+# from drm_gaussian_obs_sigma() so meta_V known sampling variance is included.
+drm_gaussian_standardized_quantile_residual <- function(fd, y) {
+  params <- fd$params
+  (y - params$mu) / drm_gaussian_obs_sigma(params)
 }
 
 # u = F(y), or the Dunn-Smyth randomized draw when F has jumps -- see

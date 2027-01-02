@@ -351,7 +351,7 @@ unchanged.
 The R builders use descriptive model labels, such as `"gaussian"`,
 `"student"`, `"skew_normal"`, `"lognormal"`, `"gamma"`, `"tweedie"`, `"beta"`, `"zero_one_beta"`, `"beta_binomial"`,
 `"poisson"`, `"zi_poisson"`, `"cumulative_logit"`, `"nbinom2"`, `"truncated_nbinom2"`,
-`"hurdle_nbinom2"`, `"zi_nbinom2"`, `"biv_gaussian"`,
+`"hurdle_nbinom2"`, `"truncated_poisson"`, `"hurdle_poisson"`, `"zi_nbinom2"`, `"biv_gaussian"`,
 `"biv_lognormal"`, and `"biv_student"`. Before calling
 the TMB template, `make_tmb_data()` turns
 those labels into integer branches in `src/drmTMB.cpp`. Unknown labels are
@@ -377,6 +377,8 @@ is the current routing contract:
 | `15` | `family = zero_one_beta()` | `drm_build_zero_one_beta_spec()` | Univariate zero-one beta models for continuous proportions on `[0, 1]`, with `mu` and `sigma` describing the interior beta component and `zoi`/`coi` describing exact-boundary probabilities. Ordinary `mu` random intercepts and independent numeric slopes have separate admitted routes; the exact Arc 4c slope cell is inference-ready with caveats for true SD 0.50 and M>=16 and a strictly-interior-generator caveat. One additional complete-response direct-SD route admits `sd(group) ~ predictors` for a single ordinary `mu` intercept while `sigma`, `zoi`, and `coi` have fixed effects only; its recovery and independent marginal quadrature checks are not interval calibration. The point-fit-only `zoi` q1 routes admit either one unlabelled intercept `(1 | id)` or one slope-only effect when the fixed and random terms use the same raw symbol, such as `zoi ~ x + (0 + x | id)`; `coi` random effects remain unsupported. |
 | `11` | `family = truncated_nbinom2()` | `drm_build_truncated_nbinom2_spec()` | Univariate zero-truncated negative-binomial 2 models for positive counts, with `mu` and `sigma` describing the untruncated NB2 component and ordinary `mu` random intercepts or independent numeric slopes. A separate complete-response direct-SD slice admits one ordinary `mu` intercept with `sd(group) ~ predictors`; hurdle models, other random effects, and interval-calibration claims are excluded. The group-specific effect enters both the NB2 count likelihood and its zero-truncation normalizer. |
 | `12` | `family = truncated_nbinom2()` plus `hu ~ ...` | `drm_build_truncated_nbinom2_spec()` | Univariate hurdle negative-binomial 2 models, with fixed-effect `sigma` and `hu`, plus the exact diagnostic-only q1 `hu ~ relmat(1 | id, K/Q = ...)` intercept; nonzero counts follow the zero-truncated NB2 component. Complete-response count-side `mu` direct-SD routes admit one ordinary intercept or one independent numeric slope with a matching `sd()` formula in native TMB and the development Julia bridge. Correlated or structured count-side blocks, random `sigma` or `hu`, and interval-calibration claims remain unsupported or unverified. |
+| `21` | `family = truncated_poisson()` | `drm_build_truncated_poisson_spec()` | Univariate zero-truncated Poisson models with a fixed-effect log-mean `mu`; the response must be strictly positive. Fixed-effect only. |
+| `22` | `family = truncated_poisson()` plus `hu ~ ...` | `drm_build_truncated_poisson_spec()` | Univariate hurdle Poisson models with fixed-effect `mu` and `hu`; nonzero counts follow the zero-truncated Poisson component. Fixed-effect only. |
 | `13` | `family = cumulative_logit()` | `drm_build_cumulative_logit_spec()` | Univariate cumulative-logit ordinal location models, with ordered cutpoints, a latent logistic scale fixed at 1 or modelled by an intercept-free fixed-effect `disc ~ z` discrimination formula (#966; rides `X_sigma`/`beta_sigma`), ordinary recovery-grade `mu` random intercepts and independent numeric slopes, plus the exact local-fit q1 `mu ~ phylo(1 | id, tree = tree)` intercept. A separate complete-response direct-SD slice admits one ordinary `mu` intercept or one independent numeric slope selected by `sd(group, coef = "x") ~ predictors`; it does not combine with other random or structured effects. A seeded high-information fit recovers the SD slope and predicts increasing group SDs, but public interval calibration remains open. |
 | `14` | `family = beta_binomial()` | `drm_build_beta_binomial_spec()` | Univariate beta-binomial models for counted successes out of known trials, with `mu` as success probability, `sigma` as extra-binomial variation, and ordinary `mu` random intercepts or independent numeric slopes on the logit success-probability predictor. Its complete-response direct-SD routes include one ordinary `mu` intercept or one selected independent numeric slope, plus one q1 animal-pedigree intercept with `sd(id, level = "animal") ~ z` and fixed `sigma`. The animal route has synthetic recovery, prediction-name and founder checks, constant-SD equivalence, and marginal-simulation checks for pedigree input. Covariance `A` and precision `Ainv` inputs also pass recovery and group-prediction checks and match the pedigree likelihood under a joint matrix-label permutation. One unlabelled q1 `phylo()` or `relmat()` `mu` intercept is also fitted through the same structured field (#1282). Julia parity and interval calibration remain open. |
 | `18` | `family = stats::binomial(link = "logit")` | `drm_build_binomial_spec()` | Univariate Bernoulli/binomial logit models for 0/1 responses or two-column `cbind(successes, failures)` responses, with `mu` as event probability and no public `sigma`, including ordinary random effects and supported q1 structured effects. Native TMB also admits a complete-response q1 `phylo_interaction()` location field with `sd(pair_id, level = "phylogenetic_interaction") ~ predictors`; pair IDs must map one-to-one to observed partner pairs and predictors must be pair-constant. Julia and R-to-Julia parity for this route remain open. Missing-predictor `mi()` cannot yet be combined with random effects. |
@@ -2165,10 +2167,13 @@ spatial/animal/relmat REML and selected ordinary q > 2 location blocks are
 separate pre-existing admissions. These admissions do not transfer interval,
 coverage, `supported`, or AI-REML status to neighbouring rows.
 
-Outside Gaussian models, REML admits only one diagnostic binomial O2 slice:
-an ordinary unlabelled `mu` random intercept or independent slope. Fixed-only,
-correlated, labelled, structured, and missing-response binomial REML models
-remain rejected, as do all public REML routes for other non-Gaussian families.
+Outside Gaussian models, REML is the approximate joint-Laplace restricted
+likelihood (#1742), labelled experimental outside the shapes that passed the
+labelling simulation (`drm_reml_shape_simulated()`). It admits every one-response family with at least
+one ordinary `mu` random effect: `beta_mu` is integrated together with the random
+effects, and so is `theta_ord` for `cumulative_logit()`. Fixed-only, structured,
+explicit missing-data and two-response non-Gaussian REML models remain rejected,
+as do random effects outside `mu`.
 The internal cumulative-logit AGHQ plus Cox-Reid estimator is not exposed by
 `drmTMB()` and grants no public fit or reporting permission. REML also rejects
 Gaussian row aggregation, sparse fixed-effect matrices, ordinary direct-`sd()`
@@ -3660,6 +3665,35 @@ Here `mu` and `sigma` continue to describe the untruncated NB2 component.
 returns the unconditional response mean `(1 - hu) * mu / (1 - Pr_NB2(0))`.
 Zeros are allowed only when the `hu` formula is present, and at least one
 positive count must remain after missing-row filtering.
+
+## Implemented Hurdle Poisson
+
+Hurdle Poisson models use `truncated_poisson()` with an `hu ~ ...` formula
+(the Poisson analogue of the hurdle NB2 route; `poisson()` with `hu` stays
+refused and points to this spelling). The Poisson family has no `sigma`:
+
+```text
+eta_mu_i = X_mu[i, ] beta_mu,   mu_i = exp(eta_mu_i)
+eta_hu_i = X_hu[i, ] beta_hu,   hu_i = logit^{-1}(eta_hu_i)
+Z_i = 1 - exp(-mu_i)
+```
+
+```text
+Pr(y_i = 0) = hu_i
+Pr(y_i = k > 0) = (1 - hu_i) mu_i^k exp(-mu_i) / (k! Z_i)
+E[y_i] = (1 - hu_i) mu_i / Z_i
+```
+
+`log(Z_i)` is computed as `log1mexp(-mu_i)` (`drm_log1mexp()`), so it stays
+accurate for very small and very large `mu_i`. Without an `hu` formula the
+model is the plain zero-truncated Poisson and requires strictly positive
+counts. The likelihood factorises into a Bernoulli zero part and a
+zero-truncated Poisson positive part, so the fit agrees with the
+`glm(y == 0 ~ w, binomial)` plus `VGAM::vglm(y ~ x, pospoisson)` decomposition
+(`tests/testthat/test-truncated-poisson-hurdle.R`). Random effects, structured
+terms, offsets, missing-response masking, `mi()` predictors, `emmeans`
+support, and the Julia bridge are not implemented for this family in this
+slice and are refused with a message.
 
 ## Implemented Zero-Inflated Negative Binomial 2
 
