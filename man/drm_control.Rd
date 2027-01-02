@@ -278,6 +278,29 @@ attempt is returned and the fit-time convergence warning flags it. Every
 attempted preset is recorded in \code{fit$optimizer_attempts} and the selected one
 in \code{fit$optimizer_used}.
 }
+\section{Restarting a zero-inflated Poisson fit that does not converge}{
+
+A zero-inflated Poisson model with a random intercept in \code{mu}, for example
+\code{bf(y ~ x + (1 | g), zi = ~ x)} with \code{family = poisson()}, can fail to
+converge from the default start on small data sets. If
+\code{\link[=convergence_status]{convergence_status()}} is \code{"not_converged"}, refit with a BFGS fallback:
+
+\if{html}{\out{<div class="sourceCode">}}\preformatted{fit <- drmTMB(
+  bf(y ~ x + (1 | g), zi = ~ x), family = poisson(), data = dat,
+  control = drm_control(fallback_optimizer = "BFGS")
+)
+convergence_status(fit)
+}\if{html}{\out{</div>}}
+
+The recipe does not always work. BFGS is tried only when no
+\code{\link[stats:nlminb]{stats::nlminb()}} attempt returns optimiser code 0; otherwise the refit is
+the same as the first fit. Use the refit only if its status is
+\code{"converged"}. Do not compare or report the log-likelihood of a
+\code{"not_converged"} or \code{"degenerate"} fit, even when it is higher. Raising
+\code{multi_start} may not help, because the added starts use the same
+\code{\link[stats:nlminb]{stats::nlminb()}} optimiser.
+}
+
 \examples{
 dat <- data.frame(y = rnorm(20), x = rnorm(20))
 fit <- drmTMB(
