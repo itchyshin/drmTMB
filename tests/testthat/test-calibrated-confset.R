@@ -33,6 +33,27 @@ test_that("the one-sided search refines a near-zero interior minimum", {
   expect_lt(optimum$value, 1e-16)
 })
 
+test_that("a constrained variance fit finds a mode next to the residual boundary", {
+  # Nearly all variation is between the 7 pairs. Fixing the structured variance
+  # well below its estimate gives a likelihood in the residual variance with two
+  # modes, and the better one is very close to zero.
+  group <- model.matrix(~ factor(rep(1:7, each = 2L)) - 1)
+  K <- tcrossprod(group)
+  X <- matrix(1, 14L, 1L)
+  y <- rep(c(-3, -2, -1, 0, 1, 2, 3), each = 2L) + rep(c(-.005, .005), 7L)
+  d <- drmTMB:::.drm_cal_design(X, K, FALSE)
+  response <- drmTMB:::.drm_cal_response(d, y)
+  a <- .1 * var(y)
+  fit <- drmTMB:::.drm_cal_fixed(d, response, "variance", a)
+  dense <- function(log_b) {
+    V <- a * K + exp(log_b) * diag(14L)
+    r <- y - sum(solve(V, y)) / sum(solve(V, X))
+    (14 * log(2 * pi) + as.numeric(determinant(V)$modulus) + sum(r * solve(V, r))) / 2
+  }
+  grid <- seq(log(1e-8), log(100), length.out = 2000L)
+  expect_lte(fit$nll, min(vapply(grid, dense, numeric(1))) + 1e-8)
+})
+
 test_that("calibrated correlation matches a paired REML solution and flags zero variance", {
   # Four equal pairs give K eigenvalues 2 (pair means) and 0 (differences).
   # Removing the intercept leaves 3 mean contrasts and 4 pair differences.
@@ -62,4 +83,22 @@ test_that("calibrated correlation matches a paired REML solution and flags zero 
   expect_identical(zero$fit_status, "undefined_target")
   expect_true(is.na(zero$estimate))
   expect_true(all(zero$tests$skipped == 2L))
+})
+
+test_that("a constrained correlation fit finds a lower zero-variance face", {
+  # Every interior start settles at a local minimum, but setting the first
+  # structured standard deviation to zero fits the data better.
+  set.seed(58, kind = "Mersenne-Twister", normal.kind = "Inversion")
+  K <- tcrossprod(model.matrix(~ factor(rep(1:5, each = 2L)) - 1))
+  X <- matrix(1, 10L, 1L)
+  block <- function(a, b, r) matrix(c(a^2, r * a * b, r * a * b, b^2), 2L)
+  V <- kronecker(block(.5, .5, -.8), K) + kronecker(block(1, 1, .5), diag(10L))
+  Y <- round(matrix(crossprod(chol(V), rnorm(20L)), 10L), 2L)
+  d <- drmTMB:::.cal_corr_design(Y, X, K)
+  fit <- drmTMB:::.cal_corr_fit(d, .5)
+  face <- stats::nlminb(c(.5, 1, 1, 0), function(w) {
+    drmTMB:::.cal_corr_nll(d, c(0, w[1L], .5, w[2:4]))
+  }, lower = c(0, 0, 0, -.99), upper = c(20, 20, 20, .99))
+  expect_lte(fit$nll, face$objective + 1e-6)
+  expect_identical(fit$status, "undefined_constraint")
 })

@@ -75,7 +75,11 @@
 }
 
 .drm_cal_minimum <- function(objective, lower, upper, probes = numeric()) {
-  grid <- sort(unique(c(seq(lower, upper, length.out = 33L), probes)))
+  # A profile can have a second, narrow mode close to either bound (a very small
+  # residual or structured variance), which an evenly spaced grid steps over.
+  near <- (upper - lower) * 10^-(2:12)
+  grid <- sort(unique(c(seq(lower, upper, length.out = 33L),
+                        lower + near, upper - near, probes)))
   values <- vapply(grid, objective, numeric(1))
   index <- which.min(values)
   best <- list(where = grid[index], value = values[index])

@@ -209,6 +209,17 @@
   best <- accepted[[which.min(vapply(accepted, function(x) x$nll, numeric(1)))]]
   if (best$nll > best_seen + 1e-7) return(empty("unqualified_better_fit", best_seen))
 
+  # The optimum can sit on a zero-variance face while every start settles at an
+  # interior local minimum, so compare each face with the best interior fit.
+  on_face <- lapply(list(1L, 2L, c(1L, 2L)), function(zero) {
+    run(best$w, setdiff(free, c(zero, 3L)), zero)
+  })
+  lower <- Filter(function(x) !is.null(x) && x$projected_score <= 2e-6 &&
+                    x$nll < best$nll - 1e-7, on_face)
+  if (length(lower)) {
+    best <- lower[[which.min(vapply(lower, function(x) x$nll, numeric(1)))]]
+  }
+
   # Refit exact zero faces, rather than treating a small nonzero SD as zero.
   # Prefer a certified face if its likelihood is tied at floating-point scale.
   weak <- which(best$w[1:2] / scale[1:2] <= 8 * sqrt(.Machine$double.eps))
