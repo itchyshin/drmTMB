@@ -57,3 +57,20 @@ test_that("an intercept-only sigma start is returned unchanged", {
   expect_length(start, 1L)
   expect_equal(unname(start[[1L]]), log(0.6))
 })
+
+test_that("sigma start uses -E[log|Z|] bias correction 0.6351814, not 0.5*log(pi/2)", {
+  # For |resid| = 1 everywhere, log(|resid|) = 0 so the OLS intercept equals the
+  # bias correction constant directly (refs #710 item 2).
+  n <- 20
+  z <- seq(-1, 1, length.out = n)
+  X_sigma <- cbind(`(Intercept)` = 1, z = z)
+  start <- gaussian_sigma_fixed_start(
+    resid = rep(1, n),
+    X_sigma = X_sigma,
+    sigma0 = 1,
+    sigma_floor = 1e-4,
+    observed_y = rep(TRUE, n)
+  )
+  expect_equal(unname(start[["(Intercept)"]]), 0.6351814, tolerance = 1e-7)
+  expect_equal(unname(start[["z"]]), 0, tolerance = 1e-12)
+})
