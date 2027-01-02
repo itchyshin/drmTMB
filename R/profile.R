@@ -424,8 +424,8 @@
 #' process and random-number stream are respected). Two corrections that exist
 #' elsewhere for this bias do not reach these routes: `bias_correct` shifts
 #' only the `method = "wald"` centre and never a profile endpoint, and native
-#' scale-side REML is unavailable here because `drm_validate_reml_spec()`
-#' admits only Gaussian and binomial models. The profile interval therefore
+#' scale-side REML is unavailable here because non-Gaussian REML admits random
+#' effects in `mu` only. The profile interval therefore
 #' inherits the bias of its centre uncorrected. Only point-estimate recovery has
 #' been checked for these routes, and no simulation study has yet measured the
 #' coverage of a profile interval built on them, so treat the endpoints as a
@@ -3499,6 +3499,101 @@ bootstrap_refit_missing_control <- function(object) {
   miss_control(response = "include", predictor = "fail", engine = engine)
 }
 
+# When the fit carries `meta_V()` / `meta_known_V()`, `object$data` holds only
+# the kept model rows while `object$formula` still evaluates `V` in its
+# original environment (which may have more rows after dropping incomplete
+# rows). Bind the already aligned `object$model$V_known` in a child formula
+# environment and point the `meta_V()` term at it so bootstrap refits match
+# `data` row-for-row (#2188).
+bootstrap_refit_formula <- function(object, data = object$data) {
+  formula <- object$formula
+  if (!isTRUE(object$model$has_known_v) || is.null(object$model$V_known)) {
+    return(formula)
+  }
+  has_meta <- any(vapply(
+    formula$calls,
+    function(expr) {
+      is_formula_call(expr) && bootstrap_has_meta_v_expr(formula_rhs(expr))
+    },
+    logical(1L)
+  ))
+  if (!has_meta) {
+    return(formula)
+  }
+  sym_name <- ".drmTMB_bootstrap_V_known"
+  data_names <- if (is.data.frame(data)) names(data) else character()
+  while (sym_name %in% data_names) {
+    sym_name <- paste0(sym_name, "_")
+  }
+  sym <- as.name(sym_name)
+  calls <- lapply(
+    formula$calls,
+    bootstrap_rewrite_meta_v_call,
+    v_symbol = sym
+  )
+  formula$calls <- calls
+  formula$entries <- parse_drm_formula_entries(calls, formula$names)
+  formula$env <- list2env(
+    stats::setNames(list(object$model$V_known), sym_name),
+    parent = drm_formula_env(formula, globalenv())
+  )
+  formula
+}
+
+bootstrap_has_meta_v_expr <- function(expr) {
+  if (is_meta_known_v_call(expr)) {
+    return(TRUE)
+  }
+  if (is.call(expr) && identical(expr[[1L]], as.name("("))) {
+    return(bootstrap_has_meta_v_expr(expr[[2L]]))
+  }
+  if (is.call(expr) && identical(expr[[1L]], as.name("+"))) {
+    return(
+      bootstrap_has_meta_v_expr(expr[[2L]]) ||
+        bootstrap_has_meta_v_expr(expr[[3L]])
+    )
+  }
+  FALSE
+}
+
+bootstrap_rewrite_meta_v_call <- function(expr, v_symbol) {
+  if (!is_formula_call(expr)) {
+    return(expr)
+  }
+  rhs <- formula_rhs(expr)
+  new_rhs <- bootstrap_rewrite_meta_v_expr(rhs, v_symbol)
+  if (identical(new_rhs, rhs)) {
+    return(expr)
+  }
+  expr[[length(expr)]] <- new_rhs
+  expr
+}
+
+bootstrap_rewrite_meta_v_expr <- function(expr, v_symbol) {
+  if (is_meta_known_v_call(expr)) {
+    return(call("meta_V", V = v_symbol))
+  }
+  if (is.call(expr) && identical(expr[[1L]], as.name("("))) {
+    inner <- bootstrap_rewrite_meta_v_expr(expr[[2L]], v_symbol)
+    if (identical(inner, expr[[2L]])) {
+      return(expr)
+    }
+    expr[[2L]] <- inner
+    return(expr)
+  }
+  if (is.call(expr) && identical(expr[[1L]], as.name("+"))) {
+    left <- bootstrap_rewrite_meta_v_expr(expr[[2L]], v_symbol)
+    right <- bootstrap_rewrite_meta_v_expr(expr[[3L]], v_symbol)
+    if (identical(left, expr[[2L]]) && identical(right, expr[[3L]])) {
+      return(expr)
+    }
+    expr[[2L]] <- left
+    expr[[3L]] <- right
+    return(expr)
+  }
+  expr
+}
+
 bootstrap_refit_control <- function(refit_control) {
   if (is.null(refit_control)) {
     return(drm_control(
@@ -3666,7 +3761,7 @@ bootstrap_refit_one <- function(
     {
       bootstrap_weights <- object$model$weights
       arguments <- list(
-        formula = object$formula,
+        formula = bootstrap_refit_formula(object, data),
         family = object$family,
         data = data,
         control = refit_control

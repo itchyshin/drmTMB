@@ -16,9 +16,23 @@ drm_unsupported_dpar_hint <- function() {
 }
 
 parse_drm_formula_entries <- function(calls, names) {
+  # The first formula is read as the location formula, even when its LHS is a
+  # parameter name such as `shape` (datasets::rock, #2236), only when no other
+  # entry supplies one. `bf(sigma ~ x, y ~ x)` keeps `sigma` as a parameter.
+  has_location <- any(names %in% drm_location_dpars()) ||
+    any(vapply(
+      which(!nzchar(names) & seq_along(calls) > 1L),
+      function(i) is_location_response_call(calls[[i]]),
+      logical(1)
+    ))
   entries <- vector("list", length(calls))
   for (i in seq_along(calls)) {
-    entries[[i]] <- parse_drm_formula_entry(calls[[i]], names[[i]], i)
+    entries[[i]] <- parse_drm_formula_entry(
+      calls[[i]],
+      names[[i]],
+      i,
+      treat_as_location = (i == 1L && !has_location)
+    )
   }
   check_unique_plain_dpars(entries)
   class(entries) <- "drm_formula_entries"
@@ -64,11 +78,28 @@ check_unique_plain_dpars <- function(entries) {
   invisible(entries)
 }
 
+# Is this unnamed formula a `response ~ ...` location formula?
+is_location_response_call <- function(expr) {
+  if (!is_formula_call(expr)) {
+    return(FALSE)
+  }
+  lhs <- formula_lhs(expr)
+  !is.null(lhs) &&
+    !is_random_scale_lhs(lhs) &&
+    !is_corpair_lhs(lhs) &&
+    !is_nonlocation_dpar_lhs(lhs)
+}
+
 is_random_scale_lhs_entry <- function(entry) {
   !is.null(entry$lhs) && is_random_scale_lhs(entry$lhs)
 }
 
-parse_drm_formula_entry <- function(expr, name, position) {
+parse_drm_formula_entry <- function(
+  expr,
+  name,
+  position,
+  treat_as_location = FALSE
+) {
   if (!is_formula_call(expr)) {
     cli::cli_abort(
       "{.fn drm_formula} inputs must be formulas; input {position} is not a formula."
@@ -113,7 +144,9 @@ parse_drm_formula_entry <- function(expr, name, position) {
     corpair_lhs <- parse_corpair_lhs(lhs)
     dpar <- corpair_lhs$dpar
     response <- NA_character_
-  } else if (has_lhs && is_nonlocation_dpar_lhs(lhs)) {
+  } else if (
+    has_lhs && !isTRUE(treat_as_location) && is_nonlocation_dpar_lhs(lhs)
+  ) {
     dpar <- deparse1(lhs)
     response <- NA_character_
   } else if (has_lhs) {
