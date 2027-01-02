@@ -929,6 +929,15 @@ drmTMB_julia_bridge <- function(
   # check_drm() can report it (#1454). response = "include" does not drop.
   if (identical(missing_control$response, "drop")) {
     data <- drm_julia_drop_missing_rows(data, formula)
+    n_dropped <- attr(data, "drm_julia_n_dropped")
+    n_input <- attr(data, "drm_julia_n_input")
+    if (isTRUE(n_dropped > 0L)) {
+      data <- drm_droplevels_fixed_predictors(
+        data, formula, drop_response = TRUE, restrict_to_rows = TRUE
+      )
+      attr(data, "drm_julia_n_dropped") <- n_dropped
+      attr(data, "drm_julia_n_input") <- n_input
+    }
   }
   if (identical(missing_control$response, "include") &&
       family_type %in% c("biv_lognormal", "biv_student")) {
