@@ -164,7 +164,8 @@ test_that("Julia bridge marshals one phylogenetic tree", {
   expect_true(is.list(payload$options$coef_labels))
   expect_equal(
     payload$structured_sd_scales,
-    c("phylo(1 | species)" = sqrt(2)),
+    # DRModels.jl already reports this SD at unit tree height (DRModels.jl#979).
+    c("phylo(1 | species)" = 1),
     tolerance = 1e-12
   )
   expect_equal(
@@ -1027,4 +1028,25 @@ test_that("simulate() and predict_parameters() refuse unsupported engine = 'juli
     predict_parameters(stub, nonsense = 1),
     "reserved for future options"
   )
+})
+
+test_that("the phylo SD is rescaled only for DRModels.jl before 0.8.0", {
+  skip_if_not_installed("ape")
+  tree <- ape::read.tree(text = "((a:1,b:1):1,(c:1,d:1):1);")
+  dat <- data.frame(y = c(0.1, 0.4, 0.2, 0.9), species = letters[1:4])
+  form <- bf(y ~ phylo(1 | species, tree = tree), sigma ~ 1)
+  scale_for <- function(version) {
+    path <- withr::local_tempdir()
+    writeLines(c('name = "DRModels"', version), file.path(path, "Project.toml"))
+    withr::local_options(drmTMB.DRModels.jl.path = path)
+    cache <- drmTMB:::drm_julia_phylo_payload_cache
+    rm(list = ls(cache, all.names = TRUE), envir = cache)
+    unname(drmTMB:::drm_julia_phylo_payload(
+      formula = form, family_type = "gaussian", data = dat, env = environment(scale_for)
+    )$structured_sd_scales)
+  }
+  expect_equal(scale_for('version = "0.7.2"'), sqrt(2))
+  expect_equal(scale_for('version = "0.8.0"'), 1)
+  expect_equal(scale_for('version = "0.10.0-DEV"'), 1)
+  expect_equal(scale_for("# no version"), 1)
 })

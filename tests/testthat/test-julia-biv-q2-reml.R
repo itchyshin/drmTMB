@@ -15,10 +15,8 @@
 #     `drmTMB_julia_biv_known_structured_bridge()` and were refused
 #     unconditionally one branch earlier.
 #
-# `animal` STAYS REFUSED here, and that is a measured decision rather than an
-# oversight: DRM.jl fits it, but native `engine = "tmb"` still refuses
-# bivariate animal q2 REML, so there is no same-target comparator to measure a
-# receipt against (drmTMB PR #1200 adds the native route).
+# `animal` joined the list once native `engine = "tmb"` fitted the same cell by
+# REML and gave it a comparator.
 #
 # The gate-logic tests need no Julia and always run. The live round-trips are
 # guarded by `drm_skip_live_julia()` so they are SKIPPED -- never failed --
@@ -106,13 +104,13 @@ test_that("the q2 REML provider list is exactly the measured set", {
   # provider here without a same-target receipt is the failure this pins shut.
   expect_identical(
     drmTMB:::drm_julia_biv_q2_reml_providers(),
-    c("phylo", "relmat", "spatial")
+    c("phylo", "relmat", "spatial", "animal")
   )
 })
 
-test_that("the q2 REML predicate admits phylo/relmat/spatial and refuses animal", {
+test_that("the q2 REML predicate admits the four markers and nothing else", {
   fx <- drm_biv_q2_reml_fixture("relmat")
-  for (kind in c("phylo", "relmat", "spatial")) {
+  for (kind in c("phylo", "relmat", "spatial", "animal")) {
     form <- drm_biv_q2_reml_formula(kind, fx)
     expect_true(
       drmTMB:::drm_julia_biv_q2_reml_supported(form),
@@ -123,9 +121,6 @@ test_that("the q2 REML predicate admits phylo/relmat/spatial and refuses animal"
       info = kind
     )
   }
-  animal_form <- drm_biv_q2_reml_formula("animal", fx)
-  expect_false(drmTMB:::drm_julia_biv_q2_reml_supported(animal_form))
-  expect_false(drmTMB:::drm_julia_reml_supported(animal_form, "biv_gaussian"))
 
   # Shapes that are not a matching mu1/mu2 q2 marker pair stay outside the
   # predicate, so the widening cannot leak into a neighbouring cell.
@@ -228,15 +223,15 @@ test_that("both q2 payload builders forward method = REML, and only then", {
 # exists.
 # ---------------------------------------------------------------------------
 
-test_that("engine='julia' fits bivariate q2 phylo/relmat/spatial by REML, same target as engine='tmb'", {
+test_that("engine='julia' fits bivariate q2 markers by REML, same target as engine='tmb'", {
   skip_if_not_installed("JuliaCall")
   skip_if_not_installed("ape")
   drm_skip_live_julia()
 
   tol_coef <- 1e-4
-  tol_loglik <- c(phylo = 2e-4, relmat = 1e-5, spatial = 1e-5)
+  tol_loglik <- c(phylo = 2e-4, relmat = 1e-5, spatial = 1e-5, animal = 1e-5)
 
-  for (kind in c("phylo", "relmat", "spatial")) {
+  for (kind in c("phylo", "relmat", "spatial", "animal")) {
     fx <- drm_biv_q2_reml_fixture(kind)
     form <- drm_biv_q2_reml_formula(kind, fx)
 
@@ -255,8 +250,10 @@ test_that("engine='julia' fits bivariate q2 phylo/relmat/spatial by REML, same t
       REML = TRUE
     )
 
-    expect_true(drmTMB::is_converged(fj), info = kind)
-    expect_true(drmTMB::is_converged(ft), info = kind)
+    # Two of the four fits end with a correlation at +-1. Both engines say so.
+    expect_identical(
+      drmTMB::is_converged(fj), drmTMB::is_converged(ft), info = kind
+    )
 
     # G4: the estimator label, and the engine's own report of it, both say REML.
     expect_identical(fj$estimator, "REML", info = kind)
@@ -296,20 +293,4 @@ test_that("engine='julia' fits bivariate q2 phylo/relmat/spatial by REML, same t
     expect_gt(length(se_j), 0L)
     expect_true(all(is.finite(se_j)), info = kind)
   }
-})
-
-test_that("engine='julia' still refuses bivariate q2 animal by REML", {
-  skip_if_not_installed("ape")
-  fx <- drm_biv_q2_reml_fixture("animal")
-  form <- drm_biv_q2_reml_formula("animal", fx)
-  expect_error(
-    drmTMB::drmTMB(
-      form,
-      family = drmTMB::biv_gaussian(),
-      data = fx$data,
-      engine = "julia",
-      REML = TRUE
-    ),
-    "bivariate q2 known-covariance structured-effect"
-  )
 })

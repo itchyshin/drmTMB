@@ -795,9 +795,8 @@ drmTMB_julia_bridge <- function(
       drm_julia_has_structured_term(formula)
   ) {
     # Widened 2026-09-05: DRM.jl's q=2 structured route fits `method = :REML`
-    # for the providers in `drm_julia_biv_q2_reml_providers()`; every other q2
-    # structured shape (animal today, and any layout the provider list does not
-    # name) keeps this refusal unchanged.
+    # for the providers in `drm_julia_biv_q2_reml_providers()`; any layout the
+    # provider list does not name keeps this refusal unchanged.
     if (!drm_julia_biv_q2_reml_supported(formula)) {
       drm_julia_refuse_reml_unsupported(
         REML,
@@ -818,7 +817,9 @@ drmTMB_julia_bridge <- function(
     ))
   }
   if (drm_julia_has_structured_term(formula)) {
-    drm_julia_refuse_reml_unsupported(REML, "structured-effect")
+    if (!drm_julia_structured_mean_reml_supported(formula, family_type)) {
+      drm_julia_refuse_reml_unsupported(REML, "structured-effect")
+    }
     return(drmTMB_julia_structured_bridge(
       formula = formula,
       family = family,
@@ -4282,7 +4283,9 @@ drm_julia_mu_has_factor_fe <- function(formula, data) {
       next
     }
     for (term in flatten_plus_terms(entry$rhs)) {
-      if (is_random_bar_call(term)) {
+      # The group of `phylo(1 | id)` and its kin is not a fixed effect either.
+      if (is_random_bar_call(term) ||
+        drm_call_name(term) %in% c("phylo", drm_julia_structured_marker_types())) {
         next
       }
       vars <- c(vars, all.vars(term))
@@ -4551,14 +4554,11 @@ drm_julia_biv_residual_reml_supported <- function(formula) {
 # docs/dev-log/evidence/julia-r-parity/reml/reml-phylo-mean-receipt.md matches
 # native `engine = "tmb"` REML on the same draw.
 #
-# The admission is scoped to EXACTLY the shape DRM.jl's sparse route serves,
-# because everything adjacent to it still refuses inside the engine and would
-# surface as a raw Julia stack trace rather than a drmTMB refusal:
-#   * `sigma` must be intercept-only -- a `sigma ~ x` predictor sends DRM.jl to
-#     its DENSE structured fitter, which has no REML objective;
-#   * no ordinary `(1 | g)` bar on `mu` or `sigma` alongside the phylo term;
-#   * no sd() submodel and no sigma-side phylo (those are the older branches
-#     above, which stay exactly as they were).
+# Since DRModels.jl's general REML engine, `sigma` may have fixed predictors and
+# `mu` may have ordinary bars beside the phylo term. Still outside: a random
+# effect on `sigma`, more than one structured term, and sd() submodels or a
+# sigma-side phylo (the older branches of `drm_julia_reml_supported()`).
+# Receipt: docs/dev-log/evidence/julia-r-parity/reml/reml-structured-mean-receipt.md.
 drm_julia_reml_phylo_mean_only <- function(formula) {
   structured <- unlist(
     lapply(formula$entries, function(entry) entry$structured),
@@ -4571,19 +4571,32 @@ drm_julia_reml_phylo_mean_only <- function(formula) {
     !identical(structured[[1L]]$dpar, "mu")) {
     return(FALSE)
   }
-  sigma_entry <- Filter(
-    function(entry) identical(entry$dpar, "sigma"),
-    formula$entries
-  )
-  if (length(sigma_entry) != 1L) {
+  !drm_julia_dpar_has_ordinary_bar(formula, "sigma")
+}
+
+# TRUE for the one-response `relmat()` / `animal()` / `spatial()` models that
+# both engines fit by REML: Gaussian, one intercept marker on `mu`, no random
+# effect on `sigma` and no `sd()` formula. Ordinary bars on `mu` may sit beside
+# the marker. `drm_julia_structured_payload()` separately requires `sigma ~ 1`.
+# Same-target receipt against `engine = "tmb"`:
+# docs/dev-log/evidence/julia-r-parity/reml/reml-structured-mean-receipt.md.
+drm_julia_structured_mean_reml_supported <- function(formula, family_type) {
+  if (!identical(family_type, "gaussian")) {
     return(FALSE)
   }
-  sigma_terms <- flatten_plus_terms(sigma_entry[[1L]]$rhs)
-  sigma_intercept_only <- length(sigma_terms) == 1L &&
-    identical(deparse(sigma_terms[[1L]]), "1")
-  sigma_intercept_only &&
-    !drm_julia_dpar_has_ordinary_bar(formula, "mu") &&
-    !drm_julia_dpar_has_ordinary_bar(formula, "sigma")
+  structured <- unlist(
+    lapply(formula$entries, function(entry) entry$structured),
+    recursive = FALSE
+  )
+  length(structured) == 1L &&
+    structured[[1L]]$type %in% c("relmat", "animal", "spatial") &&
+    identical(structured[[1L]]$dpar, "mu") &&
+    identical(structured[[1L]]$coef_names, "(Intercept)") &&
+    !drm_julia_dpar_has_ordinary_bar(formula, "sigma") &&
+    !any(startsWith(
+      vapply(formula$entries, `[[`, character(1L), "dpar"),
+      "sd"
+    ))
 }
 
 drm_julia_reml_supported <- function(formula, family_type) {
@@ -4631,18 +4644,11 @@ drm_julia_reml_supported <- function(formula, family_type) {
 # fixture; the receipt is
 # docs/dev-log/evidence/julia-r-parity/reml/biv-q2-bridge-receipt.md.
 #
-# `animal` is DELIBERATELY EXCLUDED even though DRM.jl fits it. Native
-# `engine = "tmb"` still REFUSES bivariate animal q2 REML
-# (`drm_validate_reml_spec_biv()` -> `drm_reml_admits_biv_exact_q2_intercept()`
-# admits only the phylo, spatial and supplied-K relmat providers), measured in
-# this run: "The relatedness exception ... supplied precision `Q`, animal,
-# slopes, q4+, and scale-side bivariate relmat REML routes remain deferred."
-# With no native REML fit there is no same-target comparator, so admitting
-# animal here would widen on the engine's word alone -- the exact thing the
-# Poisson comment above exists to prevent. drmTMB PR #1200 adds the native
-# route; widen this list in the leaf that MEASURES that receipt, not before.
+# `animal` was added once native `engine = "tmb"` fitted the same cell by REML
+# (`drm_reml_admits_biv_animal_q2_intercept()`, supplied `A`), which gives it a
+# same-target comparator like the other three.
 drm_julia_biv_q2_reml_providers <- function() {
-  c("phylo", "relmat", "spatial")
+  c("phylo", "relmat", "spatial", "animal")
 }
 
 # TRUE when `formula` is a bivariate q = 2 structured mean-marker shape whose
@@ -5324,6 +5330,9 @@ drm_julia_bridge_payload_coef_labels <- function(formula, data, env, family_type
   # `resd_g` and `resd_g:x`. Echo them so the label check does not abort.
   same_group_ind <- drm_julia_gaussian_same_group_ind_resd_labels(formula, family_type)
   if (!is.null(same_group_ind)) labels[["resd"]] <- same_group_ind
+  # `relmat(1 | id) + (1 | h)` and the like: one SD per term, bars first.
+  marker_bar <- drm_julia_gaussian_marker_bar_resd(formula, family_type)
+  if (!is.null(marker_bar)) labels[["resd"]] <- names(marker_bar)
   ordinary_binomial_recov <- drm_julia_ordinary_binomial_recov_label(
     formula = formula,
     family_type = family_type
@@ -5370,6 +5379,52 @@ drm_julia_gaussian_same_group_ind_resd_labels <- function(formula, family_type) 
       cmp$group
     } else paste0(cmp$group, ":", cmp$loading_source)
   }, character(1L))
+}
+
+# One structured intercept on `mu` beside ordinary bars, Gaussian. DRModels.jl
+# returns one SD per term, the bars in formula order and the marker last. Names
+# are its labels (`h`, `h:x`, or `id_iid` when a bar shares the marker's group);
+# values are the labels `engine = "tmb"` uses. NULL for any other formula.
+drm_julia_gaussian_marker_bar_resd <- function(formula, family_type) {
+  if (!identical(family_type, "gaussian")) {
+    return(NULL)
+  }
+  terms <- unlist(
+    lapply(formula$entries, function(entry) entry$structured),
+    recursive = FALSE
+  )
+  if (length(terms) != 1L || !identical(terms[[1L]]$dpar, "mu") ||
+    !identical(terms[[1L]]$coef_names, "(Intercept)")) {
+    return(NULL)
+  }
+  dpars <- vapply(formula$entries, `[[`, character(1L), "dpar")
+  if (any(startsWith(dpars, "sd"))) {
+    return(NULL)
+  }
+  rhs <- flatten_plus_terms(formula$entries[[match("mu", dpars)]]$rhs)
+  bars <- lapply(rhs[vapply(rhs, is_random_bar_call, logical(1L))], strip_parens)
+  if (length(bars) == 0L) {
+    return(NULL)
+  }
+  marker <- terms[[1L]]
+  julia <- vapply(bars, function(bar) {
+    group <- deparse1(strip_parens(bar[[3L]]))
+    loading <- flatten_plus_terms(strip_parens(bar[[2L]]))
+    slope <- Filter(is.name, loading)
+    if (length(slope) == 0L) {
+      return(if (identical(group, marker$group)) paste0(group, "_iid") else group)
+    }
+    # A correlated block has no label here; DRModels.jl refuses that model.
+    if (length(slope) == 1L && any(vapply(loading, identical, logical(1L), 0))) {
+      return(paste0(group, ":", as.character(slope[[1L]])))
+    }
+    NA_character_
+  }, character(1L))
+  if (anyNA(julia)) {
+    return(NULL)
+  }
+  native <- vapply(bars, function(bar) paste0("(", deparse1(bar), ")"), character(1L))
+  stats::setNames(c(native, marker$label), c(julia, marker$group))
 }
 
 drm_julia_ordinary_nonmu_resd_map <- function(formula) {
@@ -7933,6 +7988,18 @@ drm_julia_phylo_payload <- function(formula, family_type, data, env) {
     seq_len(nrow(data))
   )
 
+  # From version 0.8.0 DRModels.jl reports the SD of a Gaussian mean-only
+  # `phylo(1 | g)` at unit tree height (DRModels.jl#979), so it is not rescaled
+  # here. Older versions, and the other phylogenetic routes, report it per unit
+  # of branch length.
+  sd_scale <- if (identical(family_type, "gaussian") &&
+    identical(locscale_mode, "mean_only") &&
+    !drm_julia_older_than("0.8.0")) {
+    1
+  } else {
+    tree_payload$sd_scale
+  }
+
   payload <- list(
     newick = tree_payload$newick,
     group = rep_term$group,
@@ -7943,7 +8010,7 @@ drm_julia_phylo_payload <- function(formula, family_type, data, env) {
     locscale_mode = locscale_mode,
     coupled_phylo_tag = coupled_phylo_tag,
     structured_sd_scales = stats::setNames(
-      rep(tree_payload$sd_scale, length(labels)),
+      rep(sd_scale, length(labels)),
       labels
     )
   )
@@ -9114,6 +9181,17 @@ drm_julia_path <- function() {
   ""
 }
 
+# Is the DRModels.jl checkout older than `version`? FALSE when it cannot be read.
+drm_julia_older_than <- function(version, path = drm_julia_path()) {
+  file <- file.path(path, "Project.toml")
+  if (!nzchar(path) || !file.exists(file)) {
+    return(FALSE)
+  }
+  line <- grep("^version *=", readLines(file, warn = FALSE), value = TRUE)
+  found <- sub('^version *= *"([0-9]+[.][0-9]+[.][0-9]+).*$', "\\1", line[1L])
+  isTRUE(numeric_version(found, strict = FALSE) < version)
+}
+
 drm_julia_quote <- function(x) {
   paste0("\"", gsub("\\\\", "/", gsub("\"", "\\\\\"", x)), "\"")
 }
@@ -9700,9 +9778,13 @@ drm_julia_structured_parameters <- function(
   )
   labels <- sub("^resd_", "", names(structured))
   dpars <- rep("mu", length(structured))
+  marker_bar <- drm_julia_gaussian_marker_bar_resd(formula, "gaussian")
   if (length(terms) == length(structured)) {
     labels <- vapply(terms, `[[`, character(1L), "label")
     dpars <- vapply(terms, `[[`, character(1L), "dpar")
+  } else if (!is.null(marker_bar) && setequal(labels, names(marker_bar))) {
+    # The marker's own label is also the key of its `sd_scales` entry.
+    labels <- unname(marker_bar[labels])
   } else {
     # N10 follow-up (2026-09-03): a bare `resd_<group>_<internal-name>` block
     # with no `entry$structured` counterpart at all (an ORDINARY, non-phylo
@@ -13644,12 +13726,24 @@ drmTMB_julia_structured_bridge <- function(
   # drm_julia_drop_structured_missing() (#1454), which aborts if a grouping level
   # would be lost. The K / A matrix is therefore aligned (#1512) to the levels of
   # the rows actually sent.
+  # DRModels.jl has no REML with missing responses, and native REML refuses an
+  # explicit missing-data engine as well.
+  reml_effective <- isTRUE(REML) &&
+    drm_julia_structured_mean_reml_supported(formula, family_type)
+  if (reml_effective && !identical(missing_control$response, "drop")) {
+    drm_julia_refuse_reml_unsupported(
+      REML, "structured-effect with missing responses kept"
+    )
+  }
   payload <- drm_julia_structured_payload(
     formula = formula,
     family_type = family_type,
     data = data,
     env = env
   )
+  if (reml_effective) {
+    payload$options$method <- "REML"
+  }
 
   payload$family_tag <- family_tag
   result <- drm_julia_call_structured(
@@ -13672,7 +13766,7 @@ drmTMB_julia_structured_bridge <- function(
     structured_sd_scales = payload$structured_sd_scales,
     bridge_payload = payload,
     requested_REML = isTRUE(REML),
-    effective_REML = FALSE
+    effective_REML = reml_effective
   )
 }
 

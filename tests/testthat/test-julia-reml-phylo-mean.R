@@ -51,7 +51,7 @@ reml_phylo_mean_parity_fixture <- function(n_tip = 30L, n_each = 3L, seed = 7L,
   )
 }
 
-test_that("the REML gate admits mean-only phylo Gaussian and nothing adjacent", {
+test_that("the REML gate admits a phylo mean with ordinary bars or sigma predictors", {
   skip_if_not_installed("ape")
   tree <- ape::rcoal(6)
 
@@ -59,12 +59,12 @@ test_that("the REML gate admits mean-only phylo Gaussian and nothing adjacent", 
     y ~ x + phylo(1 | species, tree = tree),
     sigma ~ 1
   )
-  # sigma carries a predictor: DRM.jl's dense structured fitter, no REML there.
+  # sigma carries a predictor.
   mean_phylo_lss <- drmTMB::bf(
     y ~ x + phylo(1 | species, tree = tree),
     sigma ~ z
   )
-  # an ordinary (1 | g) bar alongside the phylo term: a different DRM.jl route.
+  # an ordinary (1 | g) bar alongside the phylo term.
   mean_phylo_plus_bar <- drmTMB::bf(
     y ~ x + phylo(1 | species, tree = tree) + (1 | g),
     sigma ~ 1
@@ -74,13 +74,13 @@ test_that("the REML gate admits mean-only phylo Gaussian and nothing adjacent", 
   mean_relmat <- drmTMB::bf(y ~ x + relmat(1 | id, K = K), sigma ~ 1)
 
   expect_true(drmTMB:::drm_julia_reml_phylo_mean_only(mean_only))
-  expect_false(drmTMB:::drm_julia_reml_phylo_mean_only(mean_phylo_lss))
-  expect_false(drmTMB:::drm_julia_reml_phylo_mean_only(mean_phylo_plus_bar))
+  expect_true(drmTMB:::drm_julia_reml_phylo_mean_only(mean_phylo_lss))
+  expect_true(drmTMB:::drm_julia_reml_phylo_mean_only(mean_phylo_plus_bar))
   expect_false(drmTMB:::drm_julia_reml_phylo_mean_only(mean_relmat))
 
   expect_true(drmTMB:::drm_julia_reml_supported(mean_only, "gaussian"))
-  expect_false(drmTMB:::drm_julia_reml_supported(mean_phylo_lss, "gaussian"))
-  expect_false(drmTMB:::drm_julia_reml_supported(mean_phylo_plus_bar, "gaussian"))
+  expect_true(drmTMB:::drm_julia_reml_supported(mean_phylo_lss, "gaussian"))
+  expect_true(drmTMB:::drm_julia_reml_supported(mean_phylo_plus_bar, "gaussian"))
   # relmat() carries no phylo() term, so it has ALWAYS satisfied this gate's
   # first disjunct (`!has_phylo`) -- a pre-existing width, unrelated to the
   # phylo-mean widening and deliberately left alone here. Pinned so a future
@@ -149,41 +149,19 @@ test_that("engine = julia REML matches engine = tmb REML on the phylo-mean cell"
   expect_identical(as.integer(fit_jl$nobs), as.integer(stats::nobs(fit_tmb)))
   expect_identical(as.integer(fit_jl$df), as.integer(attr(logLik(fit_tmb), "df")))
 
-  # OBJECTIVE HONESTY through the bridge. DRM.jl attaches the RESTRICTED objective
-  # (and no analytic score) to a REML fit, so the bridge reports no `gradient` for
-  # it. Before that fix the bridge surfaced the ML score at the REML optimum --
-  # (1.01, 0.99) on the two variance parameters -- which reads as "not converged"
-  # for a fit that is converged. The ML fit on the same route still carries its
-  # analytic score, so the absence here is estimator-specific, not a lost feature.
+  # A REML fit reports the score of the restricted likelihood, or none. It once
+  # reported the ML score at the REML optimum, (1.01, 0.99) on the two variance
+  # parameters, which reads as "not converged" for a fit that is converged.
   fit_jl_ml <- drmTMB(form, family = gaussian(), data = fx$data, engine = "julia")
-  expect_null(fit_jl$bridge$gradient)
+  expect_lt(max(abs(c(0, unlist(fit_jl$bridge$gradient)))), 1e-4)
   expect_false(is.null(fit_jl_ml$bridge$gradient))
   expect_lt(max(abs(unlist(fit_jl_ml$bridge$gradient))), 1e-4)
 
-  # STANDARD ERRORS. DRM.jl reports the canonical REML fixed-effect covariance
-  # (Xmu' Vhat^-1 Xmu)^-1 -- verified below against a hand-built GLS oracle at
-  # the Julia fit's own variance estimates. Native drmTMB's
-  # REML SEs come from TMB's sdreport over a random set that CONTAINS beta_mu,
-  # which additionally propagates variance-parameter uncertainty into that
-  # block, so TMB's are slightly larger. On this fixture that convention
-  # difference is 4.84e-05 relative on mu_(Intercept) and 1.50e-03 on mu_x.
-  # Owner decision 2026-10-11 (#1201, option a): neither engine changes its
-  # REML mean-block SE convention; each is LABELLED (summary()$se_convention)
-  # and the mean-block REML SE comparison is NOT a cross-engine parity gate.
-  # The DRM.jl-vs-oracle check below stays: it tests DRM.jl against its own
-  # stated convention, not against the other engine.
-  X <- stats::model.matrix(~x, fx$data)
-  n <- nrow(fx$data)
-  n_tip <- length(tree$tip.label)
-  Z <- matrix(0, n, n_tip)
-  Z[cbind(seq_len(n), fx$tip)] <- 1
-  # Julia's own variance estimates; its phylo SD is on the unit-height scale of A.
-  s2p <- as.numeric(fit_jl$sdpars$mu[[1L]])^2
-  s2r <- exp(2 * coef_jl[["sigma_(Intercept)"]])
-  V <- s2p * (Z %*% fx$A %*% t(Z)) + s2r * diag(n)
-  gls_se <- sqrt(diag(solve(t(X) %*% solve(V, X))))
-  expect_lt(max(abs(se_jl[c("mu_(Intercept)", "mu_x")] - gls_se) / gls_se), 1e-5)
-  # Only the mean block is exempt from the cross-engine SE comparison.
+  # STANDARD ERRORS. Newer DRModels.jl versions add the uncertainty of the
+  # variances to the mean block, as TMB's sdreport does. Older ones report
+  # (Xmu' Vhat^-1 Xmu)^-1, which is 1.5e-3 smaller for mu_x on this fixture.
+  mean_se <- c("mu_(Intercept)", "mu_x")
+  expect_lt(max(abs(se_jl[mean_se] / se_tmb[mean_se] - 1)), 2.5e-3)
   sigma_se <- "sigma_(Intercept)"
   expect_lt(
     abs(se_tmb[[sigma_se]] - se_jl[[sigma_se]]) / se_tmb[[sigma_se]], 2.5e-3

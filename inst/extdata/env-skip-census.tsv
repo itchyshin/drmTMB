@@ -505,14 +505,14 @@ test-julia-biv-inference.R	engine-drm-jl	environment	skips	1
 test-julia-biv-partial-pairs.R	engine-drm-jl	environment	skips	1
 test-julia-biv-partial-pairs.R	suggests-package	environment	runs	3
 test-julia-biv-q2-reml.R	engine-drm-jl	environment	skips	1
-test-julia-biv-q2-reml.R	suggests-package	environment	runs	3
+test-julia-biv-q2-reml.R	suggests-package	environment	runs	2
 test-julia-bootstrap-tree.R	suggests-package	environment	runs	6
 test-julia-bridge-coef-labels.R	suggests-package	environment	runs	1
 test-julia-bridge-location-scale-parity.R	engine-drm-jl	environment	skips	1
 test-julia-bridge-location-scale-parity.R	suggests-package	environment	runs	1
 test-julia-bridge-summary.R	engine-drm-jl	environment	skips	2
 test-julia-bridge.R	engine-drm-jl	environment	skips	4
-test-julia-bridge.R	suggests-package	environment	runs	2
+test-julia-bridge.R	suggests-package	environment	runs	3
 test-julia-conditional-components.R	engine-drm-jl	environment	skips	2
 test-julia-conditional-components.R	suggests-package	environment	runs	1
 test-julia-convergence-status-parity.R	cran-lane	environment	runs	2
@@ -653,6 +653,8 @@ test-julia-q2-phylo-point-export.R	suggests-package	environment	runs	4
 test-julia-reml-biv-residual.R	engine-drm-jl	environment	skips	1
 test-julia-reml-phylo-mean.R	engine-drm-jl	environment	skips	2
 test-julia-reml-phylo-mean.R	suggests-package	environment	runs	3
+test-julia-reml-structured.R	engine-drm-jl	environment	skips	1
+test-julia-reml-structured.R	suggests-package	environment	runs	3
 test-julia-reml-uncited.R	build-premise	build	skips	1
 test-julia-reml-uncited.R	engine-drm-jl	environment	skips	2
 test-julia-reml-uncited.R	suggests-package	environment	runs	3
