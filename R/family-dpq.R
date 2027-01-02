@@ -132,6 +132,18 @@ drm_family_dpq <- function(object) {
 # ---- gaussian (reference) --------------------------------------------------
 
 drm_family_dpq_gaussian <- function() {
+  # A single distribution can be evaluated over a grid. With several
+  # fitted rows, a length that is not a whole number of rows would pair
+  # unrelated rows. Whole multiples (a matrix with one row per fitted row,
+  # or the same values flattened) and empty input pair as before.
+  check_rows <- function(x, params) {
+    n <- length(params$mu)
+    if (n > 1L && length(x) != 1L && length(x) %% n != 0L) {
+      cli::cli_abort(
+        "Expected a scalar or a whole number of values for each of {n} fitted rows."
+      )
+    }
+  }
   list(
     dpars = c("mu", "sigma"),
     discrete = FALSE,
@@ -139,9 +151,11 @@ drm_family_dpq_gaussian <- function() {
     atoms = numeric(0),
     status = "reference",
     d = function(y, params) {
+      check_rows(y, params)
       stats::dnorm(y, mean = params$mu, sd = drm_gaussian_obs_sigma(params))
     },
     p = function(y, params, lower.tail = TRUE) {
+      check_rows(y, params)
       stats::pnorm(
         y,
         mean = params$mu,
@@ -150,6 +164,7 @@ drm_family_dpq_gaussian <- function() {
       )
     },
     q = function(u, params) {
+      check_rows(u, params)
       stats::qnorm(u, mean = params$mu, sd = drm_gaussian_obs_sigma(params))
     }
   )
@@ -1150,19 +1165,28 @@ drm_truncated_ppois <- function(y, mu) {
 
 drm_truncated_pnbinom2 <- function(y, size, mu) {
   log_p0 <- -size * log1p(mu / size)
-  drm_truncated_count_cdf(
+  cdf <- drm_truncated_count_cdf(
     y,
     lower = stats::pnbinom(y, size = size, mu = mu),
     upper = stats::pnbinom(y, size = size, mu = mu, lower.tail = FALSE),
     p0 = exp(log_p0),
     q0 = -expm1(log_p0)
   )
+  # For a zero mean the positive-count limit is a point mass at one.
+  ifelse(mu == 0 & size > 0 & !is.na(y), as.numeric(y >= 1), cdf)
 }
 
 # `base_q(p, i, lower_tail)` is the untruncated quantile and `cdf(y, i)` the
 # zero-truncated CDF, both for the elements `i`; all other arguments are
 # already recycled to one common length. `hu = NULL` is the plain model.
 drm_truncated_count_q <- function(u, hu, p0, q0, base_q, cdf) {
+  # No finite count can reach a probability above one. Exclude invalid
+  # entries from the inverse-CDF search and keep valid neighbours intact.
+  invalid <- !is.na(u) & (u < 0 | u > 1)
+  if (any(invalid)) {
+    warning("NaNs produced", call. = FALSE)
+    u[invalid] <- NA_real_
+  }
   frac <- if (is.null(hu)) u else pmin(pmax((u - hu) / (1 - hu), 0), 1)
   target <- p0 + frac * q0
   q <- rep(NA_real_, length(u))
@@ -1190,7 +1214,9 @@ drm_truncated_count_q <- function(u, hu, p0, q0, base_q, cdf) {
     i <- i[which(full_cdf(q[i], i) < u[i])]
     q[i] <- q[i] + 1
   }
-  if (is.null(hu)) q else ifelse(u <= hu, 0, q)
+  if (!is.null(hu)) q <- ifelse(u <= hu, 0, q)
+  q[invalid] <- NaN
+  q
 }
 
 drm_truncated_qpois <- function(u, mu, hu = NULL) {
@@ -1235,7 +1261,8 @@ drm_truncated_nbinom2_density <- function(y, size, mu) {
   log_p0 <- stats::dnbinom(0, size = size, mu = mu, log = TRUE)
   log_mass <- stats::dnbinom(y, size = size, mu = mu, log = TRUE)
   # P(Y = 0) can round to one even when P(Y > 0) is representable.
-  ifelse(y < 1, 0, exp(log_mass - log(-expm1(log_p0))))
+  mass <- ifelse(y < 1, 0, exp(log_mass - log(-expm1(log_p0))))
+  ifelse(mu == 0 & size > 0 & !is.na(y), as.numeric(y == 1), mass)
 }
 
 drm_family_dpq_truncated_nbinom2 <- function() {
