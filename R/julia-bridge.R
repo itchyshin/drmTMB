@@ -10445,9 +10445,12 @@ vcov.drmTMB_julia <- function(object, ..., dpar = NULL) {
 #'
 #' * `method = "wald"` (the default) builds symmetric Wald intervals for the
 #'   fixed-effect coefficients (mu, sigma, ...) on the linear-predictor (link)
-#'   scale, using the fixed-effect covariance DRM.jl marshals back through the
-#'   bridge (`vcov(object)`). This mirrors the native drmTMB Wald path, whose
-#'   fixed-effect rows are also reported on the link scale.
+#'   scale, response-scale distributional-scale aliases (`sigma`, `sigma1`,
+#'   `sigma2`), and ordinary random-effect SD (and correlated random-slope SD
+#'   and correlation) rows on the response scale, using the working-scale
+#'   covariance DRM.jl marshals back through the bridge (`vcov(object)` and
+#'   `object$bridge$vcov`). This mirrors the native drmTMB Wald path on the
+#'   same log-SD and guarded-atanh working scales.
 #' * `method = "profile"` / `method = "bootstrap"` re-enter DRM.jl's inference
 #'   primitive. Two target families are supported:
 #'   - the phylogenetic SD targets, transformed back to the positive response
@@ -10704,18 +10707,22 @@ confint.drmTMB_julia <- function(
   )
 }
 
-# Wald confidence intervals for the fixed-effect coefficients of a Julia-engine
-# fit. The DRM.jl bridge already marshals the fixed-effect coefficient vector
-# (`object$coef_vector`, on the link / linear-predictor scale) and the matching
-# fixed-effect covariance block (`object$vcov`). This builds the same confint
-# table the native Wald path returns, on the link scale, so a routed Poisson /
-# NB2 / Gamma / Beta / Binomial / Gaussian phylo fit reports finite coefficient
-# intervals wherever DRM.jl returned a finite covariance.
+# Wald confidence intervals for a Julia-engine fit. The DRM.jl bridge already
+# marshals the working-scale coefficient vector (`object$bridge$coefficients`)
+# and full covariance (`object$bridge$vcov`), with the fixed-effect block also
+# exposed in `object$coef_vector` and `object$vcov`. This builds the same
+# confint table the native Wald path returns: link-scale fixed effects,
+# response-scale distributional-scale aliases, and ordinary random-effect SD
+# (and correlated random-slope SD/correlation) rows constructed on the same
+# log-SD / guarded-atanh working scale and back-transformed identically to
+# native `drm_wald_confint()`.
 drm_julia_wald_confint <- function(object, parm = NULL, level = 0.95) {
   validate_profile_level(level)
+  re_info <- drm_julia_wald_re_targets_with_var(object)
   targets <- rbind(
     drm_julia_wald_targets(object),
-    drm_julia_wald_scale_targets(object)
+    drm_julia_wald_scale_targets(object),
+    re_info$targets
   )
   # #1156: same canonical-name acceptance as the profile/bootstrap path.
   parm <- drm_julia_canonicalise_parm(object, parm, targets)
@@ -10733,15 +10740,20 @@ drm_julia_wald_confint <- function(object, parm = NULL, level = 0.95) {
     in_cov <- !is.na(pos)
     variances[in_cov] <- V[cbind(pos[in_cov], pos[in_cov])]
   }
+  if (length(re_info$variances) > 0L) {
+    re_pos <- match(targets$parm, names(re_info$variances))
+    in_re <- !is.na(re_pos)
+    variances[in_re] <- unname(re_info$variances[re_pos[in_re]])
+  }
   se <- profile_wald_standard_errors(variances)
   interval_ready <- is.finite(targets$link_estimate) & is.finite(se)
   lower <- rep(NA_real_, nrow(targets))
   upper <- rep(NA_real_, nrow(targets))
   if (any(interval_ready)) {
-    # profile_transform_interval() is the identity for every previously-
-    # existing row here (transformation == "linear_predictor"); it only does
-    # work (exp()) for the new distributional-scale row (#460 item 3), so this
-    # generalization changes no existing Wald number.
+    # profile_transform_interval() is the identity for linear_predictor rows,
+    # exp() for distributional-scale and random-effect-sd rows, and
+    # guard * tanh() for random-effect-correlation rows (matching native
+    # drm_wald_confint()).
     link_lower <- targets$link_estimate[interval_ready] - z * se[interval_ready]
     link_upper <- targets$link_estimate[interval_ready] + z * se[interval_ready]
     transformed <- mapply(
@@ -10773,6 +10785,63 @@ drm_julia_wald_confint <- function(object, parm = NULL, level = 0.95) {
     profile.message = NA_character_,
     stringsAsFactors = FALSE
   )
+
+  # Mirror native drm_wald_confint() boundary flagging for random-effect SD
+  # and correlation rows (residual/distributional scale is regular and never
+  # flagged).
+  is_ordinary_sd <- !is.na(targets$target_class) &
+    targets$target_class == "random-effect-sd" &
+    !is.na(targets$target_type) &
+    targets$target_type == "direct" &
+    !is.na(targets$term) &
+    grepl("^\\(1 \\| [^|()]+\\)$", targets$term)
+  at_boundary <- interval_ready &
+    (wald_boundary_targets(
+      targets,
+      sd_boundary = 1e-4,
+      rho_boundary = 0.98
+    ) |
+      (is_ordinary_sd & is.finite(se) & se > wald_near_boundary_log_se))
+  if (any(at_boundary)) {
+    out$conf.status[at_boundary] <- "wald_at_boundary"
+    n_boundary <- sum(at_boundary)
+    cli::cli_warn(
+      c(
+        "{cli::qty(n_boundary)}Wald interval{?s} for {.val {targets$parm[at_boundary]}} {?is/are} at or near a variance-component or correlation boundary.",
+        "i" = "{cli::qty(n_boundary)}Wald coverage is unreliable on the boundary; use {.code confint(method = \"profile\")} for {?this/these} target{?s}."
+      ),
+      class = "drmTMB_wald_boundary_warning"
+    )
+  }
+
+  nonfinite_wald <- interval_ready &
+    out$conf.status == "wald" &
+    (!is.finite(out$lower) | !is.finite(out$upper))
+  if (any(nonfinite_wald)) {
+    out$conf.status[nonfinite_wald] <- "wald_nonfinite"
+    fit_status <- convergence_status(object)
+    bad_parms <- out$parm[nonfinite_wald]
+    if (length(bad_parms) == 1L) {
+      cli::cli_warn(
+        c(
+          "Wald interval for {.val {bad_parms[[1L]]}} has a non-finite limit on a fit with {.fn convergence_status} {.val {fit_status}}.",
+          "!" = "This is not a reliable Wald interval; read {.field conf.status} on the returned table.",
+          "i" = "Inspect {.fn check_drm} and consider {.code method = \"profile\"} when the target is supported."
+        ),
+        class = "drmTMB_wald_nonfinite_warning"
+      )
+    } else {
+      cli::cli_warn(
+        c(
+          "Wald intervals for {.val {bad_parms}} have non-finite limits on a fit with {.fn convergence_status} {.val {fit_status}}.",
+          "!" = "These are not reliable Wald intervals; read {.field conf.status} on the returned table.",
+          "i" = "Inspect {.fn check_drm} and consider {.code method = \"profile\"} when the targets are supported."
+        ),
+        class = "drmTMB_wald_nonfinite_warning"
+      )
+    }
+  }
+
   row.names(out) <- NULL
   out
 }
@@ -10911,6 +10980,327 @@ drm_julia_wald_scale_targets <- function(object) {
   out <- do.call(rbind, rows)
   row.names(out) <- NULL
   validate_profile_targets(out)
+}
+
+# Reconstruct the full working-scale coefficient vector and covariance matrix
+# from `object$bridge` (including `resd_*` and `recov_*` coordinates dropped
+# from the public fixed-effect `object$vcov`).
+drm_julia_full_bridge_params <- function(object) {
+  bridge <- object$bridge
+  if (!is.list(bridge) || is.null(bridge[["coef_names"]])) {
+    return(NULL)
+  }
+  coef_names <- as.character(bridge[["coef_names"]])
+  if (!is.null(object$bridge_public_coef_labels)) {
+    coef_names <- object$bridge_public_coef_labels$public
+  }
+  if (length(coef_names) == 0L || anyNA(coef_names)) {
+    return(NULL)
+  }
+  coef_vals <- as.numeric(unlist(bridge[["coefficients"]], use.names = FALSE))
+  if (length(coef_vals) != length(coef_names)) {
+    return(NULL)
+  }
+  coefficients <- stats::setNames(coef_vals, coef_names)
+  V_full <- NULL
+  if (!is.null(bridge[["vcov"]])) {
+    V_full <- tryCatch(
+      drm_julia_vcov(bridge[["vcov"]], coef_names),
+      error = function(e) NULL
+    )
+    if (
+      !is.matrix(V_full) ||
+        nrow(V_full) != length(coef_names) ||
+        ncol(V_full) != length(coef_names)
+    ) {
+      V_full <- NULL
+    }
+  }
+  list(coefficients = coefficients, vcov = V_full)
+}
+
+# Ordinary random-effect SD (and correlated random-slope SD/correlation) Wald
+# targets for a Julia-engine fit, together with their working-scale variances
+# computed from the full bridge covariance matrix.
+#
+# Matches native `drm_profile_targets()` / `drm_wald_confint()` names, scales,
+# and transformations:
+# - ordinary `(1 | g)` / `(0 + x | g)` on `mu` (and ordinary `(1 | g)` on
+#   `sigma`): working parameter is `log(sd)` (`resd_*`), back-transformed with
+#   `exp()`;
+# - ordinary Gaussian correlated `(1 + x | g)` on `mu`: DRM.jl parameterizes
+#   the 2x2 block as log-Cholesky `recov_<g>:L11`, `recov_<g>:L22`,
+#   `recov_<g>:L21` with `L = [[exp(L11), 0], [L21, exp(L22)]]`, so
+#   `log(sd_intercept) = L11`, `log(sd_slope) = 0.5 * log(L21^2 + exp(2*L22))`,
+#   and `rho = L21 / sqrt(L21^2 + exp(2*L22))`. The delta method maps the
+#   `(L22, L21)` covariance block onto native's `(log_sd_mu[2], eta_cor_mu)`
+#   working scale (`exp()` and `DRM_RE_CORR_GUARD * tanh()`), agreeing with
+#   native `confint.drmTMB(method = "wald")` at the optimum.
+#
+# Structured terms (`phylo`, `relmat`, `animal`, `spatial`) and Bernoulli
+# `recov_<g>:atanh_rho` blocks are deliberately left out here so their existing
+# Wald contracts and tests stay untouched.
+drm_julia_wald_re_targets_with_var <- function(object) {
+  empty <- list(targets = empty_profile_targets(), variances = numeric())
+  entries <- object$formula$entries
+  if (!is.list(entries) || length(entries) == 0L) {
+    return(empty)
+  }
+  full <- drm_julia_full_bridge_params(object)
+  if (is.null(full)) {
+    return(empty)
+  }
+  coefs <- full$coefficients
+  V_full <- full$vcov
+  rows <- list()
+  vars <- numeric()
+
+  add_target <- function(row, var_link) {
+    rows[[length(rows) + 1L]] <<- row
+    vars[[length(vars) + 1L]] <<- as.numeric(var_link)
+  }
+
+  diag_var <- function(key) {
+    if (is.null(V_full) || !(key %in% rownames(V_full))) {
+      return(NA_real_)
+    }
+    as.numeric(V_full[key, key])
+  }
+
+  mu_sd_index <- 0L
+  for (entry in entries) {
+    if (!identical(entry$dpar, "mu") || length(entry$structured) > 0L) {
+      next
+    }
+    re_terms <- extract_random_mu_terms(entry$rhs, "mu")$terms
+    if (length(re_terms) == 0L) {
+      next
+    }
+
+    if (
+      length(re_terms) == 1L &&
+        identical(re_terms[[1L]]$type, "correlated_slope") &&
+        is.null(re_terms[[1L]]$covariance_label) &&
+        length(re_terms[[1L]]$variables) == 1L &&
+        identical(
+          re_terms[[1L]]$coef_names,
+          c("(Intercept)", re_terms[[1L]]$variables[[1L]])
+        )
+    ) {
+      term <- re_terms[[1L]]
+      k11 <- paste0("recov_", term$group, ":L11")
+      k22 <- paste0("recov_", term$group, ":L22")
+      k21 <- paste0("recov_", term$group, ":L21")
+      if (all(c(k11, k22, k21) %in% names(coefs))) {
+        L11 <- unname(coefs[[k11]])
+        L22 <- unname(coefs[[k22]])
+        L21 <- unname(coefs[[k21]])
+        e2v <- exp(2 * L22)
+        s2 <- L21^2 + e2v
+        s <- sqrt(s2)
+
+        V22 <- if (!is.null(V_full) && all(c(k22, k21) %in% rownames(V_full))) {
+          V_full[c(k22, k21), c(k22, k21), drop = FALSE]
+        } else {
+          NULL
+        }
+        v22_finite <- is.matrix(V22) && all(is.finite(V22))
+
+        # 1. Intercept SD: log(sd_intercept) = L11
+        int_term <- paste0(term$label, ":(Intercept)")
+        add_target(
+          new_profile_target_row(
+            parm = paste0("sd:mu:", int_term),
+            target_class = "random-effect-sd",
+            dpar = "mu",
+            term = int_term,
+            tmb_parameter = k11,
+            index = 1L,
+            estimate = exp(L11),
+            link_estimate = L11,
+            scale = "response",
+            transformation = "exp",
+            target_type = "direct",
+            profile_ready = FALSE,
+            profile_note = "missing_tmb_parameter"
+          ),
+          diag_var(k11)
+        )
+
+        # 2. Slope SD: log(sd_slope) = 0.5 * log(L21^2 + exp(2 * L22))
+        slp_term <- paste0(term$label, ":", term$variables[[1L]])
+        slp_link <- if (is.finite(s2) && s2 > 0) 0.5 * log(s2) else NA_real_
+        slp_var <- if (v22_finite && is.finite(s2) && s2 > 0) {
+          grad_sd <- c(e2v / s2, L21 / s2)
+          as.numeric(t(grad_sd) %*% V22 %*% grad_sd)
+        } else {
+          NA_real_
+        }
+        add_target(
+          new_profile_target_row(
+            parm = paste0("sd:mu:", slp_term),
+            target_class = "random-effect-sd",
+            dpar = "mu",
+            term = slp_term,
+            tmb_parameter = paste0("recov_", term$group),
+            index = 2L,
+            estimate = if (is.finite(s)) s else NA_real_,
+            link_estimate = slp_link,
+            scale = "response",
+            transformation = "exp",
+            target_type = "direct",
+            profile_ready = FALSE,
+            profile_note = "missing_tmb_parameter"
+          ),
+          slp_var
+        )
+
+        # 3. Correlation: rho = L21 / sqrt(L21^2 + exp(2 * L22)), working scale
+        #    eta = atanh(rho / DRM_RE_CORR_GUARD) matching native eta_cor_mu.
+        cor_label <- format_random_mu_cor_label(
+          term$coef_names,
+          term$group,
+          term$covariance_label
+        )
+        rho <- if (is.finite(s) && s > 0) L21 / s else NA_real_
+        guard <- DRM_RE_CORR_GUARD
+        cor_link <- if (is.finite(rho)) {
+          guarded_correlation_link(rho, guard = guard)
+        } else {
+          NA_real_
+        }
+        # Cancellation-free form of d(atanh(rho / guard)) / d(L22, L21):
+        # guard^2 - rho^2 = ((guard - 1) * (guard + 1) * s^2 + e2v) / s^2.
+        denom <- if (is.finite(s2) && s2 > 0) {
+          s2 * (guard - 1) * (guard + 1) + e2v
+        } else {
+          NA_real_
+        }
+        cor_var <- if (
+          v22_finite &&
+            is.finite(rho) &&
+            is.finite(s) &&
+            s > 0 &&
+            is.finite(denom) &&
+            denom > 0
+        ) {
+          factor <- (guard * e2v) / (s * denom)
+          grad_eta <- c(-L21 * factor, factor)
+          as.numeric(t(grad_eta) %*% V22 %*% grad_eta)
+        } else {
+          NA_real_
+        }
+        add_target(
+          new_profile_target_row(
+            parm = paste0("cor:mu:", cor_label),
+            target_class = "random-effect-correlation",
+            dpar = "mu",
+            term = cor_label,
+            tmb_parameter = paste0("recov_", term$group),
+            index = 1L,
+            estimate = rho,
+            link_estimate = cor_link,
+            scale = "response",
+            transformation = "tanh",
+            target_type = "direct",
+            profile_ready = FALSE,
+            profile_note = "missing_tmb_parameter"
+          ),
+          cor_var
+        )
+      }
+      next
+    }
+
+    groups <- vapply(re_terms, `[[`, character(1L), "group")
+    for (term in re_terms) {
+      if (
+        !(term$type %in% c("intercept", "slope")) ||
+          !is.null(term$covariance_label)
+      ) {
+        next
+      }
+      key <- if (identical(term$type, "intercept")) {
+        paste0("resd_", term$group)
+      } else {
+        cand <- paste0("resd_", term$group, ":", term$variable)
+        if (cand %in% names(coefs)) {
+          cand
+        } else if (sum(groups == term$group) == 1L) {
+          paste0("resd_", term$group)
+        } else {
+          NA_character_
+        }
+      }
+      if (is.na(key) || !(key %in% names(coefs))) {
+        next
+      }
+      mu_sd_index <- mu_sd_index + 1L
+      link_est <- unname(coefs[[key]])
+      add_target(
+        new_profile_target_row(
+          parm = paste0("sd:mu:", term$label),
+          target_class = "random-effect-sd",
+          dpar = "mu",
+          term = term$label,
+          tmb_parameter = key,
+          index = mu_sd_index,
+          estimate = exp(link_est),
+          link_estimate = link_est,
+          scale = "response",
+          transformation = "exp",
+          target_type = "direct",
+          profile_ready = FALSE,
+          profile_note = "missing_tmb_parameter"
+        ),
+        diag_var(key)
+      )
+    }
+  }
+
+  ordinary_nonmu <- drm_julia_ordinary_nonmu_resd_map(object$formula)
+  if (length(ordinary_nonmu) > 0L) {
+    nonmu_idx <- 0L
+    for (suffix in names(ordinary_nonmu)) {
+      key <- paste0("resd_", suffix)
+      if (!(key %in% names(coefs))) {
+        next
+      }
+      hit <- ordinary_nonmu[[suffix]]
+      nonmu_idx <- nonmu_idx + 1L
+      link_est <- unname(coefs[[key]])
+      add_target(
+        new_profile_target_row(
+          parm = paste0("sd:", hit$dpar, ":", hit$label),
+          target_class = "random-effect-sd",
+          dpar = hit$dpar,
+          term = hit$label,
+          tmb_parameter = key,
+          index = nonmu_idx,
+          estimate = exp(link_est),
+          link_estimate = link_est,
+          scale = "response",
+          transformation = "exp",
+          target_type = "direct",
+          profile_ready = FALSE,
+          profile_note = "missing_tmb_parameter"
+        ),
+        diag_var(key)
+      )
+    }
+  }
+
+  if (length(rows) == 0L) {
+    return(empty)
+  }
+  out <- do.call(rbind, rows)
+  row.names(out) <- NULL
+  out <- validate_profile_targets(out)
+  list(targets = out, variances = stats::setNames(vars, out$parm))
+}
+
+drm_julia_wald_re_targets <- function(object) {
+  drm_julia_wald_re_targets_with_var(object)$targets
 }
 
 # Cross-engine target names for a location-scale-scale (LSS) dpar (#1156).
