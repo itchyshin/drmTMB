@@ -233,8 +233,7 @@ test_that("the unsupported-REML condition REFUSES and does not overclaim native 
   expect_match(error_text, "documented Gaussian")
 
   # the TMB pointer stays bounded: TMB does NOT REML-fit every refused cell
-  expect_match(error_text, "diagnostic-only binomial REML route")
-  expect_match(error_text, "ordinary unlabelled `mu` random intercept or independent slope")
+  expect_match(error_text, "approximately for one-response families")
   expect_match(error_text, "does not offer a general REML fit")
   expect_false(grepl("for an REML fit of this cell", error_text))
 
