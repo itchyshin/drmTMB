@@ -27,10 +27,16 @@ check_drm(object, ...)
 \item{...}{Reserved for future diagnostic options.}
 
 \item{gradient_tolerance}{Maximum absolute fixed-parameter gradient treated
-as acceptable.}
+as acceptable. For Gaussian, Student-t (univariate or bivariate) and
+skew-normal fits with \code{sd(y)} below 0.01 or above 100 that were neither
+internally rescaled nor fitted with \code{condition_mu_fe}, a gradient above
+the tolerance still passes when one more Newton step would move no estimate
+by more than 0.001 standard errors.}
 
 \item{rho_boundary}{Absolute residual or structured correlation value above
-which a bivariate Gaussian fit receives a warning.}
+which a fit receives a near-boundary warning, including residual \code{rho12}
+on bivariate families and random-effect covariance correlations (for
+example between \code{mu} and \code{sigma}) on univariate and bivariate fits.}
 
 \item{sd_boundary}{Random-effect standard deviation below which a fit
 receives a warning that the variance component is near the lower
