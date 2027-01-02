@@ -130,17 +130,28 @@ drm_validate_fixed_prior_request <- function(priors, formula, family, data,
   if (!inherits(priors, "drm_priors")) {
     cli::cli_abort("{.arg priors} must be created with {.fn drm_priors}.")
   }
-  if (isTRUE(REML) || !identical(estimator, "ml") || !is.null(penalty)) {
+  ft <- drm_family_type(family)
+  # Ordinal models take the Gamma SD penalty with REML = TRUE only: that is the
+  # combination simulated for #1742.
+  is_ordinal <- identical(ft, "cumulative_logit")
+  if (is_ordinal && (!isTRUE(REML) || !identical(estimator, "ml") || !is.null(penalty) ||
+      !all(vapply(priors, inherits, logical(1), "drm_sd_prior")))) {
+    cli::cli_abort(c(
+      "{.fn cumulative_logit} models accept priors only as a Gamma penalty on a random-intercept SD, with {.code REML = TRUE} and without MSPL or {.arg penalty}.",
+      i = "For example {.code priors = data.frame(prior = \"gamma(2.5, 1.1)\", class = \"ranef_sd\", coef = \"g\")}."
+    ))
+  }
+  if ((isTRUE(REML) && !is_ordinal) || !identical(estimator, "ml") || !is.null(penalty)) {
     cli::cli_abort("Fixed-effect priors require ML mode (REML = FALSE), without MSPL or {.arg penalty}.")
   }
-  ft <- drm_family_type(family)
   has_sd <- any(vapply(priors, inherits, logical(1), "drm_sd_prior"))
   has_residual_sd <- any(vapply(priors, inherits, logical(1), "drm_residual_sd_prior"))
   correlations <- Filter(function(p) inherits(p, "drm_correlation_prior"), priors)
   has_rho12_prior <- any(vapply(correlations, function(p) identical(p$dpar, "rho12"), logical(1)))
   has_random_correlation <- any(vapply(correlations, function(p) identical(p$dpar, "mu"), logical(1)))
   is_biv_gaussian <- identical(ft, "biv_gaussian")
-  if ((has_sd || has_residual_sd || has_random_correlation) && !identical(ft, "gaussian")) {
+  if ((has_sd || has_residual_sd || has_random_correlation) &&
+      !ft %in% c("gaussian", if (is_ordinal) "cumulative_logit")) {
     cli::cli_abort("Random-SD, residual-SD, and random-slope correlation priors currently require a univariate Gaussian identity model.")
   }
   if (has_rho12_prior && !is_biv_gaussian) {
@@ -160,7 +171,7 @@ drm_validate_fixed_prior_request <- function(priors, formula, family, data,
       cli::cli_abort("Bivariate rho12 prior combinations support exact mu1/mu2 Normal or Student-t coefficient targets only.")
     }
   }
-  if (!ft %in% c("gaussian", "binomial", "biv_gaussian") ||
+  if (!ft %in% c("gaussian", "binomial", "biv_gaussian", "cumulative_logit") ||
       (ft == "gaussian" && !identical(family$link, "identity")) ||
       (ft == "binomial" && !identical(family$link, "logit"))) {
     cli::cli_abort("Fixed-effect priors support univariate Gaussian identity and binomial logit models, plus exact mu1/mu2 Normal or Student-t targets combined with rho12 LKJ in bivariate Gaussian models.")
@@ -187,7 +198,7 @@ drm_validate_fixed_prior_request <- function(priors, formula, family, data,
     random_ok <- FALSE
     mu_idx <- which(vapply(formula$entries, function(e)
       identical(e$dpar, "mu"), logical(1)))
-    if (identical(ft, "gaussian") && length(mu_idx) == 1L) {
+    if (ft %in% c("gaussian", "cumulative_logit") && length(mu_idx) == 1L) {
       mu <- formula$entries[[mu_idx]]
       random <- extract_random_mu_terms(mu$rhs, "mu")
       bars <- unlist(lapply(formula$calls, all.names), use.names = FALSE)
@@ -217,10 +228,10 @@ drm_validate_fixed_prior_request <- function(priors, formula, family, data,
   if ((!phylo_lss && (!random_ok || any(calls %in% excluded) ||
       any(vapply(formula$entries, function(e) length(e$structured) > 0L, logical(1))))) ||
       !is.null(impute)) {
-    cli::cli_abort("fixed-effect-only and target-specific prior fits support fixed-effect models, one or two distinct Gaussian mean random intercepts, one unlabelled Gaussian q=2 intercept-slope block for its LKJ target, or an intercept-only bivariate rho12 target; structured and missing-predictor terms are refused.")
+    cli::cli_abort("fixed-effect-only and target-specific prior fits support fixed-effect models, one or two distinct mean random intercepts, one unlabelled Gaussian q=2 intercept-slope block for its LKJ target, or an intercept-only bivariate rho12 target; structured and missing-predictor terms are refused.")
   }
   if (has_sd && (!"|" %in% calls || has_random_correlation))
-    cli::cli_abort("Random-effect SD priors require one or two independent Gaussian mean random intercepts.")
+    cli::cli_abort("Random-effect SD priors require one or two independent mean random intercepts.")
   if (has_residual_sd && (!identical(ft, "gaussian") || is_biv_gaussian))
     cli::cli_abort("Residual-SD Gamma priors currently require a univariate Gaussian identity model.")
   variables <- intersect(unique(unlist(lapply(formula$calls, all.vars))), names(data))
@@ -229,7 +240,7 @@ drm_validate_fixed_prior_request <- function(priors, formula, family, data,
   }
   if ((!is.null(weights) && any(!is.finite(weights) | weights != 1)) ||
       isTRUE(control$sparse_fixed) || isTRUE(control$aggregate_gaussian) ||
-      (drm_fixed_priors_active(priors) && !is.null(control$logsigma_clamp))) {
+      (!is_ordinal && drm_fixed_priors_active(priors) && !is.null(control$logsigma_clamp))) {
     cli::cli_abort(c(
       "Fixed-effect priors currently require unit weights, dense unaggregated designs, and no logsigma clamp.",
       i = "Use complete fixed-effect data and {.code control = drm_control(logsigma_clamp = NULL)}."
@@ -259,7 +270,8 @@ drm_validate_fixed_prior_request <- function(priors, formula, family, data,
 #' versioned contract supports those targets.
 #' @param formula A [drm_formula()] or [bf()] specification.
 #' @param family Gaussian identity, binomial logit, or bivariate Gaussian family
-#'   for the documented target classes.
+#'   for the documented target classes, or [cumulative_logit()] for the Gamma
+#'   penalty on a random-intercept SD used with `REML = TRUE`.
 #' @param data A data frame with complete model variables.
 #' @param priors A collection created by [drm_priors()], or a data frame with
 #'   `prior`, `class`, and `coef` columns. `class = "fixef"` accepts
@@ -344,8 +356,10 @@ drm_resolve_priors_native <- function(formula, family = stats::gaussian(), data,
   }
   data <- drm_droplevels_fixed_predictors(data, formula)
   table_input <- is.data.frame(priors)
-  if (table_input) priors <- drm_normalize_prior_table(priors, formula, family, data)
-  drm_validate_fixed_prior_request(priors, formula, family, data)
+  # Ordinal priors exist only with REML = TRUE, so a preview assumes it.
+  reml <- identical(drm_family_type(family), "cumulative_logit")
+  if (table_input) priors <- drm_normalize_prior_table(priors, formula, family, data, REML = reml)
+  drm_validate_fixed_prior_request(priors, formula, family, data, REML = reml)
   env <- drm_formula_env(formula, parent.frame())
   spec <- switch(drm_family_type(family),
     gaussian = drm_build_gaussian_ls_spec(formula, data, env = env,
@@ -354,7 +368,9 @@ drm_resolve_priors_native <- function(formula, family = stats::gaussian(), data,
     biv_gaussian = drm_build_biv_gaussian_spec(formula, data, env = env,
       missing = drm_parse_missing_control(miss_control())),
     binomial = drm_build_binomial_spec(formula, data, env = env,
-      missing = drm_parse_missing_control(miss_control()), link = family$link)
+      missing = drm_parse_missing_control(miss_control()), link = family$link),
+    cumulative_logit = drm_build_cumulative_logit_spec(formula, data, env = env,
+      missing = drm_parse_missing_control(miss_control()))
   )
   drm_validate_fixed_prior_designs(spec)
   spec <- drm_apply_fixed_priors_spec(spec, priors, formula = formula, family = family)

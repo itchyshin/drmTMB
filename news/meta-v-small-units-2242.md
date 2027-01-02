@@ -1,0 +1,1 @@
+* Dense sampling covariance matrices in `meta_V()` with small response units are no longer silently treated as diagonal. The diagonal check is now relative to the variances, so fits that previously dropped small off-diagonal covariances now use them, and their estimates and log-likelihood change.
