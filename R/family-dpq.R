@@ -133,16 +133,15 @@ drm_family_dpq <- function(object) {
 
 drm_family_dpq_gaussian <- function() {
   # A single distribution can be evaluated over a grid. With several
-  # fitted rows, recycling a shorter vector would pair unrelated rows.
-  # A matrix with one row per fitted row (one column per draw or threshold)
-  # also pairs every value with its own row.
+  # fitted rows, a length that is not a whole number of rows would pair
+  # unrelated rows. Whole multiples (a matrix with one row per fitted row,
+  # or the same values flattened) and empty input pair as before.
   check_rows <- function(x, params) {
     n <- length(params$mu)
-    if (is.matrix(x) && nrow(x) == n) {
-      return(invisible(NULL))
-    }
-    if (n != 1L && length(x) != 1L && length(x) != n) {
-      cli::cli_abort("Expected a scalar or one value for each of {n} fitted rows.")
+    if (n > 1L && length(x) != 1L && length(x) %% n != 0L) {
+      cli::cli_abort(
+        "Expected a scalar or a whole number of values for each of {n} fitted rows."
+      )
     }
   }
   list(

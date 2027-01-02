@@ -6,7 +6,7 @@ A fitted Gaussian distribution should pair each value with the intended row. A v
 
 ## 2. Implemented
 
-Gaussian evaluation accepts one value for all rows or one per row. It also accepts a grid for a single distribution. At zero mean the positive part of NB2 concentrates at one. The hurdle model retains its zero probability. Invalid probabilities are excluded before correcting discrete quantiles.
+Gaussian evaluation accepts one value for all rows, or a whole number of values per row (a vector, a matrix with one row per fitted row, or empty input). It also accepts a grid for a single distribution. At zero mean the positive part of NB2 concentrates at one. The hurdle model retains its zero probability. Invalid probabilities are excluded before correcting discrete quantiles.
 
 ## 3a. Decisions and Rejected Alternatives
 

@@ -1,4 +1,4 @@
-test_that("Gaussian d/p/q accept a scalar or one value per fitted row", {
+test_that("Gaussian d/p/q refuse a length that does not match the fitted rows", {
   params <- data.frame(mu = 0:3, sigma = 1)
   gaussian <- drm_family_dpq_gaussian()
   for (fun in gaussian[c("d", "p", "q")]) {
@@ -81,6 +81,8 @@ test_that("a Gaussian matrix with one row per fitted row is still accepted", {
   u <- matrix(seq(0.1, 0.8, length.out = 8), nrow = 4)
   for (fun in gaussian[c("d", "p", "q")]) {
     expect_equal(fun(u, params), cbind(fun(u[, 1], params), fun(u[, 2], params)))
-    expect_error(fun(t(u), params), "4 fitted rows")
+    expect_equal(fun(as.vector(u), params), as.vector(fun(u, params)))
+    expect_identical(fun(numeric(0), params), numeric(0))
+    expect_error(fun(u[1:6], params), "4 fitted rows")
   }
 })
