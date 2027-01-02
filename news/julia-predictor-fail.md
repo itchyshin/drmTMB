@@ -1,0 +1,1 @@
+* With `engine = "julia"`, an explicit `missing = miss_control(predictor = "fail")` (or `miss_control()`) now stops on a missing predictor and names the column, as `engine = "tmb"` does. Before, the fit dropped those rows without saying so. Leaving `missing` out, or setting only `response`, still fits the complete cases.
