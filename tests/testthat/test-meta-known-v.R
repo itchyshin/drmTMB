@@ -680,3 +680,64 @@ test_that("meta between-study variance start uses robust DL moment (issue #710.3
   # Falls back when fewer than two usable studies are available.
   expect_equal(dl(theta[1], V[1], fallback), fallback)
 })
+
+test_that("bootstrap confint subsets full meta_V matrix after dropping rows (#2188)", {
+  set.seed(2188)
+  n <- 48L
+  dat <- data.frame(x = stats::rnorm(n))
+  V <- 0.02 * outer(seq_len(n), seq_len(n), function(i, j) 0.45^abs(i - j))
+  mu <- 0.25 + 0.4 * dat$x
+  Sigma <- V + diag(0.35^2, n)
+  dat$yi <- as.vector(mu + t(chol(Sigma)) %*% stats::rnorm(n))
+
+  dat$x[c(2L, 15L, 31L)] <- NA_real_
+  dat$yi[c(7L, 40L)] <- NA_real_
+  keep <- stats::complete.cases(dat[, c("yi", "x")])
+
+  fit <- drmTMB(
+    bf(yi ~ x + meta_V(V = V)),
+    family = gaussian(),
+    data = dat
+  )
+  expect_equal(fit$nobs, sum(keep))
+  expect_equal(fit$model$V_known, V[keep, keep, drop = FALSE])
+
+  parms <- c("fixef:mu:(Intercept)", "fixef:mu:x")
+  ci <- stats::confint(
+    fit,
+    parm = parms,
+    method = "bootstrap",
+    R = 12L,
+    seed = 2188L
+  )
+  expect_equal(ci$bootstrap.n, rep(12L, 2L))
+  expect_equal(ci$bootstrap.failed, rep(0L, 2L))
+  expect_equal(ci$conf.status, rep("bootstrap", 2L))
+  expect_true(all(is.finite(ci$lower)))
+  expect_true(all(is.finite(ci$upper)))
+  expect_true(all(ci$lower < ci$upper))
+
+  diagnostics <- attr(ci, "bootstrap.diagnostics")
+  expect_true(all(diagnostics$refit_ok))
+  expect_equal(diagnostics$refit_status, rep("ok", nrow(diagnostics)))
+
+  # Complete-data fit on the kept subset must give identical bootstrap CIs.
+  dat_kept <- dat[keep, , drop = FALSE]
+  V_kept <- V[keep, keep, drop = FALSE]
+  fit_kept <- drmTMB(
+    bf(yi ~ x + meta_V(V = V_kept)),
+    family = gaussian(),
+    data = dat_kept
+  )
+  ci_kept <- stats::confint(
+    fit_kept,
+    parm = parms,
+    method = "bootstrap",
+    R = 12L,
+    seed = 2188L
+  )
+  expect_equal(ci$lower, ci_kept$lower, tolerance = 1e-10)
+  expect_equal(ci$upper, ci_kept$upper, tolerance = 1e-10)
+  expect_equal(ci$bootstrap.n, ci_kept$bootstrap.n)
+  expect_equal(ci$bootstrap.failed, ci_kept$bootstrap.failed)
+})
