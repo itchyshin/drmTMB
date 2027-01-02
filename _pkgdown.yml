@@ -36,6 +36,8 @@ navbar:
           href: articles/distribution-families.html
         - text: Function map and cheat sheet
           href: articles/function-map-cheatsheet.html
+        - text: R and Julia function map
+          href: articles/r-julia-api-map.html
         - text: Check and report a fitted model
           href: articles/model-workflow.html
     model_guides:
@@ -269,6 +271,7 @@ articles:
       - source-map
       - capability-and-limits
       - articles/function-map-cheatsheet
+      - articles/r-julia-api-map
       - first-week-intervals
   - title: Which model matches my question and data?
     desc: >
