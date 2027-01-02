@@ -63,7 +63,9 @@
 #' @param dpar Optional character vector of distributional parameters to
 #'   predict, such as `"mu"`, `"sigma"`, `"nu"`, `"rho12"`, `"sigma1"`, or
 #'   `"sigma2"`, plus fitted random-effect scale model names such as
-#'   `"sd(id)"`. `NULL` predicts all fitted distributional parameters.
+#'   `"sd(id)"`. `NULL` predicts all fitted distributional parameters of the
+#'   response. The imputation submodels of a `mi()` fit (such as `"mi_x"`) are
+#'   left out and cannot be requested; use [imputed()] for the imputed values.
 #' @param type Prediction scale: `"response"` or `"link"`.
 #' @param include_newdata Logical; when `TRUE` and `newdata` is supplied, append
 #'   the supplied covariate columns to the returned table.
@@ -334,6 +336,7 @@ drm_julia_predict_parameters_random_scale_dpars <- function(object) {
 
 drm_julia_predict_parameters_dpars <- function(object) {
   available <- names(object$coefficients)
+  available <- setdiff(available, drm_imputation_dpars(available))
   random_scale_dpars <- drm_julia_predict_parameters_random_scale_dpars(object)
   if (length(random_scale_dpars) > 0L) {
     internal_blocks <- sub("\\(.*$", "", random_scale_dpars)
@@ -358,10 +361,17 @@ drm_julia_predict_parameters_row_labels <- function(
   predict_parameters_row_labels(newdata, n, object = object, dpar = dpar)
 }
 
+# Coefficient blocks that belong to a `mi()` imputation submodel. They model a
+# predictor, not the response, so they have no prediction route.
+drm_imputation_dpars <- function(dpars) {
+  grep("^(mi|sigma_mi|zoi_mi|coi_mi|sd_mi)_", dpars, value = TRUE)
+}
+
 predict_parameters_dpars <- function(object, dpar) {
   available <- names(object$coefficients)
+  outcome <- setdiff(available, drm_imputation_dpars(available))
   if (is.null(dpar)) {
-    return(available)
+    return(outcome)
   }
   if (!is.character(dpar) || length(dpar) < 1L || anyNA(dpar)) {
     cli::cli_abort(
@@ -372,7 +382,7 @@ predict_parameters_dpars <- function(object, dpar) {
   if (length(unknown) > 0L) {
     cli::cli_abort(c(
       "Unknown distributional parameter{?s}: {.val {unknown}}.",
-      i = "Available parameters: {.val {available}}."
+      i = "Available parameters: {.val {outcome}}."
     ))
   }
   dpar

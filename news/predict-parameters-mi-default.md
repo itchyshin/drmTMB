@@ -1,0 +1,1 @@
+* `predict_parameters()` on a joint `mi()` fit now predicts the response parameters only when `dpar` is omitted, and `predict()` or `predict_parameters()` asked for an imputation submodel parameter (such as `"mi_x"`) now says it is not supported, instead of failing with a design-alignment error (#2292).

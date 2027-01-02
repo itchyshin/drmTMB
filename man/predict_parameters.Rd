@@ -41,7 +41,9 @@ are used.}
 \item{dpar}{Optional character vector of distributional parameters to
 predict, such as \code{"mu"}, \code{"sigma"}, \code{"nu"}, \code{"rho12"}, \code{"sigma1"}, or
 \code{"sigma2"}, plus fitted random-effect scale model names such as
-\code{"sd(id)"}. \code{NULL} predicts all fitted distributional parameters.}
+\code{"sd(id)"}. \code{NULL} predicts all fitted distributional parameters of the
+response. The imputation submodels of a \code{mi()} fit (such as \code{"mi_x"}) are
+left out and cannot be requested; use \code{\link[=imputed]{imputed()}} for the imputed values.}
 
 \item{type}{Prediction scale: \code{"response"} or \code{"link"}.}
 

@@ -3565,6 +3565,12 @@ predict.drmTMB <- function(
   # Exact match only: SD keys such as `sd(id, coef = "x")` share prefixes, so
   # partial matching could silently resolve to a different SD formula.
   dpar <- drm_resolve_fitted_dpar_name(dpar, names(object$coefficients))
+  if (length(drm_imputation_dpars(dpar)) > 0L) {
+    cli::cli_abort(c(
+      "Prediction is not supported for the imputation submodel parameter {.val {dpar}}.",
+      "i" = "Choose a response parameter such as {.val {object$model$dpars}}, or use {.fn imputed} for the imputed predictor values."
+    ))
+  }
   if (drm_has_temporal_mu(object) && !is.null(newdata)) {
     temporal_structure <- toupper(object$model$structured$temporal_mu$structure)
     cli::cli_abort(c(
