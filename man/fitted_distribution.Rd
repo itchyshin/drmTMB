@@ -54,7 +54,9 @@ column giving the per-row known sampling variance, or an error is raised
 (rather than silently assuming 0). Ordinary (non-meta) fits need no \code{V}
 column. For binomial and beta_binomial fits, fitted rows reuse the fitted
 \code{trials} denominator; \code{newdata} must carry a \code{trials} column giving the
-per-row denominator, mirroring the meta_V() \code{V}-column contract. For
+per-row denominator, mirroring the meta_V() \code{V}-column contract. Those
+trial totals must be positive whole numbers; fractional values such as
+\code{3.5} are rejected. For
 cumulative_logit fits, the fitted ordinal cutpoints are attached as
 \code{CP1}..\code{CPk} columns (constant across rows, including \code{newdata} rows --
 the cutpoints do not depend on covariates).

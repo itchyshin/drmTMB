@@ -1,0 +1,1 @@
+* `confint(..., method = "profile")` now returns a 0-row typed profile confidence-interval table when `parm` selects no targets (such as `parm = "variance_components"` on a fixed-effect fit), matching `method = "wald"` instead of erroring (refs #2273).

@@ -419,7 +419,7 @@ drm_validate_binomial_q2_slope_variation <- function(re) {
   drm_validate_q2_slope_variation(re, family_label = "binomial")
 }
 
-drm_validate_binomial_q2_context <- function(spec, REML = FALSE) {
+drm_validate_binomial_q2_context <- function(spec) {
   if (drm_nbinom2_correlated_q2(spec)) {
     drm_validate_q2_slope_variation(spec$random$mu, family_label = "NB2")
     return(invisible(spec))
@@ -434,12 +434,6 @@ drm_validate_binomial_q2_context <- function(spec, REML = FALSE) {
     return(invisible(spec))
   }
   if (!drm_binomial_correlated_q2(spec)) return(invisible(spec))
-  if (isTRUE(REML)) {
-    cli::cli_abort(c(
-      "Correlated q = 2 binomial random effects are not implemented with {.arg REML}.",
-      "i" = "Use {.code REML = FALSE}, or use the separately validated q = 1 binomial REML route."
-    ))
-  }
   observed <- spec$missing_data$observed_y
   if (length(observed) && any(!observed)) {
     cli::cli_abort(c(

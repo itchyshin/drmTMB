@@ -9,12 +9,13 @@
 #' zero-one beta mean-scale-boundary models for continuous proportions with
 #' structural exact zeroes or ones,
 #' beta-binomial mean-overdispersion models for success counts,
-#' fixed-effect Bernoulli/binomial event-probability models,
-#' fixed-effect cumulative-logit ordinal location models, fixed-effect Poisson
+#' Bernoulli/binomial event-probability models,
+#' cumulative-logit ordinal location models, Poisson
 #' mean, zero-inflated Poisson, negative-binomial mean-dispersion,
 #' zero-inflated negative-binomial mean-dispersion, zero-truncated
-#' negative-binomial mean-dispersion, and hurdle negative-binomial
-#' mean-dispersion models for counts. Student-t, lognormal, Gamma, beta,
+#' negative-binomial mean-dispersion, hurdle negative-binomial
+#' mean-dispersion, and zero-truncated and hurdle Poisson models for counts.
+#' Student-t, lognormal, Gamma, beta,
 #' ordinary Poisson, ordinary negative-binomial, beta-binomial, and
 #' zero-truncated negative-binomial `mu` formulas support ordinary unlabelled
 #' random intercepts and independent numeric slopes where
@@ -78,11 +79,13 @@
 #'   [beta_binomial()], [stats::binomial()] with `link = "logit"`, `"probit"`,
 #'   or `"cloglog"`,
 #'   [cumulative_logit()], [stats::poisson()] with `link = "log"`, [nbinom2()],
-#'   [truncated_nbinom2()], or [biv_gaussian()]. Adding
+#'   [truncated_nbinom2()], [truncated_poisson()], or [biv_gaussian()]. Adding
 #'   `zi ~ predictors` to a Poisson or `nbinom2()` model fits the corresponding
 #'   zero-inflated count model. Adding `hu ~ predictors` to a
 #'   `truncated_nbinom2()` model fits a hurdle count model whose nonzero counts
-#'   use the zero-truncated NB2 component. The current
+#'   use the zero-truncated NB2 component; adding `hu ~ predictors` to a
+#'   `truncated_poisson()` model fits the corresponding hurdle Poisson model
+#'   (fixed effects only). The current
 #'   bivariate Gaussian engine also accepts
 #'   `family = c(gaussian(), gaussian())` and
 #'   `family = list(gaussian(), gaussian())`.
@@ -219,18 +222,65 @@
 #'   Univariate, structured and missing-predictor models with an explicit
 #'   missing-data option need `REML = FALSE`.
 #'   Aggregation and ordinary direct `sd()` scale formulae also remain
-#'   unsupported under REML. For `binomial()` models, the bounded native route
-#'   requires exactly one ordinary unlabelled `mu` random intercept or exactly
-#'   one independent numeric slope. Fixed-only and multiple-term binomial
-#'   models, correlated or labelled covariance blocks, structured effects,
-#'   missing-data engines, and other extensions are not admitted under REML;
-#'   use `REML = FALSE` for those models. The binomial route has diagnostic
-#'   parity and finite-uncertainty evidence, not calibrated interval or coverage
-#'   evidence. Every other non-Gaussian family rejects `REML = TRUE`; use
-#' `REML = FALSE`. An internal experimental AGHQ plus Cox-Reid estimator is
+#'   unsupported under REML.
+#'
+#'   For every other one-response family, `REML = TRUE` is **approximate**, and for
+#'   some models also **experimental**; the printed fit says which. It integrates
+#'   the mean coefficients out together with the random effects by one Laplace
+#'   approximation, the same estimator as `glmmTMB(REML = TRUE)`.
+#'
+#'   The printed fit adds "experimental" unless all of these hold:
+#'
+#'   * one random intercept such as `(1 | g)`, and no other random term or slope;
+#'   * at least 10 groups, with at least 5 rows per group on average, or 20 in a
+#'     zero-inflated model;
+#'   * a `mu` formula with an intercept and at most five slopes, of which at most two
+#'     are for predictors that vary only between groups;
+#'   * constant other parameters (`sigma`, `nu`, `zi`, `hu` and so on), and no
+#'     `weights` or `priors`;
+#'   * for binomial and beta-binomial data, at least 8 trials in every row and the
+#'     logit link; and
+#'   * a family other than `cumulative_logit()`, and the default engine rather than
+#'     `engine = "julia"`.
+#'
+#'   If the fit says "experimental", report the maximum likelihood fit
+#'   (`REML = FALSE`) and use REML as a comparison. If it says only "approximate",
+#'   REML is a reasonable choice for the group SD. In simulations of such models
+#'   with 10 or 25 groups, REML had less bias in the group SD than maximum
+#'   likelihood, averaged over the settings, and its typical error (RMSE) was at
+#'   most 10% larger. That holds for the SD, not the variance. Intervals were not
+#'   tested. Yes/no and ordinal data failed: with 10 groups REML more often gave a
+#'   far too large SD.
+#'
+#'   `cumulative_logit()` is the one family that differs from `glmmTMB`. Its
+#'   thresholds carry the intercept, so drmTMB integrates them too, on the
+#'   internal scale (the first cutpoint and the log gaps between cutpoints).
+#'   `glmmTMB::ordinal()` does not, so the two packages give different REML fits
+#'   of an ordinal model. Integrating them keeps a two-level model equal to
+#'   binomial REML, and the group SD does not then depend on predictor centring or
+#'   the reference level. In simulations it had the smaller average bias with 10
+#'   or 25 groups, but it overshot with few groups and several slopes: by 15% with
+#'   10 groups and five slopes, and by more with 6 groups, where leaving the
+#'   thresholds out was more accurate. An optional weak Gamma penalty on the
+#'   group SD reduces that overshoot:
+#'   `priors = data.frame(prior = "gamma(2.5, 1.1)", class = "ranef_sd", coef = "g")`
+#'   for a term `(1 | g)`. It is off unless you ask for it. With 6 to 40 groups it
+#'   lowered the average error in the group SD, and it nearly always stops the estimate from
+#'   running off to a huge value when the data are nearly separated. It pulls a
+#'   very small SD up and a large one down, so report that you used it. It was
+#'   simulated with one random intercept and this setting only.
+#'
+#'   The model needs at least one ordinary random effect in `mu`, such as `(1 | g)` or `(1 + x | g)`; `truncated_poisson()` accepts no
+#'   random effect, so it has no REML fit.
+#'   Structured effects, random effects in other parameters, missing-data
+#'   engines and two-response non-Gaussian models need `REML = FALSE`. REML
+#'   usually reduces the downward bias of a group SD when groups are few. The
+#'   coverage of its intervals has not been established.
+#'   REML log-likelihoods are comparable only between fits with the same mean
+#'   formula and the same rows. An internal AGHQ plus Cox-Reid estimator is
 #'   not a `drmTMB()` argument and is not what `REML = TRUE` runs. Public
-#'   cumulative-logit random-slope fits remain maximum likelihood
-#' and have point-estimate recovery evidence only.
+#'   cumulative-logit random-slope fits have point-estimate recovery evidence
+#'   only.
 #'   `engine = "julia"` admits `REML = TRUE` only on named routes. Checked
 #'   Gaussian examples include fixed-effect location-scale, an ordinary `mu`
 #'   intercept with numeric-only mean predictors, mean-only and scale-side
@@ -265,7 +315,9 @@
 #'   bounds with `conf.status = "wald_unavailable"`, and profiling such a mean
 #'   coefficient can fail because the coefficient is not a top-level TMB
 #'   parameter. Use `confint(..., method = "bootstrap")` when an interval for a
-#'   REML mean coefficient is needed.
+#'   REML mean coefficient is needed. Its default percentile limits come from
+#'   maximum likelihood refits; [confint.drmTMB()] describes
+#'   `bootstrap_interval = "basic"`, which refits by REML.
 #' @param penalty Optional penalty / prior built by [drm_phylo_penalty()], or
 #'   `NULL` (default) for plain maximum likelihood. A non-`NULL` penalty
 #'   switches the fit to a penalized / maximum-a-posteriori (MAP) estimator that
@@ -292,8 +344,10 @@
 #'   positive curvature at the penalized estimate; it does not say that a
 #'   finite estimate would exist without the prior (under complete separation
 #'   it can be `TRUE` although the unpenalized likelihood has no maximum).
-#'   Cannot be combined with
-#'   `REML`, `estimator = "mspl"`, or `penalty`.
+#'   Cannot be combined with `estimator = "mspl"` or `penalty`, nor with `REML`
+#'   except in [cumulative_logit()] models. Those accept only the Gamma penalty
+#'   on one or two random-intercept SDs, and only with `REML = TRUE`; `logLik()`
+#'   is then the restricted likelihood at the penalized estimate.
 #' @param estimator Estimator for the native TMB route. The default `"ml"`
 #'   preserves ordinary maximum likelihood. Experimental `"mspl"` implements
 #'   the clean-room maximum softly-penalized likelihood criterion for one
@@ -481,6 +535,11 @@ drmTMB <- function(
         "{.arg penalty} is not supported with {.code engine = \"julia\"} yet."
       )
     }
+    if (!is.null(priors) && identical(drm_family_type(family), "cumulative_logit")) {
+      cli::cli_abort(
+        "Priors for {.fn cumulative_logit} are implemented only for {.code engine = \"tmb\"}."
+      )
+    }
     drm_julia_experimental_notice()
     has_prior_sd_target <- !is.null(priors) && any(vapply(priors, function(p) {
       inherits(p, c("drm_sd_prior", "drm_residual_sd_prior"))
@@ -585,15 +644,14 @@ drmTMB <- function(
       "{.fn biv_student} does not support {.arg penalty}; penalized fits are deferred."
     )
   }
-  # Binomial O2 joint-Laplace restricted likelihood (doc 224): `binomial` is admitted. Marginalising
-  # `beta_mu` via the existing Laplace fold IS the joint-Laplace restricted likelihood,
-  # which equals glmmTMB(REML = TRUE) (identical fixed-effect-into-random construction).
-  # Other non-Gaussian families remain gated: their nominal object is the external
-  # nested AGHQ + Cox-Reid-style observed-information profile, not this fold.
-  if (isTRUE(REML) && !family_type %in% c("gaussian", "biv_gaussian", "binomial")) {
+  # One mechanism for every one-response family (#1742): marginalising `beta_mu`
+  # via the existing Laplace fold is the joint-Laplace restricted likelihood,
+  # which equals glmmTMB(REML = TRUE) (identical fixed-effect-into-random
+  # construction). drm_validate_reml_spec() checks the model shape.
+  if (isTRUE(REML) && family_type %in% c("biv_lognormal", "biv_student", "cross_family")) {
     cli::cli_abort(c(
-      "{.arg REML} is implemented for univariate/bivariate Gaussian and binomial models.",
-      "i" = "Use {.code family = gaussian()}, {.code biv_gaussian()}, or {.code binomial()}, or set {.code REML = FALSE}."
+      "{.arg REML} is not implemented for non-Gaussian two-response models.",
+      "i" = "Use {.code family = biv_gaussian()}, a one-response family, or set {.code REML = FALSE}."
     ))
   }
   if (
@@ -780,6 +838,13 @@ drmTMB <- function(
       missing = missing_control
     ),
     truncated_nbinom2 = drm_build_truncated_nbinom2_spec(
+      formula,
+      data,
+      env = formula_env,
+      weights = weights_full,
+      missing = missing_control
+    ),
+    truncated_poisson = drm_build_truncated_poisson_spec(
       formula,
       data,
       env = formula_env,
@@ -1205,7 +1270,7 @@ drm_fit_spec_once <- function(
 
   spec$response_names <- drm_spec_response_names(spec)
   spec <- add_covariance_probe_parameter(spec)
-  drm_validate_binomial_q2_context(spec, REML = REML)
+  drm_validate_binomial_q2_context(spec)
   spec <- drm_apply_estimator_spec(
     spec,
     REML = REML,
@@ -2594,6 +2659,12 @@ drm_apply_estimator_spec <- function(
   spec$estimator <- "REML"
   mean_fixed <- if (identical(spec$model_type, "biv_gaussian")) {
     c("beta_mu1", "beta_mu2")
+  } else if (identical(spec$model_type, "cumulative_logit")) {
+    # The ordinal location design has no intercept column: the thresholds carry
+    # it, so they are mean coefficients and are integrated out as well. The
+    # coordinates are the first cutpoint and the log gaps, and the result depends
+    # on that choice. glmmTMB::ordinal() keeps the thresholds out of this set.
+    c("beta_mu", "theta_ord")
   } else {
     "beta_mu"
   }
@@ -4454,6 +4525,59 @@ drm_reml_admits_biv_animal_q2_intercept <- function(spec) {
   )
 }
 
+# Non-Gaussian REML (#1742) is the joint-Laplace restricted likelihood, the same
+# estimator as glmmTMB(REML = TRUE) except for ordinal models, where glmmTMB leaves
+# the thresholds out. It is admitted for every one-response family with at least one
+# ordinary random effect in `mu`; drm_reml_status() decides whether it is labelled experimental.
+drm_validate_reml_spec_nongaussian <- function(spec) {
+  has_structured <- is.list(spec$structured) && any(vapply(
+    spec$structured,
+    function(z) is.list(z) && isTRUE(z$has),
+    logical(1)
+  ))
+  if (has_structured) {
+    cli::cli_abort(c(
+      "{.arg REML} with structured effects is implemented for Gaussian models only.",
+      "i" = "Structured effects are terms such as {.fn phylo}, {.fn spatial}, {.fn animal}, and {.fn relmat}. Use {.code REML = FALSE}."
+    ))
+  }
+  other_random <- setdiff(names(spec$random), "mu")
+  other_random <- other_random[vapply(
+    other_random,
+    function(dpar) isTRUE(spec$random[[dpar]]$n_re > 0L),
+    logical(1)
+  )]
+  if (length(other_random) > 0L) {
+    cli::cli_abort(c(
+      "Non-Gaussian {.arg REML} supports random effects in the {.code mu} formula only.",
+      "x" = "This model has random effects in {.val {other_random}}.",
+      "i" = "Remove them or use {.code REML = FALSE}."
+    ))
+  }
+  if (!isTRUE(spec$random$mu$n_terms > 0L)) {
+    no_random <- spec$model_type %in% c("truncated_poisson", "hurdle_poisson")
+    cli::cli_abort(c(
+      "Non-Gaussian {.arg REML} requires at least one ordinary {.code mu} random effect.",
+      "i" = if (no_random) {
+        "{.fn truncated_poisson} accepts no random effects, so use {.code REML = FALSE}."
+      } else {
+        "Add a term such as {.code (1 | group)}, or use {.code REML = FALSE} for maximum likelihood."
+      }
+    ))
+  }
+  # The thresholds act as an intercept, so a full set of dummies is aliased.
+  if (
+    identical(spec$model_type, "cumulative_logit") &&
+      qr(cbind(1, as.matrix(spec$X$mu)))$rank < ncol(spec$X$mu) + 1L
+  ) {
+    cli::cli_abort(c(
+      "{.arg REML} requires {.code mu} predictors that are not aliased with the ordinal thresholds.",
+      "i" = "The thresholds already act as the intercept. Keep the intercept in the {.code mu} formula so that one factor level is the reference."
+    ))
+  }
+  invisible(TRUE)
+}
+
 drm_validate_reml_spec <- function(spec) {
   if (identical(spec$model_type, "biv_gaussian")) {
     return(drm_validate_reml_spec_biv(spec))
@@ -4469,25 +4593,8 @@ drm_validate_reml_spec <- function(spec) {
       "i" = "The current mesh/SPDE slice is ML-only; use {.code REML = FALSE}."
     ))
   }
-  # Binomial O2 joint-Laplace restricted likelihood (doc 224): admitted alongside Gaussian.
-  if (!spec$model_type %in% c("gaussian", "binomial")) {
-    cli::cli_abort(
-      "{.arg REML} is implemented for univariate/bivariate Gaussian and binomial models."
-    )
-  }
-  if (identical(spec$model_type, "binomial")) {
-    n_mu_terms <- spec$random$mu$n_terms
-    if (!isTRUE(n_mu_terms == 1L) || !isTRUE(spec$random$mu$n_cors == 0L)) {
-      cli::cli_abort(c(
-        "Binomial {.arg REML} requires exactly one admitted ordinary unlabelled {.code mu} random-effect term.",
-        "x" = if (isTRUE(n_mu_terms == 0L)) {
-          "The model has no ordinary {.code mu} random intercept or independent numeric slope."
-        } else {
-          "The model has multiple or correlated ordinary {.code mu} random-effect coefficients."
-        },
-        "i" = "Use exactly one term such as {.code (1 | group)} or {.code (0 + x | group)}, or use {.code REML = FALSE} for maximum likelihood."
-      ))
-    }
+  if (!identical(spec$model_type, "gaussian")) {
+    drm_validate_reml_spec_nongaussian(spec)
   }
   if (isTRUE(spec$sparse_fixed$mu)) {
     cli::cli_abort(c(
@@ -4783,7 +4890,8 @@ drm_validate_reml_spec_biv <- function(spec) {
 
 drm_fit_df <- function(spec, opt) {
   df <- length(opt$par)
-  if (identical(spec$estimator, "REML")) {
+  # "MAP" is a penalized fit; it marginalizes coefficients only under REML = TRUE.
+  if (spec$estimator %in% c("REML", "MAP")) {
     # Add back every fixed-effect block TMB marginalized into the Laplace `random`
     # block so `df` counts them as model parameters. `tmb_random_names`
     # (drm_apply_estimator_spec) is the record of what was marginalized: `beta_mu`
@@ -4808,6 +4916,9 @@ drm_fit_df <- function(spec, opt) {
       if (par_name %in% marginalized && !is.null(spec$X[[x_name]])) {
         df <- df + ncol(spec$X[[x_name]])
       }
+    }
+    if ("theta_ord" %in% marginalized) {
+      df <- df + length(spec$start$theta_ord)
     }
   }
   df
@@ -5683,6 +5794,12 @@ drm_family_type <- function(family) {
   ) {
     return("truncated_nbinom2")
   }
+  if (
+    inherits(family, "drm_family") &&
+      identical(family$name, "truncated_poisson")
+  ) {
+    return("truncated_poisson")
+  }
   if (inherits(family, "drm_family") && identical(family$name, "beta")) {
     return("beta")
   }
@@ -5756,7 +5873,7 @@ drm_family_type <- function(family) {
   drm_maybe_abort_foreign_stats_family(family)
   drm_maybe_abort_foreign_near_name_family(family)
   cli::cli_abort(
-    "Currently supported families are {.code gaussian()}, {.fn student}, {.fn skew_normal}, {.fn lognormal}, {.fn biv_lognormal}, {.fn biv_student}, {.code Gamma(link = \"log\")}, {.fn tweedie}, {.fn beta_family}, {.fn zero_one_beta}, {.fn beta_binomial}, {.code binomial(link = \"logit\"/\"probit\"/\"cloglog\")}, {.fn cumulative_logit}, {.code poisson(link = \"log\")}, {.fn nbinom2}, {.fn truncated_nbinom2}, {.fn biv_gaussian}, {.code c(gaussian(), gaussian())}, and {.code list(gaussian(), gaussian())}. Zero-inflated Poisson and NB2 models use the same family route plus a {.code zi ~ ...} formula; hurdle NB2 models use {.fn truncated_nbinom2} plus a {.code hu ~ ...} formula."
+    "Currently supported families are {.code gaussian()}, {.fn student}, {.fn skew_normal}, {.fn lognormal}, {.fn biv_lognormal}, {.fn biv_student}, {.code Gamma(link = \"log\")}, {.fn tweedie}, {.fn beta_family}, {.fn zero_one_beta}, {.fn beta_binomial}, {.code binomial(link = \"logit\"/\"probit\"/\"cloglog\")}, {.fn cumulative_logit}, {.code poisson(link = \"log\")}, {.fn nbinom2}, {.fn truncated_nbinom2}, {.fn truncated_poisson}, {.fn biv_gaussian}, {.code c(gaussian(), gaussian())}, and {.code list(gaussian(), gaussian())}. Zero-inflated Poisson and NB2 models use the same family route plus a {.code zi ~ ...} formula; hurdle NB2 models use {.fn truncated_nbinom2} plus a {.code hu ~ ...} formula, and hurdle Poisson models use {.fn truncated_poisson} plus a {.code hu ~ ...} formula."
   )
 }
 
@@ -11873,7 +11990,7 @@ drm_build_poisson_spec <- function(
   unsupported <- setdiff(dpars[!is_sd_dpar], c("mu", "zi"))
   if (length(unsupported) > 0L) {
     hint <- if ("hu" %in% unsupported) {
-      "Hurdle {.code hu} is not implemented for {.code poisson()} (twin parity: DRModels.jl may accept {.code hu}); use {.fn truncated_nbinom2} with {.code hu ~ ...} for hurdle count models."
+      "Hurdle Poisson models (Bernoulli zero part, zero-truncated Poisson positive part) use {.code family = truncated_poisson()} with an {.code hu ~ ...} formula, for example {.code bf(count ~ x, hu ~ w)}; for overdispersed positive counts use {.fn truncated_nbinom2} with {.code hu ~ ...}. For zero-inflated counts use {.code zi ~ ...} with {.fn poisson}."
     } else {
       drm_unsupported_dpar_hint()
     }
@@ -13508,6 +13625,13 @@ drm_build_truncated_nbinom2_spec <- function(
       "x" = "Denominator syntax such as {.code cbind(successes, failures)} is planned for beta-binomial models, not zero-truncated count models."
     ))
   }
+  if (formula_contains_call(mu_entry$rhs, "mi")) {
+    cli::cli_abort(c(
+      "{.fn mi} missing-predictor models are not implemented for {.fn truncated_nbinom2}.",
+      "x" = "The {.code mu} formula contains {.fn mi}.",
+      "i" = "Impute the predictor before fitting, or drop incomplete rows explicitly; {.fn truncated_nbinom2} will not silently fit complete cases."
+    ))
+  }
 
   meta <- extract_meta_known_v(mu_entry$rhs)
   if (!is.null(meta$V)) {
@@ -13864,6 +13988,215 @@ drm_build_truncated_nbinom2_spec <- function(
   } else {
     length(spec$y)
   }
+  spec
+}
+
+# Zero-truncated Poisson and hurdle Poisson (fixed-effect route). Formula
+# parameters: `mu` (log-mean of the untruncated Poisson) and optional `hu`
+# (logit probability of a hurdle zero). There is no `sigma`. Random effects,
+# structured terms, offsets, `meta_V()`, missing-response masking, and `mi()`
+# are refused. The likelihood is written from the math, independently of the
+# NB2 hurdle branch: zero part Bernoulli(hu), positive part
+# y log(mu) - mu - log(y!) - log(1 - exp(-mu)) for y >= 1.
+drm_build_truncated_poisson_spec <- function(
+  formula,
+  data,
+  env = parent.frame(),
+  weights = NULL,
+  missing = miss_control()
+) {
+  entries <- formula$entries
+  dpars <- vapply(entries, `[[`, character(1), "dpar")
+  is_sd_dpar <- startsWith(dpars, "sd(")
+
+  unsupported <- setdiff(dpars[!is_sd_dpar], c("mu", "hu"))
+  if (length(unsupported) > 0L) {
+    cli::cli_abort(c(
+      "{.fn truncated_poisson} models only support {.code mu} and optional {.code hu}.",
+      "x" = "Unsupported parameter{?s}: {.val {unsupported}}.",
+      "i" = if ("sigma" %in% unsupported) {
+        "The Poisson family has no {.code sigma}. Use {.fn truncated_nbinom2} for overdispersed zero-truncated or hurdle counts."
+      } else if ("zi" %in% unsupported) {
+        "{.code zi} is the zero-inflation parameter of {.fn poisson}; a hurdle model uses {.code hu}."
+      } else {
+        drm_unsupported_dpar_hint()
+      }
+    ))
+  }
+  if (any(is_sd_dpar)) {
+    cli::cli_abort(c(
+      "Random-effect scale formulae are not implemented for {.fn truncated_poisson} models.",
+      "i" = "Start with fixed-effect formulas such as {.code bf(count ~ x, hu ~ w)}."
+    ))
+  }
+  if (sum(dpars == "mu") != 1L) {
+    cli::cli_abort(
+      "A {.fn truncated_poisson} model requires exactly one location formula."
+    )
+  }
+  if (sum(dpars == "hu") > 1L) {
+    cli::cli_abort(
+      "A {.fn truncated_poisson} model can have at most one hurdle {.code hu} formula."
+    )
+  }
+
+  mu_entry <- entries[[which(dpars == "mu")]]
+  hu_entry <- if (any(dpars == "hu")) {
+    entries[[which(dpars == "hu")]]
+  } else {
+    NULL
+  }
+  has_hu <- !is.null(hu_entry)
+
+  if (is.na(mu_entry$response)) {
+    cli::cli_abort(
+      "The {.code mu} formula must include a response on the left-hand side."
+    )
+  }
+  if (has_hu && !is.na(hu_entry$response)) {
+    cli::cli_abort(
+      "The {.code hu} formula must be one-sided, for example {.code hu ~ survey_method}."
+    )
+  }
+  if (is_mvbind_lhs(mu_entry$lhs)) {
+    cli::cli_abort(c(
+      "{.fn mvbind} shorthand is only available for two-response Gaussian models.",
+      "x" = "{.fn truncated_poisson} models currently support one count response."
+    ))
+  }
+  if (is_cbind_lhs(mu_entry$lhs)) {
+    cli::cli_abort(c(
+      "{.fn truncated_poisson} models require a single count response.",
+      "x" = "Denominator syntax such as {.code cbind(successes, failures)} is for binomial-type models."
+    ))
+  }
+  if (formula_contains_call(mu_entry$rhs, "mi")) {
+    cli::cli_abort(c(
+      "{.fn mi} missing-predictor models are not implemented for {.fn truncated_poisson}.",
+      "x" = "The {.code mu} formula contains {.fn mi}.",
+      "i" = "Impute the predictor before fitting, or drop incomplete rows explicitly; {.fn truncated_poisson} will not silently fit complete cases."
+    ))
+  }
+  for (entry in c(list(mu_entry), if (has_hu) list(hu_entry))) {
+    drm_reject_phase1_terms(entry$rhs, entry$dpar)
+  }
+
+  f_mu <- drm_entry_formula(mu_entry, response = TRUE)
+  f_hu <- if (has_hu) drm_entry_formula(hu_entry, response = FALSE) else NULL
+  vars <- unique(c(all.vars(f_mu), if (has_hu) all.vars(f_hu)))
+  if (length(vars) > 0L) {
+    keep <- stats::complete.cases(drm_subset_model_columns(data, vars))
+  } else {
+    keep <- rep(TRUE, nrow(data))
+  }
+  data_model <- data[keep, , drop = FALSE]
+  weights_model <- subset_likelihood_weights(
+    weights,
+    keep,
+    nrow(data),
+    sum(keep)
+  )
+
+  mf_mu <- stats::model.frame(f_mu, data = data_model, na.action = stats::na.omit)
+  mf_hu <- if (has_hu) {
+    stats::model.frame(f_hu, data = data_model, na.action = stats::na.omit)
+  } else {
+    NULL
+  }
+  y <- stats::model.response(mf_mu)
+  if (length(y) == 0L) {
+    cli::cli_abort(
+      "No complete observations remain after applying model missingness rules."
+    )
+  }
+  count_tolerance <- sqrt(.Machine$double.eps)
+  invalid_count <- !all(is.finite(y)) ||
+    any(abs(y - round(y)) > count_tolerance)
+  if (has_hu && (invalid_count || any(y < 0))) {
+    cli::cli_abort(c(
+      "{.fn truncated_poisson} hurdle models require non-negative integer count response values.",
+      "x" = "The response {.val {mu_entry$response}} contains negative, non-integer, or non-finite values after missing-row filtering."
+    ))
+  }
+  if (!has_hu && (invalid_count || any(y <= 0))) {
+    cli::cli_abort(c(
+      "{.fn truncated_poisson} models require positive integer count response values.",
+      "x" = "The response {.val {mu_entry$response}} contains zero, negative, non-integer, or non-finite values after missing-row filtering.",
+      "i" = "Add an {.code hu ~ 1} formula to model the zeros as a hurdle, or use {.fn poisson} with {.code zi ~ ...} for zero-inflated counts."
+    ))
+  }
+  if (!any(y > 0)) {
+    cli::cli_abort(c(
+      "{.fn truncated_poisson} models need at least one positive count.",
+      "x" = "The positive-count Poisson component cannot be estimated from all-zero responses."
+    ))
+  }
+
+  X_mu <- stats::model.matrix(
+    stats::delete.response(stats::terms(mf_mu)),
+    mf_mu
+  )
+  X_hu <- if (has_hu) stats::model.matrix(stats::terms(mf_hu), mf_hu) else NULL
+  if (has_hu && nrow(X_hu) != length(y)) {
+    cli::cli_abort("Internal model-frame mismatch in hurdle Poisson model.")
+  }
+  if (has_hu && ncol(X_hu) == 0L) {
+    cli::cli_abort(c(
+      "Cannot fit a zero-column {.code hu} formula in a hurdle Poisson model.",
+      "i" = "Use a formula with an intercept or predictors, such as {.code hu ~ 1} or {.code hu ~ survey_method}."
+    ))
+  }
+  start <- if (has_hu) {
+    hurdle_poisson_start(y, X_mu, X_hu)
+  } else {
+    truncated_poisson_start(y, X_mu)
+  }
+
+  spec <- list(
+    model_type = if (has_hu) "hurdle_poisson" else "truncated_poisson",
+    y = as.numeric(y),
+    weights = weights_model,
+    V_known = rep(0, length(y)),
+    V_known_diag = rep(0, length(y)),
+    V_known_type = "none",
+    has_known_v = FALSE,
+    X = if (has_hu) list(mu = X_mu, hu = X_hu) else list(mu = X_mu),
+    terms = if (has_hu) {
+      list(
+        mu = stats::delete.response(stats::terms(mf_mu)),
+        hu = stats::terms(mf_hu)
+      )
+    } else {
+      list(mu = stats::delete.response(stats::terms(mf_mu)))
+    },
+    model_frame = if (has_hu) {
+      list(mu = mf_mu, hu = mf_hu)
+    } else {
+      list(mu = mf_mu)
+    },
+    random = list(
+      mu = empty_random_mu_structure(length(y)),
+      sigma = empty_random_sigma_structure(nrow(data_model))
+    ),
+    random_scale = list(
+      mu = empty_sd_mu_structure(0L),
+      phylo = empty_sd_phylo_structure()
+    ),
+    structured = list(phylo_mu = empty_phylo_mu_structure()),
+    missing_data = NULL,
+    data = data_model,
+    variables = vars,
+    keep = keep,
+    dpars = if (has_hu) c("mu", "hu") else "mu",
+    start = start,
+    map = truncated_poisson_map(has_hu),
+    random_names = NULL
+  )
+  spec$tmb_data <- add_covariance_block_tmb_data(
+    make_tmb_data(spec),
+    spec
+  )
+  spec$nobs <- length(spec$y)
   spec
 }
 
@@ -23407,12 +23740,28 @@ validate_known_v_matrix <- function(value) {
 }
 
 is_diagonal_known_v <- function(value) {
+  if (nrow(value) <= 1L) {
+    return(TRUE)
+  }
   off_diag <- value
   diag(off_diag) <- 0
-  if (anyNA(off_diag)) {
+  if (any(!is.finite(off_diag))) {
     return(FALSE)
   }
-  !any(abs(off_diag) > sqrt(.Machine$double.eps))
+  if (!any(off_diag != 0)) {
+    return(TRUE)
+  }
+  # Unit-invariant diagonal check (#2242): compare each off-diagonal entry
+  # against the pairwise diagonal scale sqrt(V_ii * V_jj) rather than an
+  # absolute cutoff, so rescaling response units (or mixing variance scales)
+  # cannot silently drop real sampling correlations.
+  diag_val <- diag(value)
+  if (any(!is.finite(diag_val) | diag_val < 0)) {
+    return(FALSE)
+  }
+  sd_diag <- sqrt(diag_val)
+  pair_scale <- outer(sd_diag, sd_diag)
+  !any(abs(off_diag) > sqrt(.Machine$double.eps) * pair_scale)
 }
 
 prepare_zero_one_beta_response <- function(y, response) {
@@ -25177,6 +25526,43 @@ hurdle_nbinom2_map <- function(
     sd_mu = sd_mu
   )
   out$beta_zi <- NULL
+  out
+}
+
+truncated_poisson_start <- function(y, X_mu) {
+  # Moment-corrected start: fit the untruncated Poisson GLM, then shift the
+  # intercept down so that mean(mu / (1 - exp(-mu))) matches mean(y).
+  base <- poisson_start(y, X_mu)
+  beta_mu <- base$beta_mu
+  for (iter in seq_len(25L)) {
+    mu <- exp(as.vector(X_mu %*% beta_mu))
+    pos_mean <- mu / pmax(-expm1(-mu), 1e-12)
+    shift <- log(mean(y) / mean(pos_mean))
+    if (!is.finite(shift) || abs(shift) < 1e-6) break
+    beta_mu[[1L]] <- beta_mu[[1L]] + shift
+  }
+  base$beta_mu <- beta_mu
+  base
+}
+
+hurdle_poisson_start <- function(y, X_mu, X_hu) {
+  pos <- y > 0
+  out <- truncated_poisson_start(
+    y[pos],
+    X_mu[pos, , drop = FALSE]
+  )
+  hu0 <- min(max(mean(y == 0), 0.02), 0.8)
+  beta_hu <- numeric(ncol(X_hu))
+  beta_hu[[1L]] <- stats::qlogis(hu0)
+  out$beta_zi <- beta_hu
+  out
+}
+
+truncated_poisson_map <- function(has_hu = FALSE) {
+  out <- poisson_map()
+  if (isTRUE(has_hu)) {
+    out$beta_zi <- NULL
+  }
   out
 }
 
@@ -27120,6 +27506,64 @@ make_tmb_data_core <- function(spec) {
       has_sd_mu_model = as.integer(spec$random_scale$mu$n_models > 0L)
     ))
   }
+  if (spec$model_type %in% c("truncated_poisson", "hurdle_poisson")) {
+    return(list(
+      model_type = if (identical(spec$model_type, "hurdle_poisson")) 22L else 21L,
+      link_code = 0L,
+      y = spec$y,
+      trials = tmb_trials,
+      weights = spec$weights,
+      offset_mu = offset_mu,
+      V_known = spec$V_known_diag,
+      V_known_matrix = dummy_matrix,
+      V_known_type = 0L,
+      y1 = numeric(1),
+      y2 = numeric(1),
+      X_mu = spec$X$mu,
+      X_sigma = dummy_matrix,
+      X_nu = dummy_matrix,
+      X_zi = if (identical(spec$model_type, "hurdle_poisson")) spec$X$hu else dummy_matrix,
+      X_sd_mu = dummy_matrix,
+      has_sd_mu_model = 0L,
+      X_sd_phylo = dummy_matrix,
+      report_group_sd = 0L,
+      has_sd_phylo_model = 0L,
+      sd_phylo_beta_offset = 0L,
+      X_mu1 = dummy_matrix,
+      X_mu2 = dummy_matrix,
+      X_sigma1 = dummy_matrix,
+      X_sigma2 = dummy_matrix,
+      X_rho12 = dummy_matrix,
+      X_cor_mu = dummy_matrix,
+      has_cor_mu_model = 0L,
+      n_mu_re_terms = 0L,
+      n_mu_re_cors = 0L,
+      mu_re_index = matrix(0L, nrow = 1L, ncol = 1L),
+      mu_re_value = dummy_matrix,
+      mu_re_term = 0L,
+      mu_re_dpar = 0L,
+      mu_re_pos = 0L,
+      mu_re_cor_id = -1L,
+      mu_re_pair_index = -1L,
+      mu_re_sd_row = -1L,
+      n_sigma_re_terms = 0L,
+      n_sigma_re_cors = 0L,
+      n_mu_sigma_re_cors = 0L,
+      sigma_re_index = matrix(0L, nrow = 1L, ncol = 1L),
+      sigma_re_value = dummy_matrix,
+      sigma_re_term = 0L,
+      sigma_re_dpar = 0L,
+      sigma_re_cor_id = -1L,
+      sigma_re_pair_index = -1L,
+      sigma_re_cross_cor = 0L,
+      sigma_re_cross_mu = 0L,
+      has_phylo_mu = 0L,
+      phylo_mu_sd_row = 0L,
+      phylo_mu_node_index = 0L,
+      Q_phylo = dummy_sparse,
+      log_det_Q_phylo = 0
+    ))
+  }
   if (identical(spec$model_type, "zi_nbinom2")) {
     re_sigma <- spec$random$sigma
     return(tmb_data_assemble(
@@ -27427,6 +27871,18 @@ split_tmb_parameters <- function(par, spec) {
     out <- list(mu = beta_mu, sigma = beta_sigma, zi = beta_zi)
     out <- split_tmb_mu_random_scale_parameters(out, par, spec)
     return(split_tmb_sigma_random_scale_parameters(out, par, spec))
+  }
+  if (identical(spec$model_type, "truncated_poisson")) {
+    beta_mu <- unname(par$beta_mu)
+    names(beta_mu) <- colnames(spec$X$mu)
+    return(list(mu = beta_mu))
+  }
+  if (identical(spec$model_type, "hurdle_poisson")) {
+    beta_mu <- unname(par$beta_mu)
+    beta_hu <- unname(par$beta_zi)
+    names(beta_mu) <- colnames(spec$X$mu)
+    names(beta_hu) <- colnames(spec$X$hu)
+    return(list(mu = beta_mu, hu = beta_hu))
   }
   if (identical(spec$model_type, "hurdle_nbinom2")) {
     beta_mu <- unname(par$beta_mu)
@@ -27765,7 +28221,9 @@ split_tmb_sdpars <- function(par, spec) {
         "nbinom2",
         "zi_nbinom2",
         "truncated_nbinom2",
-        "hurdle_nbinom2"
+        "hurdle_nbinom2",
+        "truncated_poisson",
+        "hurdle_poisson"
       )
   ) {
     return(list())
@@ -28323,7 +28781,9 @@ split_tmb_random_effects <- function(par, spec) {
         "nbinom2",
         "zi_nbinom2",
         "truncated_nbinom2",
-        "hurdle_nbinom2"
+        "hurdle_nbinom2",
+        "truncated_poisson",
+        "hurdle_poisson"
       )
   ) {
     return(list())

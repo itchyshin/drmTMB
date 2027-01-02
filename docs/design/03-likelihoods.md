@@ -351,7 +351,7 @@ unchanged.
 The R builders use descriptive model labels, such as `"gaussian"`,
 `"student"`, `"skew_normal"`, `"lognormal"`, `"gamma"`, `"tweedie"`, `"beta"`, `"zero_one_beta"`, `"beta_binomial"`,
 `"poisson"`, `"zi_poisson"`, `"cumulative_logit"`, `"nbinom2"`, `"truncated_nbinom2"`,
-`"hurdle_nbinom2"`, `"zi_nbinom2"`, `"biv_gaussian"`,
+`"hurdle_nbinom2"`, `"truncated_poisson"`, `"hurdle_poisson"`, `"zi_nbinom2"`, `"biv_gaussian"`,
 `"biv_lognormal"`, and `"biv_student"`. Before calling
 the TMB template, `make_tmb_data()` turns
 those labels into integer branches in `src/drmTMB.cpp`. Unknown labels are
@@ -362,12 +362,12 @@ is the current routing contract:
 |---:|---|---|---|
 | `1` | `family = gaussian()` | `drm_build_gaussian_ls_spec()` | Univariate Gaussian location-scale models, including ordinary `mu` random effects, residual-scale `sigma` random effects, `sd(group) ~ ...` random-effect scale models, `meta_V(V = V)` with deprecated `meta_known_V(V = V)` as a compatibility alias, fitted intercept-only `phylo()`, `spatial()`, `animal()`, and `relmat()` effects in `mu` and/or `sigma`, one-slope structured `mu` effects, one q=1 `phylo_interaction()` pair field in `mu`, the first opt-in fixed-effect Gaussian aggregation path, the MD1 observed-response mask for missing Gaussian responses with complete predictors, MD3a/MD3b/MD4 `mi()` missing-predictor routes with fixed-effect, grouped, or explicit intercept-only structured Gaussian covariate models, the MD6a fixed-effect Bernoulli/logit route for one binary missing predictor, the MD6b fixed-effect cumulative-logit route for one ordered categorical missing predictor, the MD6c fixed-effect baseline-category softmax route for one unordered categorical missing predictor, the MD7a fixed-effect beta/quadrature route for one strict proportion missing predictor, the MD7b fixed-effect Poisson finite-sum route for one count missing predictor, the MD7c fixed-effect NB2 finite-sum route for one overdispersed count missing predictor, the MD7d fixed-effect zero-one beta route for one boundary-proportion missing predictor, the MD7e fixed-effect zero-truncated NB2 route for one positive-count missing predictor, the MD7f fixed-effect beta-binomial finite-sum route for one denominator-aware proportion missing predictor, the MD8a fixed-effect lognormal quadrature route for one positive continuous missing predictor, the MD8b fixed-effect Gamma quadrature route for one positive continuous missing predictor, and the MD8c fixed-effect Tweedie route for one non-negative semi-continuous missing predictor with exact zeros in a Gaussian location model. |
 | `2` | `family = biv_gaussian()`, `family = c(gaussian(), gaussian())`, or `family = list(gaussian(), gaussian())` | `drm_build_biv_gaussian_spec()` | Bivariate Gaussian location-scale-coscale models with `mu1`, `mu2`, `sigma1`, `sigma2`, and residual `rho12`, including complete-row dense known sampling covariance, independent-observation partial-response masks without dense known `V`, matching labelled `mu1`/`mu2` and `sigma1`/`sigma2` random-intercept covariance blocks, matching slope-only ordinary `mu1`/`mu2` covariance blocks, matching slope-only `sigma1`/`sigma2` scale covariance blocks, matching q=4 and q=6 `mu1`/`mu2` location covariance blocks with smoke artifact routing, one same-response `mu`/`sigma` random-intercept or matching slope-only covariance pair, intercept-only ordinary q=4 covariance blocks across all four bivariate distributional parameters, ordinary q=8 location-scale endpoint covariance blocks with diagnostic smoke, recovery, and staged-start artifact routing, bivariate location random-effect SD formulas `sd1(group)` / `sd2(group)`, matching intercept-only phylogenetic random intercepts in `mu1` and `mu2`, and constant all-four phylogenetic location-scale blocks in either full q=4 or block-diagonal two-q2 form. The q=8 route is fitted and diagnostic-artifact-ready only; q8 recovery accuracy, intervals, coverage, power, speed, bridge parity, and release claims remain separate evidence gates. |
-| `3` | `family = student()` | `drm_build_student_ls_spec()` | Univariate Student-t location-scale-shape models with `mu`, `sigma`, `nu = 2 + exp(eta_nu)`, ordinary `mu` random intercepts or independent numeric slopes, complete-data ordinary-intercept `sd(group) ~ ...`, one recovery-grade `mu ~ spatial(1 + x | ...)` route, and exact diagnostic-grade intercept-only `mu ~ spatial(1 | ...)` and `nu ~ phylo(1 | id, tree = tree)` gates. |
+| `3` | `family = student()` | `drm_build_student_ls_spec()` | Univariate Student-t location-scale-shape models with `mu`, `sigma`, `nu = 2 + exp(eta_nu)`, ordinary `mu` random intercepts or independent numeric slopes, one complete-data unlabelled correlated `(1 + x | id)` block, complete-data ordinary-intercept `sd(group) ~ ...`, one recovery-grade `mu ~ spatial(1 + x | ...)` route, and exact diagnostic-grade intercept-only `mu ~ spatial(1 | ...)` and `nu ~ phylo(1 | id, tree = tree)` gates. |
 | `19` | `family = biv_lognormal()` | `drm_build_biv_lognormal_spec()` | Exact complete-pair bivariate lognormal models with intercept-only log-scale residual SDs and `rho12`, and optionally one matched labelled location random-intercept block in native ML fits. Direct interval coverage was measured on the 2026-07-24 fixed-effect n/rho ladder, where profile is primary. |
 | `20` | `family = biv_student()` | `drm_build_biv_student_spec()` | Exact complete-pair bivariate Student-t models with fixed-effect locations, intercept-only Student-t scales, one intercept-only shared `nu = 2 + exp(eta_nu)`, and intercept-only scatter/residual `rho12`; source-tested only. |
 | `17` | `family = skew_normal()` | `drm_build_skew_normal_ls_spec()` | Univariate skew-normal location-scale-shape models with public `mu = E[y]`, public `sigma = SD[y]`, fixed-effect residual slant `nu`, ordinary `mu` random intercepts or independent numeric slopes, and a complete-data ordinary-intercept `sd(group) ~ ...` route; the exact Arc 4c slope cell remains inference-ready with caveats for true SD 0.50 and M>=16. Predictor-dependent SDs for random slopes, `sigma`/`nu` random effects, correlated/labelled `mu` slopes, known covariance, structured terms, bivariate responses, `rho12`, and latent `skew(id)` syntax are not included. |
 | `4` | `family = lognormal()` | `drm_build_lognormal_ls_spec()` | Univariate lognormal location-scale models for positive responses, with `mu` and `sigma` defined on the log-response scale, ordinary `mu` random intercepts or independent numeric slopes, and one Arc 3a q1 `phylo()` or `relmat()` intercept using `K` or `Q` in `mu`; complete-data models also admit coefficient-specific predictor-dependent SDs for the intercept and slope in one unlabelled ordinary `(1 + x | id)` block. The complete-data direct-SD extension also admits one independent `sigma` random intercept with `sd(group, dpar = "sigma") ~ predictors` and fixed-effect `mu`; this models heterogeneity in latent `log(sigma)`. Seeded recovery, finite coefficient covariance, group prediction, and constant-SD equivalence pass. Interval calibration and Julia parity remain open. |
-| `5` | `family = Gamma(link = "log")` | `drm_build_gamma_ls_spec()` | Univariate Gamma mean-CV models for positive responses, with `mu` as the response mean, `sigma` as the coefficient of variation, ordinary `mu` random intercepts or independent numeric slopes, a complete-data ordinary-intercept `sd(group) ~ ...` route, the existing `relmat()` intercept/one-slope route, one Arc 3a q1 `phylo()` intercept in `mu`, and a q1 `animal()` intercept with predictor-dependent `sd(group, level = "animal") ~ ...`. The animal-scale route has one synthetic recovery fit with pedigree input and matching likelihood checks for covariance and precision input; interval calibration and Julia parity remain open. The complete-data direct-SD extension also admits one ordinary `sigma` random intercept with `sd(group, dpar = "sigma") ~ predictors` and fixed-effect `mu`, targeting the latent log-CV effect. Native seeded recovery, group-SD prediction, conditional sigma output, save/reload, within-group validation, and constant-SD equivalence checks pass; interval coverage and Julia parity remain unverified. |
+| `5` | `family = Gamma(link = "log")` | `drm_build_gamma_ls_spec()` | Univariate Gamma mean-CV models for positive responses, with `mu` as the response mean, `sigma` as the coefficient of variation, ordinary `mu` random intercepts or independent numeric slopes, one complete-data unlabelled correlated `(1 + x | id)` block, a complete-data ordinary-intercept `sd(group) ~ ...` route, the existing `relmat()` intercept/one-slope route, one Arc 3a q1 `phylo()` intercept in `mu`, and a q1 `animal()` intercept with predictor-dependent `sd(group, level = "animal") ~ ...`. The animal-scale route has one synthetic recovery fit with pedigree input and matching likelihood checks for covariance and precision input; interval calibration and Julia parity remain open. The complete-data direct-SD extension also admits one ordinary `sigma` random intercept with `sd(group, dpar = "sigma") ~ predictors` and fixed-effect `mu`, targeting the latent log-CV effect. Native seeded recovery, group-SD prediction, conditional sigma output, save/reload, within-group validation, and constant-SD equivalence checks pass; interval coverage and Julia parity remain unverified. |
 | `16` | `family = tweedie()` | `drm_build_tweedie_ls_spec()` | Univariate Tweedie mean-scale-power models for non-negative semicontinuous responses, with exact zeros allowed, `mu` as the response mean, public `sigma = sqrt(phi)`, intercept-only `nu = 1 + plogis(eta_nu)`, ordinary `mu` random intercepts or independent numeric slopes, and a complete-data direct-SD route for one ordinary `mu` intercept or one independent numeric slope (selected with `sd(group, coef = "x") ~ ...`) with fixed-effect `sigma` and `nu`. One synthetic recovery fit and constant-SD equivalence checks pass for each target type; interval calibration remains open. The exact Arc 4c slope cell is inference-ready with caveats for true SD 0.50 and M>=16. |
 | `6` | `family = poisson(link = "log")` | `drm_build_poisson_spec()` | Univariate Poisson mean models for non-negative integer counts, with `mu` as the count mean, including ordinary `mu` random intercepts, independent numeric slopes, one q=1 structured `mu` intercept from `phylo()`, `phylo_interaction()`, `spatial()`, `animal()`, or `relmat()`, one unlabelled intercept-plus-one-slope term from `phylo()`, `spatial()`, `animal()`, or `relmat()`, and the MD9a first non-Gaussian response missing-predictor route for one fixed-effect binary `mi()` predictor. |
 | `7` | `family = nbinom2()` | `drm_build_nbinom2_spec()` | Univariate negative-binomial 2 models for overdispersed counts, with `mu` as the count mean, `sigma` as an overdispersion scale, optional ordinary `mu` random intercepts or independent numeric slopes, the first ordinary `sigma` random intercept, one q=1 structured `mu` intercept from `phylo()`, `phylo_interaction()`, `spatial()`, `animal()`, or `relmat()`, and one unlabelled intercept-plus-one-slope term from `phylo()`, `spatial()`, `animal()`, or `relmat()` on the log-mean predictor. A separate complete-data direct-SD route admits one q1 phylogenetic `mu` intercept with fixed `sigma` and no other random or zero-inflation terms. |
@@ -377,6 +377,8 @@ is the current routing contract:
 | `15` | `family = zero_one_beta()` | `drm_build_zero_one_beta_spec()` | Univariate zero-one beta models for continuous proportions on `[0, 1]`, with `mu` and `sigma` describing the interior beta component and `zoi`/`coi` describing exact-boundary probabilities. Ordinary `mu` random intercepts and independent numeric slopes have separate admitted routes; the exact Arc 4c slope cell is inference-ready with caveats for true SD 0.50 and M>=16 and a strictly-interior-generator caveat. One additional complete-response direct-SD route admits `sd(group) ~ predictors` for a single ordinary `mu` intercept while `sigma`, `zoi`, and `coi` have fixed effects only; its recovery and independent marginal quadrature checks are not interval calibration. The point-fit-only `zoi` q1 routes admit either one unlabelled intercept `(1 | id)` or one slope-only effect when the fixed and random terms use the same raw symbol, such as `zoi ~ x + (0 + x | id)`; `coi` random effects remain unsupported. |
 | `11` | `family = truncated_nbinom2()` | `drm_build_truncated_nbinom2_spec()` | Univariate zero-truncated negative-binomial 2 models for positive counts, with `mu` and `sigma` describing the untruncated NB2 component and ordinary `mu` random intercepts or independent numeric slopes. A separate complete-response direct-SD slice admits one ordinary `mu` intercept with `sd(group) ~ predictors`; hurdle models, other random effects, and interval-calibration claims are excluded. The group-specific effect enters both the NB2 count likelihood and its zero-truncation normalizer. |
 | `12` | `family = truncated_nbinom2()` plus `hu ~ ...` | `drm_build_truncated_nbinom2_spec()` | Univariate hurdle negative-binomial 2 models, with fixed-effect `sigma` and `hu`, plus the exact diagnostic-only q1 `hu ~ relmat(1 | id, K/Q = ...)` intercept; nonzero counts follow the zero-truncated NB2 component. Complete-response count-side `mu` direct-SD routes admit one ordinary intercept or one independent numeric slope with a matching `sd()` formula in native TMB and the development Julia bridge. Correlated or structured count-side blocks, random `sigma` or `hu`, and interval-calibration claims remain unsupported or unverified. |
+| `21` | `family = truncated_poisson()` | `drm_build_truncated_poisson_spec()` | Univariate zero-truncated Poisson models with a fixed-effect log-mean `mu`; the response must be strictly positive. Fixed-effect only. |
+| `22` | `family = truncated_poisson()` plus `hu ~ ...` | `drm_build_truncated_poisson_spec()` | Univariate hurdle Poisson models with fixed-effect `mu` and `hu`; nonzero counts follow the zero-truncated Poisson component. Fixed-effect only. |
 | `13` | `family = cumulative_logit()` | `drm_build_cumulative_logit_spec()` | Univariate cumulative-logit ordinal location models, with ordered cutpoints, a latent logistic scale fixed at 1 or modelled by an intercept-free fixed-effect `disc ~ z` discrimination formula (#966; rides `X_sigma`/`beta_sigma`), ordinary recovery-grade `mu` random intercepts and independent numeric slopes, plus the exact local-fit q1 `mu ~ phylo(1 | id, tree = tree)` intercept. A separate complete-response direct-SD slice admits one ordinary `mu` intercept or one independent numeric slope selected by `sd(group, coef = "x") ~ predictors`; it does not combine with other random or structured effects. A seeded high-information fit recovers the SD slope and predicts increasing group SDs, but public interval calibration remains open. |
 | `14` | `family = beta_binomial()` | `drm_build_beta_binomial_spec()` | Univariate beta-binomial models for counted successes out of known trials, with `mu` as success probability, `sigma` as extra-binomial variation, and ordinary `mu` random intercepts or independent numeric slopes on the logit success-probability predictor. Its complete-response direct-SD routes include one ordinary `mu` intercept or one selected independent numeric slope, plus one q1 animal-pedigree intercept with `sd(id, level = "animal") ~ z` and fixed `sigma`. The animal route has synthetic recovery, prediction-name and founder checks, constant-SD equivalence, and marginal-simulation checks for pedigree input. Covariance `A` and precision `Ainv` inputs also pass recovery and group-prediction checks and match the pedigree likelihood under a joint matrix-label permutation. One unlabelled q1 `phylo()` or `relmat()` `mu` intercept is also fitted through the same structured field (#1282). Julia parity and interval calibration remain open. |
 | `18` | `family = stats::binomial(link = "logit")` | `drm_build_binomial_spec()` | Univariate Bernoulli/binomial logit models for 0/1 responses or two-column `cbind(successes, failures)` responses, with `mu` as event probability and no public `sigma`, including ordinary random effects and supported q1 structured effects. Native TMB also admits a complete-response q1 `phylo_interaction()` location field with `sd(pair_id, level = "phylogenetic_interaction") ~ predictors`; pair IDs must map one-to-one to observed partner pairs and predictors must be pair-constant. Julia and R-to-Julia parity for this route remain open. Missing-predictor `mi()` cannot yet be combined with random effects. |
@@ -2165,10 +2167,13 @@ spatial/animal/relmat REML and selected ordinary q > 2 location blocks are
 separate pre-existing admissions. These admissions do not transfer interval,
 coverage, `supported`, or AI-REML status to neighbouring rows.
 
-Outside Gaussian models, REML admits only one diagnostic binomial O2 slice:
-an ordinary unlabelled `mu` random intercept or independent slope. Fixed-only,
-correlated, labelled, structured, and missing-response binomial REML models
-remain rejected, as do all public REML routes for other non-Gaussian families.
+Outside Gaussian models, REML is the approximate joint-Laplace restricted
+likelihood (#1742), labelled experimental outside the shapes that passed the
+labelling simulation (`drm_reml_shape_simulated()`). It admits every one-response family with at least
+one ordinary `mu` random effect: `beta_mu` is integrated together with the random
+effects, and so is `theta_ord` for `cumulative_logit()`. Fixed-only, structured,
+explicit missing-data and two-response non-Gaussian REML models remain rejected,
+as do random effects outside `mu`.
 The internal cumulative-logit AGHQ plus Cox-Reid estimator is not exposed by
 `drmTMB()` and grants no public fit or reporting permission. REML also rejects
 Gaussian row aggregation, sparse fixed-effect matrices, ordinary direct-`sd()`
@@ -2339,16 +2344,26 @@ drmTMB(
 
 Ordinary unlabelled `mu` random intercepts and independent numeric slopes add
 grouped latent effects to `eta_mu_i`, with the same location-scale-shape
-likelihood. One unlabelled `spatial()` intercept or one-slope route on `mu` is
-recovery-grade, and the exact `nu ~ phylo(1 | id, tree = tree)` structured
-intercept is diagnostic-grade. A complete-data ordinary location intercept can
-also use a predictor-dependent latent SD, with `log(tau_g) = W_g alpha`; this
-is separate from residual `sigma`. Current Student-t evidence is a synthetic
-fit smoke check only. Correlated or labelled `mu` slopes, `sigma` random
+likelihood. One complete-data unlabelled correlated `(1 + x | g)` block is also
+fitted when it is the only random or structured effect in the model. It uses the
+same design-17 map as lognormal:
+`rho_re = 0.99999999 * tanh(eta_cor_mu)` and
+`u_cond,slope = rho_re * u_intercept + sqrt(1 - rho_re^2) * u_slope`.
+Group-level correlation is `rho_re`, never residual `rho12`. Each of the two
+standard deviations may have its own `sd()` formula. One unlabelled `spatial()`
+intercept or one-slope route on `mu` is recovery-grade, and the exact
+`nu ~ phylo(1 | id, tree = tree)` structured intercept is diagnostic-grade. A
+complete-data ordinary location intercept can also use a predictor-dependent
+latent SD, with `log(tau_g) = W_g alpha`; this is separate from residual
+`sigma`. Current evidence for the independent-effect Student-t routes is a
+synthetic fit smoke check only. Labelled `mu` slopes, correlated blocks with more
+than one slope or beside another random effect, correlated blocks with
+missing-response integration, `REML = TRUE` or `engine = "julia"`, `sigma` random
 effects, other `nu` random effects, other structured providers, and known
-sampling covariance remain planned. The separate exact
-`biv_student()` source slice has one shared intercept-only `nu` and does not
-inherit this univariate recovery evidence.
+sampling covariance remain planned. Interval coverage for the correlated block
+has not been studied. The separate exact `biv_student()` source slice has one
+shared intercept-only `nu` and does not inherit this univariate recovery
+evidence.
 
 For applied examples, the runnable Student-t question is a sensitivity question:
 do conclusions about the location `mu` and scale `sigma` change when the
@@ -2606,7 +2621,16 @@ response mean. `sigma(fit)` returns the coefficient of variation, not the
 residual standard deviation; the fitted residual standard deviation is
 `mu_i * sigma_i`. The response must be positive and finite after missing-row
 filtering. Ordinary unlabelled `mu` random intercepts and independent numeric
-slopes enter the log-mean predictor. The existing `relmat()` intercept and
+slopes enter the log-mean predictor. One complete-data unlabelled correlated
+`(1 + x | g)` block is also fitted when it is the only random or structured
+effect in the model. It uses the same design-17 map as lognormal:
+`rho_re = 0.99999999 * tanh(eta_cor_mu)` and
+`u_cond,slope = rho_re * u_intercept + sqrt(1 - rho_re^2) * u_slope`.
+Group-level correlation is `rho_re`, never residual `rho12`. Each of the two
+standard deviations may have its own `sd()` formula. Labels, more than one slope,
+missing-response integration, `REML = TRUE` and `engine = "julia"` are refused
+for this block, and its interval coverage has not been studied. The existing
+`relmat()` intercept and
 independent one-slope route remains fitted. Arc 3a additionally admits exactly
 one unlabelled q1 `phylo()` intercept in `mu`, using
 `eta_mu_i = X_mu[i, ] beta_mu + b_species[i]` and the same scaled structured
@@ -3660,6 +3684,35 @@ Here `mu` and `sigma` continue to describe the untruncated NB2 component.
 returns the unconditional response mean `(1 - hu) * mu / (1 - Pr_NB2(0))`.
 Zeros are allowed only when the `hu` formula is present, and at least one
 positive count must remain after missing-row filtering.
+
+## Implemented Hurdle Poisson
+
+Hurdle Poisson models use `truncated_poisson()` with an `hu ~ ...` formula
+(the Poisson analogue of the hurdle NB2 route; `poisson()` with `hu` stays
+refused and points to this spelling). The Poisson family has no `sigma`:
+
+```text
+eta_mu_i = X_mu[i, ] beta_mu,   mu_i = exp(eta_mu_i)
+eta_hu_i = X_hu[i, ] beta_hu,   hu_i = logit^{-1}(eta_hu_i)
+Z_i = 1 - exp(-mu_i)
+```
+
+```text
+Pr(y_i = 0) = hu_i
+Pr(y_i = k > 0) = (1 - hu_i) mu_i^k exp(-mu_i) / (k! Z_i)
+E[y_i] = (1 - hu_i) mu_i / Z_i
+```
+
+`log(Z_i)` is computed as `log1mexp(-mu_i)` (`drm_log1mexp()`), so it stays
+accurate for very small and very large `mu_i`. Without an `hu` formula the
+model is the plain zero-truncated Poisson and requires strictly positive
+counts. The likelihood factorises into a Bernoulli zero part and a
+zero-truncated Poisson positive part, so the fit agrees with the
+`glm(y == 0 ~ w, binomial)` plus `VGAM::vglm(y ~ x, pospoisson)` decomposition
+(`tests/testthat/test-truncated-poisson-hurdle.R`). Random effects, structured
+terms, offsets, missing-response masking, `mi()` predictors, `emmeans`
+support, and the Julia bridge are not implemented for this family in this
+slice and are refused with a message.
 
 ## Implemented Zero-Inflated Negative Binomial 2
 
