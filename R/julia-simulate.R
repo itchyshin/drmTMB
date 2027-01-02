@@ -63,6 +63,7 @@ simulate.drmTMB_julia <- function(
   nsim = 1,
   seed = NULL,
   re.form = NA,
+  newdata = NULL,
   ...
 ) {
   if (!base::missing(re.form)) {
@@ -71,6 +72,12 @@ simulate.drmTMB_julia <- function(
   marginal <- drm_simulate_re_form_marginal(re.form)
   if (!inherits(object, "drmTMB_julia")) {
     cli::cli_abort("{.arg object} must be a Julia-engine drmTMB fit.")
+  }
+  if (!is.null(newdata)) {
+    cli::cli_abort(c(
+      "{.fn simulate} does not support {.arg newdata}; it draws for the training rows only.",
+      "i" = "Use {.fn predict_parameters} with {.arg newdata} to get the distributional parameters for new rows, then draw from the family's {.code r*()} function."
+    ))
   }
   # Local to this call: the draws are masked where the stored response is NA.
   if (is.null(object$missing_data)) {
@@ -153,20 +160,24 @@ simulate.drmTMB_julia <- function(
       object$model$V_known_diag <- 0
     }
     if (base::missing(re.form)) {
-      return(simulate.drmTMB(object, nsim = nsim, seed = seed, ...))
+      return(simulate.drmTMB(
+        object, nsim = nsim, seed = seed, newdata = newdata, ...
+      ))
     }
     return(simulate.drmTMB(
-      object, nsim = nsim, seed = seed, re.form = re.form, ...
+      object, nsim = nsim, seed = seed, re.form = re.form, newdata = newdata, ...
     ))
   }
   spec <- drm_julia_binomial_sd_simulation_spec(object)
   if (is.null(spec$components)) {
     # Fixed-effect Julia fits use the established family simulator.
     if (base::missing(re.form)) {
-      return(simulate.drmTMB(object, nsim = nsim, seed = seed, ...))
+      return(simulate.drmTMB(
+        object, nsim = nsim, seed = seed, newdata = newdata, ...
+      ))
     }
     return(simulate.drmTMB(
-      object, nsim = nsim, seed = seed, re.form = re.form, ...
+      object, nsim = nsim, seed = seed, re.form = re.form, newdata = newdata, ...
     ))
   }
   drm_julia_simulate_refuse_dots(...)
