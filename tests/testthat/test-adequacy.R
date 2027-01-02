@@ -69,28 +69,19 @@ test_that("GAMLSS-Primer Fig-4c: a location-only fit to heteroscedastic gaussian
   expect_gt(ks_true$p.value, 0.05)
   expect_lt(ks_mis$p.value, 0.001)
 
-  # Worm plot: the fitted trend (cubic on the deviation vs. theoretical
-  # quantile) should depart from flat under the mis-specified fit and stay
-  # close to flat under the correctly specified fit. Use the same order-
-  # statistic table worm_plot() draws from, so the assertion is about
-  # exactly what the plot shows.
-  qd_true <- drm_quantile_residual_qq_data(fit_true)
-  qd_mis <- drm_quantile_residual_qq_data(fit_mis)
-  r2 <- function(qd) {
-    fit_lm <- stats::lm(
-      deviation ~ poly(theoretical, 3, raw = TRUE),
-      data = qd
-    )
-    summary(fit_lm)$r.squared
-  }
-  r2_true <- r2(qd_true)
-  r2_mis <- r2(qd_mis)
-
-  # Order-statistic noise gives the cubic fit some R^2 even under truth, so
-  # the discriminating claim is the GAP, not an absolute threshold on
-  # r2_true alone.
-  expect_gt(r2_mis, 0.75)
-  expect_gt(r2_mis - r2_true, 0.25)
+  # Worm plot: use the same order-statistic table worm_plot() draws from.
+  # Gaussian tails stay finite (#2223), so every observed row remains in the
+  # table; the discriminating signal is larger extreme deviations under the
+  # mis-specified fit, not a dropped +Inf point.
+  drm_reset_adequacy_warning_state()
+  expect_no_warning(qd_true <- drm_quantile_residual_qq_data(fit_true))
+  expect_no_warning(qd_mis <- drm_quantile_residual_qq_data(fit_mis))
+  expect_equal(nrow(qd_true), n)
+  expect_equal(nrow(qd_mis), n)
+  dev_true <- max(abs(qd_true$deviation))
+  dev_mis <- max(abs(qd_mis$deviation))
+  expect_gt(dev_mis, dev_true + 5)
+  expect_gt(dev_mis, 8)
 })
 
 test_that("Fig-4c verdict is seed-stable: truth rarely rejects, mis-spec reliably detected, over several data-generating seeds", {
