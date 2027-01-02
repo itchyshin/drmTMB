@@ -1,9 +1,6 @@
-# Base R added `%||%` in 4.4.0. DESCRIPTION allows R >= 4.1, and the Julia
-# bridge, its diagnostics, and the MSPL link code already use the operator.
-# The body matches base and the bridge-inputs copy: the right-hand side only
-# when the left-hand side is NULL. The guard leaves a single definition if a
-# rebase applies both copies.
-if (!exists("%||%", mode = "function")) {
+# R/utils.R supplies the operator on R versions before 4.4 too. When
+# sourcing this file alone, never inherit a caller's replacement operator.
+if (!exists("%||%", mode = "function", inherits = FALSE)) {
   `%||%` <- function(x, y) {
     if (is.null(x)) y else x
   }
@@ -11,38 +8,43 @@ if (!exists("%||%", mode = "function")) {
 
 .onLoad <- function(libname, pkgname) {
   if (requireNamespace("emmeans", quietly = TRUE)) {
-    emmeans::.emm_register("drmTMB", pkgname)
+    emm_register <- get0(".emm_register", envir = asNamespace("emmeans"),
+                         mode = "function", inherits = FALSE)
+    if (!is.null(emm_register)) {
+      emm_register("drmTMB", pkgname)
+    }
   }
   register_foreign_s3_methods()
 }
 
-# drmTMB re-exports `nlme`'s `fixef()` and `ranef()` (see `R/drmTMB-package.R`), matching
-# `lme4` and `glmmTMB`. NAMESPACE `S3method()` registers methods on the imported generic
-# in drmTMB's namespace, but explicit `nlme::ranef()` and attach-order masking still need
-# the methods registered on `nlme`'s namespace -- verified by `getS3method(..., envir =
-# asNamespace("nlme"))` after install without this hook.
-#
-# One entry per generic/class pair that NAMESPACE registers an S3 method for
-# (see the `S3method(<generic>, <class>)` lines there). `fixef` has three
-# implementations -- native `drmTMB` fits and the two Julia-bridge result
-# classes -- so all three are listed. NAMESPACE already registers them on nlme
-# through `S3method(nlme::fixef, <class>)`; this hook repeats it as a safeguard.
+# Mirror both forms in NAMESPACE: nlme::fixef and the imported ranef.
+# Register on nlme itself so explicit nlme calls work in any attach order.
 .drmtmb_foreign_s3_methods <- list(
   fixef = c("drmTMB", "drmTMB_julia", "drmTMB_julia_xfam"),
   ranef = "drmTMB"
 )
 
-register_foreign_s3_methods <- function() {
+# A dry run checks the same bindings without writing to nlme's S3 table.
+# Keep valid methods usable even if a partial build lacks another method.
+register_foreign_s3_methods <- function(dry_run = FALSE) {
   if (!requireNamespace("nlme", quietly = TRUE)) {
     return(invisible(FALSE))
   }
   nlme_ns <- asNamespace("nlme")
   drmtmb_ns <- asNamespace("drmTMB")
+  complete <- TRUE
   for (generic in names(.drmtmb_foreign_s3_methods)) {
     for (class in .drmtmb_foreign_s3_methods[[generic]]) {
-      method <- get(paste0(generic, ".", class), envir = drmtmb_ns)
-      registerS3method(generic, class, method, envir = nlme_ns)
+      method <- get0(paste0(generic, ".", class), envir = drmtmb_ns,
+                     mode = "function", inherits = FALSE)
+      if (is.null(method)) {
+        complete <- FALSE
+        next
+      }
+      if (!dry_run) {
+        registerS3method(generic, class, method, envir = nlme_ns)
+      }
     }
   }
-  invisible(TRUE)
+  invisible(complete)
 }

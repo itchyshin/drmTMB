@@ -337,6 +337,11 @@ drm_julia_predict_parameters_dpars <- function(object) {
   random_scale_dpars <- drm_julia_predict_parameters_random_scale_dpars(object)
   if (length(random_scale_dpars) > 0L) {
     internal_blocks <- sub("\\(.*$", "", random_scale_dpars)
+    # Several SD formulas are stored under private `sdtarget_<hex>` blocks
+    # (drm_julia_sd_target_block()); only the public selectors are reportable.
+    internal_blocks <- c(
+      internal_blocks, grep("^sdtarget_", available, value = TRUE)
+    )
     available <- setdiff(available, internal_blocks)
     available <- c(available, random_scale_dpars)
   }
@@ -717,8 +722,7 @@ predict_parameters_random_scale_group_labels <- function(object, dpar, n) {
   as.character(labels)
 }
 
-predict_parameters_newdata_columns <- function(newdata, n_dpar) {
-  out <- newdata[rep(seq_len(nrow(newdata)), times = n_dpar), , drop = FALSE]
+predict_parameters_newdata_names <- function(input_names) {
   reserved <- c(
     "row",
     "row_label",
@@ -733,12 +737,15 @@ predict_parameters_newdata_columns <- function(newdata, n_dpar) {
     "conf.status",
     "interval_source"
   )
-  output_names <- ifelse(
-    names(out) %in% reserved,
-    paste0("newdata_", names(out)),
-    names(out)
-  )
-  names(out) <- make.unique(output_names, sep = "_")
+  output_names <- input_names
+  collision <- input_names %in% reserved
+  output_names[collision] <- paste0("newdata_", input_names[collision])
+  make.unique(output_names, sep = "_")
+}
+
+predict_parameters_newdata_columns <- function(newdata, n_dpar) {
+  out <- newdata[rep(seq_len(nrow(newdata)), times = n_dpar), , drop = FALSE]
+  names(out) <- predict_parameters_newdata_names(names(newdata))
   row.names(out) <- NULL
   out
 }

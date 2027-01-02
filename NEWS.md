@@ -1,5 +1,8 @@
 # drmTMB 0.9.0
 
+* With `engine = "julia"`, `predict_parameters()` without `dpar` now works on a
+  fit with two or more `sd()` formulas: private `sdtarget_...` coefficient
+  blocks are no longer selected, only the public `sd(group)` names (#2300).
 * `engine = "julia"`: profile and bootstrap intervals now refit with the same
   family tag as the fit. A hurdle NB2 profile no longer fails on the
   `hurdle_nbinom2` label, and a probit or cloglog binomial refit is no longer
