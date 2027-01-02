@@ -434,7 +434,7 @@ test_that("bivariate spatial q2 REML keeps adjacent shapes rejected", {
       ),
       family = student(), data = dat, REML = TRUE
     ),
-    "bivariate"
+    "Student-t models only support"
   )
   expect_error(
     drmTMB(

@@ -52,7 +52,9 @@ Implemented comparator smoke tests:
 - first-slice Gaussian REML known-`V` meta-analysis against manual full
   restricted Gaussian likelihoods, with estimates checked against `metafor`
   REML and its fixed-design determinant log-likelihood convention recorded;
-- unsupported Gaussian REML neighbours, including non-Gaussian families,
+- non-Gaussian REML against `glmmTMB::glmmTMB(..., REML = TRUE)` family by
+  family, and a two-level ordinal model against binomial REML;
+- unsupported Gaussian REML neighbours, including
   predictor-dependent `sigma`, and direct `sd()` scale formulae;
 - intercept-only Gaussian random-effect scale formulae such as `sd(id) ~ 1`
   against `lme4::lmer(..., REML = FALSE)`;
