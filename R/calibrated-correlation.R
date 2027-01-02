@@ -211,8 +211,11 @@
 
   # The optimum can sit on a zero-variance face while every start settles at an
   # interior local minimum, so compare each face with the best interior fit.
+  # Start the other structured SD away from zero, where its gradient vanishes.
+  away <- best$w
+  away[1:2] <- pmax(away[1:2], scale[1:2] / 2)
   on_face <- lapply(list(1L, 2L, c(1L, 2L)), function(zero) {
-    run(best$w, setdiff(free, c(zero, 3L)), zero)
+    run(away, setdiff(free, c(zero, 3L)), zero)
   })
   lower <- Filter(function(x) !is.null(x) && x$projected_score <= 2e-6 &&
                     x$nll < best$nll - 1e-7, on_face)
