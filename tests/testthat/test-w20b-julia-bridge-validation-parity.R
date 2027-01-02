@@ -57,3 +57,15 @@ test_that("the structured bivariate Julia route checks observed responses", {
     "Non-finite values are in .*y2"
   )
 })
+
+test_that("a non-finite design value is allowed where its response is missing", {
+  check <- drmTMB:::drm_julia_abort_if_nonfinite_gaussian
+  form <- drmTMB::bf(mu1 = a ~ x, mu2 = b ~ z, sigma1 = ~1, sigma2 = ~1, rho12 = ~1)
+  d <- data.frame(a = c(NA, 1, 2), b = c(1, 2, 3), x = c(Inf, 0, 1), z = c(0, 1, 2))
+  expect_null(check(form, d, environment()))
+  d$a[1] <- 0
+  expect_error(check(form, d, environment()), "finite")
+  d$a[1] <- NA
+  d$z[1] <- Inf
+  expect_error(check(form, d, environment()), "finite")
+})

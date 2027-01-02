@@ -635,9 +635,13 @@ drm_julia_abort_if_nonfinite_gaussian <- function(formula, data, env) {
   entries <- expand_biv_mvbind_entries(formula$entries)
   # Match native error precedence even when formulas are supplied out of order.
   dpars <- vapply(entries, `[[`, character(1), "dpar")
+  observed <- list()
   for (dpar in intersect(c("mu", "mu1", "mu2"), dpars)) {
     entry <- entries[[match(dpar, dpars)]]
     y <- tryCatch(eval(entry$lhs, data, env), error = function(e) NULL)
+    if (dpar != "mu" && !is.null(y) && NROW(y) == nrow(data)) {
+      observed[[dpar]] <- !is.na(y)
+    }
     if (is.numeric(y) && !all(is.finite(y[!is.na(y)]))) {
       message <- "Gaussian models require finite observed response values."
       if (dpar != "mu") {
@@ -659,6 +663,17 @@ drm_julia_abort_if_nonfinite_gaussian <- function(formula, data, env) {
       ),
       error = function(e) NULL
     )
+    # A bivariate row whose response is missing (response = "include") does not
+    # use that response's design, so a non-finite value there is harmless.
+    uses <- switch(dpar,
+      mu1 = , sigma1 = "mu1",
+      mu2 = , sigma2 = "mu2",
+      rho12 = c("mu1", "mu2")
+    )
+    if (!is.null(X) && length(uses) && all(uses %in% names(observed))) {
+      used <- rownames(data)[Reduce(`&`, observed[uses])]
+      X <- X[rownames(X) %in% used, , drop = FALSE]
+    }
     if (!is.null(X)) drm_abort_if_nonfinite_fit_design(X, dpar = dpar)
   }
   invisible(NULL)
