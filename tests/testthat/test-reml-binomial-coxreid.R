@@ -58,7 +58,7 @@ drm_re_sd <- function(fit) {
 
 test_that("fixed-only binomial REML fails early for Bernoulli and cbind responses", {
   fx <- binom_re_fixture()
-  err <- "Binomial `REML` requires exactly one admitted ordinary unlabelled `mu` random-effect term"
+  err <- "Non-Gaussian `REML` requires at least one ordinary `mu` random effect"
 
   expect_error(
     drmTMB(bf(y ~ x), family = binomial(), data = fx$data, REML = TRUE),
@@ -186,46 +186,13 @@ test_that("binomial REML exposes a finite uncertainty path (sdreport / vcov)", {
 
 test_that("binomial REML preserves unsupported-shape and missing-engine rejections", {
   fx <- binom_re_fixture()
-  # Rejection preserved; the MESSAGE moved. The experimental MSPL lane admits
-  # one complete-data unlabelled correlated q = 2 binomial block, so
-  # `(1 + x | g)` is now parsed rather than refused outright. Under REML it is
-  # therefore caught by drm_validate_binomial_q2_context() -- which names the
-  # actual reason -- instead of by validate_binomial_mu_random_terms().
-  # The safety property is unchanged: correlated q = 2 binomial + REML errors.
-  expect_error(
-    drmTMB(
-      bf(y ~ x + (1 + x | g)),
-      family = binomial(),
-      data = fx$data,
-      REML = TRUE
-    ),
-    "Correlated q = 2 binomial random effects are not implemented with",
-    fixed = TRUE
-  )
-  expect_error(
-    drmTMB(
-      bf(y ~ x + (1 | g) + (0 + x | g)),
-      family = binomial(),
-      data = fx$data,
-      REML = TRUE
-    ),
-    "requires exactly one admitted ordinary unlabelled `mu` random-effect term",
-    fixed = TRUE
-  )
-  expect_error(
-    drmTMB(
-      bf(y ~ x + (1 | g) + (1 | h)),
-      family = binomial(),
-      data = transform(fx$data, h = factor(rep(seq_len(20L), length.out = nrow(fx$data)))),
-      REML = TRUE
-    ),
-    "requires exactly one admitted ordinary unlabelled `mu` random-effect term",
-    fixed = TRUE
-  )
+  # Several terms and the correlated `(1 + x | g)` block were refused here until
+  # #1742 opened REML to every ordinary `mu` random effect. Their values are
+  # checked against glmmTMB in test-reml-all-families.R.
   # A labelled scalar intercept `(1 | p | g)` is now deliberately admitted by the
   # general-sd-regression lane (fitted in
   # test-binomial-sd-target-selectors-integration.R:32); with one coefficient and
-  # no correlations it satisfies the Cox-Reid REML term count, so it fits.
+  # no correlations it is an ordinary random effect, so it fits.
   expect_s3_class(
     suppressWarnings(drmTMB(
       bf(y ~ x + (1 | p | g)),
@@ -265,10 +232,8 @@ test_that("binomial REML preserves unsupported-shape and missing-engine rejectio
 
 test_that("binomial REML rejects every structured mu provider", {
   # #1048 admits ML binomial q1 phylo(1 | id) only; #1283 admits ML binomial q1
-  # relmat(1 | id) alongside it. Under REML both slices still refuse: the
-  # Cox-Reid route requires exactly one ordinary unlabelled mu RE, and a
-  # structured mu term (admitted or not) never counts as one, so it hits the
-  # same drm_validate_reml_spec() fence as phylo(). Providers not yet admitted
+  # relmat(1 | id) alongside it. Under REML both slices still refuse:
+  # drm_validate_reml_spec_nongaussian() stops every structured effect. Providers not yet admitted
   # for ML (spatial, animal, phylo_interaction) are refused earlier, at parse
   # time, with the "planned, not implemented" message instead.
   # Update: the general-sd-regression lane has since admitted spatial() and
@@ -292,7 +257,7 @@ test_that("binomial REML rejects every structured mu provider", {
   for (call in admitted_calls) {
     expect_error(
       eval(call),
-      "Binomial `REML` requires exactly one admitted ordinary unlabelled `mu`",
+      "structured effects is implemented for Gaussian models only",
       fixed = TRUE
     )
   }
@@ -305,7 +270,7 @@ test_that("binomial REML rejects every structured mu provider", {
       bf(y ~ x + phylo_interaction(1 | partner1:partner2, tree1 = tree, tree2 = tree)),
       family = binomial(), data = fx$data, REML = TRUE
     ),
-    "Binomial `REML` requires exactly one admitted ordinary unlabelled `mu`",
+    "structured effects is implemented for Gaussian models only",
     fixed = TRUE
   )
 })
