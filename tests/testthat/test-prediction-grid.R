@@ -175,3 +175,69 @@ test_that("prediction_grid() validates grid arguments", {
     "retain its fitted model data"
   )
 })
+
+test_that("an empirical grid keeps one row per observation with no predictors", {
+  i <- seq_len(88)
+  dat <- data.frame(y = 0.5 + 0.5 * sin(i * 0.83))
+  fit <- drmTMB(bf(y ~ 1, sigma ~ 1), data = dat)
+
+  grid <- prediction_grid(fit, margin = "empirical")
+
+  expect_identical(dim(grid), c(88L, 0L))
+  info <- attr(grid, "prediction_grid")
+  expect_equal(info$n_source_rows, 88L)
+  expect_equal(info$n_grid_rows, 88L)
+  expect_length(predict(fit, newdata = grid), 88L)
+  expect_identical(nrow(prediction_grid(fit)), 1L)
+})
+
+test_that("prediction_grid() uses a valid binary level for non-focal numeric mi() predictors (#2184)", {
+  set.seed(2184)
+  n <- 66L
+  z <- seq(-1.5, 1.5, length.out = n)
+  x_full <- as.numeric(sin(seq_len(n) * 1.3) + 0.3 * z > 0)
+  y <- 0.5 + 0.6 * z + 1.1 * x_full + stats::rnorm(n, sd = 0.2)
+  dat <- data.frame(y = y, z = z, x = x_full)
+  dat$x[c(5L, 18L, 33L, 47L, 58L)] <- NA_real_
+
+  fit <- drmTMB(
+    bf(y ~ z + mi(x), sigma ~ 1),
+    data = dat,
+    missing = miss_control(predictor = "model"),
+    impute = list(x = impute_model(x ~ z, family = binomial())),
+    control = drm_control(se = FALSE)
+  )
+
+  obs_x <- dat$x[!is.na(dat$x)]
+  expected_mode <- if (sum(obs_x == 1) > sum(obs_x == 0)) 1 else 0
+  expect_true(mean(obs_x) > 0 && mean(obs_x) < 1)
+
+  grid <- prediction_grid(fit, focal = "z", at = list(z = c(-0.8, 0.8)))
+  expect_equal(nrow(grid), 2L)
+  expect_equal(grid$x, rep(expected_mode, 2L))
+  pred <- predict(fit, newdata = grid)
+  expect_length(pred, 2L)
+  expect_true(all(is.finite(pred)))
+
+  grid_0 <- prediction_grid(
+    fit,
+    focal = "z",
+    at = list(z = c(-0.8, 0.8)),
+    condition = list(x = 0)
+  )
+  grid_1 <- prediction_grid(
+    fit,
+    focal = "z",
+    at = list(z = c(-0.8, 0.8)),
+    condition = list(x = 1)
+  )
+  expect_equal(grid_0$x, c(0, 0))
+  expect_equal(grid_1$x, c(1, 1))
+  pred_0 <- predict(fit, newdata = grid_0)
+  pred_1 <- predict(fit, newdata = grid_1)
+  expect_length(pred_0, 2L)
+  expect_length(pred_1, 2L)
+  expect_true(all(is.finite(pred_0)))
+  expect_true(all(is.finite(pred_1)))
+  expect_equal(pred, if (expected_mode == 1) pred_1 else pred_0)
+})

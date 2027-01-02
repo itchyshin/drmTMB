@@ -1,0 +1,73 @@
+               fam  M conv_RE runaway bias_ML bias_RE rmse rmse_cap9 rmse_var worse conv   SD       var
+          gaussian 10  100.00       0   23.68    7.20 0.93      0.93     1.23     0 pass pass      FAIL
+          gaussian 25  100.00       0   10.56    3.77 0.93      0.93     1.07     0 pass pass      pass
+            binary 10   99.67      39   28.19   18.20 1.18      1.61     1.70     5 pass FAIL      FAIL
+            binary 25  100.00       0   17.74    5.28 1.05      1.08     1.39     1 pass pass      FAIL
+       binary_rare 10   97.28     326   30.12   22.93 1.21      1.92     1.70     4 FAIL FAIL      FAIL
+       binary_rare 25  100.00       0   17.47    9.45 1.06      1.13     1.32     2 pass FAIL      FAIL
+           poisson 10  100.00       0   19.48    4.29 0.91      0.91     1.18     0 pass pass      FAIL
+           poisson 25  100.00       0    7.00    1.39 0.95      0.95     1.05     0 pass pass      pass
+       poisson_low 10  100.00       0   29.47    6.30 0.98      1.01     1.51     0 pass pass      FAIL
+       poisson_low 25  100.00       0   13.65    4.48 0.93      0.93     1.14     0 pass pass      FAIL
+     binary_probit 10   99.53      57   20.76   20.52 1.22      1.51     1.81     5 pass FAIL      FAIL
+     binary_probit 25  100.00       0   11.40    5.18 1.03      1.03     1.38     1 pass pass      FAIL
+         binomial8 10  100.00       0   20.91    4.75 0.92      0.92     1.22     0 pass pass      FAIL
+         binomial8 25  100.00       0    7.61    1.62 0.94      0.94     1.07     0 pass pass      pass
+           nbinom2 10  100.00       0   22.89    5.66 0.95      0.95     1.31     0 pass pass      FAIL
+           nbinom2 25  100.00       0   10.10    3.14 0.94      0.94     1.07     0 pass pass      pass
+             gamma 10  100.00       0   17.55    4.87 0.90      0.90     1.11     0 pass pass      FAIL
+             gamma 25  100.00       0    6.71    1.88 0.94      0.94     1.02     0 pass pass      pass
+              beta 10  100.00       0   20.14    5.58 0.91      0.91     1.15     0 pass pass      FAIL
+              beta 25  100.00       0    7.72    2.06 0.94      0.94     1.05     0 pass pass      pass
+     beta_binomial 10  100.00       0   23.39    4.90 0.97      0.97     1.36     0 pass pass      FAIL
+     beta_binomial 25  100.00       0   10.76    3.20 0.95      0.95     1.11     0 pass pass undecided
+         lognormal 10  100.00       0   20.50    6.41 0.90      0.90     1.13     0 pass pass      FAIL
+         lognormal 25  100.00       0    7.50    1.98 0.94      0.94     1.04     0 pass pass      pass
+           student 10   99.88       0   23.26    8.41 0.91      0.91     1.14     0 pass pass      FAIL
+           student 25   99.91       0    9.74    3.87 0.93      0.93     1.04     0 pass pass      pass
+ truncated_nbinom2 10  100.00       0   24.69    7.28 0.97      0.98     1.33     0 pass pass      FAIL
+ truncated_nbinom2 25  100.00       0   10.36    3.40 0.96      0.96     1.10     0 pass pass undecided
+    hurdle_nbinom2 10  100.00       0   28.38   10.45 1.02      1.03     1.41     0 pass pass      FAIL
+    hurdle_nbinom2 25  100.00       0   13.20    5.37 0.97      0.97     1.13     0 pass pass      FAIL
+        zi_poisson 10   99.90       0   23.24    3.97 0.92      0.92     1.32     0 pass pass      FAIL
+        zi_poisson 25   99.97       0    8.93    1.67 0.92      0.92     1.07     0 pass pass      pass
+        zi_nbinom2 10   99.88       0   27.80    6.40 0.98      0.99     1.41     0 pass pass      FAIL
+        zi_nbinom2 25   99.97       0   13.10    4.65 0.96      0.96     1.14     0 pass pass      FAIL
+           tweedie 10  100.00       0   23.17    5.42 0.91      0.92     1.24     0 pass pass      FAIL
+           tweedie 25  100.00       0    9.32    2.40 0.93      0.93     1.08     0 pass pass      pass
+           ordinal 10  100.00       0   28.06   10.06 1.09      1.20     1.54     2 pass FAIL      FAIL
+           ordinal 25  100.00       0   16.84    4.88 1.01      1.01     1.30     0 pass pass      FAIL
+       skew_normal 10  100.00       0   17.26    4.63 0.89      0.89     1.10     0 pass pass undecided
+       skew_normal 25  100.00       0    6.31    1.64 0.95      0.95     1.03     0 pass pass      pass
+     zero_one_beta 10  100.00       0   20.69    5.71 0.92      0.92     1.18     0 pass pass      FAIL
+     zero_one_beta 25  100.00       0    8.47    2.60 0.93      0.93     1.05     0 pass pass      pass
+
+Label by family (10 and 25 groups both needed)
+               fam SD_scale variance_scale settings_clearly_worse
+          gaussian     pass           FAIL                      0
+            binary     FAIL           FAIL                      6
+       binary_rare     FAIL           FAIL                      6
+           poisson     pass           FAIL                      0
+       poisson_low     pass           FAIL                      0
+     binary_probit     FAIL           FAIL                      6
+         binomial8     pass           FAIL                      0
+           nbinom2     pass           FAIL                      0
+             gamma     pass           FAIL                      0
+              beta     pass           FAIL                      0
+     beta_binomial     pass           FAIL                      0
+         lognormal     pass           FAIL                      0
+           student     pass           FAIL                      0
+ truncated_nbinom2     pass           FAIL                      0
+    hurdle_nbinom2     pass           FAIL                      0
+        zi_poisson     pass           FAIL                      0
+        zi_nbinom2     pass           FAIL                      0
+           tweedie     pass           FAIL                      0
+           ordinal     FAIL           FAIL                      2
+       skew_normal     pass      undecided                      0
+     zero_one_beta     pass           FAIL                      0
+
+harness errors 0  fit errors 0  lr missing 241  zero SD rescued 407 
+      M
+method   10   25
+  ML   89.2 92.9
+  REML 94.7 95.0
