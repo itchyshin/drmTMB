@@ -1031,7 +1031,8 @@ drm_pair_finite_scalar <- function(x) {
 }
 
 drm_pair_validate_level <- function(level) {
-  if (length(level) != 1L || !is.finite(level) || level <= 0 || level >= 1) {
+  if (!is.numeric(level) || length(level) != 1L || !is.finite(level) ||
+      level <= 0 || level >= 1) {
     cli::cli_abort("{.arg level} must be one finite number strictly between zero and one.")
   }
   invisible(NULL)
@@ -1043,7 +1044,8 @@ drm_pair_alpha_indices <- function(parm, coefficient_names, raw_terms = NULL) {
   }
   if (is.numeric(parm)) {
     index <- as.integer(parm)
-    if (any(!is.finite(parm)) || any(index != parm) || any(index < 1L) ||
+    # as.integer() gives NA for values beyond the integer range
+    if (any(!is.finite(parm)) || anyNA(index) || any(index != parm) || any(index < 1L) ||
         any(index > length(coefficient_names))) {
       cli::cli_abort("Numeric {.arg parm} values must index the available alpha coefficients.")
     }
