@@ -144,8 +144,9 @@ biv_student <- function() {
 #' correlated intercept-slope block `(1 + x | id)` in `mu` is also supported as
 #' the only random or structured effect (point fit only; interval coverage has
 #' not been studied), with an optional `sd(id, dpar = "mu", coef = "x") ~ w`
-#' formula for either or both standard deviations; labels, more than one slope,
-#' `REML = TRUE`, and `engine = "julia"` are refused. Other correlated slopes,
+#' formula for either or both standard deviations; labels, more than one slope, and `engine = "julia"`
+#' are refused. `REML = TRUE` is accepted for this block as an experimental
+#' fit, but not together with an `sd()` formula. Other correlated slopes,
 #' `sigma` random effects, and `nu` random effects are not supported.
 #'
 #' @return A `drm_family` object.
@@ -325,8 +326,9 @@ tweedie <- function() {
 #' correlated intercept-slope block `(1 + x | id)` in `mu` is also supported as
 #' the only random or structured effect (point fit only; interval coverage has
 #' not been studied), with an optional `sd(id, dpar = "mu", coef = "x") ~ w`
-#' formula for either or both standard deviations; labels, more than one slope,
-#' `REML = TRUE`, and `engine = "julia"` are refused.
+#' formula for either or both standard deviations; labels, more than one slope, and `engine = "julia"`
+#' are refused. `REML = TRUE` is accepted for this block as an experimental
+#' fit, but not together with an `sd()` formula.
 #'
 #' @return A `drm_family` object.
 #' @export
@@ -638,8 +640,9 @@ drm_eval_family_arg <- function(expr, env) {
 #' `(1 + x | id)` in `mu` is also supported as the only random or structured
 #' effect (point fit only; interval coverage has not been studied), with an
 #' optional `sd(id, dpar = "mu", coef = "x") ~ w` formula for either or both
-#' standard deviations; labels, more than one slope, `REML = TRUE`, and
-#' `engine = "julia"` are refused. Point-estimate-only support additionally includes one ordinary
+#' standard deviations; labels, more than one slope, and `engine = "julia"`
+#' are refused. `REML = TRUE` is accepted for this block as an experimental
+#' fit, but not together with an `sd()` formula. Point-estimate-only support additionally includes one ordinary
 #' intercept-only random effect in `sigma`, `zoi`, or `coi`, separately, plus
 #' one ordinary slope-only effect in any one of those parameters when the fixed
 #' and random terms use the same raw symbol. Examples are
@@ -725,8 +728,9 @@ zero_one_beta <- function() {
 #' `(1 + x | id)` in `mu` is also supported as the only random or structured
 #' effect (point fit only; interval coverage has not been studied), with an
 #' optional `sd(id, dpar = "mu", coef = "x") ~ w` formula for either or both
-#' standard deviations; labels, more than one slope, `REML = TRUE`, and
-#' `engine = "julia"` are refused. Other correlated slopes, labelled covariance
+#' standard deviations; labels, more than one slope, and `engine = "julia"`
+#' are refused. `REML = TRUE` is accepted for this block as an experimental
+#' fit, but not together with an `sd()` formula. Other correlated slopes, labelled covariance
 #' blocks, `zoi`/`coi`, `meta_V(V = V)`, spatial terms, structured slopes,
 #' bivariate beta-binomial models, and a `successes/trials` response alias are
 #' not implemented.

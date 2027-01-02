@@ -11,7 +11,9 @@ test_that("family help pages document correlated (1 + x | id) slopes (#2237)", {
     text <- gsub("\\s+", " ", paste(readLines(rd, warn = FALSE), collapse = " "))
     expect_true(grepl("(1 + x | id)", text, fixed = TRUE), info = nm)
     expect_true(grepl("point fit only", text, fixed = TRUE), info = nm)
-    expect_true(grepl("REML = TRUE", text, fixed = TRUE), info = nm)
+        # REML fits the block since #1742, except with an sd() formula.
+    expect_true(grepl("REML = TRUE} is accepted for this block", text, fixed = TRUE), info = nm)
+    expect_false(grepl("REML = TRUE}, and", text, fixed = TRUE), info = nm)
     expect_true(grepl('engine = "julia"', text, fixed = TRUE), info = nm)
   }
 
@@ -51,4 +53,12 @@ test_that("family vignettes do not claim correlated (1 + x | id) slopes are unsu
 
   mm_vig <- read_vig("vignettes/model-map.Rmd")
   expect_false(grepl("| correlated or labelled non-Gaussian slopes,", mm_vig, fixed = TRUE))
+
+  # Current behaviour: REML is accepted, and binomial takes more than one slope.
+  for (text in list(student_vig, prop_vig, fg_vig, mm_vig)) {
+    expect_false(grepl("`REML = TRUE`, and `engine", text, fixed = TRUE))
+    expect_false(grepl("and `REML = TRUE` are refused", text, fixed = TRUE))
+  }
+  expect_true(grepl("(1 + x1 + x2 | id)", prop_vig, fixed = TRUE))
+  expect_true(grepl("one or more numeric slopes for binomial", mm_vig, fixed = TRUE))
 })

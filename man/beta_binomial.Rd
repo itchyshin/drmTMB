@@ -37,8 +37,9 @@ slope. One complete-data unlabelled correlated intercept-slope block
 \code{(1 + x | id)} in \code{mu} is also supported as the only random or structured
 effect (point fit only; interval coverage has not been studied), with an
 optional \code{sd(id, dpar = "mu", coef = "x") ~ w} formula for either or both
-standard deviations; labels, more than one slope, \code{REML = TRUE}, and
-\code{engine = "julia"} are refused. Other correlated slopes, labelled covariance
+standard deviations; labels, more than one slope, and \code{engine = "julia"}
+are refused. \code{REML = TRUE} is accepted for this block as an experimental
+fit, but not together with an \code{sd()} formula. Other correlated slopes, labelled covariance
 blocks, \code{zoi}/\code{coi}, \code{meta_V(V = V)}, spatial terms, structured slopes,
 bivariate beta-binomial models, and a \code{successes/trials} response alias are
 not implemented.

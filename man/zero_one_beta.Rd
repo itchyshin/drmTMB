@@ -30,8 +30,9 @@ independent numeric slopes such as \code{(1 | id)} and \code{(0 + x | id)} may e
 \code{(1 + x | id)} in \code{mu} is also supported as the only random or structured
 effect (point fit only; interval coverage has not been studied), with an
 optional \code{sd(id, dpar = "mu", coef = "x") ~ w} formula for either or both
-standard deviations; labels, more than one slope, \code{REML = TRUE}, and
-\code{engine = "julia"} are refused. Point-estimate-only support additionally includes one ordinary
+standard deviations; labels, more than one slope, and \code{engine = "julia"}
+are refused. \code{REML = TRUE} is accepted for this block as an experimental
+fit, but not together with an \code{sd()} formula. Point-estimate-only support additionally includes one ordinary
 intercept-only random effect in \code{sigma}, \code{zoi}, or \code{coi}, separately, plus
 one ordinary slope-only effect in any one of those parameters when the fixed
 and random terms use the same raw symbol. Examples are

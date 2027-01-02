@@ -165,10 +165,12 @@ data.frame(
 
 The original plain-binomial slice was fixed-effect only. The current R engine
 also fits ordinary unlabelled `mu` random intercepts, independent numeric
-slopes, and one complete-data unlabelled correlated `(1 + x | id)` block in
-`mu` as the only random or structured effect (point estimates only; labels,
-more than one slope, `engine = "julia"`, and `REML = TRUE` are refused for the
-correlated block). It still rejects non-logit links, factor responses,
+slopes, and one complete-data unlabelled correlated block in `mu` with an
+intercept and one or more numeric slopes, such as `(1 + x | id)` or
+`(1 + x1 + x2 | id)`, as the only random or structured effect (point estimates
+only; labels and `engine = "julia"` are refused for the correlated block).
+`REML = TRUE` is accepted for this block as an experimental fit, but not with
+an `sd()` formula. It still rejects non-logit links, factor responses,
 proportions with trial weights, other correlated or labelled slopes, structured
 effects, or bivariate or mixed responses. `engine = "julia"` fits plain binomial
 fixed-effect models only.
@@ -238,8 +240,9 @@ The random effects change the logit success-probability predictor. One
 complete-data unlabelled correlated `(1 + x | id)` block in `mu` is also fitted
 as the only random or structured effect (point fit only; interval coverage has
 not been studied), with optional `sd(id, dpar = "mu", coef = "x") ~ w` formulas
-for either or both standard deviations; labels, more than one slope,
-`engine = "julia"`, and `REML = TRUE` are refused. These `mu` terms do not make
+for either or both standard deviations; labels, more than one slope, and
+`engine = "julia"` are refused. `REML = TRUE` is accepted for this block as an
+experimental fit, but not with an `sd()` formula. These `mu` terms do not make
 `sigma` a random effect, and they do not open other correlated slopes or
 structured bounded-response effects.
 
@@ -593,13 +596,15 @@ For `beta_family()`, `beta_binomial()`, and `zero_one_beta()`, one
 complete-data unlabelled correlated `(1 + x | id)` block in `mu` is also fitted
 as the only random or structured effect (point fit only; interval coverage has
 not been studied), with optional `sd(id, dpar = "mu", coef = "x") ~ w` formulas
-for either or both standard deviations; labels, more than one slope,
-`engine = "julia"`, and `REML = TRUE` are refused.
+for either or both standard deviations; labels, more than one slope, and
+`engine = "julia"` are refused. `REML = TRUE` is accepted for this block as an
+experimental fit, but not with an `sd()` formula.
 
 Do not teach the following as fitted proportion examples yet:
 
 - correlated random slopes beyond that single unlabelled `(1 + x | id)` block
-  in `mu`, labelled covariance blocks, or random effects in
+  in `mu` (plain `binomial()` also takes more than one slope in its one block),
+  labelled covariance blocks, or random effects in
   `sigma`, `zoi`, or `coi`;
 - `sd(group) ~ ...` random-effect scale models beyond the coefficient-specific
   formulas on that correlated `(1 + x | id)` block and the documented
