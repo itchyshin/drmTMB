@@ -1,0 +1,17 @@
+zero-SD fits now counted as failed: 0 
+          fam  M conv_RE runaway bias_ML bias_RE rmse rmse_cap9 rmse_var worse      conv   SD  var
+ u_zi_poisson 10   99.05       0   27.07    5.60 0.91      0.91     1.36     0 undecided pass FAIL
+ u_zi_poisson 25   99.09       0   10.83    2.98 0.91      0.91     1.07     0 undecided pass pass
+ u_zi_nbinom2 10   99.06       0   34.18    9.39 0.95      0.97     1.46     0 undecided pass FAIL
+ u_zi_nbinom2 25   99.69       0   15.64    5.92 0.92      0.92     1.11     0      pass pass FAIL
+
+Label by family (10 and 25 groups both needed)
+          fam  SD_scale variance_scale settings_clearly_worse
+ u_zi_poisson undecided           FAIL                      0
+ u_zi_nbinom2 undecided           FAIL                      0
+
+harness errors 0  fit errors 0  lr missing 1759  zero SD rescued 326 
+      M
+method   10   25
+  ML   85.8 91.4
+  REML 95.0 94.8

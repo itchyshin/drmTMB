@@ -1,0 +1,63 @@
+
+==== first test 
+     opt missing nonconv over20
+1    all       0      38     65
+2     ml       0       2     27
+3  p_exp       0       0      0
+4   p_hn       0       0      0
+5   p_t3       0      20     30
+6 slopes       0      41     65
+
+ K>2 28800 data sets, 96 settings
+         all p_exp slopes p_hn    ml p_t3
+bias     6.1  -8.0   -4.4  0.4 -18.2  0.0
+absbias  9.2   9.6    8.7  5.7  18.2  5.8
+rmse    58.8  56.5   54.9 53.3  52.6 53.5
+abs_err 42.6  41.8   40.4 38.9  39.9 39.1
+all vs slopes: squared error 439 (se 13); less bias in 52, lower RMSE in 16 of 96
+p_hn vs slopes: squared error -180 (se 13); less bias in 68, lower RMSE in 75 of 96
+p_t3 vs slopes: squared error -160 (se 11); less bias in 69, lower RMSE in 80 of 96
+
+ K=2 14400 data sets, 48 settings
+         all p_exp slopes p_hn    ml p_t3
+bias    14.7  -5.1    0.8  5.5 -17.9  5.3
+absbias 16.5  10.7   12.2  8.8  17.9  9.0
+rmse    72.8  66.3   66.8 63.1  59.5 63.8
+abs_err 52.8  49.6   49.0 46.2  45.6 46.6
+all vs slopes: squared error 841 (se 30); less bias in 18, lower RMSE in 3 of 48
+p_hn vs slopes: squared error -487 (se 31); less bias in 33, lower RMSE in 38 of 48
+p_t3 vs slopes: squared error -387 (se 25); less bias in 34, lower RMSE in 38 of 48
+
+==== tougher test 
+     opt missing nonconv over20
+1    all     127    2851   4124
+2     ml       2     598   1738
+3   p_hn       1     115      0
+4   p_t3       4    1160   1183
+5   s_hn      54     493      0
+6   s_t3      47     582    506
+7 slopes      78    2812   3928
+
+ K>2 64701 data sets, 216 settings
+         all p_t3    ml p_hn s_hn slopes s_t3
+bias    24.1  4.8 -14.4  2.2 -9.5    9.8 -7.5
+absbias 25.7 12.9  18.1 13.8 15.3   18.1 14.0
+rmse    94.2 79.9  77.4 77.4 73.7   88.6 75.8
+abs_err 69.4 57.4  58.7 55.0 53.8   65.3 55.8
+all vs slopes: squared error 1018 (se 25); less bias in 85, lower RMSE in 38 of 216
+p_hn vs slopes: squared error -1863 (se 34); less bias in 117, lower RMSE in 153 of 216
+p_t3 vs slopes: squared error -1462 (se 30); less bias in 128, lower RMSE in 155 of 216
+p_hn vs s_hn: squared error 555 (se 15); less bias in 152, lower RMSE in 91 of 216
+p_t3 vs s_t3: squared error 638 (se 17); less bias in 144, lower RMSE in 75 of 216
+
+ K=2 21448 data sets, 72 settings
+          all p_t3   ml p_hn s_hn slopes s_t3
+bias     37.9 11.2 -8.2  6.5 -7.4   23.8 -3.3
+absbias  38.9 17.6 18.7 17.7 16.8   30.1 16.1
+rmse    108.7 89.6 88.3 84.6 79.3  104.3 84.1
+abs_err  83.4 66.1 67.9 61.6 59.1   79.5 63.2
+all vs slopes: squared error 938 (se 55); less bias in 24, lower RMSE in 21 of 72
+p_hn vs slopes: squared error -3724 (se 82); less bias in 47, lower RMSE in 50 of 72
+p_t3 vs slopes: squared error -2862 (se 72); less bias in 48, lower RMSE in 50 of 72
+p_hn vs s_hn: squared error 862 (se 31); less bias in 47, lower RMSE in 27 of 72
+p_t3 vs s_t3: squared error 942 (se 37); less bias in 41, lower RMSE in 24 of 72

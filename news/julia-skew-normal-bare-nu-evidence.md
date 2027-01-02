@@ -1,0 +1,1 @@
+* The Julia-bridge capability ledger row `fe_skew_normal` now records a live check of the shape with `nu` omitted, `bf(y ~ x, sigma ~ z)`. It fits through `engine = "julia"` with a defaulted intercept-only `nu`, and agrees with the native engine in coefficients, log likelihood, standard errors, fitted values and `predict()` for `mu`, `sigma` and `nu`. No code or status changes.
