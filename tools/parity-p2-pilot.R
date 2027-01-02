@@ -30,7 +30,7 @@
 #                    row's TMB fit via simulate.drmTMB(), refits both
 #                    engines on that draw, then calls confint() for each
 #                    eligible method. Parallelised over seeds with
-#                    parallel::mclapply(), <= 6 cores.
+#                    PSOCK workers, <= 6 cores.
 #
 #   --g3-qualify     Leaf A8. UNLIKE the three modes above, THIS mode DOES
 #                    feed a capability-ledger promotion: for the 3 rows with a
@@ -39,12 +39,11 @@
 #                    wald + profile CI parity on ONE fixed-effect target
 #                    (fixef:mu:x, tol 1e-4) plus bootstrap distributional
 #                    overlap (R = 99); for biv_gaussian_residual, records the
-#                    bridge's own refusal (no ready target exists on that
-#                    route -- NOT COVERED, not promoted); one purpose-built
-#                    quasi-separation binomial cell exercises the DRM.jl#631
+#                    count of available targets and profile outcome.
+#                    A quasi-separation binomial cell exercises the DRM.jl#631
 #                    profile-endpoint-failure backstop through the public
 #                    confint.drmTMB_julia() entry point; and a red control
-#                    re-checks the measured profile deltas at a tightened
+#                    re-checks the measured Wald and profile deltas at a tightened
 #                    1e-9 tolerance. See
 #                    docs/dev-log/evidence/julia-r-parity/p2-g3/manifest.md
 #                    (targets/tolerances/time estimate, committed first per
@@ -86,7 +85,7 @@
 #                         tries `julia -e 'print(Sys.BINDIR)'` on PATH.
 #   DRMTMB_P2_R        -- bootstrap replicate count (default 20).
 #   DRMTMB_P2_SEED     -- pre-run bootstrap/profile seed (default 20260903).
-#   DRMTMB_P2_CORES    -- --full-pilot mclapply core count (default 4, cap 6).
+#   DRMTMB_P2_CORES    -- --full-pilot worker count (default 4, cap 6).
 #   DRMTMB_P2_SEEDS    -- --full-pilot seed count (default 5).
 #   DRMTMB_P2_RECEIPT  -- --g3-qualify/--g3-mask-boundary markdown receipt
 #                         path. For --g3-qualify it defaults to
@@ -95,6 +94,8 @@
 #                         Set it when re-running the mode so a fresh run
 #                         cannot overwrite an already-committed receipt.
 
+script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
+source(file.path(dirname(script), "parity-estimator.R"), local = TRUE)
 args <- commandArgs(trailingOnly = TRUE)
 mode <- if ("--prerun" %in% args) {
   "prerun"
@@ -163,8 +164,7 @@ log_line <- function(...) {
 # Stream results per row -- append + flush immediately so a crash mid-run
 # leaves partial evidence, not nothing (2026-07-05 discipline). Only used by
 # --prerun/--local-prerun (single R process, no forking); --full-pilot writes
-# its own table once at the end (see run_full_pilot()), since mclapply()
-# forks would each hold a stale copy of this connection.
+# its own table once at the end (see run_full_pilot()).
 con <- NULL
 open_stream <- function() {
   con <<- file(out_path, open = "wt")
@@ -194,7 +194,7 @@ emit <- function(row, coef, engine, method, seed, step, wall_seconds,
 
 # n_masked defaults to 6, which reproduces byte-for-byte the fixture
 # tests/testthat/test-julia-missing.R and A8's --g3-qualify run both use.
-# --g3-mask-boundary sweeps it to measure how the bootstrap narrowing grows
+# --g3-mask-boundary measures how the bootstrap interval width changes
 # with the missing fraction; x and y are drawn from the SAME seed regardless,
 # so only the mask differs between sweep points.
 row_gaussian_response_mask_data <- function(n_masked = 6L) {
@@ -266,12 +266,14 @@ fit_row <- function(row_name, dat, engine) {
     eval(spec$formula),
     family = eval(spec$family),
     data = dat,
-    engine = engine
+    engine = engine,
+    REML = FALSE
   )
   if (!is.null(spec$missing_ctrl)) {
     fit_args$missing <- eval(spec$missing_ctrl)
   }
-  do.call(drmTMB, fit_args)
+  fit <- do.call(drmTMB, fit_args)
+  parity_validate_fit(fit, engine, "ML", row_name, dat)
 }
 
 # ---------------------------------------------------------------------------
@@ -386,8 +388,8 @@ run_local_prerun <- function() {
 
 # ---------------------------------------------------------------------------
 # --full-pilot (leaf n5b, step 2) -- 4 rows x {wald, profile} x 2 engines x
-# n_seeds seeds, plus bootstrap for the 3 bootstrap_ok rows. Parallel over
-# seeds via parallel::mclapply(), <= 6 cores.
+# n_seeds seeds, plus bootstrap for each bootstrap_ok row. Parallel over
+# seeds via PSOCK workers, <= 6 cores.
 # ---------------------------------------------------------------------------
 
 simulate_row_response <- function(row_name, fit_tmb, seed) {
@@ -402,7 +404,8 @@ simulate_row_response <- function(row_name, fit_tmb, seed) {
     dat$y1 <- sim[[paste0("sim_1_y1")]]
     dat$y2 <- sim[[paste0("sim_1_y2")]]
   } else {
-    dat$y <- sim[[1L]]
+    observed <- !is.na(dat$y)
+    dat$y[observed] <- sim[[1L]][observed]
   }
   dat
 }
@@ -413,16 +416,15 @@ run_one_cell <- function(row_name, seed) {
   fit_tmb0 <- fit_row(row_name, base_dat, "tmb")
   dat_seed <- simulate_row_response(row_name, fit_tmb0, seed)
 
-  out <- list()
   t0 <- proc.time()[["elapsed"]]
   fit_tmb <- fit_row(row_name, dat_seed, "tmb")
   t_fit_tmb <- proc.time()[["elapsed"]] - t0
   tmb_ok <- isTRUE(is_converged(fit_tmb))
 
   t0 <- proc.time()[["elapsed"]]
-  fit_julia <- tryCatch(fit_row(row_name, dat_seed, "julia"), error = function(e) NULL)
+  fit_julia <- fit_row(row_name, dat_seed, "julia")
   t_fit_julia <- proc.time()[["elapsed"]] - t0
-  julia_ok <- !is.null(fit_julia) && isTRUE(is_converged(fit_julia))
+  julia_ok <- isTRUE(is_converged(fit_julia))
 
   methods <- c("wald", "profile", if (spec$bootstrap_ok) "bootstrap")
   rows <- list()
@@ -454,6 +456,7 @@ run_one_cell <- function(row_name, seed) {
         ci_upper_julia = if (is.null(ci_julia)) NA_real_ else ci_julia$upper[[1L]],
         tmb_converged = tmb_ok, julia_converged = julia_ok,
         fit_wall_tmb = t_fit_tmb, fit_wall_julia = t_fit_julia,
+        fit_error = NA_character_,
         stringsAsFactors = FALSE
       )
     }
@@ -481,7 +484,7 @@ run_full_pilot <- function() {
   clusterExport(cl, c(
     "drm_rows", "drmjl_path", "julia_home", "worktree", "R_boot",
     "load_row_data", "fit_row", "simulate_row_response", "run_one_cell",
-    "row_gaussian_response_mask_data"
+    "row_gaussian_response_mask_data", "parity_validate_fit"
   ), envir = environment())
   clusterEvalQ(cl, {
     Sys.setenv(DRMTMB_JULIA_TESTS = "true", OPENBLAS_NUM_THREADS = "1")
@@ -509,6 +512,7 @@ run_full_pilot <- function() {
           ci_lower_julia = NA_real_, ci_upper_julia = NA_real_,
           tmb_converged = NA, julia_converged = NA,
           fit_wall_tmb = NA_real_, fit_wall_julia = NA_real_,
+          fit_error = gsub("[\r\n\t]+", " ", conditionMessage(e)),
           stringsAsFactors = FALSE
         )
       }
@@ -517,6 +521,9 @@ run_full_pilot <- function() {
 
   out <- do.call(rbind, results)
   utils::write.table(out, out_path, sep = "\t", row.names = FALSE, quote = FALSE)
+  if (anyNA(out$method)) {
+    stop("One or more parity cells failed. See fit_error in ", out_path, call. = FALSE)
+  }
   cat("FULL_PILOT_OK\n")
 }
 
@@ -559,17 +566,12 @@ run_g3_qualify_biv <- function() {
   log_line("fits: tmb %.2fs (converged=%s), julia %.2fs (converged=%s)",
     wall_t, conv_t, wall_j, conv_j)
 
-  # G5 estimator honesty: the ORACLE read on both engines, not the absence of
-  # an abort. fit$bridge is the Julia-side report; fit$estimator is what
-  # drmTMB tells the user.
-  est_j <- if (is.null(fit_j$estimator)) NA_character_ else fit_j$estimator
-  est_bridge_j <- if (is.null(fit_j$bridge$estim_method)) {
-    NA_character_
-  } else {
-    fit_j$bridge$estim_method
-  }
-  est_t <- if (is.null(fit_t$estimator)) NA_character_ else fit_t$estimator
-  estimator_match <- identical(est_j, est_bridge_j)
+  # fit_row has already verified each likelihood against the ML request.
+  est_j <- fit_j[["estimator"]]
+  est_bridge_j <- fit_j[["bridge"]][["estim_method"]]
+  est_t <- fit_t[["estimator"]]
+  estimator_match <- identical(est_t, "ML") && identical(est_j, est_t) &&
+    identical(est_bridge_j, est_t)
   log_line("estimator: julia fit$estimator=%s fit$bridge$estim_method=%s match=%s; tmb=%s",
     est_j, est_bridge_j, estimator_match, est_t)
 
@@ -612,10 +614,7 @@ run_g3_qualify_biv <- function() {
     wald_j <- confint(fit_j, parm = p, method = "wald")
     prof_t <- confint(fit_t, parm = p, method = "profile")
     prof_j <- confint(fit_j, parm = p, method = "profile")
-    d_wald <- c(
-      abs(wald_t$lower[[1L]] - wald_j$lower[[1L]]),
-      abs(wald_t$upper[[1L]] - wald_j$upper[[1L]])
-    )
+    d_wald <- parity_compare_interval(wald_t, wald_j, tol_wald)$delta
     # Predicted guard-offset for the rho12 axis only: the same natural
     # correlation reported on two different guarded atanh links.
     pred_offset <- if (identical(p, "fixef:rho12:(Intercept)")) {
@@ -625,10 +624,7 @@ run_g3_qualify_biv <- function() {
     } else {
       NA_real_
     }
-    d_prof <- c(
-      abs(prof_t$lower[[1L]] - prof_j$lower[[1L]]),
-      abs(prof_t$upper[[1L]] - prof_j$upper[[1L]])
-    )
+    d_prof <- parity_compare_interval(prof_t, prof_j, tol_profile)$delta
     boot_t <- tryCatch(
       confint(fit_t, parm = p, method = "bootstrap", R = boot_R, seed = boot_seed),
       error = function(e) e
@@ -640,8 +636,7 @@ run_g3_qualify_biv <- function() {
     t_ok <- !inherits(boot_t, "error")
     j_ok <- !inherits(boot_j, "error")
     overlap <- if (t_ok && j_ok) {
-      max(boot_t$lower[[1L]], boot_j$lower[[1L]]) <=
-        min(boot_t$upper[[1L]], boot_j$upper[[1L]])
+      parity_bootstrap_overlap(boot_t, boot_j)
     } else {
       NA
     }
@@ -676,6 +671,7 @@ run_g3_qualify_biv <- function() {
 
   g4_wald_pass <- all(vapply(compare, function(z) isTRUE(z$wald_pass), logical(1)))
   g4_prof_pass <- all(vapply(compare, function(z) isTRUE(z$prof_pass), logical(1)))
+  boot_pass <- all(vapply(compare, function(z) isTRUE(z$overlap), logical(1)))
   g6_red_live <- any(!vapply(compare, function(z) isTRUE(z$prof_pass_red), logical(1)))
 
   # --- summary TSV -----------------------------------------------------------
@@ -695,7 +691,7 @@ run_g3_qualify_biv <- function() {
       boot_tmb_failed = z$boot_t_failed, boot_julia_failed = z$boot_j_failed,
       boot_tmb_n = z$boot_t_n, boot_julia_n = z$boot_j_n,
       boot_overlap = z$overlap,
-      estimator_julia = est_j, estimator_julia_bridge = est_bridge_j,
+      estimator_tmb = est_t, estimator_julia = est_j, estimator_julia_bridge = est_bridge_j,
       estimator_match = estimator_match,
       stringsAsFactors = FALSE
     )
@@ -724,8 +720,8 @@ run_g3_qualify_biv <- function() {
   add("")
   add("- `fit_julia$estimator` = `%s`", est_j)
   add("- `fit_julia$bridge$estim_method` = `%s`", est_bridge_j)
-  add("- identical: **%s**", estimator_match)
   add("- `fit_tmb$estimator` = `%s`", est_t)
+  add("- All three reports match the requested ML fit: **%s**", estimator_match)
   add("")
   add("## G3 -- target inventory and per-target profile through engine = \"julia\"")
   add("")
@@ -801,10 +797,10 @@ run_g3_qualify_biv <- function() {
   log_line("wrote %s", receipt)
 
   cat(sprintf(
-    "G3_PASS=%s G4_WALD_PASS=%s G4_PROFILE_PASS=%s G5_ESTIMATOR_MATCH=%s G6_RED_LIVE=%s\n",
-    g3_pass, g4_wald_pass, g4_prof_pass, estimator_match, g6_red_live
+    "G3_PASS=%s G4_WALD_PASS=%s G4_PROFILE_PASS=%s G4_BOOT_OVERLAP=%s G5_ESTIMATOR_MATCH=%s G6_RED_LIVE=%s\n",
+    g3_pass, g4_wald_pass, g4_prof_pass, boot_pass, estimator_match, g6_red_live
   ))
-  if (!(g3_pass && g4_wald_pass && g4_prof_pass && estimator_match && g6_red_live)) {
+  if (!(g3_pass && g4_wald_pass && g4_prof_pass && boot_pass && estimator_match && g6_red_live)) {
     cat("G3_QUALIFY_BIV_FAILED\n")
     quit(save = "no", status = 1)
   }
@@ -817,12 +813,12 @@ run_g3_qualify_biv <- function() {
 # COMMITTED fixture, compare wald + profile CIs on ONE named fixed-effect
 # target (fixef:mu:x) at tol_ci = 1e-4, and compare bootstrap CIs (R = 99)
 # by distributional overlap (independent RNG streams -- see the G1 manifest).
-# For biv_gaussian_residual: attempt profile and record the bridge's own
-# refusal (no ready target exists on this route -- a structural gap, not a
-# numerical fluke). Then one purpose-built quasi-separation binomial cell
+# Record the bivariate profile inventory and outcome. The separate
+# --g3-qualify-biv run compares both engines on that route.
+# Then one purpose-built quasi-separation binomial cell
 # exercises the DRM.jl#631 profile-endpoint-failure backstop through the
 # ACTUAL public confint.drmTMB_julia() entry point (G4 boundary honesty /
-# G8 regression test), and a G6 red control re-checks the measured profile
+# G8 regression test), and a G6 red control re-checks the measured Wald and profile
 # deltas against a tightened 1e-9 tolerance. See
 # docs/dev-log/evidence/julia-r-parity/p2-g3/manifest.md for the committed
 # targets/tolerances/time estimate (D-139).
@@ -872,21 +868,14 @@ run_g3_qualify <- function() {
 
     conv_t <- isTRUE(is_converged(fit_t))
     conv_j <- isTRUE(is_converged(fit_j))
-    estimator_j <- if (is.null(fit_j$estimator)) NA_character_ else fit_j$estimator
 
     wald_t <- confint(fit_t, parm = target, method = "wald")
     wald_j <- confint(fit_j, parm = target, method = "wald")
-    d_wald_lower <- abs(wald_t$lower[[1L]] - wald_j$lower[[1L]])
-    d_wald_upper <- abs(wald_t$upper[[1L]] - wald_j$upper[[1L]])
+    wald <- parity_compare_interval(wald_t, wald_j, tol_ci)
 
     prof_t <- confint(fit_t, parm = target, method = "profile")
     prof_j <- confint(fit_j, parm = target, method = "profile")
-    prof_t_finite <- is.finite(prof_t$lower[[1L]]) && is.finite(prof_t$upper[[1L]])
-    prof_j_finite <- is.finite(prof_j$lower[[1L]]) && is.finite(prof_j$upper[[1L]])
-    d_prof_lower <- abs(prof_t$lower[[1L]] - prof_j$lower[[1L]])
-    d_prof_upper <- abs(prof_t$upper[[1L]] - prof_j$upper[[1L]])
-    prof_pass <- prof_t_finite && prof_j_finite &&
-      d_prof_lower <= tol_ci && d_prof_upper <= tol_ci
+    prof <- parity_compare_interval(prof_t, prof_j, tol_ci)
 
     boot <- NULL
     if (isTRUE(spec$bootstrap_ok)) {
@@ -901,8 +890,7 @@ run_g3_qualify <- function() {
       t_ok <- !inherits(boot_t, "error")
       j_ok <- !inherits(boot_j, "error")
       overlap <- if (t_ok && j_ok) {
-        max(boot_t$lower[[1L]], boot_j$lower[[1L]]) <=
-          min(boot_t$upper[[1L]], boot_j$upper[[1L]])
+        parity_bootstrap_overlap(boot_t, boot_j)
       } else {
         NA
       }
@@ -924,14 +912,16 @@ run_g3_qualify <- function() {
 
     list(
       row = row_name, target = target, conv_t = conv_t, conv_j = conv_j,
-      estimator_j = estimator_j,
+      estimator_t = fit_t[["estimator"]], estimator_j = fit_j[["estimator"]],
+      estimator_bridge = fit_j[["bridge"]][["estim_method"]],
       wald_t_lower = wald_t$lower[[1L]], wald_t_upper = wald_t$upper[[1L]],
       wald_j_lower = wald_j$lower[[1L]], wald_j_upper = wald_j$upper[[1L]],
-      d_wald_lower = d_wald_lower, d_wald_upper = d_wald_upper,
+      d_wald_lower = wald$delta[1], d_wald_upper = wald$delta[2],
+      wald_pass = wald$pass, wald_fail_tight = wald$fail_tight,
       prof_t_lower = prof_t$lower[[1L]], prof_t_upper = prof_t$upper[[1L]],
       prof_j_lower = prof_j$lower[[1L]], prof_j_upper = prof_j$upper[[1L]],
-      d_prof_lower = d_prof_lower, d_prof_upper = d_prof_upper,
-      prof_pass = prof_pass, boot = boot,
+      d_prof_lower = prof$delta[1], d_prof_upper = prof$delta[2],
+      prof_pass = prof$pass, prof_fail_tight = prof$fail_tight, boot = boot,
       wall_fit_t = wall_fit_t, wall_fit_j = wall_fit_j
     )
   }
@@ -939,21 +929,19 @@ run_g3_qualify <- function() {
   route_results <- lapply(qualifiable, qualify_route)
   names(route_results) <- qualifiable
 
-  # --- biv_gaussian_residual: attempt and record the bridge's own refusal. ---
-  log_line("=== route=biv_gaussian_residual (expect: no ready target) ===")
+  log_line("=== route=biv_gaussian_residual (profile inventory) ===")
   biv_dat <- load_row_data("biv_gaussian_residual")
   biv_fit_j <- fit_row("biv_gaussian_residual", biv_dat, "julia")
   biv_targets <- profile_targets(biv_fit_j)
-  biv_all_not_ready <- all(!biv_targets$profile_ready)
-  biv_refusal_msg <- tryCatch(
+  biv_ready <- sum(biv_targets$profile_ready)
+  biv_profile <- tryCatch(
     {
-      confint(biv_fit_j, parm = "fixef:mu1:x", method = "profile")
-      NA_character_
+      ci <- confint(biv_fit_j, parm = "fixef:mu1:x", method = "profile")
+      sprintf("Returned [%g, %g] (%s)", ci$lower, ci$upper, ci$conf.status)
     },
     error = function(e) conditionMessage(e)
   )
-  log_line("biv_gaussian_residual: all targets not-ready=%s, refusal=%s",
-    biv_all_not_ready, biv_refusal_msg)
+  log_line("biv_gaussian_residual: ready=%d, profile=%s", biv_ready, biv_profile)
 
   # --- G4 boundary honesty / G8 #631 regression cell -------------------------
   log_line("=== boundary cell: quasi-complete-separation binomial ===")
@@ -966,14 +954,8 @@ run_g3_qualify <- function() {
   dat_sep <- data.frame(
     successes = successes_sep, failures = trials_sep - successes_sep, x = x_sep
   )
-  fit_sep_j <- drmTMB(
-    bf(cbind(successes, failures) ~ x), family = stats::binomial(),
-    data = dat_sep, engine = "julia"
-  )
-  fit_sep_t <- drmTMB(
-    bf(cbind(successes, failures) ~ x), family = stats::binomial(),
-    data = dat_sep, engine = "tmb"
-  )
+  fit_sep_j <- fit_row("plain_binomial_nonphylo", dat_sep, "julia")
+  fit_sep_t <- fit_row("plain_binomial_nonphylo", dat_sep, "tmb")
   sep_j_coef <- coef(fit_sep_j)$mu[["x"]]
   sep_t_coef <- coef(fit_sep_t)$mu[["x"]]
   sep_j_profile <- tryCatch(
@@ -1048,10 +1030,9 @@ run_g3_qualify <- function() {
     sep_j_coef, sep_t_coef, sep_j_errored)
 
   # --- G6 red control: tighten tolerance to 1e-9, expect >= 1 route to FAIL --
-  tol_red <- 1e-9
   red_fail <- vapply(qualifiable, function(rn) {
     r <- route_results[[rn]]
-    isTRUE(r$d_prof_lower > tol_red || r$d_prof_upper > tol_red)
+    r$wald_fail_tight || r$prof_fail_tight
   }, logical(1L))
   g6_live <- any(red_fail)
   log_line("G6 red control (tol=1e-9): routes failing = %s (live=%s)",
@@ -1063,10 +1044,13 @@ run_g3_qualify <- function() {
     data.frame(
       route = rn, target = r$target, tmb_converged = r$conv_t,
       julia_converged = r$conv_j, julia_estimator = r$estimator_j,
+      tmb_estimator = r$estimator_t, julia_bridge_estimator = r$estimator_bridge,
       d_wald_lower = r$d_wald_lower, d_wald_upper = r$d_wald_upper,
+      wald_pass_tol_1e4 = r$wald_pass,
+      wald_fail_tol_1e9 = r$wald_fail_tight,
       d_profile_lower = r$d_prof_lower, d_profile_upper = r$d_prof_upper,
       profile_pass_tol_1e4 = r$prof_pass,
-      profile_fail_tol_1e9 = isTRUE(red_fail[[rn]]),
+      profile_fail_tol_1e9 = r$prof_fail_tight,
       bootstrap_t_ok = if (is.null(r$boot)) NA else r$boot$t_ok,
       bootstrap_j_ok = if (is.null(r$boot)) NA else r$boot$j_ok,
       bootstrap_overlap = if (is.null(r$boot)) NA else r$boot$overlap,
@@ -1099,7 +1083,9 @@ run_g3_qualify <- function() {
   for (rn in qualifiable) {
     r <- route_results[[rn]]
     wl("### %s (target `%s`)", rn, r$target)
-    wl("- converged: tmb=%s julia=%s; julia estimator=%s", r$conv_t, r$conv_j, r$estimator_j)
+    wl("- Convergence flags are TMB %s and Julia %s.", r$conv_t, r$conv_j)
+    wl("- Estimators are TMB %s, R bridge %s and Julia %s.",
+       r$estimator_t, r$estimator_j, r$estimator_bridge)
     wl("- wald: tmb=[%.10g, %.10g] julia=[%.10g, %.10g] delta=[%.6g, %.6g]",
       r$wald_t_lower, r$wald_t_upper, r$wald_j_lower, r$wald_j_upper, r$d_wald_lower, r$d_wald_upper)
     wl("- profile: tmb=[%.10g, %.10g] julia=[%.10g, %.10g] delta=[%.6g, %.6g] PASS(tol=1e-4)=%s",
@@ -1121,13 +1107,12 @@ run_g3_qualify <- function() {
     }
     wl("")
   }
-  wl("## biv_gaussian_residual -- NOT COVERED (no ready target)")
+  wl("## Bivariate Gaussian profile inventory")
   wl("")
-  wl("profile_targets() reports profile_ready=FALSE for all %d rows (all-not-ready=%s).",
-    nrow(biv_targets), biv_all_not_ready)
-  wl("confint(method=\"profile\") on fixef:mu1:x raised:")
+  wl("The bridge marks %d of %d targets ready for profiling.", biv_ready, nrow(biv_targets))
+  wl("Profile result for `fixef:mu1:x`")
   wl("")
-  wl("> %s", biv_refusal_msg)
+  wl("> %s", biv_profile)
   wl("")
   wl("## G4/G8 -- boundary honesty / #631 regression cell")
   wl("")
@@ -1153,8 +1138,8 @@ run_g3_qualify <- function() {
   wl("")
   for (rn in qualifiable) {
     r <- route_results[[rn]]
-    wl("- %s: profile delta=[%.6g, %.6g] -> %s at tol=1e-9",
-      rn, r$d_prof_lower, r$d_prof_upper, if (isTRUE(red_fail[[rn]])) "FAILS" else "passes")
+    wl("- %s exceeds 1e-9 for Wald = %s and profile = %s.",
+       rn, r$wald_fail_tight, r$prof_fail_tight)
   }
   wl("")
   wl("Comparison is LIVE (not vacuous): %s", if (g6_live) "at least one route fails at tol=1e-9, as expected a priori." else "UNEXPECTED -- no route failed at tol=1e-9; investigate before promoting.")
@@ -1163,35 +1148,17 @@ run_g3_qualify <- function() {
 
   log_line("wrote %s", out_path)
   log_line("wrote %s", receipt_path)
+  if (!isTRUE(all(summary_rows$wald_pass_tol_1e4, summary_rows$profile_pass_tol_1e4,
+                  summary_rows$bootstrap_overlap, g6_live))) {
+    stop("G3 qualification failed. See the interval comparisons in ", out_path, call. = FALSE)
+  }
   cat("G3_QUALIFY_OK\n")
 }
 
 # ---------------------------------------------------------------------------
-# --g3-mask-boundary -- the boundary disclosure the gaussian_response_mask
-# partial -> supported promotion is required to carry. A parametric bootstrap
-# on a masked-response fit draws each replicate response over the FULL design
-# and refits on every row, regardless of how many rows were actually observed
-# (measured on BOTH engines; see the A8c root-cause receipt). The replicate
-# distribution is therefore calibrated to the complete-data sample size, so
-# the interval narrows relative to the observed-data Wald interval, and the
-# narrowing GROWS with the missing fraction.
-#
-# This mode measures that narrowing through the PUBLIC API only, so the
-# disclosure is reproducible rather than a one-off probe. For each masked
-# fraction it reports, for `fixef:mu:x` on an engine = "julia" fit:
-#
-#   wald_width  -- width of confint(method = "wald")
-#   boot_width  -- width of confint(method = "bootstrap", R, seed)
-#   ratio       -- boot_width / wald_width
-#   implied nominal-95 coverage = 2 * pnorm(qnorm(0.975) * ratio) - 1
-#
-# The ratio, not a bootstrap standard deviation, is the measured quantity:
-# DRM.jl's bridge returns a flattened interval and does not hand replicate
-# draws back to R, so a CI-width ratio is what the public surface can
-# honestly support. It answers the same question (how much narrower is the
-# resampled interval than the observed-data Wald interval).
-# ---------------------------------------------------------------------------
-
+# Compare bootstrap and Wald widths on the same observed rows. The width
+# ratio on one dataset does not measure repeated-sample coverage. Keep the
+# historical TSV columns for readers of older receipts.
 run_g3_mask_boundary <- function() {
   receipt_path <- Sys.getenv("DRMTMB_P2_RECEIPT", "")
   if (!nzchar(receipt_path)) {
@@ -1223,7 +1190,7 @@ run_g3_mask_boundary <- function() {
     boot_width <- if (boot_ok) boot$upper[[1L]] - boot$lower[[1L]] else NA_real_
     ratio <- boot_width / wald_width
     data.frame(
-      engine = engine, masked = k, n_observed = n - k,
+      engine = engine, masked = k, n_observed = nobs(fit),
       converged = isTRUE(is_converged(fit)),
       wald_width = wald_width, boot_width = boot_width,
       boot_ok = boot_ok,
@@ -1253,26 +1220,26 @@ run_g3_mask_boundary <- function() {
   wl("DRM.jl checkout: `%s`", drmjl_path)
   wl("bootstrap R = %d, seed = %d; target = `%s`; n = %d", boot_R, boot_seed, target, n)
   wl("")
-  wl("ratio = bootstrap CI width / Wald CI width on the SAME fit;")
-  wl("implied nominal-95 coverage = 2 * pnorm(qnorm(0.975) * ratio) - 1.")
+  wl("Each ratio divides the bootstrap interval width by the Wald interval width on the same fit.")
   wl("")
-  wl("| engine | masked rows (fraction) | n observed | wald width | bootstrap width | ratio | relative narrowing | implied nominal-95 coverage |")
-  wl("| --- | --- | --- | --- | --- | --- | --- | --- |")
+  wl("| Engine | Masked rows | Observed rows | Wald width | Bootstrap width | Ratio | Failed refits |")
+  wl("| --- | --- | --- | --- | --- | --- | --- |")
   for (i in seq_len(nrow(out))) {
     r <- out[i, ]
-    wl("| %s | %d (%.0f%%) | %d | %.4f | %.4f | %.4f | %+.1f%% | %.1f%% |",
+    wl("| %s | %d (%.0f%%) | %d | %.4f | %.4f | %.4f | %d |",
       r$engine, r$masked, 100 * r$masked / n, r$n_observed,
-      r$wald_width, r$boot_width, r$ratio,
-      100 * r$relative_narrowing, 100 * r$implied_coverage_95)
+      r$wald_width, r$boot_width, r$ratio, r$boot_failed)
   }
   wl("")
-  wl("Narrowing GROWS with the missing fraction on BOTH engines: this is a")
-  wl("shared, pre-existing property of drawing replicates over the full")
-  wl("design, not an engine-parity defect and not introduced by DRM.jl#646.")
+  wl("A ratio below one means the bootstrap interval was narrower on this dataset.")
+  wl("The TSV field `implied_coverage_95` assumes a normal distribution. Coverage requires repeated datasets.")
   close(con_r)
 
   log_line("wrote %s", out_path)
   log_line("wrote %s", receipt_path)
+  if (!all(out$boot_ok & is.finite(out$ratio) & out$wald_width > 0 & out$boot_width >= 0)) {
+    stop("Missing or invalid interval widths in ", out_path, call. = FALSE)
+  }
   cat("G3_MASK_BOUNDARY_OK\n")
 }
 
