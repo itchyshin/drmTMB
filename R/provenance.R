@@ -59,22 +59,24 @@ drm_provenance <- function() {
     )))
   }
 
-  fields <- tryCatch(as.data.frame(read.dcf(baked_path), stringsAsFactors = FALSE), error = function(e) NULL)
+  fields <- tryCatch(
+    as.data.frame(read.dcf(baked_path), stringsAsFactors = FALSE),
+    error = function(e) NULL
+  )
   if (is.null(fields) || nrow(fields) == 0L) {
     return(unavailable("inst/build-provenance.dcf found but unreadable or empty"))
   }
 
   get_field <- function(name) {
-    if (name %in% names(fields)) {
-      val <- as.character(fields[[name]][1L])
-      if (is.na(val) || identical(val, "NA") || !nzchar(val)) NA_character_ else val
-    } else {
-      NA_character_
-    }
+    if (!name %in% names(fields)) return(NA_character_)
+    val <- as.character(fields[[name]][1L])
+    if (is.na(val) || !validEnc(val)) return(NA_character_)
+    val <- trimws(val)
+    if (!nzchar(val) || toupper(val) == "NA") NA_character_ else val
   }
 
   git_sha <- get_field("GitSHA")
-  git_dirty_chr <- get_field("GitDirty")
+  git_dirty_chr <- toupper(get_field("GitDirty"))
   git_dirty <- if (identical(git_dirty_chr, "TRUE")) {
     TRUE
   } else if (identical(git_dirty_chr, "FALSE")) {
@@ -83,6 +85,9 @@ drm_provenance <- function() {
     NA
   }
   git_reason <- get_field("GitReason")
+  if (is.na(git_sha) && is.na(git_reason)) {
+    git_reason <- "baked provenance record omitted GitSHA and GitReason"
+  }
   build_time <- get_field("BuildTimeUTC")
 
   list(

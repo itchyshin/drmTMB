@@ -11,7 +11,7 @@ test_that("drm_julia_cumulative_logit_response() reads the mu response name", {
   form <- bf(y ~ x)
   expect_equal(drmTMB:::drm_julia_cumulative_logit_response(form), "y")
   expect_error(
-    drmTMB:::drm_julia_cumulative_logit_response(bf(sigma ~ 1)),
+    drmTMB:::drm_julia_cumulative_logit_response(bf(sigma = ~ 1)),
     "location formula"
   )
 })
