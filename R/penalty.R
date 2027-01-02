@@ -40,7 +40,9 @@
 #'
 #' @param sd_u,sd_alpha Penalised-complexity prior scale and tail probability
 #'   for each phylogenetic SD: a priori `P(sd > sd_u) = sd_alpha`. `sd_u` must
-#'   be positive and `sd_alpha` must lie in `(0, 1)`.
+#'   be positive and `sd_alpha` must lie in `(0, 1)`. Their combination must
+#'   yield a finite, strictly positive exponential rate in floating-point
+#'   arithmetic.
 #' @param cor_sd Optional standard deviation of a mean-zero normal penalty on
 #'   the phylogenetic cross-parameter correlation parameter. `NULL` (the
 #'   default) applies no correlation penalty. A non-`NULL` `cor_sd` requires a
@@ -93,15 +95,26 @@ drm_phylo_penalty <- function(sd_u = 1, sd_alpha = 0.05, cor_sd = NULL) {
       cli::cli_abort("{.arg cor_sd} must be a single positive number or NULL.")
     }
   }
+  rate <- -log(sd_alpha) / sd_u
+  drm_validate_phylo_penalty_rate(rate)
   structure(
     list(
       sd_u = sd_u,
       sd_alpha = sd_alpha,
-      rate = -log(sd_alpha) / sd_u,
+      rate = rate,
       cor_sd = cor_sd
     ),
     class = c("drm_phylo_penalty", "list")
   )
+}
+
+drm_validate_phylo_penalty_rate <- function(rate) {
+  if (!is.numeric(rate) || length(rate) != 1L || !is.finite(rate) || rate <= 0) {
+    cli::cli_abort(
+      "{.arg sd_u} and {.arg sd_alpha} must yield a finite positive exponential prior rate."
+    )
+  }
+  invisible(rate)
 }
 
 # Validate and normalise the `penalty` argument of drmTMB(). Returns NULL or a
@@ -115,6 +128,9 @@ drm_parse_phylo_penalty <- function(penalty) {
       "{.arg penalty} must be created with {.fn drm_phylo_penalty} or be NULL."
     )
   }
+  # Objects saved before the constructor checked the derived rate can still
+  # carry zero or infinite rates. Validate without rebuilding the object.
+  drm_validate_phylo_penalty_rate(penalty[["rate"]])
   penalty
 }
 
