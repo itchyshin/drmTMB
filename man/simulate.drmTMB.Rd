@@ -39,8 +39,9 @@ Bivariate models return paired columns named \verb{sim_<j>_y1} and
 \description{
 Julia-engine fixed-effect fits, including zero-inflated Poisson and NB2 and
 hurdle NB2 fits, simulate from the fitted family. Fits with \code{meta_V()} and
-hurdle Poisson fits are refused. Models with \code{offset()} cannot be simulated
-either, because \code{engine = "julia"} refuses them.
+hurdle Poisson fits are refused. \code{engine = "julia"} accepts \code{offset()} only in
+the \code{mu} formula of a fixed-effect lognormal model, and such a fit can be
+simulated. Other models with \code{offset()} are refused at fitting.
 
 Julia-engine Binomial fits with predictor-dependent SDs support marginal
 simulation for independent ordinary random intercepts, coefficient-specific

@@ -5930,6 +5930,7 @@ validate_profile_targets <- function(targets) {
     "ready",
     "tmb_object_required",
     "julia_bridge_payload_required",
+    "correlation_at_transform_boundary",
     "missing_tmb_parameter",
     "point_fit_only_zi_nbinom2_sigma_q1",
     "point_fit_only_zero_one_beta_animal_q1",

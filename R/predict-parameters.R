@@ -236,11 +236,18 @@ predict_parameters.drmTMB_julia <- function(
     ))
   }
 
+  model_type <- object$model$model_type
+  if (is.null(model_type) && inherits(object$family, "drm_family")) {
+    model_type <- drm_julia_bridge_family_type(object$family)
+  }
   rows <- lapply(dpar, function(one_dpar) {
     is_random_scale <- one_dpar %in%
       drm_julia_predict_parameters_random_scale_dpars(object)
     stored_dpar <- object$bridge$dpars[[one_dpar]]
-    if (is.null(newdata) && !is_random_scale &&
+    # The lognormal payload holds the median exp(mu). Use the same predictor
+    # as fresh rows to recover meanlog without a lossy log(exp(mu)) round trip.
+    lognormal_mu <- identical(one_dpar, "mu") && identical(model_type, "lognormal")
+    if (is.null(newdata) && !is_random_scale && !lognormal_mu &&
         identical(type, "response") && !is.null(stored_dpar) &&
         !is.null(object$data) && length(stored_dpar) == nrow(object$data)) {
       # The Julia bridge retains per-row family parameters on the response
