@@ -53,6 +53,11 @@ meta_vcov_bivariate <- function(v1, v2, cov12 = NULL, cor12 = NULL) {
     cli::cli_abort("Supply only one of {.arg cov12} or {.arg cor12}.")
   }
 
+  # Compute sqrt(v1) * sqrt(v2) rather than sqrt(v1 * v2) so the intermediate
+  # product cannot underflow or overflow when variances are very small or very
+  # large (#2182).
+  max_cov <- sqrt(v1) * sqrt(v2)
+
   if (is.null(cov12) && is.null(cor12)) {
     cov12 <- rep(0, n)
   } else if (!is.null(cor12)) {
@@ -60,7 +65,7 @@ meta_vcov_bivariate <- function(v1, v2, cov12 = NULL, cor12 = NULL) {
     if (any(abs(cor12) > 1)) {
       cli::cli_abort("{.arg cor12} must lie between -1 and 1.")
     }
-    cov12 <- cor12 * sqrt(v1 * v2)
+    cov12 <- cor12 * max_cov
   } else {
     cov12 <- validate_meta_pair_vector(cov12, "cov12", n)
   }
@@ -68,10 +73,10 @@ meta_vcov_bivariate <- function(v1, v2, cov12 = NULL, cor12 = NULL) {
   # Reject blocks that are indefinite or singular using a scale-relative,
   # rank-aware determinant test rather than an absolute tolerance. A 2x2 block
   # is positive definite iff v1 * v2 - cov12^2 > 0; comparing abs(cov12) against
-  # sqrt(v1 * v2) with a relative margin rejects both genuinely indefinite blocks
-  # (on any scale) and singular blocks with sampling correlation +/-1, which are
-  # degenerate covariance inputs for the dense bivariate meta likelihood.
-  max_cov <- sqrt(v1 * v2)
+  # sqrt(v1) * sqrt(v2) with a relative margin rejects both genuinely indefinite
+  # blocks (on any scale) and singular blocks with sampling correlation +/-1,
+  # which are degenerate covariance inputs for the dense bivariate meta
+  # likelihood.
   tolerance <- sqrt(.Machine$double.eps)
   # relative margin: within tolerance of the singular boundary counts as invalid
   singular_bound <- max_cov * (1 - tolerance)

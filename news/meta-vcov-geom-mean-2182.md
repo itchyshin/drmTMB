@@ -1,0 +1,1 @@
+- `meta_vcov_bivariate()` now computes the covariance bound as `sqrt(v1) * sqrt(v2)` instead of `sqrt(v1 * v2)` so very small or very large finite sampling variances no longer underflow to zero or overflow to `Inf` (#2182).
