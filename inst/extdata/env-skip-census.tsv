@@ -610,6 +610,8 @@ test-julia-ordinary-laplace-bridge.R	suggests-package	environment	runs	1
 test-julia-payload-exact-extraction.R	build-premise	build	skips	1
 test-julia-phylo-count.R	engine-drm-jl	environment	skips	2
 test-julia-phylo-count.R	suggests-package	environment	runs	4
+test-julia-phylo-gamma-beta-binomial-bridge.R	engine-drm-jl	environment	skips	1
+test-julia-phylo-gamma-beta-binomial-bridge.R	suggests-package	environment	runs	2
 test-julia-phylo-labels.R	suggests-package	environment	runs	5
 test-julia-phylo-nongaussian.R	engine-drm-jl	environment	skips	4
 test-julia-phylo-nongaussian.R	suggests-package	environment	runs	8
