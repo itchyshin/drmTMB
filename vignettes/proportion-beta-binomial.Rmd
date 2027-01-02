@@ -168,12 +168,14 @@ also fits ordinary unlabelled `mu` random intercepts, independent numeric
 slopes, and one complete-data unlabelled correlated block in `mu` with an
 intercept and one or more numeric slopes, such as `(1 + x | id)` or
 `(1 + x1 + x2 | id)`, as the only random or structured effect (point estimates
-only; labels and `engine = "julia"` are refused for the correlated block).
+only; labels are refused, and `engine = "julia"` is refused for this block unless
+every coefficient has an `sd()` formula).
 `REML = TRUE` is accepted for this block as an experimental fit, but not with
 an `sd()` formula. It still rejects non-logit links, factor responses,
 proportions with trial weights, other correlated or labelled slopes, structured
 effects, or bivariate or mixed responses. `engine = "julia"` fits plain binomial
-fixed-effect models only.
+fixed-effect models and certain routes with `sd()` formulas; it refuses the
+random effects above when they have none.
 
 ## Beta-Binomial Equation And Syntax
 

@@ -61,4 +61,8 @@ test_that("family vignettes do not claim correlated (1 + x | id) slopes are unsu
   }
   expect_true(grepl("(1 + x1 + x2 | id)", prop_vig, fixed = TRUE))
   expect_true(grepl("one or more numeric slopes for binomial", mm_vig, fixed = TRUE))
+  # The Julia engine takes the binomial block only with an sd() formula for
+  # every coefficient.
+  expect_true(grepl("unless every coefficient has an `sd()` formula", prop_vig, fixed = TRUE))
+  expect_true(grepl("admitted when every coefficient has an `sd()` formula", mm_vig, fixed = TRUE))
 })
