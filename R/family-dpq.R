@@ -1426,7 +1426,9 @@ drm_family_dpq_biv_gaussian <- function() {
 #' (rather than silently assuming 0). Ordinary (non-meta) fits need no `V`
 #' column. For binomial and beta_binomial fits, fitted rows reuse the fitted
 #' `trials` denominator; `newdata` must carry a `trials` column giving the
-#' per-row denominator, mirroring the meta_V() `V`-column contract. For
+#' per-row denominator, mirroring the meta_V() `V`-column contract. Those
+#' trial totals must be positive whole numbers; fractional values such as
+#' `3.5` are rejected. For
 #' cumulative_logit fits, the fitted ordinal cutpoints are attached as
 #' `CP1`..`CPk` columns (constant across rows, including `newdata` rows --
 #' the cutpoints do not depend on covariates).
@@ -1700,7 +1702,19 @@ drm_newdata_trials <- function(object, newdata, n) {
   if (any(trials <= 0, na.rm = TRUE) || anyNA(trials)) {
     cli::cli_abort("The {.code trials} column in {.arg newdata} must be positive and non-missing.")
   }
-  trials
+  # Binomial and beta-binomial trial totals are counts. Fractional sizes such
+  # as 3.5 make dbinom()/pbinom() return NaN while qbinom() can still return
+  # an integer, so reject them here rather than storing a broken distribution
+  # table (issue #2214). Whole numbers stored as numeric (`10`) or integer
+  # (`10L`) remain valid. The tolerance matches prepare_binomial_response().
+  tolerance <- sqrt(.Machine$double.eps)
+  if (any(!is.finite(trials)) || any(abs(trials - round(trials)) > tolerance)) {
+    cli::cli_abort(c(
+      "The {.code trials} column in {.arg newdata} must contain positive whole numbers.",
+      i = "Binomial trial totals cannot be fractional. Supply integer denominators such as {.code 10} or {.code 10L}."
+    ))
+  }
+  as.numeric(round(trials))
 }
 
 # ---- Dunn-Smyth randomized quantile residual seed contract -----------------
