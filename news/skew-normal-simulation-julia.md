@@ -1,0 +1,1 @@
+* The installed skew-normal fixed-effect simulation runner accepts `engine = "julia"` (Wald intervals only). It now requires exactly the simulated coefficients and sample size, and resuming from a `result_dir` written without recorded settings stops with a message; use a new directory or `overwrite = TRUE`. The package fitting code is unchanged.

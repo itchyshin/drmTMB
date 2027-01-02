@@ -41,13 +41,15 @@ phase18_dgp_skew_normal_fe_cell <- function(cell, seed, cell_id, replicate) {
   )
 }
 
-phase18_fit_skew_normal_fe <- function(data, cell) {
+phase18_fit_skew_normal_fe <- function(data, cell, engine = "tmb") {
   phase18_assert_one_row_data_frame(cell, "cell")
+  phase18_skew_fe_check_engine(engine, character(), 0L)
   drmTMB(
     bf(y ~ x, sigma ~ z, nu ~ w),
     family = skew_normal(),
     data = data,
-    control = drm_control(optimizer_preset = "careful")
+    engine = engine,
+    control = if (engine == "julia") drm_control() else drm_control(optimizer_preset = "careful")
   )
 }
 
@@ -71,7 +73,8 @@ phase18_run_skew_normal_fe_smoke <- function(
   bootstrap_cores = 1L,
   bootstrap_backend = "none",
   cores = 1L,
-  backend = "none"
+  backend = "none",
+  engine = "tmb"
 ) {
   assert_positive_whole_number(n_rep, "n_rep")
   if (
@@ -82,6 +85,19 @@ phase18_run_skew_normal_fe_smoke <- function(
       bootstrap_nsim != as.integer(bootstrap_nsim)
   ) {
     stop("`bootstrap_nsim` must be a non-negative whole number.", call. = FALSE)
+  }
+  phase18_skew_fe_check_engine(engine, profile_parameters, bootstrap_nsim)
+  if (engine == "julia" && !identical(backend, "none")) {
+    stop('Use backend = "none" for Julia. Do not fork JuliaCall with multicore.', call. = FALSE)
+  }
+  # Keep the native cache layout. The shared runner keys on cell and replicate
+  # alone, so a Julia run must never resume from its paired TMB result.
+  if (!is.null(result_dir)) {
+    if (!is.character(result_dir) || length(result_dir) != 1L ||
+        is.na(result_dir) || !nzchar(result_dir)) {
+      stop("Supply one non-empty result_dir or NULL.", call. = FALSE)
+    }
+    if (engine == "julia") result_dir <- file.path(result_dir, "julia")
   }
   bootstrap_plan <- NULL
   if (bootstrap_nsim > 0L) {
@@ -106,6 +122,13 @@ phase18_run_skew_normal_fe_smoke <- function(
     phase18_assert_no_nested_parallel(runner_plan, bootstrap_plan)
   }
 
+  # A cell number does not identify the generating parameters or intervals.
+  settings <- function(cell) {
+    list(cell = cell, engine = engine, profile_parameters = profile_parameters,
+         profile_level = profile_level, profile_args = profile_args,
+         bootstrap_nsim = bootstrap_nsim, bootstrap_level = bootstrap_level,
+         bootstrap_cores = bootstrap_cores, bootstrap_backend = bootstrap_backend)
+  }
   summarise_fun_factory <- function(cell, seed_row) {
     bootstrap_seed <- ((seed_row$seed[[1L]] + 100000L - 1L) %%
       .Machine$integer.max) +
@@ -140,18 +163,31 @@ phase18_run_skew_normal_fe_smoke <- function(
     cells = registry$cells,
     seeds = registry$seeds,
     dgp_fun = phase18_dgp_skew_normal_fe_cell,
-    fit_fun = phase18_fit_skew_normal_fe,
+    fit_fun = function(data, cell) phase18_fit_skew_normal_fe(data, cell, engine),
     summarise_fun_factory = summarise_fun_factory,
     result_dir = result_dir,
     overwrite = overwrite,
     cores = cores,
-    backend = backend
+    backend = backend,
+    result_extra_fun = function(cell) list(skew_settings = settings(cell))
   )
 
+  for (i in seq_along(results)) {
+    result <- results[[i]]
+    if (!isTRUE(result$skipped)) next
+    cell <- registry$cells[registry$seeds$cell_index[[i]], , drop = FALSE]
+    if (!identical(result$seed, registry$seeds$seed[[i]]) ||
+        !identical(result$skew_settings, settings(cell))) {
+      stop("Cached skew-normal settings differ or are missing. Use a new result_dir or overwrite = TRUE.",
+           call. = FALSE)
+    }
+  }
   summary <- phase18_result_summaries(results)
 
   list(
     surface = "skew_normal_fixed_effect",
+    engine = engine,
+    result_dir = result_dir,
     registry = registry,
     parallel = attr(results, "phase18_parallel", exact = TRUE),
     results = results,

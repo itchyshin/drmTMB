@@ -5,7 +5,8 @@ phase18_run_replicate <- function(
   fit_fun,
   summarise_fun,
   result_dir = NULL,
-  overwrite = FALSE
+  overwrite = FALSE,
+  result_extra = NULL
 ) {
   phase18_assert_one_row_data_frame(cell, "cell")
   phase18_assert_one_row_data_frame(seed_row, "seed_row")
@@ -98,6 +99,8 @@ phase18_run_replicate <- function(
     skipped = FALSE,
     session = utils::sessionInfo()
   )
+  # Surface-specific fields are saved with failed replicates too.
+  result <- c(result, result_extra)
 
   if (!is.null(result_path)) {
     dir.create(dirname(result_path), recursive = TRUE, showWarnings = FALSE)
@@ -116,7 +119,8 @@ phase18_run_replicates <- function(
   result_dir = NULL,
   overwrite = FALSE,
   cores = 1L,
-  backend = "none"
+  backend = "none",
+  result_extra_fun = NULL
 ) {
   if (!is.data.frame(cells) || nrow(cells) == 0L) {
     stop("`cells` must be a non-empty data frame.", call. = FALSE)
@@ -173,7 +177,8 @@ phase18_run_replicates <- function(
       fit_fun = fit_fun,
       summarise_fun = replicate_summarise_fun,
       result_dir = result_dir,
-      overwrite = overwrite
+      overwrite = overwrite,
+      result_extra = if (!is.null(result_extra_fun)) result_extra_fun(cell)
     )
   }
   results <- phase18_runner_lapply(seq_len(nrow(seeds)), worker, plan)
