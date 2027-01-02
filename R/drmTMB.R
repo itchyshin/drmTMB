@@ -1466,6 +1466,21 @@ drm_fit_spec_once <- function(
   sdr <- uncertainty$sdr
   prior_active <- drm_fixed_priors_active(priors)
   prior_hessian <- drm_fit_hessian_diagnostics(obj, opt, sdr, spec, prior_active)
+  # The gradient of a rescaled or conditioned fit is in different coordinates.
+  # For ordinary Gaussian ML the gradient and the final TMB object agree.
+  skipped_step <- NULL
+  if (
+    identical(control$se, FALSE) && is.null(rescale_pre) &&
+      identical(spec$model_type, "gaussian") && identical(spec$estimator, "ML") &&
+      !isTRUE(REML) && !prior_active && is.null(spec$penalty) &&
+      length(spec$tmb_random_names) == 0L && identical(spec$V_known_type, "none") &&
+      identical(spec$missing_data$response_policy, "drop") &&
+      !isTRUE(spec$missing_predictor$enabled) &&
+      !isTRUE(spec$aggregation$gaussian$enabled) && !isTRUE(spec$sparse_fixed$mu) &&
+      identical(as.integer(opt$convergence), 0L) && is.finite(opt$objective)
+  ) {
+    skipped_step <- drm_gaussian_step_without_se(obj, opt, fit_gradient$gradient)
+  }
   drm_pin_tmb_object_to_optimum(obj, opt, tmb_state)
   relative_gradient <- if (!is.null(rescale_pre)) {
     # The stored gradient is the standardised one; pair it with the
@@ -1645,6 +1660,7 @@ drm_fit_spec_once <- function(
     fit$temporal_start_attempts <- NULL
   }
   class(fit) <- "drmTMB"
+  if (!is.null(skipped_step)) fit$convergence_step_se <- skipped_step
   fit$relative_gradient <- relative_gradient
   fit$pd_hessian <- prior_hessian$pd_penalized
   if (!is.null(rescale_pre)) {
@@ -5009,6 +5025,20 @@ drm_outer_hessian <- function(obj, par, step_scale = NULL) {
     par, obj$fn, obj$gr,
     control = list(ndeps = 1e-3 * step_scale)
   )
+}
+
+# #1452: compute the same Newton diagnostic without requesting sdreport().
+# Only the scalar survives. The caller restores the selected TMB state after
+# the finite differences, before constructing the fitted object.
+drm_gaussian_step_without_se <- function(obj, opt, gradient) {
+  if (length(gradient) == 0L || !all(is.finite(gradient))) return(NULL)
+  if (all(gradient == 0)) return(0)
+  covariance <- tryCatch(
+    chol2inv(chol(drm_outer_hessian(obj, opt$par))),
+    error = function(e) NULL
+  )
+  if (is.null(covariance)) return(NULL)
+  drm_newton_step_se(list(gradient = gradient, convergence_covariance = covariance))
 }
 
 drm_compute_uncertainty <- function(obj, opt, control, estimator = "ML", hessian_fixed = NULL) {

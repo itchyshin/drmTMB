@@ -62,7 +62,9 @@
 #'   coefficients, fitted values, residuals, predictions, simulations, and
 #'   profile-likelihood paths while skipping Wald standard errors,
 #'   [stats::vcov()], and Wald confidence intervals. Profile-likelihood
-#'   intervals still require `keep_tmb_object = TRUE`.
+#'   intervals still require `keep_tmb_object = TRUE`. Ordinary fixed-effect
+#'   Gaussian ML fits can still compute curvature for [convergence_status()].
+#'   This takes extra time but does not store a covariance matrix.
 #' @param se_report_covariance Logical; passed to the `getReportCovariance`
 #'   argument of [TMB::sdreport()]. The default `TRUE` builds the full
 #'   covariance matrix of every `ADREPORT`ed quantity. Models with a direct-SD

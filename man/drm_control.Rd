@@ -44,7 +44,9 @@ internally, and no user-supplied box bounds are provided.}
 coefficients, fitted values, residuals, predictions, simulations, and
 profile-likelihood paths while skipping Wald standard errors,
 \code{\link[stats:vcov]{stats::vcov()}}, and Wald confidence intervals. Profile-likelihood
-intervals still require \code{keep_tmb_object = TRUE}.}
+intervals still require \code{keep_tmb_object = TRUE}. Ordinary fixed-effect
+Gaussian ML fits can still compute curvature for \code{\link[=convergence_status]{convergence_status()}}.
+This takes extra time but does not store a covariance matrix.}
 
 \item{se_report_covariance}{Logical; passed to the \code{getReportCovariance}
 argument of \code{\link[TMB:sdreport]{TMB::sdreport()}}. The default \code{TRUE} builds the full

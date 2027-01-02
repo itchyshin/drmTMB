@@ -74,6 +74,13 @@ Its likelihood has no finite maximum. This case is not applied to
 \code{engine = "julia"} fits, prior fits or fits with \code{meta_V()}.}
 }
 
+With \code{drm_control(se = FALSE)}, an ordinary fixed-effect Gaussian ML fit
+still checks the Newton step at the fitted coefficients. The fit keeps
+the step size only. Wald standard errors remain unavailable. This check
+requires a dense design in the original units, without internal rescaling,
+conditioning, aggregation, missing-data terms, priors or known sampling
+covariance. If curvature is unavailable, the step test is skipped.
+
 A fit whose optimizer reported success but whose Newton step is above the
 limit, or whose gradient is not finite or could not be evaluated, also warns
 when it is fitted, with class \code{drmTMB_gradient_not_small_warning}. The warning
