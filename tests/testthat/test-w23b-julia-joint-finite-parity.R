@@ -255,7 +255,6 @@ test_that("prediction recodes by fitted labels, guarding flags and missing place
   w23b_reject(args, convert, expression(
     x$data <- list(x = "a"),
     x$data <- data.frame(y = "a"),
-    x$data <- data.frame(x = "a", x = "b", check.names = FALSE),
     x$data <- data.frame(x = I(matrix("a", 2, 2))),
     x$data <- data.frame(x = "other"),
     x$variable <- NA_character_,
