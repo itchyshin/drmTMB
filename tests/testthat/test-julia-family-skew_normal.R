@@ -253,3 +253,113 @@ test_that("skew_normal fits through engine = 'julia' on the same target as engin
   expect_lt(max(abs(cjz - out$coef_tmb_z)), 1e-4)
   expect_lt(abs(out$loglik_julia_z - out$loglik_tmb_z), 1e-4)
 })
+# ---- live: nu omitted (bare-nu) shape, bf(y ~ x, sigma ~ z) -----------------
+#
+# The registry row's `nu` defaulting (drm_julia_bridge_default_dpar_labels())
+# was verified offline above but never live for skew_normal. Measured
+# 2026-12-31 at drmTMB 58d51ecda9, DRModels.jl 5c09e96f7: coef 1.854e-11,
+# logLik 0, SE 1.045e-06 rel, fitted 2.176e-11, predict <= 2.2e-11.
+
+drm_skew_normal_bare_nu_roundtrip <- function() {
+  pkg <- normalizePath(testthat::test_path("..", ".."), mustWork = TRUE)
+  jl_path <- drm_test_drmjl_path()
+  callr::r(
+    function(pkg, jl_path, build) {
+      julia_home <- Sys.getenv("DRM_JL_JULIA_HOME", Sys.getenv("JULIA_HOME", ""))
+      if (nzchar(julia_home)) Sys.setenv(JULIA_HOME = julia_home)
+      options(drmTMB.DRM.jl.path = jl_path)
+      Sys.setenv(DRM_JL_PATH = jl_path)
+      suppressMessages(pkgload::load_all(pkg, quiet = TRUE))
+      dat <- build()
+      form <- drmTMB::bf(y ~ x, sigma ~ z)
+      ft <- drmTMB::drmTMB(form, family = drmTMB::skew_normal(), data = dat, engine = "tmb")
+      fj <- drmTMB::drmTMB(form, family = drmTMB::skew_normal(), data = dat, engine = "julia")
+      fx <- drmTMB::drmTMB(
+        drmTMB::bf(y ~ x, sigma ~ z, nu ~ 1),
+        family = drmTMB::skew_normal(), data = dat, engine = "julia"
+      )
+      flat <- function(f) {
+        cf <- stats::coef(f)
+        out <- numeric()
+        for (nm in names(cf)) {
+          out <- c(out, stats::setNames(as.numeric(cf[[nm]]), paste0(nm, ":", names(cf[[nm]]))))
+        }
+        out
+      }
+      se_of <- function(f) {
+        V <- as.matrix(stats::vcov(f))
+        stats::setNames(sqrt(diag(V)), sub("_", ":", rownames(V), fixed = TRUE))
+      }
+      nd <- data.frame(x = c(-1, 0, 1), z = c(0.5, 0, -0.5))
+      pred <- function(f, dpar, newdata = NULL, type = "response") {
+        as.numeric(stats::predict(f, newdata = newdata, dpar = dpar, type = type))
+      }
+      list(
+        converged = drmTMB::is_converged(fj),
+        nobs = stats::nobs(fj),
+        coef_tmb = flat(ft), coef_julia = flat(fj), coef_explicit = flat(fx),
+        loglik_tmb = as.numeric(stats::logLik(ft)),
+        loglik_julia = as.numeric(stats::logLik(fj)),
+        loglik_explicit = as.numeric(stats::logLik(fx)),
+        se_tmb = se_of(ft), se_julia = se_of(fj),
+        fitted_tmb = as.numeric(stats::fitted(ft)),
+        fitted_julia = as.numeric(stats::fitted(fj)),
+        pred_diff = vapply(c("mu", "sigma", "nu"), function(dp) {
+          max(
+            abs(pred(fj, dp) - pred(ft, dp)),
+            abs(pred(fj, dp, nd) - pred(ft, dp, nd)),
+            abs(pred(fj, dp, nd, "link") - pred(ft, dp, nd, "link"))
+          )
+        }, numeric(1L))
+      )
+    },
+    args = list(pkg = pkg, jl_path = jl_path, build = drm_skew_normal_julia_fixture),
+    error = "stack"
+  )
+}
+
+test_that("skew_normal with nu omitted fits live and matches engine = 'tmb' (default nu handling)", {
+  drm_skip_live_julia()
+  testthat::skip_if_not_installed("JuliaCall")
+  testthat::skip_if_not_installed("callr")
+  testthat::skip_if_not_installed("pkgload")
+
+  out <- drm_skew_normal_bare_nu_roundtrip()
+
+  expect_true(isTRUE(out$converged))
+  expect_identical(out$nobs, 500L)
+
+  # The defaulted nu is an intercept-only block present on both engines.
+  expect_true("nu:(Intercept)" %in% names(out$coef_tmb))
+  expect_setequal(names(out$coef_julia), names(out$coef_tmb))
+  expect_length(out$coef_tmb, 5L)
+  cj <- out$coef_julia[names(out$coef_tmb)]
+  expect_lt(max(abs(cj - out$coef_tmb)), 1e-4)
+  expect_lt(abs(out$loglik_julia - out$loglik_tmb), 1e-4)
+
+  # SE axis, relative tolerance 1e-3.
+  expect_setequal(names(out$se_julia), names(out$se_tmb))
+  sj <- out$se_julia[names(out$se_tmb)]
+  expect_true(all(is.finite(sj)) && all(sj > 1e-6))
+  expect_lt(max(abs(sj - out$se_tmb) / pmax(abs(sj), abs(out$se_tmb))), 1e-3)
+
+  # fitted values and predict() for every dpar, stored data and newdata.
+  expect_lt(max(abs(out$fitted_julia - out$fitted_tmb)), 1e-6)
+  expect_lt(max(out$pred_diff), 1e-6)
+
+  # Omitting nu is the same fit as spelling nu ~ 1.
+  ce <- out$coef_explicit[names(out$coef_julia)]
+  expect_lt(max(abs(ce - out$coef_julia)), 1e-6)
+  expect_lt(abs(out$loglik_explicit - out$loglik_julia), 1e-6)
+})
+
+test_that("the fe_skew_normal ledger row records the bare-nu shape as measured live", {
+  cap <- drmTMB:::drm_julia_capability_comparison()
+  row <- cap[cap$capability_id == "fe_skew_normal", , drop = FALSE]
+  expect_identical(nrow(row), 1L)
+  expect_false(grepl("attempted here and BLOCKED", row$claim_boundary, fixed = TRUE))
+  expect_match(row$claim_boundary, "MEASURED LIVE", fixed = TRUE)
+  # Not widened: still fixed effects only, status unchanged.
+  expect_identical(row$claim_status, "partial")
+  expect_identical(row$r_bridge_status, "supported")
+})
