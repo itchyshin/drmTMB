@@ -103,6 +103,9 @@ conformance_gates <- function(env) {
     gate_poisson = function() drmTMB(
       bf(count ~ x + (1 | id)),
       family = stats::poisson(), data = dat, REML = TRUE, control = ctrl),
+    gate_poisson_fixed_only = function() drmTMB(
+      bf(count ~ x),
+      family = stats::poisson(), data = dat, REML = TRUE, control = ctrl),
     gate_aggregate_gaussian = function() drmTMB(
       bf(y ~ x), family = gaussian(), data = dat, REML = TRUE,
       control = drm_control(aggregate_gaussian = TRUE)),

@@ -29,7 +29,8 @@ reml_gate_phylo_mu	REML	TRUE	gate_phylo_mu	fit	ok		validated exact-Gaussian mean
 reml_gate_spatial_mu	REML	TRUE	gate_spatial_mu	fit	ok		Arc 1a exact-Gaussian mean-side intercept admission; one-slope and oracle evidence live in the focused Arc 1a test	tests/testthat/test-reml-structured-location.R
 reml_gate_animal_mu	REML	TRUE	gate_animal_mu	fit	ok		Arc 1a exact-Gaussian mean-side intercept admission; A/Ainv/pedigree parity and one-slope oracle evidence live in the focused Arc 1a test	tests/testthat/test-reml-structured-location.R
 reml_gate_relmat_mu	REML	TRUE	gate_relmat_mu	fit	ok		Arc 1a exact-Gaussian mean-side intercept admission; K/Q parity and one-slope oracle evidence live in the focused Arc 1a test	tests/testthat/test-reml-structured-location.R
-reml_gate_poisson	REML	TRUE	gate_poisson	fit	error	Gaussian and binomial models	REML is Gaussian-only; no restricted likelihood for non-Gaussian	R/drmTMB.R
+reml_gate_poisson	REML	TRUE	gate_poisson	fit	ok		approximate joint-Laplace REML for every one-response family with an ordinary mu random effect, experimental outside the simulated shapes (#1742)	tests/testthat/test-reml-all-families.R
+reml_gate_poisson_fixed_only	REML	TRUE	gate_poisson_fixed_only	fit	error	requires at least one ordinary	no variance component, and nothing left to estimate once the mean coefficients are integrated	R/drmTMB.R
 reml_gate_aggregate_gaussian	REML	TRUE	gate_aggregate_gaussian	fit	error	Gaussian row aggregation	unimplemented	R/drmTMB.R
 reml_gate_sparse_fixed	REML	TRUE	gate_sparse_fixed	fit	error	sparse fixed-effect	unimplemented	R/drmTMB.R
 reml_gate_ordinary_direct_sd	REML	TRUE	gate_ordinary_direct_sd	fit	error	direct ordinary random-effect scale	unimplemented; the phylogenetic direct-SD scale IS admitted	R/drmTMB.R

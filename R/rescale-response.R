@@ -55,6 +55,7 @@ drm_rescale_plan <- function(spec, control, REML, estimator, priors, penalty) {
   if (is.null(sigma_shift)) return(NULL)
   w <- if (is.null(spec$weights)) rep(1, length(spec$y)) else spec$weights
   keep <- is.finite(w) & w > 0
+  if (sum(keep) < 3L) return(NULL)
   s <- stats::sd(spec$y[keep])
   if (!is.finite(s) || s <= 0) return(NULL)
   if (s >= drm_rescale_window[[1L]] && s <= drm_rescale_window[[2L]]) return(NULL)

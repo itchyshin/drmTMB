@@ -519,8 +519,14 @@ drm_initialize_references_ziformula <- function(family) {
 
 #' @keywords internal
 drm_foreign_zi_family_name <- function(fname) {
+  # Match DRModels.jl's _bridge_mixture_family_hint for long count names.
+  # Other response types should not receive the count-specific zi advice.
   grepl("^zi([A-Z_])", fname) ||
-    grepl("^zi(pois|nb|bin|gamma)", fname, ignore.case = TRUE)
+    grepl("^zi(pois|nb|bin|gamma)", fname, ignore.case = TRUE) ||
+    tolower(trimws(fname)) %in% c(
+      "zero_inflated_poisson", "zero_inflated_nbinom2",
+      "zero_inflated_negbinomial2", "zero_inflated_negative_binomial_2"
+    )
 }
 
 # Refuse a stats `family` object that carries zero inflation, a hurdle or
