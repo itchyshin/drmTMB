@@ -10,7 +10,8 @@ drm_resolve_priors(formula, family = stats::gaussian(), data, priors)
 \item{formula}{A \code{\link[=drm_formula]{drm_formula()}} or \code{\link[=bf]{bf()}} specification.}
 
 \item{family}{Gaussian identity, binomial logit, or bivariate Gaussian family
-for the documented target classes.}
+for the documented target classes, or \code{\link[=cumulative_logit]{cumulative_logit()}} for the Gamma
+penalty on a random-intercept SD used with \code{REML = TRUE}.}
 
 \item{data}{A data frame with complete model variables.}
 

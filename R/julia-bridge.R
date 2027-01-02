@@ -6190,7 +6190,7 @@ drm_julia_merge_options <- function(base, overrides) {
 #
 # The `engine = "tmb"` hint stays CAREFULLY bounded. TMB does not offer a
 # general REML fit for every cell this bridge refuses -- outside Gaussian it
-# has only a diagnostic-only binomial route -- and promising otherwise would
+# needs an ordinary `mu` random effect (#1742) -- and promising otherwise would
 # replace a silent wrong answer with a confident wrong pointer.
 drm_julia_refuse_reml_unsupported <- function(REML, cell) {
   if (!isTRUE(REML)) {
@@ -6200,7 +6200,7 @@ drm_julia_refuse_reml_unsupported <- function(REML, cell) {
     "{.code engine = \"julia\"} cannot fit {cell} models by {.code REML = TRUE}.",
     x = "Refusing rather than fitting by maximum likelihood instead: ML and REML differ precisely on the variance components REML exists to correct, so a silent downgrade would move heritability, repeatability and ICC without saying so.",
     i = "The DRM.jl bridge supports REML only for documented Gaussian cells. Ask for maximum likelihood explicitly with {.code REML = FALSE}, or simplify to a documented Gaussian REML cell.",
-    i = "Native {.code engine = \"tmb\"} fits Gaussian cells by REML, and has a separate diagnostic-only binomial REML route for an ordinary unlabelled {.code mu} random intercept or independent slope. It does not offer a general REML fit for every cell this bridge refuses."
+    i = "Native {.code engine = \"tmb\"} fits Gaussian cells by REML, and approximately for one-response families with an ordinary {.code mu} random effect. It does not offer a general REML fit for every cell this bridge refuses."
   ))
 }
 
@@ -10381,7 +10381,7 @@ print.drmTMB_julia <- function(x, ...) {
   }
   cli::cli_text("  observations: {x$nobs}")
   if (!is.null(x$estimator)) {
-    cli::cli_text("  estimator: {x$estimator}")
+    cli::cli_text("  estimator: {x$estimator}{drm_reml_status_detail(x)}")
   }
   cli::cli_text("  logLik: {format(x$logLik, digits = 4)}")
   if (isTRUE(x$fit_failed)) {
