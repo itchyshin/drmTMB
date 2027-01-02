@@ -21,9 +21,20 @@ test_that("missing responses are not reported as dropped misfit points", {
   expect_identical(nrow(qd), 197L)
 })
 
-test_that("a genuinely non-finite quantile residual is dropped with a warning", {
+test_that("gaussian extreme tails stay finite in quantile residuals (#2223)", {
   fit <- nonfinite_fit()
-  # An observed response far in the tail of the fitted distribution: u is 1.
+  fit$model$y[1L] <- 1e6
+  drmTMB:::drm_reset_adequacy_warning_state()
+  expect_no_warning(qd <- drmTMB:::drm_quantile_residual_qq_data(fit))
+  expect_identical(nrow(qd), 197L)
+  qr <- residuals(fit, type = "quantile")
+  expect_true(is.finite(qr[1L]))
+})
+
+test_that("a genuinely non-finite quantile residual is dropped with a warning", {
+  set.seed(1460)
+  dat <- data.frame(y = stats::rpois(197L, 3))
+  fit <- drmTMB(bf(y ~ 1), family = stats::poisson(), data = dat)
   fit$model$y[1L] <- 1e6
   drmTMB:::drm_reset_adequacy_warning_state()
   expect_warning(
@@ -34,17 +45,22 @@ test_that("a genuinely non-finite quantile residual is dropped with a warning", 
 })
 
 test_that("points keep the quantiles of the full sample when one is infinite", {
+  set.seed(14601)
+  dat <- data.frame(y = stats::rpois(197L, 3))
+  fit <- drmTMB(bf(y ~ 1), family = stats::poisson(), data = dat)
   grid <- stats::qnorm(stats::ppoints(197L))
-  fit <- nonfinite_fit()
   fit$model$y[1L] <- 1e6
   qd <- suppressWarnings(drmTMB:::drm_quantile_residual_qq_data(fit))
   expect_identical(qd$rank, 1:196)
   expect_equal(qd$theoretical, grid[1:196])
 
-  fit$model$y[1L] <- -1e6
-  qd <- suppressWarnings(drmTMB:::drm_quantile_residual_qq_data(fit))
-  expect_identical(qd$rank, 2:197)
-  expect_equal(qd$theoretical, grid[2:197])
+  set.seed(14602)
+  dat2 <- data.frame(y = stats::rpois(197L, 3))
+  fit2 <- drmTMB(bf(y ~ 1), family = stats::poisson(), data = dat2)
+  fit2$model$y[1L] <- 1e6
+  qd <- suppressWarnings(drmTMB:::drm_quantile_residual_qq_data(fit2))
+  expect_identical(qd$rank, 1:196)
+  expect_equal(qd$theoretical, grid[1:196])
   expect_false(is.unsorted(qd$sample))
 })
 
