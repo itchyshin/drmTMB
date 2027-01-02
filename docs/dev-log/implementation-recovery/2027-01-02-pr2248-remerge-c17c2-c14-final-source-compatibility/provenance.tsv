@@ -1,0 +1,14 @@
+key	value
+run_status	COMPLETE
+source_sha	7bd117e6937f169ab0a9d9f65419abc0e72dbbcb
+runner_sha256	03e230c48539267d803a22e43ffcc68786b08236c4bd6bf9f11c1b1b37c9b1df
+git_blob:R/drmTMB.R	e727a41a4ac5d240f3854b742139f872d09fd85a
+git_blob:R/methods.R	d03c970d0290b35177abf7484f9d579086eb914b
+git_blob:src/drmTMB.cpp	c2222e17d964967cdc12141641fbd208aeae1558
+git_blob:tests/testthat/test-zero-one-beta.R	5791bad2278c05be035f63308dbb3be0c86b29fe
+git_blob:tools/run-lane-c-c17c1-c14-model15-compatibility.R	b0650851d2a7a2989d9622eed1f3ed68d9ef2a3d
+loaded_namespace_path	/home/snakagaw/close-1225-d453w3-2248/repo
+utc_start	2027-01-02 04:37:53 UTC
+utc_finish	2027-01-02 04:42:11 UTC
+exact_command	R_PROFILE_USER=/dev/null Rscript --no-init-file tools/run-lane-c-c17c1-c14-model15-compatibility.R
+dirty_state_path	dirty-state.txt
