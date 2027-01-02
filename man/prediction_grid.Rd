@@ -62,10 +62,12 @@ fitted covariate distribution after replacing one or more focal predictors.
 
 With \code{margin = "mean_reference"}, focal terms vary across the requested grid
 and all other predictors are set to reference values: numeric predictors use
-their fitted-row mean, factors use their first fitted level, character
-predictors use their first fitted value with fitted levels preserved, and
-logical predictors use their first fitted value unless supplied through
-\code{condition}.
+their fitted-row mean (except non-focal numeric binary \code{mi()} predictors,
+which use the most frequent observed fitted level with ties broken to the
+first fitted level so \code{predict()} stays on valid binary support), factors use
+their first fitted level, character predictors use their first fitted value
+with fitted levels preserved, and logical predictors use their first fitted
+value unless supplied through \code{condition}.
 
 With \code{margin = "empirical"}, focal terms are crossed with the fitted model
 rows. Non-focal predictors keep their observed fitted-row values unless
