@@ -506,7 +506,9 @@ prediction_grid_empirical <- function(
     }
     out
   })
-  out <- do.call(rbind, rows)
+  # rbind() of zero-column frames drops their rows. With no predictors there
+  # is no focal term either, so the grid is the fitted rows themselves.
+  out <- if (ncol(base) == 0L) base else do.call(rbind, rows)
   row.names(out) <- NULL
   out
 }

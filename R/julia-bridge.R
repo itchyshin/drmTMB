@@ -12910,9 +12910,9 @@ drm_julia_predict_quantile <- function(object, newdata, dpar, prob) {
 # a wrong interval the user cannot see is worse than a named boundary.
 # Reconstructing V_known from the retained formula is a separate change with
 # its own receipt, not this leaf's.
-drm_julia_quantile_refuse_meta_v <- function(object) {
+drm_julia_has_meta_v <- function(object) {
   entries <- object$formula$entries
-  has_meta <- length(entries) > 0L && any(vapply(
+  length(entries) > 0L && any(vapply(
     entries,
     function(entry) {
       formula_contains_call(entry$rhs, "meta_V") ||
@@ -12920,7 +12920,10 @@ drm_julia_quantile_refuse_meta_v <- function(object) {
     },
     logical(1L)
   ))
-  if (!has_meta) {
+}
+
+drm_julia_quantile_refuse_meta_v <- function(object) {
+  if (!drm_julia_has_meta_v(object)) {
     return(invisible(FALSE))
   }
   cli::cli_abort(c(
