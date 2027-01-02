@@ -16,8 +16,28 @@ drm_pair_bernoulli_bernoulli_sandwich <- function(
       "The staged sandwich is defined only for literal Bernoulli x Bernoulli association fits."
     )
   }
-  if (!association_fit$status %in% c("interior", "near_boundary")) {
+  status <- association_fit$status
+  if (
+    !is.character(status) || length(status) != 1L || is.na(status) ||
+      !(status %in% c("interior", "near_boundary"))
+  ) {
     return(drm_pair_sandwich_unavailable("association_unresolved"))
+  }
+  if (!is.list(control)) {
+    cli::cli_abort("{.arg control} must be a list of sandwich controls.")
+  }
+  for (field in names(drm_pair_sandwich_control())) {
+    value <- control[[field]]
+    strict <- field %in% c("step", "rcond_min")
+    if (
+      !is.numeric(value) || length(value) != 1L || !is.null(dim(value)) ||
+        !is.finite(value) || value < 0 || (strict && value == 0)
+    ) {
+      sign_rule <- if (strict) "positive" else "non-negative"
+      cli::cli_abort(
+        "{.arg control} field {.val {field}} must be a finite {sign_rule} numeric scalar."
+      )
+    }
   }
 
   # These are intentionally separate calls.  Repeated-family pairs must never
@@ -32,6 +52,9 @@ drm_pair_bernoulli_bernoulli_sandwich <- function(
   x_r <- as.matrix(fit_2$model$X$mu)
   x_a <- as.matrix(association_fit$association_design$matrix)
   n <- nrow(x_a)
+  if (n < 1L) {
+    return(drm_pair_sandwich_unavailable("empty_design"))
+  }
   if (!all(c(nrow(x_l), nrow(x_r)) == n)) {
     return(drm_pair_sandwich_unavailable("design_row_mismatch"))
   }
@@ -51,6 +74,12 @@ drm_pair_bernoulli_bernoulli_sandwich <- function(
   p_l <- stats::plogis(lambda_l)
   p_r <- stats::plogis(lambda_r)
   a <- as.vector(x_a %*% alpha)
+  if (
+    any(!is.finite(lambda_l)) || any(!is.finite(lambda_r)) ||
+      any(!is.finite(a)) || any(!is.finite(p_l)) || any(!is.finite(p_r))
+  ) {
+    return(drm_pair_sandwich_unavailable("non_finite_linear_predictor"))
+  }
   if (!drm_pair_bernoulli_bernoulli_sandwich_frozen_matches(
     fit_1 = fit_1,
     fit_2 = fit_2,
