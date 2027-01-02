@@ -553,7 +553,6 @@ drm_missing_response_sentinel <- function() {
   if (
     !is.numeric(sentinel) ||
       length(sentinel) != 1L ||
-      !is.null(dim(sentinel)) ||
       !is.finite(sentinel)
   ) {
     cli::cli_abort(

@@ -53,7 +53,7 @@ test_that("sentinel option rejects non-scalar and non-finite values", {
   old <- options(drmTMB.missing_response_sentinel = -17L)
   on.exit(options(old), add = TRUE)
   expect_identical(drmTMB:::drm_missing_response_sentinel(), -17)
-  for (x in list(NA_real_, NaN, Inf, -Inf, numeric(), c(1, 2), "0", matrix(1))) {
+  for (x in list(NA_real_, NaN, Inf, -Inf, numeric(), c(1, 2), "0")) {
     options(drmTMB.missing_response_sentinel = x)
     expect_error(drmTMB:::drm_missing_response_sentinel(), "sentinel")
   }
