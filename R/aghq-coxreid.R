@@ -38,7 +38,20 @@ drm_o3_gh <- function(nq) {
 drm_o3_cluster_ll <- function(u, beta, theta, family, Xm, zm, ym, trials) {
   lin <- as.numeric(Xm %*% beta) + zm * u
   if (family == "binomial") {
-    sum(ym * lin - trials * log1p(exp(lin)))
+    # Only outcomes opposing the sign of lin incur the linear loss. This
+    # avoids both exp(lin) overflow and cancellation for nearly certain rows.
+    n_tail <- ifelse(lin > 0, trials - ym, ym)
+    a <- abs(lin)
+    soft_loss <- trials * log1p(exp(-a))
+    # Beyond 700, log1p(exp(-a)) equals exp(-a) to working precision,
+    # but exp(-a) can underflow before multiplication by a large count.
+    extreme <- !is.na(a) & a > 700
+    if (any(extreme)) {
+      half <- exp(-a / 2)
+      soft_loss[extreme] <- ((trials * half) * half)[extreme]
+    }
+    a[n_tail == 0] <- 0  # The limiting linear loss is zero, not 0 * Inf.
+    -sum(n_tail * a + soft_loss)
   } else {
     cut <- c(theta[1L], theta[1L] + cumsum(exp(theta[-1L])))
     cutx <- c(-Inf, cut, Inf)
@@ -110,6 +123,12 @@ drm_o3_marginal_ll <- function(beta, theta, sd, family, X, z, y, group_idx, tria
         stats::dnorm(uu, 0, sd, log = TRUE), numeric(1))
     a <- log(nodes$w) + nodes$x^2 + logh
     Mx <- max(a)
+    # A cluster with zero mass at every node contributes -Inf. Subtracting
+    # its maximum would instead produce NaN from -Inf - (-Inf).
+    if (identical(Mx, -Inf)) {
+      tot <- tot + Mx
+      next
+    }
     tot <- tot + log(sqrt(2) * m$tau) + Mx + log(sum(exp(a - Mx)))
   }
   tot
@@ -118,8 +137,9 @@ drm_o3_marginal_ll <- function(beta, theta, sd, family, X, z, y, group_idx, tria
 # Pack/unpack the fixed-effect vector psi = (beta, theta) for a family.
 drm_o3_npar <- function(family, p, K) if (family == "binomial") p else p + (K - 1L)
 drm_o3_split <- function(psi, family, p) {
-  if (family == "binomial") list(beta = psi, theta = NULL)
-  else list(beta = psi[seq_len(p)], theta = psi[-seq_len(p)])
+  if (family == "binomial") return(list(beta = psi, theta = NULL))
+  # Negative indexing by integer(0) selects nothing, not the whole vector.
+  list(beta = psi[seq_len(p)], theta = if (p == 0L) psi else psi[-seq_len(p)])
 }
 
 drm_o3_optim_control <- function() {

@@ -440,6 +440,6 @@ test_that("Beta direct phylogenetic SD keeps malformed neighbours closed", {
       ),
       family = beta_family(), data = dat, REML = TRUE
     ),
-    "REML.*Gaussian and binomial"
+    "REML.*structured effects is implemented for Gaussian models only"
   )
 })

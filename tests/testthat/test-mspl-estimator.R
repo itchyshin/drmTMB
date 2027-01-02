@@ -731,9 +731,10 @@ test_that("MSPL rejects every unvalidated estimator and structure combination", 
   )
 
   q2_formula <- bf(y ~ x + (1 + x | group))
-  expect_error(
-    drmTMB(q2_formula, binomial(), dat, REML = TRUE),
-    "q = 2.*REML"
+  # The same block is open under REML since #1742; it is not an MSPL fit.
+  expect_identical(
+    suppressWarnings(drmTMB(q2_formula, binomial(), dat, REML = TRUE))$estimator,
+    "REML"
   )
   missing_dat <- dat
   missing_dat$y[[1L]] <- NA_real_
