@@ -150,7 +150,14 @@ drm_emmeans_complete_model_frame <- function(object, model_frame, terms) {
   }
 
   for (name in missing) {
-    model_frame[[name]] <- source[[name]][row_index]
+    value <- source[[name]]
+    # Single-index matrix subsetting selects linear elements and discards
+    # dimensions. Keep named extraction independent of data-frame subclasses.
+    model_frame[[name]] <- if (length(dim(value)) == 2L) {
+      value[row_index, , drop = FALSE]
+    } else {
+      value[row_index]
+    }
   }
   model_frame
 }

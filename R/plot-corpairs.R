@@ -361,6 +361,10 @@ plot_corpairs_eye_row <- function(row, level, n, height) {
   if (".drmTMB_plot_colour" %in% names(row)) {
     out$.drmTMB_plot_colour <- row$.drmTMB_plot_colour
   }
+  if (".drmTMB_plot_facet" %in% names(row)) {
+    # Without the facet variable ggplot2 repeats this eye in every panel.
+    out$.drmTMB_plot_facet <- row$.drmTMB_plot_facet
+  }
   out
 }
 
