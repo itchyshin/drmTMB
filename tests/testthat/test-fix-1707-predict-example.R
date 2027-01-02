@@ -2,7 +2,12 @@
 # fit convergent location-scale models (not the old six-row predict() demo).
 
 get_installed_rd_topic <- function(rd_file) {
-  rd <- tools::Rd_db("drmTMB")[[rd_file]]
+  # pkgload loads from source, before an installed help database exists.
+  rd <- if (pkgload::is_dev_package("drmTMB")) {
+    NULL
+  } else {
+    tools::Rd_db("drmTMB")[[rd_file]]
+  }
   if (is.null(rd)) {
     man_path <- testthat::test_path("..", "..", "man", rd_file)
     if (!file.exists(man_path)) {
