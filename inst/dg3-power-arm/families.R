@@ -719,6 +719,9 @@ dg3_spec_beta_binomial <- list(
 # 12. cumulative_logit (discrete, ordinal)
 # ============================================================================
 dg3_ordinal_po_data <- function(seed, n) {
+  # Validate before changing RNG state. Shared guards are defined in harness.R.
+  .dg3_integer(seed, "seed")
+  .dg3_integer(n, "n", 1L)
   set.seed(seed)
   dat <- data.frame(x = stats::rnorm(n))
   cutpoints <- c(-0.90, 0.75)
@@ -1276,3 +1279,48 @@ dg3_registry_all <- c(
   dg3_registry_core, dg3_registry_group2, dg3_registry_group3,
   dg3_registry_group4, dg3_registry_group5
 )
+
+# ---- structural validation -------------------------------------------------
+
+#' Validate one family without evaluating its DGP or fitting any models.
+#' The runner uses the same contract, including optional response selectors
+#' and single-arm alternatives with no fit_true function.
+dg3_validate_spec <- function(spec) {
+  .dg3_check_spec(spec)
+  invisible(TRUE)
+}
+
+#' Validate a named family registry without executing its simulation code.
+#' Registry keys and output stems must each be unique: two families sharing
+#' a stem would otherwise append results to the same TSV and heartbeat log.
+dg3_validate_registry <- function(registry = dg3_registry_all) {
+  if (!is.list(registry) || is.data.frame(registry) || !is.null(dim(registry)) ||
+      !length(registry)) {
+    stop("registry must be a non-empty named list of family specs.", call. = FALSE)
+  }
+  keys <- names(registry)
+  if (is.null(keys) || anyNA(keys) || any(!nzchar(trimws(keys)))) {
+    stop("registry names must be non-missing, non-empty strings.", call. = FALSE)
+  }
+  if (anyDuplicated(keys)) {
+    stop("registry names must be unique.", call. = FALSE)
+  }
+  stems <- character(length(registry))
+  for (i in seq_along(registry)) {
+    spec <- registry[[i]]
+    tryCatch(
+      dg3_validate_spec(spec),
+      error = function(e) {
+        stop("Invalid registry entry '", keys[[i]], "': ", conditionMessage(e),
+             call. = FALSE)
+      }
+    )
+    stems[[i]] <- spec[["name"]]
+  }
+  duplicate <- anyDuplicated(stems)
+  if (duplicate) {
+    stop("registry family spec names must be unique; duplicate output stem: ",
+         stems[[duplicate]], call. = FALSE)
+  }
+  invisible(TRUE)
+}
