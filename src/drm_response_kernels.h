@@ -25,38 +25,65 @@
 // from nu = 100 on (truncation below 1e-20). log1p() keeps z^2/nu, which
 // the log(1 + z^2/nu) form drops once nu is large. The density tends to the
 // Gaussian log-density -log(2 pi)/2 - log(sigma) - z^2/2 as nu -> infinity.
-// Both branches are recorded on the tape, so each sees nu clamped into the
-// region where it is finite.
+// CppAD records both branches. Bound the exponents before evaluating them:
+// selecting a finite value after exp(eta_nu) overflows still poisons the
+// Hessian. In the series branch r = 1/nu = exp(-eta)/(1 + 2 exp(-eta)).
 template<class Type>
 Type drm_student_log_density(Type y, Type mu, Type log_sigma, Type eta_nu)
 {
-  Type nu = Type(2.0) + exp(eta_nu);
   Type z = (y - mu) / exp(log_sigma);
   Type half = Type(0.5);
-  Type nu_cut = Type(100.0);
+  Type eta_cut = log(Type(98.0)); // nu = 100
 
-  Type nu_direct = CppAD::CondExpLt(nu, nu_cut, nu, nu_cut);
+  Type nu_direct = Type(2.0) +
+    exp(CppAD::CondExpLt(eta_nu, eta_cut, eta_nu, eta_cut));
   Type d_direct =
     lgamma(half * nu_direct + half) -
     lgamma(half * nu_direct) -
     half * log(half * nu_direct);
 
-  Type nu_series = CppAD::CondExpLt(nu, nu_cut, nu_cut, nu);
-  Type inv = Type(1.0) / nu_series;
+  Type eta_series = CppAD::CondExpLt(eta_nu, eta_cut, eta_cut, eta_nu);
+  Type e = exp(-eta_series);
+  Type denom = Type(1.0) + Type(2.0) * e;
+  Type inv = e / denom;
   Type inv2 = inv * inv;
   Type d_series = inv * (
     -Type(1.0) / Type(4.0) + inv2 * (
       Type(1.0) / Type(24.0) + inv2 * (
         -Type(1.0) / Type(20.0) + inv2 * (
           Type(17.0) / Type(112.0) - inv2 * Type(31.0) / Type(36.0)))));
-  Type d_nu = CppAD::CondExpLt(nu, nu_cut, d_direct, d_series);
+  Type d_nu = CppAD::CondExpLt(eta_nu, eta_cut, d_direct, d_series);
+  Type r = CppAD::CondExpLt(eta_nu, eta_cut, Type(1.0) / nu_direct, inv);
 
-  // Cap only the kernel factor. Past 1e300 the Gaussian limit has already
-  // been reached, and (Inf * 0) from z^2/nu would be NaN.
-  Type nu_kernel = CppAD::CondExpLt(nu, Type(1.0e300), nu, Type(1.0e300));
-  return d_nu - half * log(Type(2.0) * M_PI) -
-    log_sigma -
-    half * (nu_kernel + Type(1.0)) * drm_log1p_pos((z * z) / nu_kernel);
+  // Write z^2 = a * b^2 with a = max(1, z^2). Keeping b = z near
+  // zero preserves the location curvature at an exact zero residual.
+  // Work in logs to avoid forming z^2 or nu when either can overflow.
+  Type one = Type(1.0);
+  Type zero = Type(0.0);
+  Type az = CppAD::abs(z);
+  Type log_a = Type(2.0) * log(CppAD::CondExpLt(az, one, one, az));
+  Type b = CppAD::CondExpLt(az, one, z, one);
+  Type log_nu = CppAD::CondExpLt(eta_nu, eta_cut, log(nu_direct),
+                                  eta_series + log(denom));
+  Type delta = log_a - log_nu;
+
+  // Below a = nu use u = z^2/nu. Above it use u = nu/z^2 and
+  // log1p(z^2/nu) = delta + log1p(u). Thus 0 <= u <= 1 on both sides.
+  // Expand log1p(u)/u near zero: its slope carries the O(1/nu) shape
+  // score even when the ratio itself rounds to one.
+  Type u = b * b * exp(CppAD::CondExpLt(delta, zero, delta, -delta));
+  Type cut = Type(1.0e-3);
+  Type t = CppAD::CondExpLt(u, cut, u, cut);
+  Type ratio_series = Type(1.0) + t * (
+    -half + t * (Type(1.0) / Type(3.0) + t * (
+      -Type(0.25) + t * (Type(0.2) + t * (
+        -Type(1.0) / Type(6.0) + t / Type(7.0))))));
+  Type w = CppAD::CondExpLt(u, cut, cut, u);
+  Type ratio = CppAD::CondExpLt(u, cut, ratio_series, drm_log1p_pos(w) / w);
+  Type log_scale = CppAD::CondExpLt(delta, zero, log_a, log_nu);
+  Type kernel = CppAD::CondExpLt(delta, zero, b * b * ratio, delta + u * ratio);
+  return d_nu - half * log(Type(2.0) * M_PI) - log_sigma -
+    (one + r) * exp(log_scale - log(Type(2.0))) * kernel;
 }
 
 // Gamma log-density, log link, mean-CV: shape s = 1/sigma^2, scale = mu / s.

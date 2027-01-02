@@ -1,0 +1,1 @@
+* Student-t fits now compute finite and accurate derivatives when the degrees of freedom approach the Gaussian limit and at extreme residuals. Log-likelihood values of ordinary fits are unchanged (refs #1464).

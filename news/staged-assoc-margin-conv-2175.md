@@ -1,0 +1,1 @@
+* `associate_pairs()` and `biv_associate()` now refuse a margin whose `convergence_status` is `"not_converged"`; other statuses, including `"degenerate"`, are accepted, recorded, and printed (refs #2175).
