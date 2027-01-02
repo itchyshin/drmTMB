@@ -1,0 +1,1 @@
+- Under `response = "drop"` (the default), fixed-effect factor levels carried only by rows with missing responses are now dropped from the design matrix and factor catalogue after predictor-completeness validation (#2279).

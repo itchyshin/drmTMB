@@ -583,6 +583,14 @@ drmTMB <- function(
   ) {
     drm_validate_complete_predictors(formula, data)
   }
+  # Drop factor levels carried only by rows that response = "drop" will remove
+  # (#2279). Run after explicit predictor-completeness validation so unmeasured
+  # predictor levels are never turned into NA before predictor = "fail" checks.
+  if (!keeps_missing_response) {
+    data <- drm_droplevels_fixed_predictors(
+      data, formula, drop_response = TRUE, restrict_to_rows = TRUE
+    )
+  }
   REML <- drm_control_flag(REML, "REML")
   penalty <- drm_parse_phylo_penalty(penalty)
 
@@ -17471,7 +17479,8 @@ drm_abort_unused_dots <- function(
 # used only inside a call such as `interaction()` or `offset()` does not.
 # Levels are counted over the rows the fit will use: rows complete in the
 # fixed-effect predictors and, when `drop_response` is TRUE, in the responses.
-drm_droplevels_fixed_predictors <- function(data, formula, drop_response = TRUE) {
+drm_droplevels_fixed_predictors <- function(data, formula, drop_response = TRUE,
+                                            restrict_to_rows = FALSE) {
   entries <- formula$entries
   if (is.null(entries)) {
     return(data)
@@ -17537,7 +17546,16 @@ drm_droplevels_fixed_predictors <- function(data, formula, drop_response = TRUE)
       }
     }
     if (is.factor(data[[col]])) {
-      dropped <- setdiff(levels(data[[col]]), levels(droplevels(data[[col]])))
+      col_val <- data[[col]]
+      if (isTRUE(restrict_to_rows)) {
+        keep_levels <- levels(droplevels(col_val[rows]))
+        dropped <- setdiff(levels(col_val), keep_levels)
+        if (length(dropped) > 0L) {
+          col_val[!(col_val %in% keep_levels)] <- NA
+        }
+      } else {
+        dropped <- setdiff(levels(col_val), levels(droplevels(col_val)))
+      }
       if (length(dropped) > 0L) {
         cli::cli_inform(
           c(
@@ -17547,7 +17565,7 @@ drm_droplevels_fixed_predictors <- function(data, formula, drop_response = TRUE)
           class = "drmTMB_dropped_factor_levels"
         )
       }
-      data[[col]] <- drm_droplevels_keep_contrasts_factor(data[[col]])
+      data[[col]] <- drm_droplevels_keep_contrasts_factor(col_val, name = col)
     }
   }
   data
