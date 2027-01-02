@@ -1,0 +1,1 @@
+- Promoted `gaussian_random_slope_mu` `r_bridge_status` from `"experimental"` to `"partial"` on the Wave-1 bar with live unopted non-interactive, post-fit, and `fixef:mu:x` profile/bootstrap parity checks, and refreshed `DRModels.jl#2171` and `DRModels.jl#2189` citations (`Refs #544`).
