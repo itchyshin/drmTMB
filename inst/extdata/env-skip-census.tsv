@@ -582,6 +582,8 @@ test-julia-hurdle-nbinom2-sd-bridge.R	suggests-package	environment	runs	1
 test-julia-iid-discrete-sd-oracle-b31jo.R	suggests-package	environment	runs	1
 test-julia-inference.R	engine-drm-jl	environment	skips	7
 test-julia-inference.R	suggests-package	environment	runs	30
+test-julia-location-scale-scale-bridge.R	engine-drm-jl	environment	skips	1
+test-julia-location-scale-scale-bridge.R	suggests-package	environment	runs	2
 test-julia-lognormal-sd-parity.R	engine-drm-jl	environment	skips	4
 test-julia-lognormal-sd-parity.R	suggests-package	environment	runs	2
 test-julia-missing-alignment.R	cran-lane	environment	runs	2
