@@ -235,9 +235,12 @@ drm_julia_registry_families <- function(column) {
 # reachable dpar surface being wider than the native engine's, with nothing
 # declaring the difference. This column declares it, per family, once.
 drm_julia_family_predictor_dpars <- function(family) {
+  if (!is.character(family) || length(family) != 1L || !is.null(dim(family))) {
+    return(NULL)
+  }
+  # Julia receives the tag text. R names and labels must not bypass the fence.
+  attributes(family) <- NULL
   reg <- drm_julia_family_registry()
-  # A name retained by vector subsetting must not disable the scope fence.
-  family <- unname(family)
   row <- Find(function(s) identical(s$family, family), reg)
   if (is.null(row)) {
     return(NULL)
