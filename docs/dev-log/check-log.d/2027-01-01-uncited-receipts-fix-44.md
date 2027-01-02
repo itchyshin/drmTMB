@@ -1,0 +1,9 @@
+# 2027-01-01: pair Job 37 uncited-receipts branch with repaired DRModels.jl refusal controls (Job 44)
+
+- **Branch:** `antigravity/uncited-receipts-fix-0101` (built on Job 37 tip `c2f3b47bd`, local only until push go).
+- **Fix (Job 43 review verdict on `c2f3b47bd`):**
+  - Updated `docs/dev-log/check-log.d/2027-01-01-uncited-receipts-37.md` to pair `c2f3b47bd` with the repaired `DRModels.jl` branch `antigravity/uncited-receipts-jl-fix-0101` (`8b53ed60b`, built on `c48d579f0`, 7/7 refusal positive controls `conv = 0` and `is_converged(fit) == TRUE`, full untruncated `refusal:` text in `parity-classc.tsv:32-38`), record the exact `c2f3b47bd` `R/julia-bridge.R` refusal-gate lines (`:2193`, `:4211`, `:6351`), and document that `docs/design/parity-matrix.md` and `docs/design/parity-scoreboard.md` stay synced at current programme pin `da8b3f871` for at-pin `test-parity-matrix.R` and must be regenerated once last at the final landed `DRModels.jl` pin alongside `56d8054c4`/`2fd2494a1`.
+  - Updated the 3 synthetic `R/julia-bridge.R` refusal line numbers in `tests/testthat/test-parity-scoreboard.R:455-457` (`:4171` -> `:4211`, `:6311` -> `:6351`, `:2154` -> `:2193`) to match `c2f3b47bd` without touching `docs/design/parity-matrix.md` or `docs/design/parity-scoreboard.md`.
+- **Verification:**
+  - Totoro (`OPENBLAS_NUM_THREADS=1`, 1 core, prebuilt `drmTMB.so`): 6 targeted test files (`test-parity-matrix.R` `180/0/0/2`, `test-parity-scoreboard.R` `32/0/0/2` `SCOREBOARD_CELLMAP_CONTRACT_PASS`, `test-parity-honesty.R` `18/0/0/0`, `test-env-skip-census.R` `5/0/0/0`, `test-julia-registry-vs-comparison.R` `3/0/0/1`, `test-reml-route-table.R` `5/0/0/0`) -> `243 pass, 0 fail, 0 err, 5 skip`.
+  - Mac Studio local guards: `run-source-tree-tests.R --check` (`53` files), `write-env-skip-census.R --check` (`2271` skip sites), `capability_ledger.py --check` (`31` generated outputs) — all PASS.

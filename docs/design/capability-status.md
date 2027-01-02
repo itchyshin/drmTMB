@@ -70,7 +70,7 @@ structure providers across the other families.
 | Gaussian random intercept (mean) | implemented |
 | Gaussian random slope (mean) | implemented |
 | Gaussian random effect on sigma (scale) | implemented |
-| Gaussian phylogenetic random intercept (mean) | scope-limited |
+| Gaussian phylogenetic random intercept (mean) | implemented |
 | Gaussian spatial random intercept (mean) | implemented |
 | Gaussian animal-model random intercept (mean) | implemented |
 | Gaussian relmat random intercept (mean) | implemented |
@@ -165,26 +165,41 @@ asymmetry -- Poisson/NegBinomial2 fitting a *correlated* two-SD model under
 the same formula (`has_phylo_mu_q2_covariance = 1`) -- is a different
 capability, not this row.
 
-`Gaussian phylogenetic random intercept (mean)` is `scope-limited`: the
-per-family reference table records "phylo=scope-limited (implemented 4;
-rejected 1; not implemented 1)" for gaussian `mu`. `Non-Gaussian phylogenetic
-random intercept (mean)` mixes `scope-limited` (lognormal, gamma, poisson,
-nbinom2, beta) and `rejected` (student, binomial) cells across families, so it
-is reported at the coarser `scope-limited` level here. `Non-Gaussian
+`Gaussian phylogenetic random intercept (mean)` is `implemented`: both q=1
+Gaussian `mu` phylogenetic random-intercept cells in `cells.tsv` are
+`capability_status = implemented` and `location_checked = passed` at
+`interval_feasible` or better -- ML `mc-0272` (`inference_ready_with_caveats`,
+receipt `ev-mc-0272-campaign-rewire`, SR475 coverage 0.9832) and REML
+`mc-0274` (`interval_feasible`, receipt
+`ev-mc-0274-arc2-phylo-mu-sd-profile`). The coarser per-family summary
+"phylo=scope-limited (implemented 4; rejected 1; not implemented 1)" reflects
+the rejected q=2 labelled slope (`mc-0284`) and unimplemented univariate q=4
+placeholder (`mc-0324`), neither of which is a random intercept. `Non-Gaussian
+phylogenetic random intercept (mean)`
+mixes `scope-limited` (lognormal, gamma, poisson, nbinom2, beta,
+cumulative_logit, zero_one_beta; plus runtime-admitted binomial
+[`parity-phylo-nongaussian.tsv:3`, `mc-0063`], beta_binomial
+[`R/drmTMB.R:10378`, `mc-0037`], and tweedie [`R/drmTMB.R:8801`, `mc-0544`],
+whose `cells.tsv` rows still lag as `rejected_by_design`, making 10 of 16
+non-Gaussian families fitted at runtime) and 6 runtime-`rejected` families
+(student, skew_normal, truncated_nbinom2, hurdle_nbinom2, zi_poisson,
+zi_nbinom2) across the 16-family census, so it is reported at the coarser
+`scope-limited` level here. `Non-Gaussian
 phylogenetic location-scale (μ + log σ)` is `scope-limited` on the `sigma`
 axis with `structure_provider = phylo` in `cells.tsv`: `implemented` for
 `nbinom2` (`interval_feasible`, mc-0421) and `zero_one_beta`
 (`point_fit_recovery`, mc-0593), `rejected_by_design` for `beta`,
 `beta_binomial`, `gamma`, `hurdle_nbinom2`, `lognormal`, `skew_normal`,
-`student`, `truncated_nbinom2`, `tweedie`, and `zi_nbinom2`.
+`student`, `truncated_nbinom2`, `tweedie`, and `zi_nbinom2`, with no native
+coupled `mu + sigma` phylogenetic route (`mc-0426` `not_implemented`).
 
 ## Estimation and inference
 
 | Capability | Status |
 |---|---|
 | REML (Gaussian fixed-effect location-scale) | point-fit-recovery |
-| REML with ordinary random effects (Gaussian mean) | point-fit-recovery |
-| REML bivariate phylogenetic location-scale (q4, all axes) | scope-limited |
+| REML with ordinary random effects (Gaussian mean) | implemented |
+| REML bivariate phylogenetic location-scale (q4, all axes) | implemented |
 | Wald SEs and CIs (observed information) | implemented |
 | Profile-likelihood CIs | implemented |
 | Parametric bootstrap CIs | implemented |
@@ -195,15 +210,26 @@ axis with `structure_provider = phylo` in `cells.tsv`: `implemented` for
 | Heritability/repeatability/ICC accessors | point-fit-recovery |
 
 Evidence for the REML rows: `cells.tsv` mc-0261/mc-0263 (fixed-effect Gaussian
-REML, `mu`/`sigma`) and mc-0265/mc-0267/mc-0269/mc-0271 (ordinary random
-intercept/slope + REML) are all `capability_status = implemented` at
-`evidence_tier = point_fit_recovery` -- the routes fit and recover, but no
-interval/coverage claim is banked yet, hence `point-fit-recovery` rather than
-plain `implemented`. The q4 bivariate-phylogenetic REML row mixes
-`interval_feasible` (a subset of `mu1`/`mu2` phylo REML cells),
-`point_fit_recovery` (the `sigma1`/`sigma2` phylo REML cells), and `none`
-cells -- there is no single verified claim that a REML correction reaches all
-four axes (`mu1`, `mu2`, `sigma1`, `sigma2`) together, hence `scope-limited`.
+REML, `mu`/`sigma`) stays `point-fit-recovery` because `mc-0261` (`mu` fixed
+REML) remains at `evidence_tier = point_fit_recovery` (no calibrated interval
+claim when `sigma` carries covariates; `mc-0263` is `interval_feasible`
+null-effect only). By contrast, all four ordinary random-effect Gaussian REML
+cells mc-0265/mc-0267/mc-0269/mc-0271 (`mu`/`sigma` intercept and slope) are
+`capability_status = implemented`, `location_checked = passed`, and
+`evidence_tier = interval_feasible` (`ev-mc-0265-ordinary-intercept-expanded-profile-low`,
+`ev-mc-0265-external-comparator`, `ev-mc-0267-ordinary-intercept-expanded-profile-low`,
+`ev-mc-0269-arc1-reml-slope-profile`, `ev-mc-0271-ordinary-slope-profile-high`),
+qualifying `REML with ordinary random effects (Gaussian mean)` as `implemented`. The q4 bivariate-phylogenetic REML row (`REML bivariate phylogenetic
+location-scale (q4, all axes)`) is `implemented`: all eight `q4`
+`biv_gaussian` phylogenetic REML location-scale cells in `cells.tsv` across
+`mu1`, `mu2`, `sigma1`, and `sigma2` are `capability_status = implemented`,
+`location_checked = passed`, and `evidence_tier = interval_feasible` --
+block-diagonal `mc-0212..0215` (`ev-mc-0212/0213-phylo-q4-location-profile-high`,
+`ev-mc-0214/0215-phylo-q4-scale-profile-high`) and dense shared-label
+`mc-0216..0219` (`ev-mc-0216..0219-phylo-dense-q4-highinfo-profile`), with
+`R/drmTMB.R:2605-2636` (`drm_apply_estimator_spec()`, with bivariate REML validation in `R/drmTMB.R:4607-4792` and q4 phylo admission at `:4745-4772`) and `tests/testthat/test-reml-bivariate.R:281-324`
+marginalising fixed effects across all four axes (the `none` cells `mc-0220..0222`
+are `q6`/`q8`/`q12`, not `q4`).
 
 `AGHQ adaptive-quadrature marginal estimator` stays `planned`, but not because
 nothing is written. `R/aghq-coxreid.R` (added 2026-07-18, commit `1ed90599b`)
@@ -324,8 +350,14 @@ by hand from the bridge fit's `sdpars`/`sigma()` matches
 `Bivariate structured random effect on all four axes` covers `biv_gaussian`
 cells with `structure_provider` in `{phylo, spatial, animal, relmat}` on
 `mu1`/`mu2`/`sigma1`/`sigma2` under ML: predominantly `diagnostic_only` /
-`point_fit_recovery` evidence tiers, so `point-fit-recovery` overall (the
-REML subset of this surface is reported separately above). `Cross-family
+`point_fit_recovery` evidence tiers on the flagship `phylo` (`mc-0093..0096`,
+`diagnostic_only`, `singular convergence (7)` or `false convergence (8)`
+without finite `vcov()`, re-confirmed 2027-01-01 on `drmTMB 0.9.0`) and
+`spatial` (`mc-0115..0118`, demoted 2026-08-15 to `diagnostic_only`) slices,
+even though single-target high-information `animal` (`mc-0137..0140`) and
+`relmat` (`mc-0159..0162`) profiles reach `interval_feasible` -- so
+`point-fit-recovery` overall (the REML `q4` subset is reported separately
+above). `Cross-family
 bivariate` has no cells in the 676-cell census at all -- the only bivariate
 family is `biv_gaussian` -- so `planned`. `Missing-response handling` is
 `implemented` on the strength of the independent missing-response execution
@@ -336,8 +368,9 @@ NAMESPACE symbol used per-family for one binary missing predictor.
 
 ## Snapshot
 
-- 45 capabilities, all `implemented`/`scope-limited`/`point-fit-recovery`/
-  `rejected`/`planned` per the mapping above.
+- 67 capabilities (45 shared with DRModels.jl plus 22 native-only SD rows), all
+  `implemented`/`scope-limited`/`point-fit-recovery`/`rejected`/`planned` per
+  the mapping above.
 - Sources read: `docs/dev-log/dashboard/capability-ledger/cells.tsv`,
   `docs/dev-log/dashboard/capability-ledger/schema.json`,
   `docs/dev-log/dashboard/capability-surface.md`, `NAMESPACE`, and targeted

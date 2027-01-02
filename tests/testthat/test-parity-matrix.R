@@ -325,13 +325,21 @@ test_that("every citation anchor in write-parity-matrix.R still resolves in its 
     )
   }
 
-  # Every `r("<key>", "<literal>")` call. The literal may contain escaped quotes.
+  # Every `r("<key>", "<literal>")` and `rs("<literal>")` call. The literal may
+  # contain escaped quotes. Including `rs(...)` closes the offline CI gap where
+  # a line-wrapped `docs/design/capability-status.md` anchor escaped `r(...)`
+  # matching when `DRM_JL_PATH` was unset.
   calls <- regmatches(src, gregexpr('\\br\\("[a-z_]+", "(\\\\.|[^"\\\\])*"', src))
   calls <- unlist(calls, use.names = FALSE)
   expect_gt(length(calls), 15L)   # a regex that silently matched nothing would pass vacuously
 
   keys <- sub('^\\br\\("([a-z_]+)".*$', "\\1", calls)
   lits <- sub('^\\br\\("[a-z_]+", "(.*)"$', "\\1", calls)
+
+  rs_calls <- unlist(regmatches(src, gregexpr('\\brs\\("(\\\\.|[^"\\\\])*"', src)), use.names = FALSE)
+  expect_gt(length(rs_calls), 10L)
+  keys <- c(keys, rep("r_status", length(rs_calls)))
+  lits <- c(lits, sub('^\\brs\\("(.*)"$', "\\1", rs_calls))
   # Undo the R source-level escaping by letting the R parser do it rather than by
   # hand: a hand-rolled gsub pair got the backslash-quote case wrong on the first
   # run and reported two anchors missing that were in fact present -- exactly the
@@ -372,12 +380,24 @@ test_that("R-only capability rows remain explicit and cannot claim Julia parity"
   ctx <- env$pm_load_context(root, drmjl)
   mat <- env$pm_build_matrix(ctx)
   missing_julia <- setdiff(ctx$r_status$capability, ctx$j_status$capability)
-  expect_gt(length(missing_julia), 0L)
-  rows <- mat[match(missing_julia, mat$capability), , drop = FALSE]
-  expect_false(anyNA(rows$capability))
-  expect_false(any(rows$green))
-  expect_true(all(grepl("UNCITED", rows$native_Julia, fixed = TRUE)))
-  expect_false(any(grepl("^covered", rows$claim_status)))
+  if (length(missing_julia) > 0L) {
+    rows <- mat[match(missing_julia, mat$capability), , drop = FALSE]
+    expect_false(anyNA(rows$capability))
+    expect_false(any(rows$green))
+    expect_true(all(grepl("UNCITED", rows$native_Julia, fixed = TRUE)))
+    expect_false(any(grepl("^covered", rows$claim_status)))
+  }
+  # Even when DRM.jl matches every pending capability name, dropping one pending
+  # capability from j_status must still emit an explicit UNCITED non-green row.
+  pending_one <- env$pm_pending_capabilities()[[1L]]
+  pending_ctx <- ctx
+  pending_ctx$j_status <- ctx$j_status[ctx$j_status$capability != pending_one, , drop = FALSE]
+  pending_mat <- env$pm_build_matrix(pending_ctx)
+  pending_row <- pending_mat[pending_mat$capability == pending_one, , drop = FALSE]
+  expect_identical(nrow(pending_row), 1L)
+  expect_false(pending_row$green)
+  expect_true(grepl("UNCITED", pending_row$native_Julia, fixed = TRUE))
+  expect_false(grepl("^covered", pending_row$claim_status))
   rendered <- env$pm_render(ctx, mat)
   matched <- length(intersect(ctx$r_status$capability, ctx$j_status$capability))
   expect_true(sprintf("| matched exactly (byte-for-byte row name) | %d |", matched) %in% rendered)
@@ -390,4 +410,129 @@ test_that("R-only capability rows remain explicit and cannot claim Julia parity"
   extra$capability <- "unreviewed synthetic capability"
   ctx$r_status <- rbind(ctx$r_status, extra)
   expect_error(env$pm_build_matrix(ctx), "unreviewed synthetic capability", fixed = TRUE)
+})
+
+test_that("capability-status.md ledger projection matches cells.tsv for Gaussian phylo intercept", {
+  tool <- pm_test_tool_path()
+  if (!nzchar(tool)) {
+    expect_identical(tool, "")
+    return(invisible(NULL))
+  }
+  root <- normalizePath(testthat::test_path("..", ".."))
+  env <- pm_test_source_tool(tool)
+  r_status <- env$pm_parse_status_table(
+    readLines(file.path(root, "docs", "design", "capability-status.md"), warn = FALSE)
+  )
+  cells <- utils::read.delim(
+    file.path(root, "docs", "dev-log", "dashboard", "capability-ledger", "cells.tsv"),
+    stringsAsFactors = FALSE, check.names = FALSE, quote = "", encoding = "UTF-8"
+  )
+
+  # Both q1 Gaussian mu phylo random-intercept cells (ML mc-0272 and REML mc-0274)
+  # are implemented and location-checked at interval_feasible or better in cells.tsv.
+  g_phylo_q1 <- cells[cells$cell_id %in% c("mc-0272", "mc-0274"), , drop = FALSE]
+  expect_identical(nrow(g_phylo_q1), 2L)
+  expect_true(all(g_phylo_q1$capability_status == "implemented"))
+  expect_true(all(g_phylo_q1$location_checked == "passed"))
+  expect_true(all(g_phylo_q1$evidence_tier %in% c("interval_feasible", "inference_ready_with_caveats", "inference_ready")))
+
+  row_g <- r_status$status[r_status$capability == "Gaussian phylogenetic random intercept (mean)"]
+  expect_identical(row_g, "implemented")
+
+  # Negative control: non-Gaussian phylo mean still mixes implemented and rejected_by_design
+  # families in cells.tsv (e.g. mc-0037 beta_binomial), so its status stays scope-limited.
+  expect_identical(cells$capability_status[cells$cell_id == "mc-0037"], "rejected_by_design")
+  row_ng <- r_status$status[r_status$capability == "Non-Gaussian phylogenetic random intercept (mean)"]
+  expect_identical(row_ng, "scope-limited")
+
+  # All four ordinary-RE Gaussian REML cells (mc-0265/0267/0269/0271) are promoted
+  # to interval_feasible in cells.tsv, whereas fixed-effect Gaussian mu REML (mc-0261)
+  # remains point_fit_recovery (negative control).
+  reml_ord <- cells[cells$cell_id %in% c("mc-0265", "mc-0267", "mc-0269", "mc-0271"), , drop = FALSE]
+  expect_identical(nrow(reml_ord), 4L)
+  expect_true(all(reml_ord$capability_status == "implemented"))
+  expect_true(all(reml_ord$location_checked == "passed"))
+  expect_true(all(reml_ord$evidence_tier == "interval_feasible"))
+  expect_identical(
+    r_status$status[r_status$capability == "REML with ordinary random effects (Gaussian mean)"],
+    "implemented"
+  )
+  expect_identical(cells$evidence_tier[cells$cell_id == "mc-0261"], "point_fit_recovery")
+  expect_identical(
+    r_status$status[r_status$capability == "REML (Gaussian fixed-effect location-scale)"],
+    "point-fit-recovery"
+  )
+
+  # All eight q4 bivariate-phylogenetic REML location-scale cells across mu1, mu2,
+  # sigma1, sigma2 (block-diagonal mc-0212..0215 and dense mc-0216..0219) are
+  # implemented at interval_feasible in cells.tsv, whereas flagship ML phylo q4
+  # (mc-0093..0096) remains diagnostic_only (negative control).
+  q4_reml_ids <- sprintf("mc-%04d", 212:219)
+  q4_reml <- cells[cells$cell_id %in% q4_reml_ids, , drop = FALSE]
+  expect_identical(nrow(q4_reml), 8L)
+  expect_setequal(unique(q4_reml$dpar), c("mu1", "mu2", "sigma1", "sigma2"))
+  expect_true(all(q4_reml$capability_status == "implemented"))
+  expect_true(all(q4_reml$location_checked == "passed"))
+  expect_true(all(q4_reml$evidence_tier == "interval_feasible"))
+  expect_identical(
+    r_status$status[r_status$capability == "REML bivariate phylogenetic location-scale (q4, all axes)"],
+    "implemented"
+  )
+  q4_ml_phylo <- cells[cells$cell_id %in% sprintf("mc-%04d", 93:96), , drop = FALSE]
+  expect_identical(nrow(q4_ml_phylo), 4L)
+  expect_true(all(q4_ml_phylo$evidence_tier == "diagnostic_only"))
+  expect_identical(
+    r_status$status[r_status$capability == "Bivariate structured random effect on all four axes (q4 PLSM)"],
+    "point-fit-recovery"
+  )
+})
+
+test_that("non-Gaussian phylo capability ledger and parity-matrix prose reflect cells.tsv and runtime routes", {
+  tool <- pm_test_tool_path()
+  if (!nzchar(tool)) {
+    expect_identical(tool, "")
+    return(invisible(NULL))
+  }
+  root <- normalizePath(testthat::test_path("..", ".."))
+  env <- pm_test_source_tool(tool)
+  status_lines <- readLines(file.path(root, "docs", "design", "capability-status.md"), warn = FALSE)
+  r_status <- env$pm_parse_status_table(status_lines)
+  cells <- utils::read.delim(
+    file.path(root, "docs", "dev-log", "dashboard", "capability-ledger", "cells.tsv"),
+    stringsAsFactors = FALSE, check.names = FALSE, quote = "", encoding = "UTF-8"
+  )
+  tool_text <- paste(readLines(tool, warn = FALSE), collapse = "\n")
+  status_text <- paste(status_lines, collapse = "\n")
+
+  # Non-Gaussian phylo location-scale: cells.tsv implements scale-side phylo on
+  # BOTH nbinom2 (mc-0421, interval_feasible) and zero_one_beta (mc-0593,
+  # point_fit_recovery), while gamma (mc-0256) is rejected_by_design and coupled
+  # mu+sigma (mc-0426) is not_implemented -> scope-limited.
+  expect_identical(cells$capability_status[cells$cell_id == "mc-0421"], "implemented")
+  expect_identical(cells$evidence_tier[cells$cell_id == "mc-0421"], "interval_feasible")
+  expect_identical(cells$capability_status[cells$cell_id == "mc-0593"], "implemented")
+  expect_identical(cells$evidence_tier[cells$cell_id == "mc-0593"], "point_fit_recovery")
+  expect_identical(cells$capability_status[cells$cell_id == "mc-0256"], "rejected_by_design")
+  expect_identical(cells$capability_status[cells$cell_id == "mc-0426"], "not_implemented")
+  expect_identical(
+    r_status$status[r_status$capability == "Non-Gaussian phylogenetic location-scale (\u03bc + log \u03c3)"],
+    "scope-limited"
+  )
+  expect_false(grepl("implemented for nbinom2 only", tool_text, fixed = TRUE))
+  expect_true(grepl("mc-0593", tool_text, fixed = TRUE))
+  expect_true(grepl("mc-0426", tool_text, fixed = TRUE))
+
+  # Non-Gaussian phylo mean: cells.tsv still lags as rejected_by_design on
+  # beta_binomial (mc-0037), binomial (mc-0063), and tweedie (mc-0544), while
+  # runtime builders admit all three; capability-status.md must distinguish
+  # runtime-admitted beta_binomial/tweedie from the 6 runtime-rejected families.
+  expect_true(all(cells$capability_status[cells$cell_id %in% c("mc-0037", "mc-0063", "mc-0544")] == "rejected_by_design"))
+  expect_true(grepl("mc-0037", status_text, fixed = TRUE))
+  expect_true(grepl("mc-0544", status_text, fixed = TRUE))
+
+  # Bivariate REML q4 phylo citation must span full drm_validate_reml_spec_biv()
+  # (4607-4792, with q4 phylo admission at 4745-4772), not truncate at 4719.
+  expect_false(grepl("R/drmTMB.R:4607-4719", status_text, fixed = TRUE))
+  expect_true(grepl("R/drmTMB.R:4607-4792", status_text, fixed = TRUE))
+  expect_true(grepl(":4745-4772", status_text, fixed = TRUE))
 })

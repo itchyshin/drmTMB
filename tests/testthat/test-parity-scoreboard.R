@@ -361,4 +361,119 @@ test_that("D6 at the pin: fence-file rows the matrix reads FENCED/OWNER-DECISION
   expect_identical(sb$bridge[sb$capability == residual], "UNCITED")
 })
 
+test_that("Hurdle NB2 joins via truncated_nbinom2 + hu rather than legacy nbinom2", {
+  root <- sb_test_tool_root()
+  skip_if(!nzchar(root), "tools/ is not reachable (installed package)")
+  env <- sb_test_env(root)
+  src <- readLines(file.path(root, "tools", "write-parity-matrix.R"), warn = FALSE)
+  expect_true(any(grepl('fam("Hurdle NB2", "truncated_nbinom2", modifier = "hu"', src, fixed = TRUE)))
+  expect_false(any(grepl('fam("Hurdle NB2", "nbinom2", modifier = "hu"', src, fixed = TRUE)))
+
+  # Post-fence syntax omits nbinom2(); truncated_nbinom2 + hu must still join.
+  tsv <- data.frame(
+    capability_id = "hurdle_nbinom2",
+    route = "base",
+    syntax = 'bf(y ~ x, sigma ~ 1, hu ~ 1), family = truncated_nbinom2(), engine = "julia" -- legacy nbinom2 + hu alias fenced',
+    stringsAsFactors = FALSE
+  )
+  expect_true(env$pm_tsv_rows_for_family(tsv, "truncated_nbinom2", "hu"))
+  expect_false(env$pm_tsv_rows_for_family(tsv, "nbinom2", "hu"))
+})
+
+test_that("newly ledgered SD-regression bridge rows exist and do not leak into plain FE routes", {
+  root <- sb_test_tool_root()
+  skip_if(!nzchar(root), "tools/ is not reachable (installed package)")
+  env <- sb_test_env(root)
+  caps <- drmTMB:::drm_julia_capability_comparison()
+  new_ids <- c(
+    "poisson_animal_slope_sd",
+    "structured_slope_sd_bridge",
+    "gamma_crossed_and_ord_relmat_sd",
+    "gamma_nb2_same_group_sd"
+  )
+  expect_true(all(new_ids %in% caps$capability_id))
+  sub <- caps[match(new_ids, caps$capability_id), , drop = FALSE]
+  expect_false(any(sub$route == "base"))
+  expect_true(all(sub$r_bridge_status == "experimental"))
+  expect_true(all(sub$claim_status == "experimental"))
+  expect_true(all(nzchar(sub$claim_boundary)))
+  expect_true(all(nzchar(sub$next_action)))
+
+  for (fam in c("poisson", "nbinom2", "gamma")) {
+    hits <- caps$capability_id[env$pm_tsv_rows_for_family(caps, fam)]
+    expect_false(any(new_ids %in% hits), info = fam)
+  }
+})
+
+test_that("reconciled SD rows resolve to RECEIPT or REFUSED with zero contradictions", {
+  root <- sb_test_tool_root()
+  skip_if(!nzchar(root), "tools/ is not reachable (installed package)")
+  env <- sb_test_env(root)
+  new_ids <- c(
+    "poisson_animal_slope_sd",
+    "structured_slope_sd_bridge",
+    "gamma_crossed_and_ord_relmat_sd",
+    "gamma_nb2_same_group_sd"
+  )
+  ctx <- sb_test_ctx(
+    cellmap_rows = data.frame(
+      cell_id = character(0), capability_id = character(0),
+      status = character(0), convention = character(0),
+      line = integer(0), stringsAsFactors = FALSE
+    ),
+    interval_rows = data.frame(
+      cell_id = character(0), method = character(0),
+      status = character(0), line = integer(0), stringsAsFactors = FALSE
+    )
+  )
+  ctx$files$j_classc <- "docs/dev-log/evidence/parity-classc.tsv"
+  ctx$files$fences <- "inst/extdata/julia-fences.tsv"
+  ctx$fences <- data.frame(
+    capability = character(0), status = character(0), decision = character(0),
+    ticket = character(0), owner = character(0), line = integer(0),
+    stringsAsFactors = FALSE
+  )
+  ctx$tsv <- data.frame(
+    capability_id = new_ids, line = c(39L, 40L, 41L, 42L),
+    stringsAsFactors = FALSE
+  )
+  ctx$j_receipts$classc <- data.frame(
+    capability_id = new_ids,
+    status = rep("PARITY_PASS", length(new_ids)),
+    label = paste("measured SD cell", new_ids),
+    line = 19:22,
+    stringsAsFactors = FALSE
+  )
+
+  for (i in seq_along(new_ids)) {
+    route_str <- sprintf("TSV `%s` (inst/extdata/julia-capabilities.tsv:%d)", new_ids[[i]], ctx$tsv$line[[i]])
+    cell <- env$sb_bridge_cell(env, ctx, paste("Cap", i), route_str)
+    expect_identical(cell$verdict, "RECEIPT", info = new_ids[[i]])
+    expect_false(cell$contradiction)
+  }
+
+  ref_routes <- c(
+    "gate `ordinary_mean_re_unlabelled` (inst/extdata/julia-gates.tsv:18); the bridge REFUSES this route before Julia starts, at drm_julia_refuse_ordinary_mean_re_unlabelled() (R/julia-bridge.R:4211)",
+    "gate `structured_marker_slope` (inst/extdata/julia-gates.tsv:15); the bridge REFUSES this route before Julia starts, at drm_julia_refuse_marker_slope_unsupported() (R/julia-bridge.R:6351)",
+    "gate `base_missing_response_nongaussian` (inst/extdata/julia-gates.tsv:6); the bridge REFUSES this route before Julia starts, at drm_julia_missing_supported() (R/julia-bridge.R:2193)"
+  )
+  for (rt in ref_routes) {
+    cell <- env$sb_bridge_cell(env, ctx, "Refused SD Cap", rt)
+    expect_identical(cell$verdict, "REFUSED", info = rt)
+    expect_false(cell$contradiction)
+    expect_true(grepl("R/julia-bridge\\.R:[0-9]+", cell$cell))
+  }
+})
+
+test_that("Gamma animal correlated q2 SD row (L86) is wired as a structured_marker_slope refusal", {
+  root <- sb_test_tool_root()
+  skip_if(!nzchar(root), "tools/ is not reachable (installed package)")
+  src <- readLines(file.path(root, "tools", "write-parity-matrix.R"), warn = FALSE)
+  expect_true(any(grepl(
+    'st("Gamma animal correlated q2 (intercept + slope) with coefficient-specific SDs (native only)"',
+    src, fixed = TRUE
+  )))
+  expect_true(any(grepl("gamma_animal_corr_q2_sd_fence", src, fixed = TRUE)))
+})
+
 cat("SCOREBOARD_CELLMAP_CONTRACT_PASS\n")

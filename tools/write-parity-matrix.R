@@ -721,22 +721,13 @@ pm_capability_entries <- function(ctx) {
     fam("Beta proportions", "beta",
         boundary = sprintf("fixed-effect beta_family() only here; the phylo Beta cell is ledgered on the non-Gaussian phylo row (%s); relmat on beta_family() is refused (%s);", pm_cite_tsv(ctx, "phylo_gamma_beta_binomial"), pm_cite_gates(ctx, "structured_unsupported_family"))),
     fam("Truncated NB2 (zero-truncated counts)", "truncated_nbinom2"),
-    # RE-MEASURED 2026-09-05 live at DRM.jl 430ef64cc
-    # (docs/dev-log/evidence/julia-r-parity/docs-staleness/hurdle-cross-spelling-probe.R):
-    # A4 (#1173) admitted truncated_nbinom2 at the family tag, so the old
-    # "the bridge refuses truncated_nbinom2()" clause is no longer true. The
-    # CONCLUSION survives for a DIFFERENT, now-Julia-side reason.
-    fam("Hurdle NB2", "nbinom2", modifier = "hu",
-        boundary = sprintf(paste0(
-          "CROSS-SPELLING: native drmTMB spells hurdle NB2 as truncated_nbinom2() + `hu ~` (%s) and refuses nbinom2() + `hu` (%s); ",
-          "the bridge reaches DRM.jl only as nbinom2() + `hu ~`, so no identical call fits on both engines. ",
-          "UPDATED 2026-09-05: the bridge no longer refuses truncated_nbinom2() -- A4 (drmTMB #1173) admitted it at the family tag -- but the native spelling still does not fit, ",
-          "now failing INSIDE Julia rather than in R: measured live at DRM.jl 430ef64cc, `truncated_nbinom2() + bf(y ~ x, sigma ~ 1, hu ~ 1)` aborts with ",
-          "`drm_bridge: coef_labels supplies names for unknown dpar \"hu\"; the model has dpars: mu, sigma` ",
-          "(docs/dev-log/evidence/julia-r-parity/docs-staleness/hurdle-cross-spelling-probe.log);"),
-          hurdle_msg, nb2_hu_refusal),
-        next_action = "DRM.jl-side: give TruncatedNegBinomial2 a `hu` dpar (or state that it never will); R-side: refuse truncated_nbinom2() + `hu ~` BEFORE Julia so the user sees a drmTMB message, not a Julia stack trace. Neither is on a leaf today",
-        green_override = "no identical call fits on both engines"),
+    # UPDATED 2027-01-01: DRModels.jl #662 gave TruncatedNegBinomial2() an `hu`
+    # dpar delegating to _fit_negbin2_hu, so `truncated_nbinom2() + hu ~ ...`
+    # fits identically on both engines (matching inst/extdata/julia-capabilities.tsv's
+    # `hurdle_nbinom2` row). Matching on `"truncated_nbinom2"` keeps the join live
+    # both before and after the legacy `nbinom2() + hu` alias is fenced.
+    fam("Hurdle NB2", "truncated_nbinom2", modifier = "hu",
+        boundary = sprintf("Hurdle NB2 uses truncated_nbinom2() plus a `hu ~` formula on both engines (%s);", hurdle_msg)),
     fam("Cumulative logit (ordinal)", "cumulative_logit",
         refused_note = "Cutpoints need a coefficient-label contract before the bridge can return them (docs/design/258-coefficient-naming-contract.md)."),
     # No refused_note: `base_unsupported_family` -- the gate this row used to
@@ -765,7 +756,8 @@ pm_capability_entries <- function(ctx) {
        route_note = sprintf("pre-Julia route-limit refusals for sigma-RE + REML and mu-RE + sigma-RE (%s)", sigma_ranef_limits),
        boundary = sprintf("ML fits but is NOT same-target parity at the 1e-4 bar (PARITY_FAIL/SE_FAIL): drmTMB integrates the sigma-RE by Laplace and DRM.jl by 32-node Gauss-Hermite quadrature, a converged-but-different-approximation gap established by an R transcription of the Julia GHQ marginal (ghq-check.tsv), not a wrong answer; REML is refused both by drmTMB's own pre-check and by the engine itself (%s; docs/dev-log/after-task/2026-09-03-f1-julia-route-surface.md);", sigma_ranef_limits)),
     st("Gaussian phylogenetic random intercept (mean)", tsv_ids = "gaussian_phylo_mean",
-       boundary = sprintf("native R is scope-limited (%s); the bridge row is covered but NOT interval coverage (solver failure rate, claim_boundary at %s);", rs("phylo=scope-limited (implemented 4"), tsv_line("gaussian_phylo_mean"))),
+       boundary = sprintf("native R is implemented on both q=1 intercept cells (mc-0272 ML, mc-0274 REML; %s); the bridge row is covered on point estimates and fixed-effect SEs but NOT interval coverage (solver failure rate and raw-vs-correlation phylo SD scale, claim_boundary at %s);", rs("phylo=scope-limited (implemented 4"), tsv_line("gaussian_phylo_mean")),
+       green_override = "r_bridge_status is experimental, bridge sdpars$mu reports raw-branch-length SD while native R standardises to correlation scale, and interval profiling carries a documented solver failure rate"),
     st("Gaussian spatial random intercept (mean)", tsv_ids = "general_covariance_structured",
        gate_ids = c("structured_sigma_predictor", "structured_precision_slot"),
        route_note = sprintf("spatial() marshalled as a covariance matrix (%s)", structured_types),
@@ -783,7 +775,7 @@ pm_capability_entries <- function(ctx) {
        boundary = sprintf("%s; sigma ~ 1 only; NOT interval coverage;", rec("classc", "cell_id", "gaussian_relmat"))),
     st("Non-Gaussian phylogenetic random intercept (mean)",
        tsv_ids = c("phylo_count_large_p", "phylo_gamma_beta_binomial"),
-       boundary = sprintf("native R is scope-limited (%s); %s; %s; NOT interval coverage;", rs("mixes `scope-limited` (lognormal, gamma, poisson"), rec("classc", "cell_id", "poisson_phylo_p3000"), rec("phylo_ng", "cell_id", "phylo_gamma"))),
+       boundary = sprintf("native R is scope-limited (%s, fitting 10 of 16 non-Gaussian families at runtime while cells.tsv mc-0037/mc-0063/mc-0544 still lag as rejected_by_design, and DRModels.jl fits the same 10 of 16 families natively while both engines refuse the remaining 6); %s; %s; %s; %s; NOT interval coverage;", rs("mixes `scope-limited` (lognormal, gamma, poisson"), rec("classc", "cell_id", "poisson_phylo_p3000"), rec("phylo_ng", "cell_id", "phylo_gamma"), rec("phylo_ng", "cell_id", "phylo_binomial"), rec("phylo_ng", "cell_id", "phylo_beta"))),
     # RE-MEASURED 2026-09-05 on origin/main: the SLOPE half of this row is no
     # longer admitted-without-a-row. drmTMB #1146 (commit d240e3515) registered
     # the `structured_marker_slope` gate, and drm_julia_marker_slope_pin_supports()
@@ -797,7 +789,7 @@ pm_capability_entries <- function(ctx) {
        # mu+sigma half is still admitted and unledgered. The gate is cited in
        # the route note instead.
        route_note = sprintf("coupled mu+sigma phylo route admitted for the registry's locscale_phylo families (%s; %s); the SLOPE route's families are declared (%s) but %s refuses `phylo(1 + x | g)` before Julia today; NO TSV row names either", locscale_phylo, r("registry", "spec(\"nbinom2\""), slope_phylo, pm_cite_gates(ctx, "structured_marker_slope")),
-       boundary = sprintf("native R is scope-limited: implemented for nbinom2 only, rejected for the rest (%s); the COUPLED route still admits nbinom2/gamma/beta without a ledger row -- an admitted-without-row class the fixed-effect test does NOT cover. The SLOPE route is no longer in that class: it is a registered refusal as of drmTMB #1146, measured pre-Julia for nbinom2.", rs("`Non-Gaussian")),
+       boundary = sprintf("native R is scope-limited: scale-axis phylo is implemented for nbinom2 (`mc-0421`, `interval_feasible`) and zero_one_beta (`mc-0593`, `point_fit_recovery`), rejected for 10 non-Gaussian families (including gamma `mc-0256`), and coupled `mu + sigma` phylo is `not_implemented` (`mc-0426`; %s); DRModels.jl natively implements coupled `(1 | p | phylo(species))` for NegBinomial2 and Gamma (2 of 16 non-Gaussian families); on the bridge, the COUPLED route admits nbinom2/gamma/beta in the registry without a TSV row (and live 2027-01-01 probing fails in `drm_bridge` `coef_labels` / `FunctionTerm`). The SLOPE route is a registered refusal as of drmTMB #1146, measured pre-Julia for nbinom2.", rs("phylogenetic location-scale (\u03bc + log \u03c3)` is `scope-limited`")),
        next_action = "ledger the COUPLED phylo route with receipts, or fence it; the slope route needs no fence (it has one) but its gate lifts only when the pin can fit the construct"),
     st("Tweedie random intercept (mean)",
        gate_ids = "fe_only_random_effects",
@@ -831,7 +823,7 @@ pm_capability_entries <- function(ctx) {
     # same-target comparison and no TSV row connected the capability to one.
     st("REML with ordinary random effects (Gaussian mean)", tsv_ids = "gaussian_reml_random_intercept_mu",
        route_note = sprintf("`(1 \\| g)` + REML reaches DRM.jl; sigma-RE + REML refused before Julia (%s)", sigma_ranef_limits),
-       boundary = sprintf("native R is point-fit-recovery (%s); DRM.jl admits REML for a single mean intercept only (%s); same-target receipt measured 2026-09-05 at DRM.jl aee371cc (n = 150, seed 11) -- coefficients 9.363e-11 (3/3), REML logLik 1.066e-12, SEs 3.333e-07 relative (SE_PASS at rtol 1e-3), ML/REML gap 3.111474508349 / 3.111474508348, estimator REML on both sides; NOT interval coverage, and a random SLOPE `(1 + x | g)` is NOT covered -- DRM.jl refuses it and the bridge still forwards it as a raw Julia error.", rs("mc-0265/mc-0267"), jsl("admits a single Gaussian mean intercept")),
+       boundary = sprintf("native R is implemented on all four ordinary-RE REML cells (mc-0265/mc-0267/mc-0269/mc-0271 at interval_feasible, %s); DRM.jl admits REML for a single mean intercept only (%s); same-target receipt measured 2026-09-05 at DRM.jl aee371cc (n = 150, seed 11) -- coefficients 9.363e-11 (3/3), REML logLik 1.066e-12, SEs 3.333e-07 relative (SE_PASS at rtol 1e-3), ML/REML gap 3.111474508349 / 3.111474508348, estimator REML on both sides; NOT interval coverage, and a random SLOPE `(1 + x | g)` is NOT covered -- DRM.jl refuses it and the bridge still forwards it as a raw Julia error.", rs("mc-0265/mc-0267"), jsl("admits a single Gaussian mean intercept")),
        # A5 MERGED 2026-09-05 (commit e5cbbc5db) and DID the estim_method-oracle
        # measurement -- its result is quoted on the `Gaussian random intercept
        # (mean)` row above (SE_PASS on both methods). What is still missing is a
@@ -844,7 +836,8 @@ pm_capability_entries <- function(ctx) {
     # not merely an unmeasured corner: see the route note.
     st("REML bivariate phylogenetic location-scale (q4, all axes)", tsv_ids = "biv_q4_phylo_reml",
        route_note = sprintf("the DENSE q4 layout (one shared phylo label on all four axes) reaches DRM.jl and fits; a BLOCK-DIAGONAL q4 call (two distinct labels) is silently marshalled onto the SAME dense model -- measured, %s", "docs/dev-log/evidence/julia-r-parity/reml-uncited/receipt.md"),
-       boundary = sprintf("native R is scope-limited (%s); the bridge row is covered on coef/logLik and carries a documented coverage split (claim_boundary at %s); FIRST same-target BRIDGE receipt measured 2026-09-05 at DRM.jl aee371cc (100 tips x 5 = 500, seed 3) -- coefficients 7.470e-04 (5/5), REML logLik -930.145130378492 vs -930.165353375125 (2.022e-02, inside this row's own recorded atol 0.03), estimator REML on both sides. POINT-ONLY: NEITHER engine reports usable fixed-effect SEs on this fit. The BLOCK-DIAGONAL q4 layout is NOT covered by it;", rs("no single verified claim that a REML correction"), tsv_line("biv_q4_phylo_reml")),
+       boundary = sprintf("native R is implemented across all eight q4 phylo REML cells (mc-0212..0219 at interval_feasible, %s); the bridge row is covered on coef/logLik and carries a documented coverage split (claim_boundary at %s); FIRST same-target BRIDGE receipt measured 2026-09-05 at DRM.jl aee371cc (100 tips x 5 = 500, seed 3) -- coefficients 7.470e-04 (5/5), REML logLik -930.145130378492 vs -930.165353375125 (2.022e-02, inside this row's own recorded atol 0.03), estimator REML on both sides. POINT-ONLY: NEITHER engine reports usable fixed-effect SEs on this fit. The BLOCK-DIAGONAL q4 layout is NOT covered by it;", rs("all eight `q4`"), tsv_line("biv_q4_phylo_reml")),
+       green_override = "r_bridge_status is experimental, neither engine reports usable fixed-effect SEs on q4 REML, and the bridge collapses block-diagonal q4 labels onto the dense model (docs/dev-log/evidence/julia-r-parity/reml-uncited/receipt.md)",
        next_action = "refuse the block-diagonal q4 layout through engine = \"julia\" instead of collapsing it onto the dense model (docs/dev-log/evidence/julia-r-parity/reml-uncited/receipt.md)"),
     st("Wald SEs and CIs (observed information)",
        tsv_ids = "base_gaussian_location_scale",
@@ -897,7 +890,7 @@ pm_capability_entries <- function(ctx) {
     # ---- Bivariate structure and missing data (5) --------------------------
     st("Bivariate structured random effect on all four axes (q4 PLSM)",
        tsv_ids = "biv_q4_phylo_reml", gate_ids = c("biv_invalid_partial_phylo", "biv_rho12_phylo"),
-       boundary = sprintf("native R is point-fit-recovery (%s); the only ledgered bridge cell is the REML q4 row; the ML q4 route has no TSV row of its own;", rs("predominantly `diagnostic_only`")),
+       boundary = sprintf("native R is point-fit-recovery (%s: single-target high-info `animal` mc-0137..0140 and `relmat` mc-0159..0162 reach `interval_feasible`, while flagship ML `phylo` mc-0093..0096 and `spatial` mc-0115..0118 stay `diagnostic_only` without usable `vcov()`, re-confirmed 2027-01-01 on 0.9.0); the only ledgered bridge cell is the REML q4 row; the ML q4 route has no TSV row of its own;", rs("predominantly `diagnostic_only`")),
        next_action = "ledger the ML q4 bridge route (tests/testthat/test-julia-phylo-q4-corpairs.R exercises it)"),
     st("Cross-family bivariate (different families for y1 y2)",
        tsv_ids = "cross_family_latent", gate_ids = c("xfam_missing_route", "xfam_rho12_formula", "xfam_dispersionless_sigma"),
@@ -906,7 +899,7 @@ pm_capability_entries <- function(ctx) {
        next_action = "none: the boundary is signed (D-179 #3); do not spend simulation-recovery compute here"),
     st("Missing-response handling (native, per fitted route)",
        tsv_ids = "gaussian_response_mask", gate_ids = "base_missing_response_nongaussian",
-       boundary = sprintf("the bridge covers Gaussian masks only; non-Gaussian masks are gated; DRM.jl's native row is `missing` because outside the q4 engine it is auto listwise deletion (%s);", jsl("the same underlying operation as `drm_listwise`"))),
+       boundary = sprintf("the bridge covers Gaussian masks only; non-Gaussian masks are gated; DRM.jl implements masked/partial-pair `miss_control(response = \"include\")` on bivariate `Gaussian`/`LogNormal`/`Student` and univariate `Gaussian`, while its native row stays `missing` under #49 because on the 13 univariate non-Gaussian routes it is auto listwise deletion (%s);", jsl("the same underlying operation as `drm_listwise`"))),
     st("Missing-predictor imputation (mi())",
        gate_ids = c("base_impute", "base_missing_predictor_model"),
        route_note = "the joint mi() payload reaches DRM.jl through the joint bridge (tests/testthat/test-julia-joint-call.R); NO TSV row",
@@ -916,7 +909,74 @@ pm_capability_entries <- function(ctx) {
        tsv_ids = "engine_control_surface",
        route_note = sprintf("the whole bridge ledger: %d TSV rows (%s) and %d gates (%s)", nrow(ctx$tsv), ctx$files$tsv, nrow(ctx$gates), ctx$files$gates),
        boundary = sprintf("the bridge exists on both sides (%s); its control surface is a PERMANENTLY narrow whitelist -- only `optimizer$g_tol`, `optimizer$algorithm` and (q4 only) `optimizer$q4_vcov` cross to DRM.jl, and every other `drm_control()` field refuses before JuliaCall; the two surfaces are not reconcilable, so no parity claim exists for this row;", js("R to Julia bridge (engine=julia)")),
-       next_action = "none: the boundary is permanent (drmTMB#1108, 2026-09-05); keep the totality test green (tests/testthat/test-julia-optimizer-controls.R)")
+       next_action = "none: the boundary is permanent (drmTMB#1108, 2026-09-05); keep the totality test green (tests/testthat/test-julia-optimizer-controls.R)"),
+
+    # ---- Reconciled SD-regression bridge receipts & pre-Julia refusals (12) --
+    # Measured 2027-01-01 on Totoro (DRModels.jl tools/parity_uncited_sd.R ->
+    # docs/dev-log/evidence/parity-classc.tsv).
+    # Same pin-safe pattern as the REML rows above: receipt cell_ids are quoted
+    # in prose rather than via rec() so generation also succeeds at older pins
+    # while the scoreboard joins `tsv_ids` -> `parity-classc.tsv` automatically.
+    st("Poisson animal slope-only coefficient with predictor-dependent SD",
+       tsv_ids = "poisson_animal_slope_sd",
+       route_note = sprintf("admitted by drm_julia_poisson_animal_sd_slope_route_admitted() (%s) for supplied A, Ainv, and pedigree", r("bridge", "drm_julia_poisson_animal_sd_slope_route_admitted <- function(")),
+       boundary = sprintf("R status recorded at %s; measured 2027-01-01 on Totoro (DRModels.jl docs/dev-log/evidence/parity-classc.tsv cells poisson_animal_slope_sd_A, poisson_animal_slope_sd_Ainv, poisson_animal_slope_sd_pedigree, drmtmb_code_hash 2415fac2): all 3 providers PARITY_PASS and SE_PASS (max coef diff 2.115e-08, logLik diff <= 8.413e-12, SE rel <= 9.405e-08); one fixture per provider, NOT interval coverage;", rs("Poisson animal slope-only coefficient with predictor-dependent SD")),
+       next_action = "add a matching capability row in DRModels.jl docs/design/capability-status.md and keep test-julia-poisson-animal-slope-sd-parity.R green"),
+    st("Gamma crossed (distinct groups) and ordinary + relmat intercept predictor-dependent SDs (native only)",
+       tsv_ids = "gamma_crossed_and_ord_relmat_sd",
+       route_note = "two-field Gamma SD regression marshalled through the bridge for crossed ordinary (1 \\| g1) + (1 \\| g2) and ordinary (1 \\| g2) + relmat(1 \\| id, K) intercepts",
+       boundary = sprintf("R status recorded at %s; measured 2027-01-01 on Totoro (DRModels.jl docs/dev-log/evidence/parity-classc.tsv cells gamma_crossed_sd and gamma_ord_relmat_sd, drmtmb_code_hash 2415fac2): both routes PARITY_PASS and SE_PASS across all 7 coefficients (max coef diff 4.581e-08, logLik diff <= 5.707e-11, SE rel <= 3.341e-07); one fixture per route, NOT interval coverage;", rs("Gamma crossed (distinct groups) and ordinary + relmat intercept predictor-dependent SDs (native only)")),
+       next_action = "add a matching capability row in DRModels.jl docs/design/capability-status.md (and revisit the legacy native-only wording separately)"),
+    st("Gamma animal correlated q2 (intercept + slope) with coefficient-specific SDs (native only)",
+       gate_ids = "structured_marker_slope",
+       route_note = sprintf("the bridge REFUSES this route before Julia starts, at drm_julia_refuse_marker_slope_unsupported() (%s): drm_julia_gamma_animal_sd_slope_route_admitted() (%s) excludes labelled animal(1 + x \\| p \\| id) blocks so correlated q2 is refused pre-Julia rather than dropping the correlation (measured 2027-01-01 with live unlabelled positive control in DRModels.jl docs/dev-log/evidence/parity-classc.tsv cell gamma_animal_corr_q2_sd_fence)", r("bridge", "drm_julia_refuse_marker_slope_unsupported <- function("), r("bridge", "drm_julia_gamma_animal_sd_slope_route_admitted <- function(")),
+       boundary = sprintf("R status recorded at %s; native-only route through drmTMB today (tests/testthat/test-gamma-animal-q2-correlated-sd.R); engine = \"julia\" refuses labelled animal(1 + x \\| p \\| id) correlated q2 pre-Julia while unlabelled independent animal(1 + x \\| id) keeps fitting.", rs("Gamma animal correlated q2 (intercept + slope) with coefficient-specific SDs (native only)")),
+       next_action = "use engine = \"tmb\" today; lifting requires passing keep_block_label = TRUE plus recov/corpars marshalling for Gamma animal q2 and measuring parity receipts"),
+    st("Gamma and NB2 same-group intercept + slope with `coef`-selected SDs (native only)",
+       tsv_ids = "gamma_nb2_same_group_sd",
+       route_note = "two-field same-group independent (1 \\| id) + (0 + x \\| id) SD regression with coef-selected sd() targets marshalled through the bridge for Gamma and NB2",
+       boundary = sprintf("R status recorded at %s; measured 2027-01-01 on Totoro (DRModels.jl docs/dev-log/evidence/parity-classc.tsv cells gamma_same_group_sd and nb2_same_group_sd, drmtmb_code_hash 2415fac2): both families PARITY_PASS and SE_PASS across all 7 coefficients (max coef diff 8.001e-08, logLik diff <= 3.365e-10, SE rel <= 4.627e-07); one fixture per family, independent terms only, NOT interval coverage;", rs("Gamma and NB2 same-group intercept + slope with `coef`-selected SDs (native only)")),
+       next_action = "add a matching capability row in DRModels.jl docs/design/capability-status.md (and revisit the legacy native-only wording separately)"),
+    st("Zero-inflated Poisson plain independent slope without `sd()` (native only)",
+       gate_ids = "ordinary_mean_re_unlabelled",
+       route_note = sprintf("the bridge REFUSES this route before Julia starts, at drm_julia_refuse_ordinary_mean_re_unlabelled() (%s): plain Poisson/ZIP ordinary random-effect bars without sd() abort pre-Julia (measured 2027-01-01 with live positive control in DRModels.jl docs/dev-log/evidence/parity-classc.tsv cell zip_plain_indep_slope_fence)", r("bridge", "drm_julia_refuse_ordinary_mean_re_unlabelled <- function(")),
+       boundary = sprintf("R status recorded at %s; native-only route today (tests/testthat/test-zi-poisson-plain-slope.R); engine = \"julia\" refuses ordinary mean bars without sd() on poisson() before Julia starts.", rs("Zero-inflated Poisson plain independent slope without `sd()` (native only)")),
+       next_action = "use engine = \"tmb\" today; lifting requires wiring unlabelled resd echo for Poisson/ZIP ordinary random effects"),
+    st("Gaussian structured q2 (animal, relmat, phylo; unlabelled and labelled) with coefficient-specific SDs (native only)",
+       gate_ids = "structured_marker_slope",
+       route_note = sprintf("the bridge REFUSES this route before Julia starts, at drm_julia_refuse_marker_slope_unsupported() (%s): Gaussian structured (1 + x \\| g) animal, relmat, and phylo q2 terms abort pre-Julia (measured 2027-01-01 with live positive control in DRModels.jl docs/dev-log/evidence/parity-classc.tsv cell gaussian_structured_q2_sd_fence)", r("bridge", "drm_julia_refuse_marker_slope_unsupported <- function(")),
+       boundary = sprintf("R status recorded at %s; native-only route today (tests/testthat/test-gaussian-structured-q2-sd.R); engine = \"julia\" refuses all three providers (unlabelled and labelled) before Julia starts.", rs("Gaussian structured q2 (animal, relmat, phylo; unlabelled and labelled) with coefficient-specific SDs (native only)")),
+       next_action = "use engine = \"tmb\" today; lifting requires Gaussian structured q2 bridge marshalling and receipts"),
+    st("Poisson and NB2 structured q2 (animal, relmat, phylo, spatial) with coefficient-specific SDs; NB2 labelled animal q2 (native only)",
+       gate_ids = "structured_marker_slope",
+       route_note = sprintf("the bridge REFUSES this route before Julia starts, at drm_julia_refuse_marker_slope_unsupported() (%s): Poisson and NB2 structured (1 + x \\| g) q2 terms across animal, relmat, phylo, and spatial (including labelled NB2 animal q2) abort pre-Julia (measured 2027-01-01 with live positive control in DRModels.jl docs/dev-log/evidence/parity-classc.tsv cell count_structured_q2_sd_fence)", r("bridge", "drm_julia_refuse_marker_slope_unsupported <- function(")),
+       boundary = sprintf("R status recorded at %s; native-only route today (tests/testthat/test-poisson-structured-q2-sd-regression.R, test-nbinom2-structured-q2-sd-regression.R); engine = \"julia\" refuses all four providers before Julia starts.", rs("Poisson and NB2 structured q2 (animal, relmat, phylo, spatial) with coefficient-specific SDs; NB2 labelled animal q2 (native only)")),
+       next_action = "use engine = \"tmb\" today; lifting requires count structured q2 bridge marshalling and receipts"),
+    st("Binomial phylo and spatial q2 with coefficient-specific SDs (native only)",
+       gate_ids = "structured_marker_slope",
+       route_note = sprintf("the bridge REFUSES this route before Julia starts, at drm_julia_refuse_marker_slope_unsupported() (%s): Binomial phylo(1 + x \\| g) and spatial(1 + x \\| g) q2 terms abort pre-Julia (measured 2027-01-01 with live positive control in DRModels.jl docs/dev-log/evidence/parity-classc.tsv cell binomial_phylo_spatial_q2_sd_fence)", r("bridge", "drm_julia_refuse_marker_slope_unsupported <- function(")),
+       boundary = sprintf("R status recorded at %s; native-only through drmTMB today (tests/testthat/test-binomial-phylo-spatial-q2-sd.R); note DRModels.jl has test/test_binomial_phylo_spatial_q2_sd.jl natively, while drmTMB's bridge refuses phylo/spatial q2 pre-Julia.", rs("Binomial phylo and spatial q2 with coefficient-specific SDs (native only)")),
+       next_action = "use engine = \"tmb\" today; lifting requires widening drm_julia_refuse_marker_slope_unsupported() and bridge payload marshalling for Binomial phylo/spatial q2"),
+    st("Gaussian spatial q2 (unlabelled and labelled) with coefficient-specific SDs (native only)",
+       gate_ids = "structured_marker_slope",
+       route_note = sprintf("the bridge REFUSES this route before Julia starts, at drm_julia_refuse_marker_slope_unsupported() (%s): Gaussian spatial(1 + x \\| id) and labelled spatial(1 + x \\| blk \\| id) q2 terms abort pre-Julia (measured 2027-01-01 with live positive control in DRModels.jl docs/dev-log/evidence/parity-classc.tsv cell gaussian_spatial_q2_sd_fence)", r("bridge", "drm_julia_refuse_marker_slope_unsupported <- function(")),
+       boundary = sprintf("R status recorded at %s; native-only route today (tests/testthat/test-gaussian-spatial-q2-sd.R); engine = \"julia\" refuses unlabelled and labelled Gaussian spatial q2 before Julia starts.", rs("Gaussian spatial q2 (unlabelled and labelled) with coefficient-specific SDs (native only)")),
+       next_action = "use engine = \"tmb\" today; lifting requires Gaussian spatial q2 bridge marshalling and receipts"),
+    st("Poisson and NB2 labelled relmat q2 with coefficient-specific SDs (native only)",
+       gate_ids = "structured_marker_slope",
+       route_note = sprintf("the bridge REFUSES this route before Julia starts, at drm_julia_refuse_marker_slope_unsupported() (%s): Poisson and NB2 labelled relmat(1 + x \\| blk \\| id) q2 terms abort pre-Julia (measured 2027-01-01 with live positive control in DRModels.jl docs/dev-log/evidence/parity-classc.tsv cell count_labelled_relmat_q2_sd_fence)", r("bridge", "drm_julia_refuse_marker_slope_unsupported <- function(")),
+       boundary = sprintf("R status recorded at %s; native-only route today (tests/testthat/test-count-labelled-relmat-q2-sd.R); engine = \"julia\" refuses labelled relmat q2 before Julia starts.", rs("Poisson and NB2 labelled relmat q2 with coefficient-specific SDs (native only)")),
+       next_action = "use engine = \"tmb\" today; lifting requires labelled count relmat q2 bridge marshalling and receipts"),
+    st("Poisson, NB2 and Gamma ordinary `mu` SD regression with `miss_control(response = \"include\")` (native only)",
+       gate_ids = "base_missing_response_nongaussian",
+       route_note = sprintf("the bridge REFUSES this route before Julia starts, at drm_julia_missing_supported() (%s): response = \"include\" on Poisson, NB2, and Gamma aborts pre-Julia (measured 2027-01-01 with live positive control in DRModels.jl docs/dev-log/evidence/parity-classc.tsv cell nongaussian_sd_miss_include_fence)", r("bridge", "drm_julia_missing_supported <- function(")),
+       boundary = sprintf("R status recorded at %s; native-only route today (tests/testthat/test-poisson-sd-missing-include.R, test-nb2-gamma-sd-missing-include.R); engine = \"julia\" restricts response = \"include\" to Gaussian, biv_lognormal, and biv_student.", rs("Poisson, NB2 and Gamma ordinary `mu` SD regression with `miss_control(response = \"include\")` (native only)")),
+       next_action = "use engine = \"tmb\" (or miss_control(response = \"drop\")) today; lifting requires auditing non-Gaussian response masks in DRModels.jl"),
+    st("Julia bridge: Poisson, NB2 and Gamma `relmat` slope-only SD, NB2 and Gamma coordinate `spatial` slope-only SD, and NB2 animal slope-only SD (supplied `A`); `K` used as supplied",
+       tsv_ids = "structured_slope_sd_bridge",
+       route_note = sprintf("all six routes admitted pre-Julia (drm_julia_poisson_relmat_sd_slope_route_admitted() %s, drm_julia_nbinom2_structured_sd_slope_route_admitted() %s, drm_julia_gamma_structured_sd_slope_route_admitted() %s, drm_julia_nbinom2_animal_sd_slope_route_admitted() %s)", r("bridge", "drm_julia_poisson_relmat_sd_slope_route_admitted <- function("), r("bridge", "drm_julia_nbinom2_structured_sd_slope_route_admitted <- function("), r("bridge", "drm_julia_gamma_structured_sd_slope_route_admitted <- function("), r("bridge", "drm_julia_nbinom2_animal_sd_slope_route_admitted <- function(")),
+       boundary = sprintf("R status recorded at %s; measured 2027-01-01 on Totoro (DRModels.jl docs/dev-log/evidence/parity-classc.tsv cells poisson_relmat_slope_sd_raw_k, nb2_relmat_slope_sd_raw_k, gamma_relmat_slope_sd_raw_k, nb2_spatial_slope_sd, gamma_spatial_slope_sd, nb2_animal_slope_sd_raw_a, drmtmb_code_hash 2415fac2): all 6 routes PARITY_PASS and SE_PASS (max coef diff 1.417e-07, logLik diff <= 3.097e-10, SE rel <= 1.123e-06); one fixture per route, NOT interval coverage;", rs("Julia bridge: Poisson, NB2 and Gamma `relmat` slope-only SD")),
+       next_action = "add a matching capability row in DRModels.jl docs/design/capability-status.md and keep tests/testthat/test-julia-b18/b25/b26/b28 slope-SD tests green")
   )
 }
 
@@ -1038,7 +1098,10 @@ pm_pending_capabilities <- function() c("Poisson animal slope-only coefficient w
 
 pm_build_matrix <- function(ctx) {
   pending <- pm_pending_capabilities()
-  entries <- c(pm_capability_entries(ctx), lapply(pending, function(name) {
+  explicit <- pm_capability_entries(ctx)
+  got_explicit <- vapply(explicit, `[[`, character(1L), "name")
+  unreconciled <- setdiff(pending, got_explicit)
+  entries <- c(explicit, lapply(unreconciled, function(name) {
     i <- match(name, ctx$r_status$capability)
     if (is.na(i)) stop("pending capability absent from R status: ", name, call. = FALSE)
     list(name = name,

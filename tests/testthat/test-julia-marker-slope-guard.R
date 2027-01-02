@@ -199,6 +199,26 @@ test_that("Gamma animal SD slope admission is limited to its implemented cell", 
        sd(id, level = "animal") ~ z),
     "gamma"
   ))
+  # Unlabelled Gamma animal(1 + x | id) with two coef-specific SD targets is
+  # admitted (independent fields); labelled animal(1 + x | p | id) requests a
+  # correlated q2 block that the bridge does not marshal and must be refused
+  # pre-Julia rather than silently dropping the correlation.
+  expect_true(admit(
+    bf(y ~ x + animal(1 + x | id, A = A), sigma ~ 1,
+       sd(id, level = "animal", coef = "(Intercept)") ~ z,
+       sd(id, level = "animal", coef = "x") ~ z),
+    "gamma"
+  ))
+  f_corr_q2 <- bf(
+    y ~ x + animal(1 + x | p | id, A = A), sigma ~ 1,
+    sd(id, level = "animal", coef = "(Intercept)") ~ z,
+    sd(id, level = "animal", coef = "x") ~ z
+  )
+  expect_false(admit(f_corr_q2, "gamma"))
+  expect_error(
+    drmTMB:::drm_julia_refuse_marker_slope_unsupported(f_corr_q2, "gamma"),
+    "cannot fit a random slope"
+  )
 })
 
 test_that("RED CONTROL: removing the guard call lets the marker-slope formula reach further", {
