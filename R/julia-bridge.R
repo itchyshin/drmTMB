@@ -531,7 +531,7 @@ drm_julia_capability_comparison <- function() {
       "Ordinary Gaussian random intercept on sigma. ML: SUPPORTED as a FIT (estim_method=ML, ml_loglik=-185.86575807551) but NOT same-target parity at the 1e-4 bar: tmb-vs-julia coef 6.440e-04, logLik 2.850e-02, sigma-RE SD 4.056e-03 (0.349674 tmb vs 0.35373 julia), SE 8.178e-04 abs / 7.461e-03 rel (PARITY_FAIL, SE_FAIL). CAUSE ESTABLISHED, NOT A DEFECT: the two engines integrate the sigma-side random intercept differently -- drmTMB by Laplace, DRM.jl by 32-node Gauss-Hermite quadrature (src/gaussian_ranef.jl). Both are converged (TMB max|outer gradient| 1.51e-12; Julia converged=TRUE and unchanged at g_tol = 1e-10), and an R transcription of DRM.jl's GHQ marginal evaluated at Julia's estimate reproduces Julia's logLik to 0 (-185.86575807551; K=64 moves it by 3.52e-06, so K=32 is converged in K) -- ghq_check.R / ghq-check.tsv. The gap is the approximation on the same model, not a wrong answer. REML: UNSUPPORTED. The shipped bridge refuses before Julia starts with drmTMB's own message: \"`engine = \"julia\"` does not support `method = \"REML\"` with a random intercept on `sigma`.\" With that pre-check disabled the ENGINE refuses with: \"ArgumentError: drm: method = :REML is not implemented for this model on the generic univariate Gaussian route (random slopes, a random effect on sigma, a structured mean marker  --  phylo/relmat/animal/spatial  --  without a matching sd() submodel, and meta_V() all land here). REML IS available for: the fixed-effect Gaussian location-scale model; a single Gaussian mean random intercept `(1 | g)`; every sd() LSS route (`sd(g)`, `sd_phylo` dense and sparse, and the multi-component sd() router); the bivariate structured routes (q=2 and q=4, both native and via drm_bridge); and Poisson `(1 | g)` and Poisson `phylo(1 | species)`. Use method = :ML (the default) for this model.\" Measured 2026-09-05 through drmTMB(engine = \"julia\") at DRM.jl 430ef64ccca5642c5abebd72194e00895314dfc2 with the #625 estim_method oracle (docs/dev-log/evidence/julia-r-parity/ordinary-re-census/: census.tsv, parity-fixtures-ordinary-re.tsv, parity-se-ordinary-re.tsv; comparator build stamped in those TSVs' drmtmb_code_hash column -- the digest deparses this very function, so it cannot be quoted here without moving). One draw per shape (n=150, 15 groups x 10, seed 20260904); result-shape and point/SE parity only, NOT interval coverage. RECEIPT BANKED 2026-09-05 (leaf uncited-random-effects). The numbers this row already quoted lived in DRM.jl's docs/dev-log/evidence/julia-r-parity/ordinary-re-census/, a table no generator joins -- which is why the parity scoreboard read this capability UNCITED on its bridge axis. Re-measured at DRM.jl 345892520 (origin/main, NOT the dead 430ef64cc pin) against drmTMB 2fcbb0fbf, comparator build 3bbe615e, and banked into a table the scoreboard DOES join by capability_id: DRM.jl docs/dev-log/evidence/parity-classc.tsv, written by tools/parity_ranef.R. Cell gaussian_sigma_ri_ml (PARITY_FAIL: coef 4.743e-04, logLik 1.009e-01, sigma-RE SD 0.518257 tmb vs 0.522453 julia, SE_FAIL 1.762e-02 relative). The Laplace-vs-32-node-GHQ diagnosis above REPRODUCES at a different DRM.jl sha, on a different draw, with the same sign and order of magnitude -- so it is the integrator, not a seed. This row is a CITED NEGATIVE control: it is the proof the parity harness can report a failure, and it must not be promoted on parity. The interval_status fences are unchanged.",
       "ADMITTED 2026-09-05 (A4, one registry row: spec(\"beta_binomial\", fe = TRUE)). Receipts measured on the A4 worktree (drmTMB 0.7.0 at c062a2285 == origin/main ea3156d73 content, load_all; drmtmb_code_hash 63d269e3 = the load_all build at measurement time) against the DRM.jl pin 430ef64cc, comparator code taken verbatim from DRM.jl tools/parity_fixture.R and tools/parity_se.R (rows in docs/dev-log/after-task/2026-09-05-a4-beta_binomial.md): engine='tmb' vs engine='julia' on the tests/testthat/test-beta-binomial.R draw (n=1200, seed 20260510, cbind(success, failure) ~ x, sigma ~ z), coefficients 7.772e-15 (4/4 name-matched), logLik -2888.851317 on both engines (diff 2.574e-10), SE 6.177e-09 abs / 1.725e-07 rel over 4 SEs; estimator ML on both (fit$estimator == DRM.jl estim_method). The negative control in the same table (cell 1 with se_julia[1]*1.10) reads NEGATIVE_CONTROL_OK at rel 9.091e-02. Same sigma parameterisation on both engines (phi = 1/sigma^2); trials cross as per-row context, not a dpar. BOUNDARY: fixed effects only, one fixture; phylo() with this family refuses before Julia (registry phylo_only = FALSE on purpose: DRM.jl BetaBinomial phylo is constant-sigma only, no receipt); no (1 | g) claim (A5), no structured markers, no interval-coverage claim; bridge-side profile/bootstrap inference is unqualified (G3).",
       "The family-level registry row remains fixed-effect-only, dpar mu (ordered-factor response, cutpoints kept out of coef()/vcov() in fit$ordinal); the development bridge separately admits one ordinary intercept or one numeric slope with its matching sd() formula. Receipts measured by the cumulative_logit leaf (#1174) on its worktree (drmTMB HEAD 67703f541) against the DRM.jl pin 430ef64cc on the tests/testthat/test-cumulative-logit.R draw (n=900, seed 20260509, bf(score ~ x), 3 ordered levels), banked in DRM.jl docs/dev-log/evidence/parity-fixtures.tsv (capability_id cumulative_logit, carried into the G11 evidence PR as fe_cumulative_logit) and parity-se.tsv (cell_id se_cumulative_logit): engine='tmb' vs engine='julia', max|d coef| 2.198e-14 (1/1: mu_x, the intercept is dropped by design), logLik -903.275348750815 vs -903.275348750827 (diff 1.125e-11), cutpoints (fit$ordinal, not coef) max|d| 8.982e-13, theta_raw max|d| 6.242e-13, SE max|d| 3.988e-10 abs / 5.758e-09 rel over 1 SE; estimator ML on both; negative control (se_julia[1]*1.10) read NEGATIVE_CONTROL_OK at rel 9.091e-02. Comparator build drmtmb_code_hash 2300400cb1bef76fedd0084d3cd23674b95c3c7f7d37f2489c2952297e96e1f0. KNOWN GAP, TRACKED NOT FIXED HERE: predict(fit, dpar = \"mu\", type = \"response\"/\"link\") on the Julia object aborts (\"could not align the `stored` design with the fitted `mu` coefficients\") because drm_julia_predict_fixed_eta() rebuilds mu's design with model.matrix(), which restores \"(Intercept)\", while the fitted block has only x -- the native engine's ordinal_mu_model_matrix() projection is not mirrored on the Julia predict path; closed by drmTMB#1195 (merges after this integration PR, not yet in this branch). predict(fit, type = \"quantile\") through the bridge is a separate, family-general gap tracked as drmTMB#1198, not specific to cumulative_logit. fitted() is unaffected (it comes from DRM.jl and matches native). BOUNDARY: one ordinary intercept or one numeric-slope SD-regression bridge exception is admitted only with an exact matching formula; bare random effects without SD regression, phylogenetic, and other structured routes remain refused (a bare (1 | g) on mu fails CLOSED at DRM.jl's echo, coef_labels missing dpar \"resd\"); no interval-coverage claim; predict() is a declared, unclaimed gap (see above); bridge-side profile/bootstrap inference is unqualified (G3).",
-      "Fixed-effect route only, dpars mu/sigma/nu (public moment parameterisation mu=mean, sigma=SD, nu=Azzalini slant, identical on both engines). DRM.jl's _bridge_family() case for this tag is DRM.jl PR #641 -- the pin 430ef64cc alone lacks it and aborts at the Julia boundary with \"drm_bridge: unsupported family `skew_normal`\"; measured with #641 applied (the A4 skew_normal leaf's DRM.jl worktree). Receipts measured by the skew_normal leaf (#1176) on the tests/testthat/test-skew-normal-location-scale.R draw (n=500, seed 20260608, nu=1.6, bf(y ~ x, sigma ~ z, nu ~ 1)), banked in DRM.jl docs/dev-log/evidence/parity-fixtures.tsv (capability_id skew_normal, carried into the G11 evidence PR as fe_skew_normal) and parity-se.tsv (cell_id se_skew_normal): engine='tmb' vs engine='julia', max|d coef| 1.890e-11 (5/5 name-matched), logLik -532.154369983715 vs -532.154369983717 (diff 2.160e-12), SE max|d| 5.478e-08 abs / 1.045e-06 rel over 5 SEs; estimator ML on both; negative control read NEGATIVE_CONTROL_OK at rel 9.091e-02. Comparator build drmtmb_code_hash cc1f91b5303ac9b49aa351f90dd3c0a30cc29ea576ef291c07fa549da44dda5b. A predictor-dependent nu ~ z shape ALSO parity-passes on the same fixture (native -531.719807046535, Julia -531.719807046538). THE NU-DEFAULTING GAP THIS ROW'S LEAF NAMED IS NOW CLOSED BY THIS SAME PR: drm_julia_bridge_default_dpar_labels() (G1/G2/G3 above) now defaults `nu` for skew_normal exactly as it does for tweedie and student, so bf(y ~ x, sigma ~ z) (nu omitted) also fits; re-measurement of that specific bare-nu shape against a live #641 DRM.jl checkout was attempted here and BLOCKED -- not by #641, but because the skew_normal registry row (#1176) is not yet merged into this branch and this leaf's OWNS does not include R/julia-family-registry.R, so drm_julia_family_tag() refuses the call before Julia is reached; the label-defaulting mechanism itself is verified offline (tests/testthat/test-julia-bridge-default-labels.R) and live end-to-end for the identical code path on tweedie (G2). BOUNDARY: fixed effects only; DRM.jl's SkewNormal() refuses every random effect (measured: \"SkewNormal() supports fixed effects only\", DRM.jl-attributed, post-boot, not an R-side pre-refusal); no phylogenetic or structured route; REML refused on the R side before Julia by the existing non-Gaussian REML rule; no interval-coverage claim; bridge-side profile/bootstrap inference is unqualified (G3). PROMOTED partial -> supported 2026-09-07 on the #1187 gate ladder, at DRM.jl #767 with drmTMB built from 566a56815. G3 (a non-empty ready set, every member profiling to a finite interval): profile through engine = \"julia\" agrees with engine = \"tmb\" at rel 1.92e-06, inside the 1e-4 bar; Wald agrees in the same run. G4 bootstrap is DISTRIBUTIONAL OVERLAP ONLY, never endpoint equality -- R = 99, seed 20260824, tmb [0.386063, 0.495429] vs julia [0.372009, 0.499304], overlapping. THIS ROW WAS BLOCKED BY A REAL ENGINE BUG, not by missing evidence: DRM.jl _simulate_once had no SkewNormal branch, so the parametric bootstrap threw (simulate: not yet supported for SkewNormal) on EVERY replicate and surfaced through the bridge as the unhelpful (Error happens in Julia). Fixed in DRM.jl #767, whose simulator reuses the same moment-to-internal mapping the fitter uses so the two cannot drift; verified by simulate-then-refit recovery at N = 1e5 against a deliberate mis-parameterisation control showing about 1000x the needed power, plus a KS test against Distributions.SkewNormal (0.00264 vs 0.00515 critical). NOT COVERED: fixed-effect route only, one seed, a mean-and-scale-intercept model. Nothing here speaks to random effects, phylo(), spatial structure, or a modelled sigma slope -- none were fitted. NOT interval coverage (D-181 #2).",
+      "Fixed-effect route only, dpars mu/sigma/nu (public moment parameterisation mu=mean, sigma=SD, nu=Azzalini slant, identical on both engines). DRM.jl's _bridge_family() case for this tag is DRM.jl PR #641 -- the pin 430ef64cc alone lacks it and aborts at the Julia boundary with \"drm_bridge: unsupported family `skew_normal`\"; measured with #641 applied (the A4 skew_normal leaf's DRM.jl worktree). Receipts measured by the skew_normal leaf (#1176) on the tests/testthat/test-skew-normal-location-scale.R draw (n=500, seed 20260608, nu=1.6, bf(y ~ x, sigma ~ z, nu ~ 1)), banked in DRM.jl docs/dev-log/evidence/parity-fixtures.tsv (capability_id skew_normal, carried into the G11 evidence PR as fe_skew_normal) and parity-se.tsv (cell_id se_skew_normal): engine='tmb' vs engine='julia', max|d coef| 1.890e-11 (5/5 name-matched), logLik -532.154369983715 vs -532.154369983717 (diff 2.160e-12), SE max|d| 5.478e-08 abs / 1.045e-06 rel over 5 SEs; estimator ML on both; negative control read NEGATIVE_CONTROL_OK at rel 9.091e-02. Comparator build drmtmb_code_hash cc1f91b5303ac9b49aa351f90dd3c0a30cc29ea576ef291c07fa549da44dda5b. A predictor-dependent nu ~ z shape ALSO parity-passes on the same fixture (native -531.719807046535, Julia -531.719807046538). THE NU-DEFAULTING GAP THIS ROW'S LEAF NAMED IS CLOSED AND MEASURED LIVE: drm_julia_bridge_default_dpar_labels() (G1/G2/G3 above) defaults `nu` for skew_normal exactly as it does for tweedie and student, so bf(y ~ x, sigma ~ z) (nu omitted) fits through engine = \"julia\". The earlier attempt to re-measure that bare-nu shape was blocked only because the skew_normal registry row had not merged then; it has. Live re-measurement 2026-12-31 on drmTMB main 58d51ecda9 against DRModels.jl main 5c09e96f7 (Totoro, R 4.6.1, Julia 1.12.6, 1 core), on the row's draw (n=500, seed 20260608, nu=1.6), bf(y ~ x, sigma ~ z), engine='julia' vs engine='tmb': the Julia fit carries a nu (Intercept) block equal to native (1.579471574 on both), coef max|d| 1.854e-11 (5/5 name-matched), logLik -532.154369983720 on both, SE max|d| 5.478e-08 abs / 1.045e-06 rel, fitted() and residuals() max|d| 2.176e-11, predict() max|d| 2.2e-11 for mu, sigma and nu (stored data and newdata, response and link), and the bare fit equals the explicit nu ~ 1 Julia fit exactly (0 difference in coef and logLik). Pinned by the bare-nu live block in tests/testthat/test-julia-family-skew_normal.R. BOUNDARY: fixed effects only; DRM.jl's SkewNormal() refuses every random effect (measured: \"SkewNormal() supports fixed effects only\", DRM.jl-attributed, post-boot, not an R-side pre-refusal); no phylogenetic or structured route; REML refused on the R side before Julia by the existing non-Gaussian REML rule; no interval-coverage claim; bridge-side profile/bootstrap inference is unqualified (G3). PROMOTED partial -> supported 2026-09-07 on the #1187 gate ladder, at DRM.jl #767 with drmTMB built from 566a56815. G3 (a non-empty ready set, every member profiling to a finite interval): profile through engine = \"julia\" agrees with engine = \"tmb\" at rel 1.92e-06, inside the 1e-4 bar; Wald agrees in the same run. G4 bootstrap is DISTRIBUTIONAL OVERLAP ONLY, never endpoint equality -- R = 99, seed 20260824, tmb [0.386063, 0.495429] vs julia [0.372009, 0.499304], overlapping. THIS ROW WAS BLOCKED BY A REAL ENGINE BUG, not by missing evidence: DRM.jl _simulate_once had no SkewNormal branch, so the parametric bootstrap threw (simulate: not yet supported for SkewNormal) on EVERY replicate and surfaced through the bridge as the unhelpful (Error happens in Julia). Fixed in DRM.jl #767, whose simulator reuses the same moment-to-internal mapping the fitter uses so the two cannot drift; verified by simulate-then-refit recovery at N = 1e5 against a deliberate mis-parameterisation control showing about 1000x the needed power, plus a KS test against Distributions.SkewNormal (0.00264 vs 0.00515 critical). NOT COVERED: fixed-effect route only, one seed, a mean-and-scale-intercept model. Nothing here speaks to random effects, phylo(), spatial structure, or a modelled sigma slope -- none were fitted. NOT interval coverage (D-181 #2).",
       "Fixed-effect route only, dpars mu/sigma/nu (log mu, log sigma, logit12 nu link; the Tweedie power parameter is fixed, not a free dpar). Receipts measured by the tweedie leaf (#1169) on its worktree against the DRM.jl pin 430ef64cc on the tests/testthat/test-tweedie-location-scale.R draw (n=500, seed 20260701, bf(y ~ x, sigma ~ z, nu ~ 1)), banked in DRM.jl docs/dev-log/evidence/parity-fixtures.tsv (capability_id fe_tweedie) and parity-se.tsv (cell_id se_tweedie_locscale_power): engine='tmb' vs engine='julia', max|d coef| 2.767e-11, logLik -463.227431798281 on both engines (diff 0), SE max|d| 1.029e-07 abs / 3.273e-06 rel over 5 SEs; estimator ML on both; negative control (se_julia[1]*1.10) read NEGATIVE_CONTROL_OK at rel 9.091e-02. Comparator build drmtmb_code_hash f5ac6e47abc3f8ce76fecc37ecbe5ade1359f704a89b0b2a28c29129aacb28ca. R_BRIDGE_STATUS PROMOTED TO PARTIAL: tools/validate-mission-control.py's R_BRIDGE_STATUSES vocabulary gained \"partial\" via #1172, merged into main and carried into this integration; this row and the other four A4 rows (fe_cumulative_logit, fe_skew_normal, fe_zero_one_beta, fe_truncated_nbinom2) are promoted together, meeting the same wave-1 point+SE parity bar. KNOWN JULIA-AHEAD GAP, NOT FIXED HERE (outside this leaf's two-function OWNS; recorded as G16 in the integration ledger): a formula omitting nu previously aborted at DRM.jl's echo because drm_julia_bridge_default_dpar_labels() defaulted nu for student only; this leaf's default-label fix (G1-G3) closes that gap for tweedie too, so bf(y ~ x, sigma ~ z) (nu omitted) now also fits. A predictor-dependent nu ~ z shape ALSO fits through engine=\"julia\" while native drmTMB refuses it (\"tweedie currently supports only intercept-only nu ~ 1\", no native comparator); the bridge now emits one cli_inform naming that shape as Julia-ahead and unverified (G16) rather than accepting it silently. BOUNDARY: fixed effects only; no phylogenetic, structured, or random-effect route (a bare (1 | g) fails CLOSED at DRM.jl's echo, scope held); no interval-coverage claim; bridge-side profile/bootstrap inference is unqualified (G3). PROMOTED partial -> supported 2026-09-07 on the #1187 gate ladder, at DRM.jl #767 with drmTMB built from 566a56815. G3 (a non-empty ready set, every member profiling to a finite interval): profile through engine = \"julia\" agrees with engine = \"tmb\" at rel 1.33e-06, inside the 1e-4 bar; Wald agrees in the same run. G4 bootstrap is DISTRIBUTIONAL OVERLAP ONLY, never endpoint equality -- R = 99, seed 20260824, tmb [0.284941, 0.634064] vs julia [0.284678, 0.596606], overlapping. NOT COVERED: fixed-effect route only, one seed, a mean-and-scale-intercept model. Nothing here speaks to random effects, phylo(), spatial structure, or a modelled sigma slope -- none were fitted. NOT interval coverage (D-181 #2).",
       "Fixed-effect route only, dpars mu/sigma/zoi/coi (zero-one-inflated beta; zoi = zero-or-one inflation probability, coi = conditional one-vs-zero probability given inflation, identical parameterisation on both engines). Receipts measured by the zero_one_beta leaf (#1171) on its worktree against the DRM.jl pin 430ef64cc on the tests/testthat/test-zero-one-beta.R draw (n=1600, seed 20260620, bf(y ~ x, sigma ~ z, zoi ~ w, coi ~ v)), banked in DRM.jl docs/dev-log/evidence/parity-fixtures.tsv (capability_id zero_one_beta, carried into the G11 evidence PR as fe_zero_one_beta) and parity-se.tsv (cell_id se_zero_one_beta): engine='tmb' vs engine='julia', max|d coef| 3.979e-11 (8/8 name-matched), logLik -811.772322246398 vs -811.772322246396 (diff 1.933e-12), df 8/8, max|d fitted| 9.08e-12, SE max|d| 1.763e-08 abs / 9.759e-07 rel over 8 SEs; estimator ML on both; negative control (se_julia[1]*1.10) read NEGATIVE_CONTROL_OK at rel 9.091e-02. Comparator build drmtmb_code_hash 4f1641cf40009fc5d0577f7436a7e6f37a6462afdcc1719bff855bd8ce2279f4. R_BRIDGE_STATUS PROMOTED TO PARTIAL, for the identical validator-vocabulary reason recorded on the fe_tweedie row above (#1172 has landed the vocabulary fix). KNOWN HOLE CLOSED BY THIS SAME PR: the zero_one_beta leaf's own commit named an open hole -- omitting zoi/coi from the formula aborted at DRM.jl's label echo because the R-side defaulter only defaulted sigma; drm_julia_bridge_default_dpar_labels() (G1-G3 above) now defaults zoi and coi for this family too, so bf(prop ~ x, sigma ~ z) (zoi/coi omitted) fits through engine=\"julia\" (measured logLik -425.0937691, replacing tests/testthat/test-julia-family-zero_one_beta.R's stale KNOWN-HOLE test with a fit assertion in this same leaf). BOUNDARY: fixed effects only; DRM.jl refuses every random effect on this family; no phylogenetic or structured route; no interval-coverage claim; bridge-side profile/bootstrap inference is unqualified (G3). PROMOTED partial -> supported 2026-09-07 on the #1187 gate ladder, at DRM.jl #767 with drmTMB built from 566a56815. G3 (a non-empty ready set, every member profiling to a finite interval): profile through engine = \"julia\" agrees with engine = \"tmb\" at rel 3.76e-06, inside the 1e-4 bar; Wald agrees in the same run. G4 bootstrap is DISTRIBUTIONAL OVERLAP ONLY, never endpoint equality -- R = 99, seed 20260824, tmb [0.696469, 0.869503] vs julia [0.696153, 0.891627], overlapping. NOT COVERED: fixed-effect route only, one seed, a mean-and-scale-intercept model. Nothing here speaks to random effects, phylo(), spatial structure, or a modelled sigma slope -- none were fitted. NOT interval coverage (D-181 #2).",
       "Fixed-effect route only, dpars mu/sigma (zero-truncated NegBinomial2, log mu, log sigma). Receipts measured by the truncated_nbinom2 leaf (#1173) on its worktree (drmTMB HEAD 67703f541) against the DRM.jl pin 430ef64cc on the tests/testthat/test-family-dpq-batchC.R draw (n=300, bf(y ~ x, sigma ~ 1)), banked in DRM.jl docs/dev-log/evidence/parity-fixtures.tsv (capability_id truncated_nbinom2, carried into the G11 evidence PR as fe_truncated_nbinom2) and parity-se.tsv (cell_id se_truncated_nbinom2): engine='tmb' vs engine='julia', max|d coef| 8.812e-11 (3/3 name-matched), logLik -454.131353120582 vs -454.131353120584 (diff 2.842e-12), SE max|d| 2.938e-08 abs / 2.713e-07 rel over 3 SEs; estimator ML on both (fit$estimator \"ML\" == bridge$estim_method \"ML\"); negative control (se_julia[1]*1.10) read NEGATIVE_CONTROL_OK at rel 9.091e-02. Comparator build drmtmb_code_hash 5a16d04f124993b18cc2d84440e2f26d9a7300584813cad3026574d3941b8e92. R_BRIDGE_STATUS PROMOTED TO PARTIAL, for the identical validator-vocabulary reason recorded on the fe_tweedie row above (#1172 has landed the vocabulary fix). Bare bf(y ~ x) (sigma defaulted) also fits, logLik -454.131353120584. THE SPELLING ASYMMETRY NAMED BY THE hurdle_nbinom2 ROW REMAINS UNRESOLVED: engine=\"tmb\" fits truncated_nbinom2() + hu ~ 1 while engine=\"julia\" fits the same hurdle model only under the spelling nbinom2() + hu ~ 1 (DRM.jl's own hurdle route); truncated_nbinom2() + hu ~ 1 is refused by engine=\"julia\" (echo abort \"unknown dpar 'hu'\") -- no identical call fits both engines for the hurdle shape today. BOUNDARY: fixed effects only; (1 | g) refused (\"currently supports fixed effects only\"); zero responses refused (\"requires positive integer counts\"); REML refused on the R side before Julia is reached; no interval-coverage claim; bridge-side profile/bootstrap inference is unqualified (G3). PROMOTED partial -> supported 2026-09-07 on the #1187 gate ladder, at DRM.jl #767 with drmTMB built from 566a56815. G3 (a non-empty ready set, every member profiling to a finite interval): profile through engine = \"julia\" agrees with engine = \"tmb\" at rel 1.84e-06, inside the 1e-4 bar; Wald agrees in the same run. G4 bootstrap is DISTRIBUTIONAL OVERLAP ONLY, never endpoint equality -- R = 99, seed 20260824, tmb [0.226442, 0.476351] vs julia [0.256823, 0.486553], overlapping. NOT COVERED: fixed-effect route only, one seed, a mean-and-scale-intercept model. Nothing here speaks to random effects, phylo(), spatial structure, or a modelled sigma slope -- none were fitted. NOT interval coverage (D-181 #2).",
@@ -749,6 +749,15 @@ drmTMB_julia_bridge <- function(
       missing = missing, REML = REML, call = call
     ))
   }
+  # #2280: the routes below drop incomplete rows, so an explicit
+  # predictor = "fail" must be applied first, as native TMB does. `missing`
+  # holds the default control when omitted, hence the look at `call`.
+  if (
+    "missing" %in% names(as.list(call))[-1L] &&
+      drm_missing_explicit_predictor_fail(missing)
+  ) {
+    drm_validate_complete_predictors(formula, data)
+  }
   if (drm_julia_is_cross_family(family)) {
     drm_julia_refuse_reml_unsupported(REML, "cross-family")
     return(drmTMB_julia_xfam_bridge(
@@ -934,8 +943,12 @@ drmTMB_julia_bridge <- function(
     data = data,
     env = env,
     method = if (isTRUE(REML) && reml_supported) "REML" else "ML",
-    control_overrides = control_overrides
+    control_overrides = control_overrides,
+    link = family$link
   )
+  # Kept so that profile / bootstrap refits send the same family tag as the fit
+  # (`model_type` can differ, e.g. "hurdle_nbinom2" or a binomial link).
+  bridge_payload$family_tag <- family_tag
   resolved_priors <- NULL
   sd_groups <- character()
   prior_version <- NULL
@@ -4809,7 +4822,7 @@ drm_julia_check_factor_level_fidelity <- function(mf, coded, dpar, data) {
 # only when building its (already-reduced) model matrix errors. `data` is the
 # SAME row-ordered, column-subset data the rest of the payload marshals, so
 # factor levels/contrasts match what DRM.jl receives.
-drm_julia_bridge_payload_coef_labels <- function(formula, data, env, family_type = NULL, method = "ML") {
+drm_julia_bridge_payload_coef_labels <- function(formula, data, env, family_type = NULL) {
   # N1 repair (2026-09-03, Rose adversarial pass, attack 2b): symmetric to
   # `drm_julia_bridge_default_dpar_labels()` ADDING a default `sigma` label
   # for families DRM.jl fits one for, a user-WRITTEN `sigma` formula on a
@@ -5196,23 +5209,17 @@ drm_julia_bridge_payload_coef_labels <- function(formula, data, env, family_type
   # guessed at.
   #
   # A THIRD shape when the SAME group carries a bare-intercept phylo() term
-  # on BOTH mu and the other dpar (DRM.jl's coupled "phylo_locscale" mode,
-  # `drm_julia_phylo_payload()`'s `locscale_mode`): which coef_labels block
-  # DRM.jl expects depends on the ESTIMATOR, not the formula shape, confirmed
-  # empirically fitting the SAME `y ~ x + phylo(1 | species), sigma ~
-  # phylo(1 | species)` formula through `DRM.drm_bridge` directly under both
-  # `method = "ML"` and `method = "REML"`:
-  # - ML (the coupled route, `phylo_coupled = TRUE` in `drm_julia_bridge_options()`):
-  #   ONE 2x2 residual-correlation block, `coef_names` ending in
-  #   `"recov_species:L11"`, `"...L22"`, `"...L21"` -- a diag-then-offdiag
-  #   order, NOT `phylocov`'s lower-triangular column-major order -- under
-  #   dpar key `"recov"`.
-  # - REML (the separate-block route -- coupled mean-sigma phylo REML is not
-  #   implemented, so REML falls back to the plain per-dpar route): TWO
-  #   dpar-qualified blocks, `"resd_mu"` (compound term `"<group>:sd_mu"`) and
-  #   `"resd_<dpar>"` (compound term `"<group>:sd_<dpar>"`) -- the bare `mu`
-  #   group is qualified here too, unlike the mu-only (no coupled sigma term)
-  #   case above.
+  # on BOTH mu and the other dpar (DRM.jl's "phylo_locscale" mode,
+  # `drm_julia_phylo_payload()`'s `locscale_mode`). For Gaussian the bridge
+  # asks for the coupled route (`phylo_coupled = TRUE` in
+  # `drm_julia_bridge_options()`) under ML and REML, which reports ONE 2x2
+  # residual-correlation block, `coef_names` ending in `"recov_species:L11"`,
+  # `"...L22"`, `"...L21"` -- a diag-then-offdiag order, NOT `phylocov`'s
+  # lower-triangular column-major order -- under dpar key `"recov"`. Other
+  # families report TWO dpar-qualified blocks, `"resd_mu"` (compound term
+  # `"<group>:sd_mu"`) and `"resd_<dpar>"` (compound term
+  # `"<group>:sd_<dpar>"`): the bare `mu` group is qualified here too, unlike
+  # the mu-only (no coupled sigma term) case above.
   if (is.na(drm_julia_biv_phylo_dimension(formula))) {
     phylo_terms <- Filter(
       function(term) identical(term$type, "phylo"),
@@ -5244,7 +5251,7 @@ drm_julia_bridge_payload_coef_labels <- function(formula, data, env, family_type
     for (term in other_phylo_terms) {
       if (term$group %in% mu_ri_groups) {
         coupled_groups <- c(coupled_groups, term$group)
-        if (identical(family_type, "gaussian") && !identical(toupper(method), "REML")) {
+        if (identical(family_type, "gaussian")) {
           labels[["recov"]] <- drm_julia_recov_block_labels(term$group)
         } else {
           labels[["resd_mu"]] <- paste0(term$group, ":sd_mu")
@@ -5568,7 +5575,7 @@ drm_julia_phylocov_block_labels <- function(q) {
 
 # `<group>:L11`/`<group>:L22`/`<group>:L21` labels for the coupled mu+sigma
 # phylo location-scale route's 2x2 mu/sigma-axis residual-correlation block
-# under `method = "ML"` (dpar key "recov") -- diag-then-offdiag order,
+# (dpar key "recov", ML and REML) -- diag-then-offdiag order,
 # confirmed empirically against DRM.jl 77513aa0 (N9, 2026-09-03) and
 # deliberately NOT `drm_julia_phylocov_block_labels()`'s lower-triangular
 # column-major order (that convention orders `Sigma_a:L11/L21/L22`; this one
@@ -5703,8 +5710,14 @@ drm_julia_ordinary_laplace_families <- function() {
 # families above, exactly one ordinary mean intercept bar `(1 | g)` whose group
 # has the one ordinary `sd(g, ...)` entry, only fixed-effect `sigma` / `nu`
 # entries besides, and no offset. Every other shape returns FALSE, so DRM.jl
-# keeps its default integrator there rather than refusing the call.
-drm_julia_ordinary_laplace_admitted <- function(formula, family_type, method) {
+# keeps its default integrator there rather than refusing the call. DRM.jl's
+# binomial Laplace route is logit-only, so other links return FALSE (#2299).
+drm_julia_ordinary_laplace_admitted <- function(formula, family_type, method,
+                                                link = NULL) {
+  if (identical(family_type, "binomial") &&
+      isTRUE(link %in% c("probit", "cloglog"))) {
+    return(FALSE)
+  }
   if (!identical(method, "ML") ||
       !(family_type %in% drm_julia_ordinary_laplace_families())) {
     return(FALSE)
@@ -5755,7 +5768,8 @@ drm_julia_bridge_payload <- function(
   data,
   env,
   method = "ML",
-  control_overrides = list()
+  control_overrides = list(),
+  link = NULL
 ) {
   phylo_payload <- drm_julia_phylo_payload(
     formula = formula,
@@ -5779,8 +5793,7 @@ drm_julia_bridge_payload <- function(
     formula = formula,
     data = data_out,
     env = env,
-    family_type = family_type,
-    method = method
+    family_type = family_type
   )
   if (identical(family_type, "cumulative_logit")) data_out <- drm_julia_cumulative_logit_bridge_data(data_out, formula)
   options <- drm_julia_bridge_options(
@@ -5798,7 +5811,7 @@ drm_julia_bridge_payload <- function(
   if (
     is.null(phylo_payload) &&
       is.null(options$marginal) &&
-      drm_julia_ordinary_laplace_admitted(formula, family_type, method)
+      drm_julia_ordinary_laplace_admitted(formula, family_type, method, link)
   ) {
     options$marginal <- "Laplace"
   }
@@ -6132,16 +6145,20 @@ drm_julia_bridge_options <- function(
     # restored, and the route's own unit tests pin exactly this mapping.
     1e-4
   }
+  base <- list(g_tol = g_tol)
   if (reml) {
-    return(finish(list(g_tol = g_tol, method = "REML")))
+    base$method <- "REML"
   }
+  # Gaussian `phylo()` on both `mu` and `sigma`: native drmTMB fits the
+  # mean-scale correlation under ML and REML, so ask DRM.jl for its coupled
+  # block under both estimators (drmTMB#2311).
   if (
     identical(phylo_payload$family_type, "gaussian") &&
       identical(phylo_payload$locscale_mode, "phylo_locscale")
   ) {
-    return(finish(list(g_tol = g_tol, phylo_coupled = TRUE)))
+    base$phylo_coupled <- TRUE
   }
-  finish(list(g_tol = g_tol))
+  finish(base)
 }
 
 # Merge user optimizer overrides into a route's base options. User values win
@@ -6179,7 +6196,7 @@ drm_julia_merge_options <- function(base, overrides) {
 #
 # The `engine = "tmb"` hint stays CAREFULLY bounded. TMB does not offer a
 # general REML fit for every cell this bridge refuses -- outside Gaussian it
-# has only a diagnostic-only binomial route -- and promising otherwise would
+# needs an ordinary `mu` random effect (#1742) -- and promising otherwise would
 # replace a silent wrong answer with a confident wrong pointer.
 drm_julia_refuse_reml_unsupported <- function(REML, cell) {
   if (!isTRUE(REML)) {
@@ -6189,7 +6206,7 @@ drm_julia_refuse_reml_unsupported <- function(REML, cell) {
     "{.code engine = \"julia\"} cannot fit {cell} models by {.code REML = TRUE}.",
     x = "Refusing rather than fitting by maximum likelihood instead: ML and REML differ precisely on the variance components REML exists to correct, so a silent downgrade would move heritability, repeatability and ICC without saying so.",
     i = "The DRM.jl bridge supports REML only for documented Gaussian cells. Ask for maximum likelihood explicitly with {.code REML = FALSE}, or simplify to a documented Gaussian REML cell.",
-    i = "Native {.code engine = \"tmb\"} fits Gaussian cells by REML, and has a separate diagnostic-only binomial REML route for an ordinary unlabelled {.code mu} random intercept or independent slope. It does not offer a general REML fit for every cell this bridge refuses."
+    i = "Native {.code engine = \"tmb\"} fits Gaussian cells by REML, and approximately for one-response families with an ordinary {.code mu} random effect. It does not offer a general REML fit for every cell this bridge refuses."
   ))
 }
 
@@ -7072,6 +7089,7 @@ drmTMB_julia_binomial_phylo_interaction_sd_bridge <- function(
   family_tag <- drm_julia_structured_family_tag(
     "binomial", formula, link = family$link
   )
+  payload$family_tag <- family_tag
   result <- drm_julia_call_structured(
     formula = payload$formula, family = family_tag, data = payload$data,
     matrix = payload$matrix, kwarg = payload$kwarg,
@@ -7522,6 +7540,24 @@ drm_julia_call_q2_phylo_point_export <- function(
   )
 }
 
+# Family tag for a bridge refit. Fits saved before `family_tag` was stored fall
+# back to `model_type`, with the labels the bridge changes mapped back.
+drm_julia_replay_family_tag <- function(object) {
+  tag <- object$bridge_payload$family_tag
+  if (!is.null(tag)) {
+    return(tag)
+  }
+  model_type <- object$model$model_type
+  if (identical(model_type, "hurdle_nbinom2")) {
+    return("truncated_nbinom2")
+  }
+  if (identical(model_type, "binomial") &&
+      isTRUE(object$family$link %in% c("probit", "cloglog"))) {
+    return(paste0("binomial_", object$family$link))
+  }
+  model_type
+}
+
 drm_julia_call_inference <- function(
   object,
   target,
@@ -7549,7 +7585,7 @@ drm_julia_call_inference <- function(
   JuliaCall::julia_call(
     "drmTMB_drm_bridge_inference",
     payload$formula,
-    object$model$model_type,
+    drm_julia_replay_family_tag(object),
     as.list(payload$data),
     payload$tree,
     if (length(payload$options) == 0L) NULL else payload$options,
@@ -7618,7 +7654,7 @@ drm_julia_call_fixef_inference <- function(
   JuliaCall::julia_call(
     "drmTMB_drm_bridge_fixef_inference",
     payload$formula,
-    object$model$model_type,
+    drm_julia_replay_family_tag(object),
     as.list(payload$data),
     payload$tree,
     K,
@@ -10351,7 +10387,7 @@ print.drmTMB_julia <- function(x, ...) {
   }
   cli::cli_text("  observations: {x$nobs}")
   if (!is.null(x$estimator)) {
-    cli::cli_text("  estimator: {x$estimator}")
+    cli::cli_text("  estimator: {x$estimator}{drm_reml_status_detail(x)}")
   }
   cli::cli_text("  logLik: {format(x$logLik, digits = 4)}")
   if (isTRUE(x$fit_failed)) {
@@ -10532,6 +10568,21 @@ confint.drmTMB_julia <- function(
     return(drm_julia_wald_confint(object, parm = parm, level = level))
   }
 
+  # drmTMB#2311: DRModels.jl cannot bootstrap the coupled mean-scale phylo
+  # block. Its refits drop `phylo_coupled`, so every replicate fails, and it
+  # cannot build a marginal simulator, so it would reuse the fitted random
+  # effects. Refuse before Julia starts.
+  if (
+    identical(method, "bootstrap") &&
+      isTRUE(object$bridge_payload$options$phylo_coupled)
+  ) {
+    cli::cli_abort(c(
+      "{.code method = \"bootstrap\"} is not available for {.code engine = \"julia\"} fits with {.fn phylo} on both {.code mu} and {.code sigma}.",
+      i = "DRModels.jl cannot yet simulate or refit this coupled model.",
+      i = "For fixed effects, use {.code method = \"wald\"} or {.code method = \"profile\"}."
+    ))
+  }
+
   threads <- drm_julia_validate_threads(threads)
   seed <- drm_julia_validate_seed(seed)
   if (identical(method, "bootstrap")) {
@@ -10565,6 +10616,21 @@ confint.drmTMB_julia <- function(
   drm_julia_listed_not_dispatchable(object, parm, full_targets)
   targets <- profile_match_confint_targets(full_targets, parm, fixed_only = FALSE)
   drm_julia_validate_inference_targets(targets)
+
+  # drmTMB#2311: the coupled fit reports one `recov` block and no `resd_*`
+  # row, so DRModels.jl has no phylo SD to profile.
+  if (
+    isTRUE(object$bridge_payload$options$phylo_coupled) &&
+      identical(targets$target_class[[1L]], "random-effect-sd")
+  ) {
+    native <- paste0(
+      "sd:", targets$dpar[[1L]], ":", targets$dpar[[1L]], ":", targets$term[[1L]]
+    )
+    cli::cli_abort(c(
+      "A {.fn phylo} SD interval is not available for {.code engine = \"julia\"} fits with {.fn phylo} on both {.code mu} and {.code sigma}.",
+      i = "Refit with {.code engine = \"tmb\"} and use {.code method = \"profile\"} with {.code parm = \"{native}\"}."
+    ))
+  }
 
   # Ordinary fixed-effect target (#460): a different Julia entry point than the
   # phylogenetic SD row, so it is dispatched separately here rather than inside
@@ -12372,6 +12438,36 @@ drm_julia_treatment_contrasts <- function(frame) {
   stats::setNames(rep(list("contr.treatment"), length(coded)), coded)
 }
 
+# Joint missing-predictor fits (`drmTMB_julia_joint`) build their design
+# matrices in R before Julia fits them, so prediction reuses the fit-time
+# contrasts recorded on `object$joint` (such as `contr.poly` for an ordinal
+# `mi()` predictor; Refs #2176). Non-joint Julia fits keep treatment coding.
+drm_julia_predict_contrasts <- function(object, entry, frame) {
+  if (!inherits(object, "drmTMB_julia_joint")) {
+    return(drm_julia_treatment_contrasts(frame))
+  }
+  design_contrasts <- object$joint$design_contrasts
+  if (is.list(design_contrasts) && entry$dpar %in% names(design_contrasts)) {
+    fit_contrasts <- design_contrasts[[entry$dpar]]
+    fit_contrasts <- fit_contrasts[names(fit_contrasts) %in% names(frame)]
+    return(if (length(fit_contrasts) > 0L) fit_contrasts else NULL)
+  }
+  coded <- names(frame)[vapply(
+    frame,
+    function(col) is.factor(col) || is.character(col) || is.logical(col),
+    logical(1L)
+  )]
+  if (length(coded) == 0L) {
+    return(NULL)
+  }
+  stats::setNames(
+    lapply(coded, function(nm) {
+      if (is.ordered(frame[[nm]])) "contr.poly" else "contr.treatment"
+    }),
+    coded
+  )
+}
+
 # Build a fixed-effect dpar design matrix, reconstructing model terms from the
 # fit's TRAINING data so factor contrasts and column ordering match the fitted
 # coefficients. Structured and ordinary random-effect terms contribute nothing
@@ -12414,7 +12510,7 @@ drm_julia_predict_design <- function(object, entry, newdata) {
     train_terms,
     newdata_frame,
     xlev = xlev,
-    contrasts.arg = drm_julia_treatment_contrasts(newdata_frame)
+    contrasts.arg = drm_julia_predict_contrasts(object, entry, newdata_frame)
   )
   if (
     identical(object$model$model_type, "cumulative_logit") &&
@@ -12850,9 +12946,9 @@ drm_julia_predict_quantile <- function(object, newdata, dpar, prob) {
 # a wrong interval the user cannot see is worse than a named boundary.
 # Reconstructing V_known from the retained formula is a separate change with
 # its own receipt, not this leaf's.
-drm_julia_quantile_refuse_meta_v <- function(object) {
+drm_julia_has_meta_v <- function(object) {
   entries <- object$formula$entries
-  has_meta <- length(entries) > 0L && any(vapply(
+  length(entries) > 0L && any(vapply(
     entries,
     function(entry) {
       formula_contains_call(entry$rhs, "meta_V") ||
@@ -12860,7 +12956,10 @@ drm_julia_quantile_refuse_meta_v <- function(object) {
     },
     logical(1L)
   ))
-  if (!has_meta) {
+}
+
+drm_julia_quantile_refuse_meta_v <- function(object) {
+  if (!drm_julia_has_meta_v(object)) {
     return(invisible(FALSE))
   }
   cli::cli_abort(c(
@@ -13552,6 +13651,7 @@ drmTMB_julia_structured_bridge <- function(
     env = env
   )
 
+  payload$family_tag <- family_tag
   result <- drm_julia_call_structured(
     formula = payload$formula,
     family = family_tag,

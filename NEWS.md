@@ -1,13 +1,12 @@
 # drmTMB 0.9.0
 
-* Count responses that are whole numbers only up to rounding (for example
-  `(1/49)*49`) are now rounded before fitting. Previously the hurdle Poisson
-  (silently), hurdle NB2 and zero-inflated NB2 likelihoods treated such a value
-  of 1 as a zero, giving wrong estimates and log-likelihood, and the
-  zero-inflated Poisson likelihood treated a near-zero positive value as a
-  positive count. The zero-truncated families now refuse a value that rounds to
-  zero (#2308).
-
+* With `engine = "julia"`, `predict_parameters()` without `dpar` now works on a
+  fit with two or more `sd()` formulas: private `sdtarget_...` coefficient
+  blocks are no longer selected, only the public `sd(group)` names (#2300).
+* `engine = "julia"`: profile and bootstrap intervals now refit with the same
+  family tag as the fit. A hurdle NB2 profile no longer fails on the
+  `hurdle_nbinom2` label, and a probit or cloglog binomial refit is no longer
+  sent as logit (#2297).
 * New `truncated_poisson()` family. With an `hu ~ ...` formula it fits a
   fixed-effect hurdle Poisson model (zero part Bernoulli(`hu`), positive part
   zero-truncated Poisson), the Poisson analogue of `truncated_nbinom2()` plus
@@ -20,6 +19,10 @@
 * `truncated_nbinom2()` now refuses `mi()` in the `mu` formula with a message
   instead of silently fitting the complete cases (`truncated_poisson()` gets
   the same refusal).
+* `engine = "julia"`: a probit or cloglog binomial model with `(1 | g)` and
+  `sd(g)` no longer stops in DRModels.jl. `marginal = "Laplace"` is now sent for
+  the logit link only; the other links use DRModels.jl's default integrator, so
+  they can differ slightly from `engine = "tmb"` (#2299).
 * Zero-truncated and hurdle count quantiles (`fitted_distribution()$q`,
   `predict(type = "quantile")`) and `simulate()` draws for
   `truncated_nbinom2()` (with or without `hu`) no longer return 0 on the

@@ -114,9 +114,8 @@ test_that("bridge options forward method = REML only when REML is requested", {
     "family_type"
   )
 
-  # ML mu+sigma q1 phylo parity uses DRM.jl's coupled covariance block to match
-  # native TMB. REML stays on the existing separate-block DRM.jl route because
-  # coupled mean-sigma phylo REML is not implemented.
+  # Gaussian mu+sigma q1 phylo parity uses DRM.jl's coupled covariance block to
+  # match native TMB, under REML as well as ML (drmTMB#2311).
   locscale_payload <- list(
     bivariate = FALSE,
     family_type = "gaussian",
@@ -128,7 +127,7 @@ test_that("bridge options forward method = REML only when REML is requested", {
   )
   expect_identical(
     drmTMB:::drm_julia_bridge_options(locscale_payload, method = "REML"),
-    list(g_tol = 1e-4, method = "REML")
+    list(g_tol = 1e-4, method = "REML", phylo_coupled = TRUE)
   )
 
   # Bivariate q4 phylo uses DRM.jl optimizer defaults, but REML is still a real
@@ -234,8 +233,7 @@ test_that("the unsupported-REML condition REFUSES and does not overclaim native 
   expect_match(error_text, "documented Gaussian")
 
   # the TMB pointer stays bounded: TMB does NOT REML-fit every refused cell
-  expect_match(error_text, "diagnostic-only binomial REML route")
-  expect_match(error_text, "ordinary unlabelled `mu` random intercept or independent slope")
+  expect_match(error_text, "approximately for one-response families")
   expect_match(error_text, "does not offer a general REML fit")
   expect_false(grepl("for an REML fit of this cell", error_text))
 
@@ -535,17 +533,18 @@ drm_sigma_phylo_reml_fits <- function(n_tip = 32L) {
           engine = "julia",
           REML = TRUE
         )
-        sd_name <- "phylo(1 | species)"
-        sd_mu <- if (sd_name %in% names(fj$sdpars$mu)) {
-          fj$sdpars$mu[[sd_name]]
-        } else {
-          NA_real_
+        # The coupled mu+sigma block names its SDs "mu:..." and "sigma:...",
+        # as native does; the sigma-only block uses the bare term label.
+        sd_of <- function(dpar) {
+          sd_name <- "phylo(1 | species)"
+          hit <- intersect(
+            c(sd_name, paste0(dpar, ":", sd_name)),
+            names(fj$sdpars[[dpar]])
+          )
+          if (length(hit) == 1L) fj$sdpars[[dpar]][[hit]] else NA_real_
         }
-        sd_sigma <- if (sd_name %in% names(fj$sdpars$sigma)) {
-          fj$sdpars$sigma[[sd_name]]
-        } else {
-          NA_real_
-        }
+        sd_mu <- sd_of("mu")
+        sd_sigma <- sd_of("sigma")
         list(
           class = class(fj),
           engine = fj$engine,
@@ -607,4 +606,47 @@ test_that("Gaussian sigma-phylo REML fit via engine = 'julia' is finite and sane
   }
   expect_true(is.na(res$sigma_only$sd_mu))
   expect_true(is.finite(res$mu_sigma$sd_mu) && res$mu_sigma$sd_mu > 0)
+})
+
+test_that("live: REML with phylo on mu and sigma keeps native's mean-scale correlation (#2311)", {
+  skip_if_not_installed("ape")
+  drm_skip_live_julia()
+
+  set.seed(1008)
+  G <- 40
+  reps <- sample(4:14, G, TRUE)
+  n <- sum(reps)
+  gi <- rep(seq_len(G), reps)
+  tree <- ape::rcoal(G)
+  tree$tip.label <- paste0("sp", seq_len(G))
+  tree$edge.length <- tree$edge.length / max(ape::node.depth.edgelength(tree)[1:G])
+  L <- t(chol(ape::vcv(tree, corr = TRUE)[tree$tip.label, tree$tip.label]))
+  a <- as.numeric(L %*% stats::rnorm(G, 0, 0.7))
+  b <- 0.5 * a / 0.7 * 0.4 + as.numeric(L %*% stats::rnorm(G, 0, 0.35))
+  x <- stats::rnorm(n)
+  z <- stats::rnorm(n)
+  eta <- 0.3 + 0.6 * x + a[gi]
+  ls <- -0.4 + 0.3 * z + b[gi]
+  d <- data.frame(
+    y = eta + stats::rnorm(n, 0, exp(ls)), x = x, z = z, g = paste0("sp", gi)
+  )
+  form <- drmTMB::bf(
+    y ~ x + phylo(1 | g, tree = tree),
+    sigma ~ z + phylo(1 | g, tree = tree)
+  )
+
+  native <- drmTMB::drmTMB(form, stats::gaussian(), d, REML = TRUE)
+  julia <- suppressMessages(
+    drmTMB::drmTMB(form, stats::gaussian(), d, REML = TRUE, engine = "julia")
+  )
+
+  expect_equal(
+    as.numeric(stats::logLik(julia)), as.numeric(stats::logLik(native)),
+    tolerance = 1e-6
+  )
+  expect_equal(
+    attr(stats::logLik(julia), "df"), attr(stats::logLik(native), "df")
+  )
+  expect_named(julia$corpars$phylo, names(native$corpars$phylo))
+  expect_equal(julia$corpars$phylo, native$corpars$phylo, tolerance = 1e-3)
 })
