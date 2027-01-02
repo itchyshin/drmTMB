@@ -76,9 +76,10 @@
 #'   component (matching a name in `object$sdpars$mu`, e.g. `"(1 | id)"` or
 #'   `"phylo(1 | species)"`; structured markers drop their non-grouping
 #'   arguments such as `tree =`/`Ainv =`/`K =` from the label -- see the
-#'   `@examples` phylo case below). Required when the fit has more than one
-#'   structured component; ignored (and unnecessary) when the fit has exactly
-#'   one.
+#'   `@examples` phylo case below). If the fit has one structured component,
+#'   you can omit `component`. If you supply it, it must match the fitted
+#'   label even when there is only one component. With multiple structured
+#'   components, you must specify which one to use.
 #' @param level Confidence level for the Wald interval. Default `0.95`.
 #' @param method Either `"delta"` (default) or `"profile"`. `"profile"` is
 #' not implemented and always aborts.

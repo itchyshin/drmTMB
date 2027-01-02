@@ -407,8 +407,9 @@ phylo_interaction <- function(term, tree1, tree2) {
 #' estimated, so a fit can have a lower log-likelihood than a model that also
 #' estimates the range. If you need a different range or kernel, build the
 #' covariance yourself and pass it through [relmat()] with `K =`, which is the
-#' more flexible route. `DRModels.jl` (the Julia twin) estimates the range, so
-#' the twin `spatial()` fits of the same formula differ.
+#' more flexible route. For the same Gaussian mean model with `coords =`,
+#' `DRModels.jl` also fixes the range at the median positive pairwise distance
+#' between sites.
 #'
 #' @param term Structured random-effect term, such as `1 | site`.
 #' @param coords Coordinate object, such as a data frame or matrix of spatial
