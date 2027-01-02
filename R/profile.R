@@ -598,7 +598,7 @@ confint.drmTMB <- function(
     }
     if (identical(method, "wald")) {
       temporal_parm <- validate_temporal_wald_parm(object, parm)
-      return(drm_wald_confint(
+      return(drm_attach_confint_threads(drm_wald_confint(
         object,
         parm = temporal_parm,
         level = level,
@@ -606,7 +606,7 @@ confint.drmTMB <- function(
         rho_boundary = rho_boundary,
         small_sample_df = small_sample_df,
         bias_correct = bias_correct
-      ))
+      )))
     }
     if (identical(profile_engine, "endpoint")) {
       cli::cli_abort(c(
@@ -650,7 +650,7 @@ confint.drmTMB <- function(
       )
     )
     warn_temporal_profile_hessian(object)
-    return(out)
+    return(drm_attach_confint_threads(out))
   }
   if (!is.null(newdata) && method_missing) {
     method <- "profile"
@@ -686,7 +686,7 @@ confint.drmTMB <- function(
         "{.arg profile_endpoint_max_eval} is only used when {.code method = \"profile\"}."
       )
     }
-    return(drm_wald_confint(
+    return(drm_attach_confint_threads(drm_wald_confint(
       object,
       parm = parm,
       level = level,
@@ -694,7 +694,7 @@ confint.drmTMB <- function(
       rho_boundary = rho_boundary,
       small_sample_df = small_sample_df,
       bias_correct = bias_correct
-    ))
+    )))
   }
 
   if (identical(method, "bootstrap")) {
@@ -716,7 +716,7 @@ confint.drmTMB <- function(
     }
     all_targets <- drm_profile_targets(object)
     targets <- profile_match_bootstrap_targets(all_targets, parm)
-    return(drm_bootstrap_confint(
+    return(drm_attach_confint_threads(drm_bootstrap_confint(
       object,
       targets = targets,
       level = level,
@@ -729,7 +729,7 @@ confint.drmTMB <- function(
       sd_boundary = sd_boundary,
       rho_boundary = rho_boundary,
       interval_type = bootstrap_interval
-    ))
+    )))
   }
 
   if (!is.null(newdata)) {
@@ -750,7 +750,7 @@ confint.drmTMB <- function(
       profile_dots,
       profile_maxit = profile_maxit
     )
-    return(do.call(
+    return(drm_attach_confint_threads(do.call(
       drm_profile_response_newdata_confint,
       c(
         list(
@@ -764,7 +764,7 @@ confint.drmTMB <- function(
         ),
         profile_args
       )
-    ))
+    )))
   }
 
   if (is.null(parm)) {
@@ -826,7 +826,7 @@ confint.drmTMB <- function(
     profile_dots,
     profile_maxit = profile_maxit
   )
-  do.call(
+  drm_attach_confint_threads(do.call(
     drm_profile_confint,
     c(
       list(
@@ -841,7 +841,7 @@ confint.drmTMB <- function(
       ),
       profile_args
     )
-  )
+  ))
 }
 
 #' List confidence-interval targets for a fitted model

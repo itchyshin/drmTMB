@@ -1690,7 +1690,8 @@ drm_fit_spec_once <- function(
     gradient = fit_gradient$gradient,
     fixed_gradient_error = fit_gradient$error,
     gradient_max_component = fit_gradient$max_component,
-    provenance = drm_provenance()
+    provenance = drm_provenance(),
+    threads = drm_native_thread_counts()
   )
   if (!is.null(spec$resolved_sd_prior) && identical(spec$random$mu$n_terms, 2L)) {
     fit$sd_prior_penalties <- sd_prior_values

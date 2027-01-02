@@ -1,0 +1,1 @@
+- Native `drmTMB()` fits now record BLAS and OpenMP/TMB thread counts in `fit$threads`, and native `confint()` results attach the same thread record on `attr(ci, "threads")` across Wald, profile, and bootstrap methods (Refs #2335, Refs #1249).
