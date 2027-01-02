@@ -171,6 +171,7 @@ test-check-drm.R	cran-lane	environment	runs	1
 test-check-fixed-gradient-rescale-2231.R	cran-lane	environment	runs	5
 test-check-log-d-adoption.R	build-premise	build	skips	2
 test-check-phylo-sd-shared-shift.R	suggests-package	environment	runs	5
+test-codex-wave8b-adequacy-distributional-surfaces.R	suggests-package	environment	runs	6
 test-coefficient-labels.R	engine-drm-jl	environment	skips	10
 test-coefficient-labels.R	suggests-package	environment	runs	5
 test-coevolution-accessors.R	cran-lane	environment	runs	4
@@ -657,8 +658,8 @@ test-julia-reml-uncited.R	engine-drm-jl	environment	skips	2
 test-julia-reml-uncited.R	suggests-package	environment	runs	3
 test-julia-replay-family-tag.R	suggests-package	environment	runs	1
 test-julia-sd-sigma-predictor-refusal.R	cran-lane	environment	runs	1
-test-julia-sigma-phylo-reml.R	engine-drm-jl	environment	skips	2
-test-julia-sigma-phylo-reml.R	suggests-package	environment	runs	4
+test-julia-sigma-phylo-reml.R	engine-drm-jl	environment	skips	3
+test-julia-sigma-phylo-reml.R	suggests-package	environment	runs	5
 test-julia-singleton-groups-refuse.R	engine-drm-jl	environment	skips	1
 test-julia-singleton-groups-refuse.R	suggests-package	environment	runs	1
 test-julia-skewnormal-sd-bridge.R	engine-drm-jl	environment	skips	2

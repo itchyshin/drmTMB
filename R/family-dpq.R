@@ -132,6 +132,18 @@ drm_family_dpq <- function(object) {
 # ---- gaussian (reference) --------------------------------------------------
 
 drm_family_dpq_gaussian <- function() {
+  # A single distribution can be evaluated over a grid. With several
+  # fitted rows, a length that is not a whole number of rows would pair
+  # unrelated rows. Whole multiples (a matrix with one row per fitted row,
+  # or the same values flattened) and empty input pair as before.
+  check_rows <- function(x, params) {
+    n <- length(params$mu)
+    if (n > 1L && length(x) != 1L && length(x) %% n != 0L) {
+      cli::cli_abort(
+        "Expected a scalar or a whole number of values for each of {n} fitted rows."
+      )
+    }
+  }
   list(
     dpars = c("mu", "sigma"),
     discrete = FALSE,
@@ -139,9 +151,11 @@ drm_family_dpq_gaussian <- function() {
     atoms = numeric(0),
     status = "reference",
     d = function(y, params) {
+      check_rows(y, params)
       stats::dnorm(y, mean = params$mu, sd = drm_gaussian_obs_sigma(params))
     },
     p = function(y, params, lower.tail = TRUE) {
+      check_rows(y, params)
       stats::pnorm(
         y,
         mean = params$mu,
@@ -150,6 +164,7 @@ drm_family_dpq_gaussian <- function() {
       )
     },
     q = function(u, params) {
+      check_rows(u, params)
       stats::qnorm(u, mean = params$mu, sd = drm_gaussian_obs_sigma(params))
     }
   )
@@ -707,12 +722,39 @@ drm_lgamma_ratio <- function(x, m) {
   out
 }
 
-drm_beta_binomial_dpmf <- function(y, params) {
+# Recycle a length-1 count/`u` argument, or otherwise align `y`/`u` to the
+# per-row `params` table. `params` is a data frame for public closures and a
+# plain list when `p()`/`q()` evaluate one row's support.
+drm_beta_binomial_recycle <- function(y, params) {
+  n <- if (!is.null(nrow(params))) nrow(params) else length(params$mu)
+  if (length(y) == 1L && n > 1L) {
+    return(rep(y, n))
+  }
+  y
+}
+
+drm_beta_binomial_dpmf <- function(y, params, log = FALSE) {
+  # Like dbinom(), an empty count gives an empty result.
+  if (length(y) == 0L) {
+    return(numeric(0))
+  }
+  y <- drm_beta_binomial_recycle(y, params)
   native <- drm_beta_shapes(params$mu, params$sigma)
   alpha <- native$shape1
   beta_shape <- native$shape2
   phi <- alpha + beta_shape
   trials <- params$trials
+  n <- max(length(y), length(trials), length(alpha), length(beta_shape))
+  y <- rep_len(as.numeric(y), n)
+  trials <- rep_len(trials, n)
+  # Like dbinom(), treat a count within rounding error of an integer (such as
+  # 0.1 * 3 * 10) as that integer.
+  near <- !is.na(y) & is.finite(y) &
+    abs(y - round(y)) <= 1e-7 * pmax(1, abs(y))
+  y[near] <- round(y[near])
+  alpha <- rep_len(alpha, n)
+  beta_shape <- rep_len(beta_shape, n)
+  phi <- rep_len(phi, n)
   failures <- trials - y
   # Same expression as the compiled drm_beta_binomial_log_density(): the
   # plain lgamma sum loses about eps * phi log(phi) at large phi (#1548).
@@ -722,7 +764,13 @@ drm_beta_binomial_dpmf <- function(y, params) {
     drm_lgamma_ratio(alpha, y) +
     drm_lgamma_ratio(beta_shape, failures) -
     drm_lgamma_ratio(phi, trials)
-  exp(log_density)
+  # Discrete count support is the integers 0, 1, ..., trials. The gamma-ratio
+  # expression is defined for non-integer and out-of-range y, so mask those
+  # values the same way dbinom() does: mass 0, log-mass -Inf. NA stays NA.
+  off_support <- !is.na(y) &
+    (!is.finite(y) | y < 0 | y > trials | y != floor(y))
+  log_density[off_support] <- -Inf
+  if (isTRUE(log)) log_density else exp(log_density)
 }
 
 # Row-wise exact cumsum of the pmf: for row i, sum drm_beta_binomial_dpmf()
@@ -731,12 +779,18 @@ drm_beta_binomial_dpmf <- function(y, params) {
 # response) keeps this simple and correct at the toy scale this closure is
 # exercised at (DG2/DG3 local smoke); `trials` in these tests is a few dozen
 # at most, so the per-row `0:k` pmf sum costs nothing observable.
+# Non-integer y uses floor(y + 1e-7), matching stats::pbinom().
 drm_beta_binomial_p <- function(y, params) {
+  y <- drm_beta_binomial_recycle(y, params)
   n <- length(y)
   out <- numeric(n)
   for (i in seq_len(n)) {
+    if (is.na(y[i])) {
+      out[i] <- NA_real_
+      next
+    }
     trials_i <- params$trials[i]
-    k <- floor(y[i])
+    k <- floor(y[i] + 1e-7)
     if (k < 0) {
       out[i] <- 0
       next
@@ -758,10 +812,20 @@ drm_beta_binomial_p <- function(y, params) {
 
 # Right-inverse quantile: the smallest k in 0:trials[i] with F(k) >= u[i],
 # via the same per-row exact pmf/cumsum as drm_beta_binomial_p().
+# u outside [0, 1] returns NaN, matching stats::qbinom().
 drm_beta_binomial_q <- function(u, params) {
+  u <- drm_beta_binomial_recycle(u, params)
   n <- length(u)
-  out <- integer(n)
+  out <- numeric(n)
   for (i in seq_len(n)) {
+    if (is.na(u[i])) {
+      out[i] <- NA_real_
+      next
+    }
+    if (u[i] < 0 || u[i] > 1) {
+      out[i] <- NaN
+      next
+    }
     trials_i <- params$trials[i]
     ks <- 0:trials_i
     row_params <- list(
@@ -770,7 +834,8 @@ drm_beta_binomial_q <- function(u, params) {
       trials = rep(trials_i, length(ks))
     )
     cdf <- cumsum(drm_beta_binomial_dpmf(ks, row_params))
-    out[i] <- ks[which(cdf >= u[i])[1]]
+    hit <- which(cdf >= u[i])[1]
+    out[i] <- if (is.na(hit)) trials_i else ks[hit]
   }
   out
 }
@@ -782,7 +847,9 @@ drm_family_dpq_beta_binomial <- function() {
     has_atom = FALSE,
     atoms = numeric(0),
     status = "reference",
-    d = function(y, params) drm_beta_binomial_dpmf(y, params),
+    d = function(y, params, log = FALSE) {
+      drm_beta_binomial_dpmf(y, params, log = log)
+    },
     p = function(y, params) drm_beta_binomial_p(y, params),
     q = function(u, params) drm_beta_binomial_q(u, params)
   )
@@ -1098,19 +1165,28 @@ drm_truncated_ppois <- function(y, mu) {
 
 drm_truncated_pnbinom2 <- function(y, size, mu) {
   log_p0 <- -size * log1p(mu / size)
-  drm_truncated_count_cdf(
+  cdf <- drm_truncated_count_cdf(
     y,
     lower = stats::pnbinom(y, size = size, mu = mu),
     upper = stats::pnbinom(y, size = size, mu = mu, lower.tail = FALSE),
     p0 = exp(log_p0),
     q0 = -expm1(log_p0)
   )
+  # For a zero mean the positive-count limit is a point mass at one.
+  ifelse(mu == 0 & size > 0 & !is.na(y), as.numeric(y >= 1), cdf)
 }
 
 # `base_q(p, i, lower_tail)` is the untruncated quantile and `cdf(y, i)` the
 # zero-truncated CDF, both for the elements `i`; all other arguments are
 # already recycled to one common length. `hu = NULL` is the plain model.
 drm_truncated_count_q <- function(u, hu, p0, q0, base_q, cdf) {
+  # No finite count can reach a probability above one. Exclude invalid
+  # entries from the inverse-CDF search and keep valid neighbours intact.
+  invalid <- !is.na(u) & (u < 0 | u > 1)
+  if (any(invalid)) {
+    warning("NaNs produced", call. = FALSE)
+    u[invalid] <- NA_real_
+  }
   frac <- if (is.null(hu)) u else pmin(pmax((u - hu) / (1 - hu), 0), 1)
   target <- p0 + frac * q0
   q <- rep(NA_real_, length(u))
@@ -1138,7 +1214,9 @@ drm_truncated_count_q <- function(u, hu, p0, q0, base_q, cdf) {
     i <- i[which(full_cdf(q[i], i) < u[i])]
     q[i] <- q[i] + 1
   }
-  if (is.null(hu)) q else ifelse(u <= hu, 0, q)
+  if (!is.null(hu)) q <- ifelse(u <= hu, 0, q)
+  q[invalid] <- NaN
+  q
 }
 
 drm_truncated_qpois <- function(u, mu, hu = NULL) {
@@ -1183,7 +1261,8 @@ drm_truncated_nbinom2_density <- function(y, size, mu) {
   log_p0 <- stats::dnbinom(0, size = size, mu = mu, log = TRUE)
   log_mass <- stats::dnbinom(y, size = size, mu = mu, log = TRUE)
   # P(Y = 0) can round to one even when P(Y > 0) is representable.
-  ifelse(y < 1, 0, exp(log_mass - log(-expm1(log_p0))))
+  mass <- ifelse(y < 1, 0, exp(log_mass - log(-expm1(log_p0))))
+  ifelse(mu == 0 & size > 0 & !is.na(y), as.numeric(y == 1), mass)
 }
 
 drm_family_dpq_truncated_nbinom2 <- function() {
@@ -1494,7 +1573,15 @@ fitted_distribution.drmTMB <- function(object, newdata = NULL, response = NULL, 
       has_atom = dpq$has_atom,
       atoms = dpq$atoms,
       params = params,
-      d = function(y) dpq$d(y, params),
+      d = function(y, log = FALSE) {
+        dfun <- dpq$d
+        if ("log" %in% names(formals(dfun))) {
+          dfun(y, params, log = log)
+        } else {
+          dens <- dfun(y, params)
+          if (isTRUE(log)) log(dens) else dens
+        }
+      },
       # Evaluate upper tails directly when the family's CDF supports
       # `lower.tail = FALSE` so far-tail survival probabilities do not underflow
       # to 0 via `1 - F(y)` rounding to 1 (Refs #2225).
