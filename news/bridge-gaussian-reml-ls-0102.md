@@ -1,0 +1,1 @@
+- `engine = "julia"` capability `gaussian_reml_location_scale` promoted from `experimental` to `partial` on both `r_bridge_status` and `claim_status` with live parity and post-fit tests (`tests/testthat/test-julia-gaussian-reml-ls-bridge.R`), preserving the `#1201` option a mean-block SE convention boundary and `"NOT interval coverage"` qualifier (Refs #1142, Refs #1201).
