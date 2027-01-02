@@ -1,0 +1,1 @@
+- Promoted `gaussian_random_intercept_mu` `r_bridge_status` from `"experimental"` to `"partial"` on the Wave-1 bar after verifying unopted non-interactive `Rscript` execution, post-fit parity (`fitted()`, `residuals()`, `predict()`), and `fixef:mu:x` profile/bootstrap interval parity (`Refs #544`).
