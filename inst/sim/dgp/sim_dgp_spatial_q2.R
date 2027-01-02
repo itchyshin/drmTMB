@@ -1,3 +1,117 @@
+phase18_spatial_q2_check_numeric <- function(
+  value,
+  name,
+  size = NULL,
+  positive = FALSE,
+  whole = FALSE,
+  correlation = FALSE
+) {
+  valid <- is.numeric(value) &&
+    is.null(dim(value)) &&
+    length(value) > 0L &&
+    (is.null(size) || length(value) == size) &&
+    all(is.finite(value))
+  if (valid && positive) {
+    valid <- all(value > 0)
+  }
+  if (valid && whole) {
+    valid <- all(value == floor(value)) &&
+      all(value <= .Machine$integer.max)
+  }
+  if (valid && correlation) {
+    valid <- all(abs(value) < 1)
+  }
+  if (!valid) {
+    kind <- if (whole) {
+      "positive whole number"
+    } else if (positive) {
+      "positive finite number"
+    } else {
+      "finite number"
+    }
+    requirement <- if (is.null(size)) {
+      paste0("a non-empty vector of ", kind, "s")
+    } else if (size == 1L) {
+      paste("one", kind)
+    } else {
+      paste0(size, " ", kind, "s")
+    }
+    if (correlation) {
+      requirement <- paste(requirement, "with absolute value below 1")
+    }
+    stop("`", name, "` must be ", requirement, ".", call. = FALSE)
+  }
+  invisible(NULL)
+}
+
+phase18_spatial_q2_check_geometry <- function(geometry, several = FALSE) {
+  choices <- c("ring", "stretched", "clustered")
+  if (
+    !is.character(geometry) || !is.null(dim(geometry)) ||
+      length(geometry) == 0L || (!several && length(geometry) != 1L) ||
+      anyNA(geometry) || any(!geometry %in% choices)
+  ) {
+    stop(
+      "`geometry` must contain ",
+      if (several) "only" else "exactly one of",
+      " 'ring', 'stretched' or 'clustered'.",
+      call. = FALSE
+    )
+  }
+  unname(geometry)
+}
+
+phase18_spatial_q2_check_pair <- function(value, expected, name) {
+  phase18_spatial_q2_check_numeric(value, name, 2L)
+  current <- names(value)
+  if (
+    !is.null(current) &&
+      (anyNA(current) ||
+        (!all(current == "") &&
+          (anyDuplicated(current) > 0L || !setequal(current, expected))))
+  ) {
+    stop(
+      "`", name, "` must be unnamed or named with ",
+      paste(expected, collapse = " and "), ".",
+      call. = FALSE
+    )
+  }
+  phase18_named_pair(value, expected, name)
+}
+
+phase18_spatial_q2_check_metadata <- function(seed, cell_id, replicate) {
+  if (!is.null(seed)) {
+    phase18_spatial_q2_check_numeric(
+      seed, "seed", 1L, positive = TRUE, whole = TRUE
+    )
+  }
+  if (
+    !is.character(cell_id) || !is.null(dim(cell_id)) ||
+      length(cell_id) != 1L ||
+      (!is.na(cell_id) && !nzchar(trimws(cell_id)))
+  ) {
+    stop(
+      "`cell_id` must be one non-empty character string or NA_character_.",
+      call. = FALSE
+    )
+  }
+  if (
+    !is.numeric(replicate) || !is.null(dim(replicate)) ||
+      length(replicate) != 1L || is.nan(replicate)
+  ) {
+    stop(
+      "`replicate` must be one positive whole number or NA_integer_.",
+      call. = FALSE
+    )
+  }
+  if (!is.na(replicate)) {
+    phase18_spatial_q2_check_numeric(
+      replicate, "replicate", 1L, positive = TRUE, whole = TRUE
+    )
+  }
+  invisible(NULL)
+}
+
 phase18_spatial_q2_conditions <- function(
   n_site = 10L,
   n_each = 6L,
@@ -13,11 +127,30 @@ phase18_spatial_q2_conditions <- function(
   beta_mu2_intercept = -0.20,
   beta_mu2_x = -0.30
 ) {
-  geometry <- match.arg(
-    geometry,
-    choices = c("ring", "stretched", "clustered"),
-    several.ok = TRUE
-  )
+  check <- phase18_spatial_q2_check_numeric
+  check(n_site, "n_site", positive = TRUE, whole = TRUE)
+  check(n_each, "n_each", positive = TRUE, whole = TRUE)
+  if (any(n_site < 2L)) {
+    stop("`n_site` must be at least two.", call. = FALSE)
+  }
+  if (as.double(max(n_site)) * max(n_each) > .Machine$integer.max) {
+    stop(
+      "`n_site` times `n_each` must not exceed the integer limit.",
+      call. = FALSE
+    )
+  }
+  geometry <- phase18_spatial_q2_check_geometry(geometry, several = TRUE)
+  check(sd_spatial1, "sd_spatial1", positive = TRUE)
+  check(sd_spatial2, "sd_spatial2", positive = TRUE)
+  check(sigma1, "sigma1", positive = TRUE)
+  check(sigma2, "sigma2", positive = TRUE)
+  check(rho_spatial, "rho_spatial", correlation = TRUE)
+  check(rho12, "rho12", correlation = TRUE)
+  check(beta_mu1_intercept, "beta_mu1_intercept", 1L)
+  check(beta_mu1_x, "beta_mu1_x", 1L)
+  check(beta_mu2_intercept, "beta_mu2_intercept", 1L)
+  check(beta_mu2_x, "beta_mu2_x", 1L)
+
   conditions <- expand.grid(
     n_site = as.integer(n_site),
     n_each = as.integer(n_each),
@@ -52,37 +185,37 @@ phase18_dgp_spatial_q2 <- function(
   cell_id = NA_character_,
   replicate = NA_integer_
 ) {
-  assert_positive_whole_number(n_site, "n_site")
-  assert_positive_whole_number(n_each, "n_each")
-  geometry <- match.arg(geometry)
-  beta_mu1 <- phase18_named_pair(
-    beta_mu1,
-    c("(Intercept)", "x"),
-    "beta_mu1"
-  )
-  beta_mu2 <- phase18_named_pair(
-    beta_mu2,
-    c("(Intercept)", "x"),
-    "beta_mu2"
-  )
-  if (
-    !is.numeric(sd_spatial) ||
-      length(sd_spatial) != 2L ||
-      any(!is.finite(sd_spatial)) ||
-      any(sd_spatial <= 0)
-  ) {
-    stop("`sd_spatial` must be two positive finite numbers.", call. = FALSE)
+  if (missing(n_site) || missing(n_each)) {
+    stop("`n_site` and `n_each` are required.", call. = FALSE)
   }
-  if (
-    !is.numeric(sigma) ||
-      length(sigma) != 2L ||
-      any(!is.finite(sigma)) ||
-      any(sigma <= 0)
-  ) {
-    stop("`sigma` must be two positive finite numbers.", call. = FALSE)
+  check <- phase18_spatial_q2_check_numeric
+  check(n_site, "n_site", 1L, positive = TRUE, whole = TRUE)
+  check(n_each, "n_each", 1L, positive = TRUE, whole = TRUE)
+  if (n_site < 2L) {
+    stop("`n_site` must be at least two.", call. = FALSE)
   }
-  assert_phase18_correlation(rho_spatial, "rho_spatial")
-  assert_phase18_correlation(rho12, "rho12")
+  if (as.double(n_site) * n_each > .Machine$integer.max) {
+    stop(
+      "`n_site` times `n_each` must not exceed the integer limit.",
+      call. = FALSE
+    )
+  }
+  geometry <- if (missing(geometry)) {
+    "ring"
+  } else {
+    phase18_spatial_q2_check_geometry(geometry)
+  }
+  beta_mu1 <- phase18_spatial_q2_check_pair(
+    beta_mu1, c("(Intercept)", "x"), "beta_mu1"
+  )
+  beta_mu2 <- phase18_spatial_q2_check_pair(
+    beta_mu2, c("(Intercept)", "x"), "beta_mu2"
+  )
+  check(sd_spatial, "sd_spatial", 2L, positive = TRUE)
+  check(sigma, "sigma", 2L, positive = TRUE)
+  check(rho_spatial, "rho_spatial", 1L, correlation = TRUE)
+  check(rho12, "rho12", 1L, correlation = TRUE)
+  phase18_spatial_q2_check_metadata(seed, cell_id, replicate)
 
   draw <- function() {
     site_levels <- paste0("site_", seq_len(n_site))
@@ -116,10 +249,24 @@ phase18_dgp_spatial_q2 <- function(
         beta_mu2[["x"]] * x +
         spatial2[site]
     )
+    y1 <- mu1 + sigma[[1L]] * e1
+    y2 <- mu2 + sigma[[2L]] * e2
+    residual_covariance <- rho12 * sigma[[1L]] * sigma[[2L]]
+    if (
+      any(!is.finite(mu1)) || any(!is.finite(mu2)) ||
+        any(!is.finite(y1)) || any(!is.finite(y2)) ||
+        !is.finite(residual_covariance)
+    ) {
+      stop(
+        "`beta_mu1`, `beta_mu2`, `sd_spatial`, `sigma` and `rho12` ",
+        "must yield finite means, responses and covariance.",
+        call. = FALSE
+      )
+    }
 
     dat <- data.frame(
-      y1 = mu1 + sigma[[1L]] * e1,
-      y2 = mu2 + sigma[[2L]] * e2,
+      y1 = y1,
+      y2 = y2,
       x = x,
       site = factor(site, levels = site_levels),
       mu1 = mu1,
@@ -127,7 +274,7 @@ phase18_dgp_spatial_q2 <- function(
       sigma1 = sigma[[1L]],
       sigma2 = sigma[[2L]],
       rho12 = rho12,
-      residual_covariance = rho12 * sigma[[1L]] * sigma[[2L]],
+      residual_covariance = residual_covariance,
       cell_id = cell_id,
       replicate = replicate,
       stringsAsFactors = FALSE
@@ -157,15 +304,23 @@ phase18_dgp_spatial_q2 <- function(
 }
 
 phase18_spatial_q2_coords <- function(site_levels, geometry) {
-  site_levels <- as.character(site_levels)
-  n_site <- length(site_levels)
-  if (n_site < 2L || anyNA(site_levels) || any(!nzchar(site_levels))) {
+  if (
+    missing(site_levels) || !is.character(site_levels) ||
+      !is.null(dim(site_levels)) || length(site_levels) < 2L ||
+      anyNA(site_levels) || any(!nzchar(trimws(site_levels))) ||
+      anyDuplicated(site_levels) > 0L
+  ) {
     stop(
-      "`site_levels` must contain at least two non-missing labels.",
+      "`site_levels` must contain at least two distinct non-missing labels.",
       call. = FALSE
     )
   }
-  geometry <- match.arg(geometry, c("ring", "stretched", "clustered"))
+  if (missing(geometry)) {
+    stop("`geometry` is required.", call. = FALSE)
+  }
+  geometry <- phase18_spatial_q2_check_geometry(geometry)
+  site_levels <- as.character(site_levels)
+  n_site <- length(site_levels)
   index <- seq_len(n_site)
   if (identical(geometry, "ring")) {
     theta <- seq(0, 1.5 * pi, length.out = n_site)
