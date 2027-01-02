@@ -1,5 +1,9 @@
 # 257 — Non-Gaussian ordinary correlated `(1 + x | g)` (binomial wedge)
 
+> **Update, 31 December 2026 (#1742).** `REML = TRUE` is no longer in the refusal lists below. It is
+> open for every one-response family with an ordinary `mu` random
+> effect, this correlated block included, where it is approximate and experimental. See `docs/design/224-aghq-coxreid-nongaussian-reml-alignment.md`.
+
 **Date:** 2026-08-16  
 **Lane:** stacked `cursor/ng-correlated-slope-impl` (#1059, Wave 1), then
 `cursor/ng-correlated-slope-wave2` (#1060, Wave 2), then

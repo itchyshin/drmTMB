@@ -181,10 +181,12 @@ test_that("binomial q2 rejection matrix stays closed", {
   sim <- mspl_q2_data(n_group = 10L, n_each = 8L, seed = 20260813L)
   q2 <- bf(cbind(success, failure) ~ x + (1 + x | id))
 
-  expect_error(
-    drmTMB(q2, family = binomial(), data = sim$data, REML = TRUE),
-    "Correlated q = 2 binomial random effects are not implemented with",
-    fixed = TRUE
+  # REML is open for this block since #1742 (values: test-reml-all-families.R).
+  expect_identical(
+    suppressWarnings(
+      drmTMB(q2, family = binomial(), data = sim$data, REML = TRUE)
+    )$estimator,
+    "REML"
   )
 
   missing_dat <- sim$data

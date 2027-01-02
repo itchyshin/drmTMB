@@ -63,13 +63,49 @@ drm_gaussian_aggregation <- function(
   n <- agg_sum(rep(1, length(y)))
   sum_y <- agg_sum(y)
   mean_y <- sum_y / n
+  # A finite cell mean can exist even when its unscaled sum overflows.
+  # Recompute only affected cells, leaving ordinary accumulation unchanged.
+  if (any(!is.finite(mean_y))) {
+    rows <- which(!is.finite(mean_y[row_to_cell]))
+    for (idx in split(rows, row_to_cell[rows])) {
+      cell <- row_to_cell[idx[[1L]]]
+      scale <- max(abs(y[idx]))
+      mean_y[cell] <- mean(y[idx] / scale) * scale
+    }
+  }
   # Corrected (centered) sum of squares computed directly from the raw y
   # values. Forming this as sum_y2 - sum_y^2 / n would reintroduce the
   # catastrophic cancellation this path exists to avoid, so accumulate the
   # centered residuals per cell instead.
-  css <- agg_sum((y - mean_y[row_to_cell])^2)
+  centered <- y - mean_y[row_to_cell]
+  css <- agg_sum(centered^2)
 
-  list(
+  # A nonzero spread may square to zero, or a finite spread may square to
+  # infinity. Preserve log(sqrt(CSS)) for those cells without changing the
+  # meaning of css or adding fields to ordinary aggregations.
+  exceptional <- !is.finite(css)
+  tiny <- centered != 0 & css[row_to_cell] < .Machine$double.xmin
+  exceptional[row_to_cell[tiny]] <- TRUE
+  log_root_css <- NULL
+  if (any(exceptional)) {
+    log_root_css <- rep(NA_real_, length(n))
+    rows <- which(exceptional[row_to_cell])
+    for (idx in split(rows, row_to_cell[rows])) {
+      cell <- row_to_cell[idx[[1L]]]
+      d <- centered[idx]
+      scale <- max(abs(d))
+      if (is.finite(scale)) {
+        d <- d / scale
+      } else {
+        # Opposite-sign finite values can overflow even the subtraction.
+        scale <- .Machine$double.xmax
+        d <- y[idx] / scale - mean_y[cell] / scale
+      }
+      log_root_css[cell] <- log(scale) + 0.5 * log(sum(d^2))
+    }
+  }
+
+  result <- list(
     enabled = TRUE,
     n_original = length(y),
     n_cells = length(cell_key),
@@ -84,6 +120,8 @@ drm_gaussian_aggregation <- function(
     offset_mu = offset_mu[cell_first_row],
     offset_sigma = offset_sigma[cell_first_row]
   )
+  if (!is.null(log_root_css)) result$log_root_css <- log_root_css
+  result
 }
 
 drm_validate_gaussian_aggregation_input <- function(
@@ -211,6 +249,12 @@ drm_gaussian_aggregation_tmb_data <- function(spec) {
       offset_sigma_agg = numeric(1)
     ))
   }
+  if (!is.null(aggregation[["log_root_css"]])) {
+    cli::cli_abort(c(
+      "Gaussian aggregation cannot represent the within-cell sum of squares on the TMB data scale.",
+      i = "Rescale the response or set {.code aggregate_gaussian = FALSE}."
+    ))
+  }
   list(
     use_gaussian_aggregation = 1L,
     n_agg = as.integer(aggregation$n_cells),
@@ -238,6 +282,23 @@ drm_gaussian_aggregation_summary <- function(aggregation) {
   )
 }
 
+# Inputs are conformable vectors, with a scalar center also allowed. Avoid
+# overflowing the subtraction, the variance, or the unscaled square.
+drm_gaussian_half_scaled_square <- function(x, center, log_sigma, sigma) {
+  delta <- x - center
+  overflow <- is.infinite(delta) & is.finite(x) & is.finite(center)
+  if (any(overflow)) {
+    delta[overflow] <- (0.5 * x - 0.5 * center)[overflow]
+  }
+  z <- delta / sigma
+  extreme <- !is.finite(sigma) | sigma < .Machine$double.xmin
+  if (any(extreme)) {
+    z[extreme] <- exp(log(abs(delta[extreme])) - log_sigma[extreme])
+  }
+  if (any(overflow)) z[overflow] <- 2 * z[overflow]
+  (0.5 * z) * z
+}
+
 drm_gaussian_full_loglik <- function(
   y,
   X_mu,
@@ -250,7 +311,25 @@ drm_gaussian_full_loglik <- function(
   mu <- as.vector(as.matrix(X_mu) %*% beta_mu) + offset_mu
   log_sigma <- as.vector(as.matrix(X_sigma) %*% beta_sigma) + offset_sigma
   sigma <- exp(log_sigma)
-  sum(stats::dnorm(y, mean = mu, sd = sigma, log = TRUE))
+  ll <- stats::dnorm(y, mean = mu, sd = sigma, log = TRUE)
+  # Keep dnorm as the independent ordinary-scale reference. A finite log SD
+  # can nevertheless produce zero, a subnormal SD, or infinity; dnorm can
+  # also overflow y - mu before dividing by an otherwise usable SD.
+  if (length(ll) && (any(!is.finite(ll)) || any(sigma < .Machine$double.xmin))) {
+    y <- rep_len(y, length(ll))
+    mu <- rep_len(mu, length(ll))
+    log_sigma <- rep_len(log_sigma, length(ll))
+    sigma <- rep_len(sigma, length(ll))
+    repair <- is.finite(y) & is.finite(mu) & is.finite(log_sigma) &
+      (!is.finite(ll) | sigma < .Machine$double.xmin)
+    if (any(repair)) {
+      ll[repair] <- -0.5 * log(2 * pi) - log_sigma[repair] -
+        drm_gaussian_half_scaled_square(
+          y[repair], mu[repair], log_sigma[repair], sigma[repair]
+        )
+    }
+  }
+  sum(ll)
 }
 
 drm_gaussian_aggregated_loglik <- function(
@@ -261,18 +340,23 @@ drm_gaussian_aggregated_loglik <- function(
   mu <- as.vector(aggregation$X_mu %*% beta_mu) + aggregation$offset_mu
   log_sigma <- as.vector(aggregation$X_sigma %*% beta_sigma) +
     aggregation$offset_sigma
-  sigma2 <- exp(2 * log_sigma)
-  # Centered quadratic: css + n (mean_y - mu)^2. Both terms are small when the
-  # cell is well fit, avoiding the cancellation of the expanded second-moment
-  # form (see #701).
-  quadratic <- aggregation$css +
-    aggregation$n * (aggregation$mean_y - mu)^2
+  sigma <- exp(log_sigma)
+  # Keep the centered decomposition (#701), but standardize before squaring.
+  within <- drm_gaussian_half_scaled_square(
+    sqrt(aggregation$css), 0, log_sigma, sigma
+  )
+  log_root_css <- aggregation[["log_root_css"]]
+  if (!is.null(log_root_css)) {
+    exceptional <- !is.na(log_root_css)
+    z <- exp(log_root_css[exceptional] - log_sigma[exceptional])
+    within[exceptional] <- (0.5 * z) * z
+  }
+  between <- drm_gaussian_half_scaled_square(
+    aggregation$mean_y, mu, log_sigma, sigma
+  )
   sum(
-    -0.5 *
-      aggregation$n *
-      log(2 * pi) -
-      aggregation$n * log_sigma -
-      0.5 * quadratic / sigma2
+    -0.5 * aggregation$n * log(2 * pi) -
+      aggregation$n * log_sigma - within - aggregation$n * between
   )
 }
 
