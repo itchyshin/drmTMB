@@ -337,6 +337,11 @@ drm_julia_predict_parameters_dpars <- function(object) {
   random_scale_dpars <- drm_julia_predict_parameters_random_scale_dpars(object)
   if (length(random_scale_dpars) > 0L) {
     internal_blocks <- sub("\\(.*$", "", random_scale_dpars)
+    # Several SD formulas are stored under private `sdtarget_<hex>` blocks
+    # (drm_julia_sd_target_block()); only the public selectors are reportable.
+    internal_blocks <- c(
+      internal_blocks, grep("^sdtarget_", available, value = TRUE)
+    )
     available <- setdiff(available, internal_blocks)
     available <- c(available, random_scale_dpars)
   }
