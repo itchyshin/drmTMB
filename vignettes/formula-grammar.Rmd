@@ -418,6 +418,14 @@ drm_formula(
 )
 ```
 
+In Gaussian bivariate models, `rho12` currently accepts fixed-effect formulas
+only (such as `rho12 = ~ 1` or `rho12 = ~ x1 + x2`), while random effects in
+`rho12` remain planned. Ordinary random-effect terms (`rho12 = ~ (1 | ID)`,
+`rho12 = ~ x + (1 | p | ID)`) and structured markers (`phylo()`, `spatial()`,
+`animal()`, `relmat()`) in `rho12` are refused during formula validation; use
+matching labelled terms in `mu1` and `mu2` for correlated group-level effects,
+distinct from within-observation residual `rho12`.
+
 The shared `p` label fits a group-level random-intercept covariance block for
 the two response means. The shared `q` label fits a separate scale-scale block
 for the two residual-scale random intercepts on the log-`sigma` scale. The

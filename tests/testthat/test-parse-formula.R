@@ -274,6 +274,45 @@ test_that("a registered spatial marker still parses", {
   expect_identical(parsed$type, "spatial")
 })
 
+# --- #1520: rho12 formula validation refuses random and structured effects ---
+
+test_that("rho12 accepts fixed-effect formulas and refuses random effects", {
+  rho12_rhs <- function(formula) {
+    idx <- which(entry_dpars(formula) == "rho12")
+    expect_length(idx, 1L)
+    formula$entries[[idx]]$rhs
+  }
+
+  f_ok <- bf(
+    mu1 = y1 ~ x + (1 | p | id),
+    mu2 = y2 ~ x + (1 | p | id),
+    rho12 = ~ x
+  )
+  expect_no_error(drmTMB:::drm_reject_phase1_terms(rho12_rhs(f_ok), "rho12"))
+
+  f_re <- bf(mu1 = y1 ~ x, mu2 = y2 ~ x, rho12 = ~ (1 | id))
+  expect_error(
+    drmTMB:::drm_reject_phase1_terms(rho12_rhs(f_re), "rho12"),
+    "within-observation correlation"
+  )
+
+  f_labelled <- bf(mu1 = y1 ~ x, mu2 = y2 ~ x, rho12 = ~ x + (1 | p | id))
+  expect_error(
+    drmTMB:::drm_reject_phase1_terms(rho12_rhs(f_labelled), "rho12"),
+    "This bivariate random-effect syntax is not implemented"
+  )
+
+  f_phylo <- bf(
+    mu1 = y1 ~ x,
+    mu2 = y2 ~ x,
+    rho12 = ~ phylo(1 | species, tree = tree)
+  )
+  expect_error(
+    drmTMB:::drm_reject_phase1_terms(rho12_rhs(f_phylo), "rho12"),
+    "Structured-effect syntax is planned, not implemented"
+  )
+})
+
 test_that("a parameter formula listed before the response formula keeps its meaning", {
   f_sigma_first <- bf(sigma ~ x, y ~ x)
   expect_identical(entry_dpars(f_sigma_first), c("sigma", "mu"))
