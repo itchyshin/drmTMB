@@ -176,18 +176,66 @@ when a location design loses rank among the rows whose response is observed.
 Univariate, structured and missing-predictor models with an explicit
 missing-data option need \code{REML = FALSE}.
 Aggregation and ordinary direct \code{sd()} scale formulae also remain
-unsupported under REML. For \code{binomial()} models, the bounded native route
-requires exactly one ordinary unlabelled \code{mu} random intercept or exactly
-one independent numeric slope. Fixed-only and multiple-term binomial
-models, correlated or labelled covariance blocks, structured effects,
-missing-data engines, and other extensions are not admitted under REML;
-use \code{REML = FALSE} for those models. The binomial route has diagnostic
-parity and finite-uncertainty evidence, not calibrated interval or coverage
-evidence. Every other non-Gaussian family rejects \code{REML = TRUE}; use
-\code{REML = FALSE}. An internal experimental AGHQ plus Cox-Reid estimator is
+unsupported under REML.
+
+For every other one-response family, \code{REML = TRUE} is \strong{approximate}, and for
+some models also \strong{experimental}; the printed fit says which. It integrates
+the mean coefficients out together with the random effects by one Laplace
+approximation, the same estimator as \code{glmmTMB(REML = TRUE)}.
+
+The printed fit adds "experimental" unless all of these hold:
+\itemize{
+\item one random intercept such as \code{(1 | g)}, and no other random term or slope;
+\item at least 10 groups, with at least 5 rows per group on average, or 20 in a
+zero-inflated model;
+\item a \code{mu} formula with an intercept and at most five slopes, of which at most two
+are for predictors that vary only between groups;
+\item constant other parameters (\code{sigma}, \code{nu}, \code{zi}, \code{hu} and so on), and no
+\code{weights} or \code{priors};
+\item for binomial and beta-binomial data, at least 8 trials in every row and the
+logit link; and
+\item a family other than \code{cumulative_logit()}, and the default engine rather than
+\code{engine = "julia"}.
+}
+
+If the fit says "experimental", report the maximum likelihood fit
+(\code{REML = FALSE}) and use REML as a comparison. If it says only "approximate",
+REML is a reasonable choice for the group SD. In simulations of such models
+with 10 or 25 groups, REML had less bias in the group SD than maximum
+likelihood, averaged over the settings, and its typical error (RMSE) was at
+most 10\% larger. That holds for the SD, not the variance. Intervals were not
+tested. Yes/no and ordinal data failed: with 10 groups REML more often gave a
+far too large SD.
+
+\code{cumulative_logit()} is the one family that differs from \code{glmmTMB}. Its
+thresholds carry the intercept, so drmTMB integrates them too, on the
+internal scale (the first cutpoint and the log gaps between cutpoints).
+\code{glmmTMB::ordinal()} does not, so the two packages give different REML fits
+of an ordinal model. Integrating them keeps a two-level model equal to
+binomial REML, and the group SD does not then depend on predictor centring or
+the reference level. In simulations it had the smaller average bias with 10
+or 25 groups, but it overshot with few groups and several slopes: by 15\% with
+10 groups and five slopes, and by more with 6 groups, where leaving the
+thresholds out was more accurate. An optional weak Gamma penalty on the
+group SD reduces that overshoot:
+\code{priors = data.frame(prior = "gamma(2.5, 1.1)", class = "ranef_sd", coef = "g")}
+for a term \code{(1 | g)}. It is off unless you ask for it. With 6 to 40 groups it
+lowered the average error in the group SD, and it nearly always stops the estimate from
+running off to a huge value when the data are nearly separated. It pulls a
+very small SD up and a large one down, so report that you used it. It was
+simulated with one random intercept and this setting only.
+
+The model needs at least one ordinary random effect in \code{mu}, such as \code{(1 | g)} or \code{(1 + x | g)}; \code{truncated_poisson()} accepts no
+random effect, so it has no REML fit.
+Structured effects, random effects in other parameters, missing-data
+engines and two-response non-Gaussian models need \code{REML = FALSE}. REML
+usually reduces the downward bias of a group SD when groups are few. The
+coverage of its intervals has not been established.
+REML log-likelihoods are comparable only between fits with the same mean
+formula and the same rows. An internal AGHQ plus Cox-Reid estimator is
 not a \code{drmTMB()} argument and is not what \code{REML = TRUE} runs. Public
-cumulative-logit random-slope fits remain maximum likelihood
-and have point-estimate recovery evidence only.
+cumulative-logit random-slope fits have point-estimate recovery evidence
+only.
 \code{engine = "julia"} admits \code{REML = TRUE} only on named routes. Checked
 Gaussian examples include fixed-effect location-scale, an ordinary \code{mu}
 intercept with numeric-only mean predictors, mean-only and scale-side
@@ -222,7 +270,9 @@ intervals for REML-integrated mean coefficients. Wald rows return \code{NA}
 bounds with \code{conf.status = "wald_unavailable"}, and profiling such a mean
 coefficient can fail because the coefficient is not a top-level TMB
 parameter. Use \code{confint(..., method = "bootstrap")} when an interval for a
-REML mean coefficient is needed.}
+REML mean coefficient is needed. Its default percentile limits come from
+maximum likelihood refits; \code{\link[=confint.drmTMB]{confint.drmTMB()}} describes
+\code{bootstrap_interval = "basic"}, which refits by REML.}
 
 \item{penalty}{Optional penalty / prior built by \code{\link[=drm_phylo_penalty]{drm_phylo_penalty()}}, or
 \code{NULL} (default) for plain maximum likelihood. A non-\code{NULL} penalty
@@ -296,8 +346,10 @@ likelihood comparisons are not implemented. On such a fit,
 positive curvature at the penalized estimate; it does not say that a
 finite estimate would exist without the prior (under complete separation
 it can be \code{TRUE} although the unpenalized likelihood has no maximum).
-Cannot be combined with
-\code{REML}, \code{estimator = "mspl"}, or \code{penalty}.}
+Cannot be combined with \code{estimator = "mspl"} or \code{penalty}, nor with \code{REML}
+except in \code{\link[=cumulative_logit]{cumulative_logit()}} models. Those accept only the Gamma penalty
+on one or two random-intercept SDs, and only with \code{REML = TRUE}; \code{logLik()}
+is then the restricted likelihood at the penalized estimate.}
 }
 \value{
 A \code{drmTMB} fit object.
@@ -312,8 +364,8 @@ beta mean-scale models for strict proportions,
 zero-one beta mean-scale-boundary models for continuous proportions with
 structural exact zeroes or ones,
 beta-binomial mean-overdispersion models for success counts,
-fixed-effect Bernoulli/binomial event-probability models,
-fixed-effect cumulative-logit ordinal location models, fixed-effect Poisson
+Bernoulli/binomial event-probability models,
+cumulative-logit ordinal location models, Poisson
 mean, zero-inflated Poisson, negative-binomial mean-dispersion,
 zero-inflated negative-binomial mean-dispersion, zero-truncated
 negative-binomial mean-dispersion, hurdle negative-binomial

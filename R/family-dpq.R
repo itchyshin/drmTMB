@@ -1426,7 +1426,9 @@ drm_family_dpq_biv_gaussian <- function() {
 #' (rather than silently assuming 0). Ordinary (non-meta) fits need no `V`
 #' column. For binomial and beta_binomial fits, fitted rows reuse the fitted
 #' `trials` denominator; `newdata` must carry a `trials` column giving the
-#' per-row denominator, mirroring the meta_V() `V`-column contract. For
+#' per-row denominator, mirroring the meta_V() `V`-column contract. Those
+#' trial totals must be positive whole numbers; fractional values such as
+#' `3.5` are rejected. For
 #' cumulative_logit fits, the fitted ordinal cutpoints are attached as
 #' `CP1`..`CPk` columns (constant across rows, including `newdata` rows --
 #' the cutpoints do not depend on covariates).
@@ -1519,6 +1521,15 @@ fitted_distribution.drmTMB <- function(object, newdata = NULL, response = NULL, 
 fitted_distribution.drmTMB_julia <- function(
   object, newdata = NULL, response = NULL, ...
 ) {
+  # A bridge fit does not retain the fitted rows' known sampling variance.
+  # `newdata` supplies its own `V` column.
+  if (is.null(newdata) && drm_julia_has_meta_v(object)) {
+    cli::cli_abort(c(
+      "The fitted-row distribution is not available for a {.fn meta_V} fit through {.code engine = \"julia\"}.",
+      "x" = "A Julia-bridge fit does not retain the per-row known sampling variance, so the density would silently use {.code sigma} alone.",
+      i = "Supply {.arg newdata} with a {.code V} column, or use {.code engine = \"tmb\"}."
+    ))
+  }
   object <- drm_julia_fitted_distribution_object(object)
   fitted_distribution.drmTMB(
     object, newdata = newdata, response = response, ...
@@ -1606,6 +1617,11 @@ fitted_distribution_params <- function(object, newdata, dpars, response = NULL) 
     }
   }
   if (identical(object$model$model_type, "cumulative_logit")) {
+    # {d,p,q} need the location predictor. A Julia-engine fit stores the
+    # expected category score as its fitted-row "response" value of `mu`.
+    params$mu <- as.numeric(
+      predict(object, newdata = newdata, dpar = "mu", type = "link")
+    )
     cutpoints <- unname(object$ordinal$cutpoints)
     for (j in seq_along(cutpoints)) {
       params[[paste0("CP", j)]] <- rep(cutpoints[[j]], nrow(params))
@@ -1649,7 +1665,8 @@ drm_biv_response_v_known <- function(object, newdata, response, n) {
 # `V` column in `newdata` (CP1 decision, 2026-07-12).
 drm_newdata_v_known <- function(object, newdata, n) {
   v_fit <- known_v_diag(object)
-  is_meta <- !is.null(v_fit) && any(v_fit != 0)
+  is_meta <- (!is.null(v_fit) && any(v_fit != 0)) ||
+    (inherits(object, "drmTMB_julia") && drm_julia_has_meta_v(object))
   if (!is_meta) {
     return(rep(0, n))
   }
@@ -1701,7 +1718,19 @@ drm_newdata_trials <- function(object, newdata, n) {
   if (any(trials <= 0, na.rm = TRUE) || anyNA(trials)) {
     cli::cli_abort("The {.code trials} column in {.arg newdata} must be positive and non-missing.")
   }
-  trials
+  # Binomial and beta-binomial trial totals are counts. Fractional sizes such
+  # as 3.5 make dbinom()/pbinom() return NaN while qbinom() can still return
+  # an integer, so reject them here rather than storing a broken distribution
+  # table (issue #2214). Whole numbers stored as numeric (`10`) or integer
+  # (`10L`) remain valid. The tolerance matches prepare_binomial_response().
+  tolerance <- sqrt(.Machine$double.eps)
+  if (any(!is.finite(trials)) || any(abs(trials - round(trials)) > tolerance)) {
+    cli::cli_abort(c(
+      "The {.code trials} column in {.arg newdata} must contain positive whole numbers.",
+      i = "Binomial trial totals cannot be fractional. Supply integer denominators such as {.code 10} or {.code 10L}."
+    ))
+  }
+  as.numeric(round(trials))
 }
 
 # ---- Dunn-Smyth randomized quantile residual seed contract -----------------

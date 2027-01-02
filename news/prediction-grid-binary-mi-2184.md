@@ -1,0 +1,1 @@
+* `prediction_grid()` now holds a non-focal binary `mi()` predictor at its most frequent observed level instead of its mean, so the grid stays on values the model can use and `predict()` and `marginal_parameters()` work on it. The reference value in such grids changes from a fraction to 0 or 1.
