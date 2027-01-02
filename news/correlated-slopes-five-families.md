@@ -3,7 +3,7 @@
   as in `y ~ x + (1 + x | id)`. Each of the two standard deviations can have its
   own formula, for example `sd(id, dpar = "mu", coef = "x") ~ w`. The responses
   must be complete, and the block must be the only random or structured effect
-  in the model. Labels, more than one slope, `REML = TRUE` and
+  in the model. Labels, more than one slope and
   `engine = "julia"` are refused. These are point fits; interval coverage has
   not been studied.
 * `lognormal()` and `truncated_nbinom2()` now accept a formula for the slope SD,

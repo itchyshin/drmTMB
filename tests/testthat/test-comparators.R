@@ -597,14 +597,16 @@ test_that("REML rejects unsupported first-slice neighbours", {
     class = "phylo"
   )
 
+  # Poisson needs an ordinary mean random effect under REML (#1742).
   expect_error(
     drmTMB(
-      bf(count ~ x + (1 | id)),
+      bf(count ~ x),
       family = stats::poisson(),
       data = dat,
       REML = TRUE
     ),
-    "univariate/bivariate Gaussian and binomial"
+    "requires at least one ordinary `mu` random effect",
+    fixed = TRUE
   )
   # A fixed-effect sigma ~ x is now supported under REML (validated in
   # test-reml-heteroscedastic.R); the rejected scale-side neighbour is a scale

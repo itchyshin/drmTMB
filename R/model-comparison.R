@@ -742,7 +742,7 @@ drm_lrt_bootstrap_refit <- function(object, data, refit_control) {
   tryCatch(
     {
       arguments <- list(
-        formula = object$formula,
+        formula = bootstrap_refit_formula(object, data),
         family = object$family,
         data = data,
         control = refit_control,
