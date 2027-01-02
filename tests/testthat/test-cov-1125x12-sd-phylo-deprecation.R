@@ -3,7 +3,7 @@ test_that("warn_sd_phylo_legacy_deprecated maps each legacy call", {
   for (fun in names(replacements)) {
     expect_warning(
       drmTMB:::warn_sd_phylo_legacy_deprecated(fun),
-      paste0("`level` argument of `", replacements[[fun]], "()`"),
+      paste0(replacements[[fun]], '(group, level = "phylogenetic")'),
       fixed = TRUE
     )
   }

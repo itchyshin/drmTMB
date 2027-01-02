@@ -228,17 +228,12 @@ test_that("drm_validate_q2_slope_variation() errors on constant within-group slo
   expect_invisible(drmTMB:::drm_validate_q2_slope_variation(re, "binomial"))
 })
 
-test_that("drm_validate_binomial_q2_context() gates REML and missing responses", {
+test_that("drm_validate_binomial_q2_context() gates missing responses", {
   spec <- mspl_spec_q2(12L)
-  expect_invisible(drmTMB:::drm_validate_binomial_q2_context(spec, REML = FALSE))
-
-  expect_error(
-    drmTMB:::drm_validate_binomial_q2_context(spec, REML = TRUE),
-  "REML"
-  )
+  expect_invisible(drmTMB:::drm_validate_binomial_q2_context(spec))
   spec$missing_data$observed_y[[3L]] <- FALSE
   expect_error(
-    drmTMB:::drm_validate_binomial_q2_context(spec, REML = FALSE),
+    drmTMB:::drm_validate_binomial_q2_context(spec),
     "missing-response"
   )
 })
