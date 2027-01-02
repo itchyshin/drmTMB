@@ -166,20 +166,17 @@ drm_julia_joint_numeric_matrix <- function(x, label) {
   unname(x)
 }
 
-drm_julia_joint_response_drop <- function(data, response, missing) {
-  original_row <- seq_len(nrow(data))
-  if (!identical(missing$response, "drop")) {
-    return(list(data = data, original_row = original_row))
-  }
-  if (!response %in% names(data)) {
-    cli::cli_abort(
-      "The Julia joint missing-predictor adapter requires the mu response to be a data column."
-    )
-  }
-  keep <- !is.na(data[[response]])
-  list(
-    data = data[keep, , drop = FALSE],
-    original_row = original_row[keep]
+drm_julia_joint_response_drop <- function(
+  data, response, missing, entries = list(), impute_specs = list()
+) {
+  fixed <- lapply(entries, function(entry) drm_direct_fixed_columns(entry$rhs))
+  impute <- lapply(impute_specs, function(spec) {
+    drm_direct_fixed_columns(spec$raw_formula[[3L]])
+  })
+  names(impute) <- vapply(impute_specs, `[[`, character(1), "response_variable")
+  drm_observed_factor_data(
+    data, response, fixed = unlist(fixed, use.names = FALSE),
+    impute = impute, policy = missing$response
   )
 }
 
@@ -276,7 +273,9 @@ drm_julia_joint_prepare <- function(
   for (impute_spec in impute_specs) {
     drm_julia_joint_reject_modelled_exogenous(entries, mi_setup, impute_spec)
   }
-  response_drop <- drm_julia_joint_response_drop(data, mi_setup$response, missing)
+  response_drop <- drm_julia_joint_response_drop(
+    data, mi_setup$response, missing, entries, impute_specs
+  )
 
   spec <- drm_build_gaussian_ls_spec(
     formula = formula,
