@@ -63,6 +63,8 @@ natural correlation; optimizing transformed coordinates adds no Jacobian.
 In bivariate Gaussian models, exact Normal or Student-t fixed-effect rows
 for \code{mu1} and \code{mu2} may be combined with one intercept-only \code{rho12} LKJ row;
 other bivariate prior combinations remain unsupported.
+\code{\link[=cumulative_logit]{cumulative_logit()}} models with \code{REML = TRUE} accept the Gamma row on one or two
+random-intercept SDs, and no other prior; see the \code{REML} argument of \code{\link[=drmTMB]{drmTMB()}}.
 Shape must exceed one and rate must be positive. Normal, Student-t, Gamma,
 and LKJ densities include their normalizing constants; ridge remains an
 unnormalized penalty. \code{logLik()}

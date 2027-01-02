@@ -1,0 +1,1 @@
+* For a `meta_V()` fit with `engine = "julia"`, `fitted_distribution()` on fitted rows now stops with a message; it used to leave out the known sampling variance. With `newdata`, the `V` column is now used (refs #2304).
