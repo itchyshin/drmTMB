@@ -42,9 +42,12 @@ fixed-effect profile targets are requested explicitly.}
 \item{trace}{Logical; passed to \code{\link[TMB:tmbprofile]{TMB::tmbprofile()}} for profile intervals.}
 
 \item{profile_precision}{Profile-control shortcut used with
-\code{method = "profile"}. \code{"default"} leaves \code{\link[TMB:tmbprofile]{TMB::tmbprofile()}} controls
-unchanged, while \code{"fast"} supplies \code{ystep = 0.5} and \code{ytol = 2} unless the
-caller supplies those controls in \code{...}.}
+\code{method = "profile"}. \code{"default"} leaves the TMB profile step size unchanged
+and sets \code{ytol} to at least 0.5 above the requested likelihood cutoff,
+with a minimum of 2, when \code{ytol} is omitted (for example \code{2.42} at
+\code{level = 0.95}). An explicit \code{ytol} in \code{...} remains in force. \code{"fast"}
+supplies \code{ystep = 0.5} and \code{ytol = 2} unless the caller supplies those
+controls in \code{...}.}
 
 \item{...}{Additional arguments passed to \code{\link[TMB:tmbprofile]{TMB::tmbprofile()}} when
 \code{conf.int = TRUE} and \code{method = "profile"}. When none are supplied and

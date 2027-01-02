@@ -24,8 +24,10 @@ numeric predictors must be finite, and factor predictors must use fitted
 levels. Transformed predictor terms, such as \code{log(size)}, must also
 evaluate to finite design-matrix values. If \code{newdata} includes the grouping
 column of a random effect on the requested \code{dpar}, a missing value or a
-level that is not in the fit is an error; leave the column out for a
-population-level prediction. A column that the fixed-effect terms of that
+level that was not in the fit is an error; omit the column when you need
+predictions not tied to a specific fitted group. Rows that include a fitted
+grouping level still omit random effects and return population-level values
+(see \code{re.form} and Details). A column that the fixed-effect terms of that
 \code{dpar} also use, as in \code{y ~ year + (1 | year)}, follows the predictor rules
 instead, so a new numeric value is allowed; so is a new value of a numeric
 or date column that another \code{dpar} uses as a number. The rule also covers \code{spatial(coords = )},
