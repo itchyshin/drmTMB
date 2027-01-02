@@ -106,7 +106,7 @@ quantity each `sigma` formula models.
 | Continuous, symmetric residuals | `gaussian()` | `mu`, `sigma` | residual standard deviation | most mature path; non-Gaussian extensions are separate |
 | Continuous with heavy tails | `student()` | `mu`, `sigma`, `nu` | Student-t scale, not exactly residual SD | ordinary `mu` random intercepts/slopes can be fitted; see below for the narrower checks on structured effects |
 | Two heavy-tailed continuous responses | `biv_student()` | `mu1`, `mu2`, `sigma1`, `sigma2`, shared `nu`, `rho12` | two Student-t scales and scatter/residual correlation | complete pairs and fixed effects only, with constant scales, shape, and correlation; simulation validation and intervals are unavailable; at finite `nu`, zero `rho12` does not imply independence |
-| Continuous with asymmetric residuals | `skew_normal()` | `mu`, `sigma`, `nu` | response standard deviation; `nu` is residual slant | ordinary `mu` random intercepts/slopes can be fitted; slope-interval evidence covers a true SD of 0.50 and at least 16 groups; `sigma`/`nu` random effects and structured effects are unavailable |
+| Continuous with asymmetric residuals | `skew_normal()` | `mu`, `sigma`, `nu` | response standard deviation; `nu` is residual slant | ordinary `mu` random intercepts/slopes can be fitted; slope-interval evidence covers a true SD of 0.50 and at least 16 groups; independent random intercepts and slopes in `sigma` and `nu` can be fitted on the TMB engine, without interval coverage evidence; structured effects are unavailable |
 | Positive multiplicative response | `lognormal()` | `mu`, `sigma` | SD on the log-response scale | fit `mu` random effects or a `sigma` random intercept separately; scale-interval checks cover only the tested designs and missed the true value slightly too often |
 | Two positive multiplicative responses | `biv_lognormal()` | `mu1`, `mu2`, `sigma1`, `sigma2`, `rho12` | log-response SDs and log-residual correlation | complete pairs with constant scales and correlation. Native ML also fits one matched labelled intercept block in the two locations. For fixed-effect fits, use direct profile intervals within the tested sample sizes and correlations; `rho12` is on the log scale, distinct from latent association `eta` |
 | Positive response with mean-CV interpretation | `Gamma(link = "log")` | `mu`, `sigma` | coefficient of variation | fit `mu` random effects or a `sigma` random intercept separately; see below for the scale-intercept interval checks; `sigma` slopes and bivariate models are unavailable |
@@ -141,8 +141,8 @@ shows the formulas and the narrower choices for zero-inflated and hurdle models.
 Ordinary NB2, lognormal, and Gamma also have first grouped scale routes,
 `sigma ~ z + (1 | id)`, on their family-specific log-`sigma` scales. The
 lognormal and Gamma scale routes must be fitted separately from their `mu`
-random-effect routes. Tweedie still requires intercept-only `nu ~ 1`, and
-skew-normal `nu` remains fixed-effect residual slant.
+random-effect routes. Skew-normal also accepts independent random intercepts
+and slopes in `sigma` and `nu`. Tweedie still requires intercept-only `nu ~ 1`.
 
 For non-Gaussian models with phylogenetic, spatial, pedigree, or relatedness
 effects, use only the family-and-term combinations listed above. Some

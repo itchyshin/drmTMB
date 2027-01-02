@@ -33,8 +33,12 @@ below 0.5, or a 95\% Wald test that the \code{nu} coefficients are all zero does
 not reject.
 
 Ordinary unlabelled random intercepts and independent numeric slopes such as
-\code{(1 | id)} and \code{(0 + x | id)} may enter \code{mu}. Correlated or labelled \code{mu}
-slopes, \code{sigma} or \code{nu} random effects, \code{sd(group)} scale formulas, structured
+\code{(1 | id)} and \code{(0 + x | id)} may enter \code{mu}, \code{sigma} and \code{nu} on the TMB
+engine. Include a fixed slant term with random effects on \code{nu}, for example
+\code{nu ~ 1 + (1 | id)}. Each random slant must overlap a nonzero fixed term
+on a measured row with positive weight. Otherwise the Laplace approximation
+can stay flat as the random-effect SD changes. Correlated or labelled
+slopes, \code{sd(group)} scale formulas, structured
 effects, known sampling covariance, bivariate skew-normal models, residual
 \code{rho12}, and latent \code{skew(id)} syntax remain unsupported. Fixed-effect
 \code{skew_normal()} models are admitted through \code{engine = "julia"}; see

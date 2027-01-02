@@ -60,7 +60,7 @@ documentation or checking the exact public scope of a specialised combination.
 | --- | --- | --- | --- |
 | Approximately continuous response | Gaussian | `mu`, residual `sigma`, and supported ordinary or structured random effects | [When variance carries signal](location-scale.html) |
 | Continuous response with heavy tails | Student-t | `mu`, `sigma`, and tail parameter `nu`; ordinary `mu` random effects are available within the stated scope | [Robust continuous responses](robust-student.html) |
-| Asymmetric continuous response | Skew-normal | `mu`, `sigma`, and slant parameter `nu`; ordinary `mu` random effects are available within the stated scope | [Choosing response families](distribution-families.html) |
+| Asymmetric continuous response | Skew-normal | `mu`, `sigma`, and slant parameter `nu`; ordinary independent random effects in `mu`, `sigma`, and `nu` are available within the stated scope | [Choosing response families](distribution-families.html) |
 | Positive continuous response | Lognormal, Gamma, or Tweedie | Family-specific `mu`, `sigma`, and, for Tweedie, power `nu`; random-effect support is narrower than for Gaussian models | [Choosing response families](distribution-families.html) |
 | Counts | Poisson or negative-binomial 2 | `mu`; NB2 also models overdispersion through `sigma`; offsets are supported for exposure | [Count abundance and extra zeros](count-nbinom2.html) |
 | Counts with extra zeros or a separate zero process | Zero-inflated Poisson/NB2 or hurdle NB2 | `zi` for structural-zero probability or `hu` for hurdle probability, alongside the supported count parameters | [Count abundance and extra zeros](count-nbinom2.html) |

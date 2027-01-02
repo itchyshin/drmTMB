@@ -426,24 +426,24 @@ test_that("skew-normal first slice rejects unsupported neighbours clearly", {
     y2 = stats::rnorm(16)
   )
 
-  # A `mu` random intercept `(1 | id)` is now supported (Arc 2a); recovery is
-  # checked in test-arc2a-mu-random-intercept.R. sigma- and nu-side random
-  # effects remain rejected.
+  # Independent random intercepts and slopes on `mu`, `sigma`, and `nu` are
+  # supported (Arc 2a/2b and #1632); correlated and labelled covariance blocks
+  # remain rejected.
   expect_error(
     drmTMB(
-      bf(y ~ x, sigma ~ z + (1 | id), nu ~ 1),
+      bf(y ~ x, sigma ~ z + (1 + x | id), nu ~ 1),
       family = skew_normal(),
       data = dat
     ),
-    "random effects are not implemented"
+    "Only independent"
   )
   expect_error(
     drmTMB(
-      bf(y ~ x, sigma ~ z, nu ~ x + (1 | id)),
+      bf(y ~ x, sigma ~ z, nu ~ x + (1 | p | id)),
       family = skew_normal(),
       data = dat
     ),
-    "random effects are not implemented"
+    "Only independent"
   )
   expect_error(
     drmTMB(
