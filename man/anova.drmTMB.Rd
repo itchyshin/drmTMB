@@ -75,6 +75,10 @@ The table then carries \code{"p.method" = "bootstrap"} plus
 \code{"bootstrap.nsim"}, \code{"bootstrap.seed"}, and \code{"bootstrap.failed"} (the
 number of draws where either refit failed). The unexported
 \code{drm_lrtest()} accepts the same \code{test}, \code{nsim}, and \code{seed} arguments.
+Fits with modelled missing predictors (\code{mi()} and \code{impute}) are refused
+before simulation because parametric bootstrap requires joint predictor
+simulation and missingness-preserving refits; use the default
+likelihood-ratio reference for those models.
 
 The mixture is a large-sample reference, and with few groups the test is
 slightly conservative. In a simulation of 3000 Gaussian data sets with 25
