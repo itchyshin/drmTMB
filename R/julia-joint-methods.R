@@ -373,6 +373,14 @@ drm_julia_joint_result <- function(result, prepared, call, formula, family) {
   training_design_data <- drm_julia_joint_training_design_data(
     training_data, contract$variable, contract$predictor, predictor_levels
   )
+  design_contrasts <- if (is.list(prepared$spec$X)) {
+    list(
+      mu = attr(prepared$spec$X$mu, "contrasts"),
+      sigma = attr(prepared$spec$X$sigma, "contrasts")
+    )
+  } else {
+    NULL
+  }
   base <- new_drmTMB_julia(
     result = contract$result,
     call = call,
@@ -423,6 +431,7 @@ drm_julia_joint_result <- function(result, prepared, call, formula, family) {
     predictor_levels = predictor_levels,
     training_data_original = prepared$spec$data,
     training_design_data = training_design_data,
+    design_contrasts = design_contrasts,
     blocks = public$blocks,
     terms = public$terms,
     labels = public$labels,

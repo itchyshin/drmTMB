@@ -2,7 +2,9 @@
 # fit convergent location-scale models (not the old six-row predict() demo).
 
 get_installed_rd_topic <- function(rd_file) {
-  rd <- tools::Rd_db("drmTMB")[[rd_file]]
+  # Under pkgload::load_all() there is no installed help, so Rd_db() errors;
+  # the source man page below is then the one to check.
+  rd <- tryCatch(tools::Rd_db("drmTMB")[[rd_file]], error = function(e) NULL)
   if (is.null(rd)) {
     man_path <- testthat::test_path("..", "..", "man", rd_file)
     if (!file.exists(man_path)) {
