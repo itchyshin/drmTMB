@@ -125,7 +125,21 @@ drm_julia_bridge_check_coef_labels <- function(coef_names, bridge_payload) {
   }
   for (dpar in intersect(engine_dpars, names(coef_labels))) {
     engine_terms <- split$term[split$dpar == dpar]
-    expected <- as.character(coef_labels[[dpar]])
+    # Julia accepts strings only. Check before coercion so 1L cannot
+    # impersonate "1", while retaining the list of strings used on the wire.
+    expected <- coef_labels[[dpar]]
+    if (is.vector(expected, "list") && all(vapply(expected, function(x) {
+      is.vector(x, "character") && length(x) == 1L && !is.na(x)
+    }, logical(1)))) {
+      expected <- vapply(expected, identity, character(1))
+    }
+    if (!is.vector(expected, "character") || anyNA(expected)) {
+      cli::cli_abort(
+        "Invalid coefficient labels for {dpar}. Supply one non-missing string per column.",
+        call. = FALSE
+      )
+    }
+    expected <- unname(expected)
     if (!identical(engine_terms, expected)) {
       detail <- c(detail, paste0(
         dpar, ": drmTMB expects (", paste(expected, collapse = ", "),
