@@ -9038,34 +9038,50 @@ drm_structured_mu_random_effect_draws <- function(object) {
 }
 
 # Draw one fixed-kappa mesh field from its sparse precision and scale each
-# projected observation by the fitted SD formula for its latent group.
+# projected observation by the fitted spatial SD (either a modelled SD formula
+# or the fitted constant spatial SD).
 drm_mesh_spatial_mu_random_effect_draws <- function(object) {
   mesh <- object$model$structured$mesh_spatial_mu
   if (!is.list(mesh) || !isTRUE(mesh$has)) return(list())
   sd_registry <- object$model$random_scale$phylo
-  if (
-    !is.list(sd_registry) || !isTRUE(sd_registry$n_models == 1L) ||
-      length(sd_registry$dpars) != 1L
-  ) {
-    cli::cli_abort(
-      "Internal error: mesh marginal simulation requires one fitted spatial location SD model."
-    )
-  }
-  sd_dpar <- sd_registry$dpars[[1L]]
-  if (!identical(unname(sd_registry$target_dpar[[sd_dpar]]), "mu")) {
-    cli::cli_abort(
-      "Internal error: mesh marginal simulation currently requires a location SD target."
-    )
-  }
-  scale_by_group <- unname(predict_random_scale_dpar(object, sd_dpar))
-  sd_row0 <- sd_registry$observation_sd_row0
-  if (
-    length(sd_row0) != nrow(mesh$projection) || anyNA(sd_row0) ||
-      any(sd_row0 < 0L) || any(sd_row0 >= length(scale_by_group))
-  ) {
-    cli::cli_abort(
-      "Internal error: mesh observations do not align with their fitted spatial SD rows."
-    )
+  has_modelled_sd <- is.list(sd_registry) &&
+    isTRUE(sd_registry$n_models > 0L)
+  if (has_modelled_sd) {
+    if (!isTRUE(sd_registry$n_models == 1L) || length(sd_registry$dpars) != 1L) {
+      cli::cli_abort(
+        "Internal error: mesh marginal simulation requires one fitted spatial location SD model."
+      )
+    }
+    sd_dpar <- sd_registry$dpars[[1L]]
+    if (!identical(unname(sd_registry$target_dpar[[sd_dpar]]), "mu")) {
+      cli::cli_abort(
+        "Internal error: mesh marginal simulation currently requires a location SD target."
+      )
+    }
+    scale_by_group <- unname(predict_random_scale_dpar(object, sd_dpar))
+    sd_row0 <- sd_registry$observation_sd_row0
+    if (
+      length(sd_row0) != nrow(mesh$projection) || anyNA(sd_row0) ||
+        any(sd_row0 < 0L) || any(sd_row0 >= length(scale_by_group))
+    ) {
+      cli::cli_abort(
+        "Internal error: mesh observations do not align with their fitted spatial SD rows."
+      )
+    }
+    obs_scale <- scale_by_group[sd_row0 + 1L]
+  } else {
+    sd_lookup <- object$sdpars$mu
+    sd_val <- if (is.null(sd_lookup) || is.null(mesh$label)) {
+      NA_real_
+    } else {
+      unname(sd_lookup[mesh$label])
+    }
+    if (length(sd_val) != 1L || !is.finite(sd_val) || sd_val <= 0) {
+      cli::cli_abort(
+        "Internal error: mesh marginal simulation could not find a positive fitted constant spatial SD."
+      )
+    }
+    obs_scale <- sd_val
   }
   factor <- mesh$precision$cholesky
   if (is.null(factor) || is.null(factor$L) || is.null(factor$P)) {
@@ -9079,7 +9095,7 @@ drm_mesh_spatial_mu_random_effect_draws <- function(object) {
   permuted <- as.numeric(Matrix::solve(Matrix::t(factor$L), z))
   latent <- as.numeric(Matrix::t(factor$P) %*% permuted)
   projected <- as.numeric(mesh$projection %*% latent)
-  contribution <- mesh$value * projected * scale_by_group[sd_row0 + 1L]
+  contribution <- mesh$value * projected * obs_scale
   stats::setNames(list(contribution), "mu")
 }
 
