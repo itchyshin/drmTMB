@@ -10197,10 +10197,18 @@ drm_julia_vcov <- function(x, coef_names) {
 # with no message and no iteration count, so `summary()` and any user asking
 # "why is convergence 1?" had nothing to read (DRM.jl #646, drmTMB A8c).
 #
-# DRM.jl sends a `converged` Bool (the raw optimiser flag AND a non-degenerate
-# optimum AND no geometry-screen hit, DRModels.jl #1129; a `:boundary` fit
-# still sends true) and an `iterations` Int whose -1 means "this
-# route does not record it" -- NOT zero. There is no Optim.jl message string on
+# DRM.jl sends a `converged` Bool and a `convergence_status` string. `converged`
+# is the PUBLIC verdict (`is_converged(fit)`: the status is `converged`), not the
+# optimiser's termination flag, so it is false for a `boundary` or `degenerate`
+# fit too (itchyshin/DRModels.jl#1972). DRM.jl reaches `boundary` and `degenerate` only
+# after the optimiser and Newton-step checks have passed (a failed optimiser is
+# `not_converged`, which wins first), so those two strings prove the optimiser
+# finished. The optimiser code is therefore 0 for `converged`, `boundary` and
+# `degenerate`, and 1 for `not_converged`, a failed fit, or a bridge that sends
+# no status and `converged = FALSE`. `convergence_status()` then ranks boundary
+# and degenerate on top of that code, as it does for the default engine.
+# `iterations` is an Int whose -1 means "this route does not record it" -- NOT
+# zero. There is no Optim.jl message string on
 # the wire, so `message` is composed here from the two facts that did cross, and
 # says so; it is never presented as a verbatim optimiser message.
 # `fit_failed` / `fit_failed_message` are sent by newer DRModels.jl bridges
@@ -10232,13 +10240,23 @@ drm_julia_warn_fit_failed <- function(result) {
 
 drm_julia_opt_slot <- function(result) {
   fit_failed <- drm_julia_fit_failed(result)
-  converged <- isTRUE(result[["converged"]]) && !fit_failed
+  wire_status <- as.character(result[["convergence_status"]] %||% NA_character_)
+  # Optimiser termination, not the public verdict (see the comment above).
+  finished <- isTRUE(result[["converged"]]) ||
+    (length(wire_status) == 1L && wire_status %in% c("boundary", "degenerate"))
+  converged <- finished && !fit_failed
+  verdict_only <- converged && !isTRUE(result[["converged"]])
   iterations <- suppressWarnings(as.integer(result[["iterations"]] %||% NA_integer_))
   if (length(iterations) != 1L || is.na(iterations) || iterations < 0L) {
     iterations <- NA_integer_
   }
   message <- if (fit_failed) {
     "DRM.jl reported a failed fit; the log-likelihood is NaN and this fit should not be used."
+  } else if (verdict_only) {
+    paste0(
+      "DRM.jl's optimiser finished; its fit verdict is \"", wire_status,
+      "\", not \"converged\"."
+    )
   } else if (converged) {
     "DRM.jl reported a converged, non-degenerate optimum."
   } else {
