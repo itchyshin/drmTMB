@@ -1,0 +1,1 @@
+- `confint(method = "wald")` now withholds finite limits (`NA` with `conf.status = "wald_unavailable"`) for fixed-effect terms flagged with (quasi-)complete separation on binomial/Bernoulli fits (#2286).

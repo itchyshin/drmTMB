@@ -2727,6 +2727,36 @@ drm_wald_confint <- function(
     )
   }
 
+  # A binomial/Bernoulli fit with (quasi-)complete separation has no finite MLE
+  # (#2286, #1270): the optimiser stops arbitrarily and any finite curvature
+  # yields meaningless Wald limits. Mirror the profile guard (#2259) and mark
+  # the affected fixed-effect targets unavailable.
+  sep_hit <- if (!drm_is_mspl(object) && !isTRUE(object$penalised)) {
+    drm_mle_nonexistent(object)
+  } else {
+    NULL
+  }
+  if (!is.null(sep_hit) && identical(sep_hit$reason, "binomial_separation")) {
+    sep_coef_names <- sub("^fixef:mu:", "", targets$parm)
+    sep_rows <- targets$target_class == "fixed-effect" &
+      targets$dpar == "mu" &
+      (length(sep_hit$flagged) == 0L | sep_coef_names %in% sep_hit$flagged)
+    if (any(sep_rows)) {
+      out$lower[sep_rows] <- NA_real_
+      out$upper[sep_rows] <- NA_real_
+      out$conf.status[sep_rows] <- "wald_unavailable"
+      out$profile.message[sep_rows] <- paste0("mle_nonexistent (", sep_hit$reason, ")")
+      n_sep <- sum(sep_rows)
+      cli::cli_warn(
+        c(
+          "{cli::qty(n_sep)}No Wald interval{?s} for {.val {targets$parm[sep_rows]}}: the binomial/Bernoulli fit has (quasi-)complete separation.",
+          "i" = "No finite maximum-likelihood estimate exists ({.code convergence_status} is {.val {convergence_status(object)}}), so the limits are {.code NA}; read {.field conf.status} on the returned table or consider {.code estimator = \"mspl\"}."
+        ),
+        class = "drmTMB_wald_boundary_warning"
+      )
+    }
+  }
+
   nonfinite_wald <- interval_ready &
     out$conf.status %in% c("wald", "wald_bias_corrected") &
     (!is.finite(out$lower) | !is.finite(out$upper))
