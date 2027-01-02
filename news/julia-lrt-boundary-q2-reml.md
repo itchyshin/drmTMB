@@ -1,0 +1,1 @@
+* `lrt_boundary()` on two `engine = "julia"` fits is now checked for a two-component test (`q = 2`, two crossed random intercepts) and for a REML pair, against the default engine and against DRModels.jl's own `lrt_boundary()`. No behaviour changes.
