@@ -2,7 +2,8 @@ validate_phylo_tree <- function(
   tree,
   species = NULL,
   tolerance = sqrt(.Machine$double.eps),
-  require_ultrametric = TRUE
+  require_ultrametric = TRUE,
+  prune = FALSE
 ) {
   if (!inherits(tree, "phylo")) {
     cli::cli_abort(c(
@@ -66,18 +67,10 @@ validate_phylo_tree <- function(
   }
   edge <- matrix(as.integer(edge), ncol = 2L)
 
-  if (
-    !is.numeric(edge_length) ||
-      length(edge_length) != nrow(edge) ||
-      anyNA(edge_length) ||
-      any(!is.finite(edge_length))
-  ) {
+  if (!is.numeric(edge_length) || length(edge_length) != nrow(edge)) {
     cli::cli_abort(
       "{.arg tree} must contain finite branch lengths for every edge."
     )
-  }
-  if (any(edge_length < 0)) {
-    cli::cli_abort("{.arg tree} branch lengths must be non-negative.")
   }
 
   parent <- edge[, 1L]
@@ -96,6 +89,59 @@ validate_phylo_tree <- function(
     cli::cli_abort("{.arg tree} must have exactly one root node.")
   }
   root <- root[[1L]]
+
+  species_values <- if (is.null(species)) NULL else as.character(species)
+  species_levels <- validate_phylo_species(species_values, tip_label)
+  if (!is.null(species_levels)) {
+    pruned_tips <- setdiff(tip_label, species_levels)
+    if (length(pruned_tips) > 0L) {
+      cli::cli_inform(c(
+        "Pruning {.val {length(pruned_tips)}} phylogeny tip{?s} absent from the data.",
+        "i" = "The fit uses the subtree induced by the observed species."
+      ))
+      # Prune only when a branch would otherwise stop the fit: dropping tips
+      # also drops their predicted effects from ranef().
+      if (prune && any(!is.finite(edge_length) | edge_length <= 0)) {
+        # Validate the full topology without inspecting discarded branch lengths.
+        topology_depths <- phylo_node_depths(
+          edge, rep.int(1, nrow(edge)), n_total, root
+        )
+        if (anyNA(topology_depths)) {
+          cli::cli_abort("{.arg tree} must be connected from a single root.")
+        }
+        # Keep the original root and shared stem for Brownian covariance.
+        parents <- integer(n_total)
+        parents[child] <- parent
+        keep <- logical(n_total)
+        for (node in match(species_levels, tip_label)) {
+          while (node != 0L && !keep[[node]]) {
+            keep[[node]] <- TRUE
+            node <- parents[[node]]
+          }
+        }
+        if (!keep[[root]]) {
+          cli::cli_abort("{.arg tree} must be connected from a single root.")
+        }
+        keep_edge <- keep[child]
+        index <- cumsum(keep)
+        edge <- matrix(index[edge[keep_edge, , drop = FALSE]], ncol = 2L)
+        edge_length <- edge_length[keep_edge]
+        root <- index[[root]]
+        tip_label <- tip_label[keep[seq_len(n_tip)]]
+        n_tip <- length(tip_label)
+        n_total <- sum(keep)
+        n_node <- n_total - n_tip
+      }
+    }
+  }
+  if (anyNA(edge_length) || any(!is.finite(edge_length))) {
+    cli::cli_abort(
+      "{.arg tree} must contain finite branch lengths for every edge."
+    )
+  }
+  if (any(edge_length < 0)) {
+    cli::cli_abort("{.arg tree} branch lengths must be non-negative.")
+  }
 
   depths <- phylo_node_depths(edge, edge_length, n_total, root)
   if (anyNA(depths)) {
@@ -135,21 +181,6 @@ validate_phylo_tree <- function(
     cli::cli_abort("{.arg tree} must have positive root-to-tip height.")
   }
 
-  species_values <- if (is.null(species)) {
-    NULL
-  } else {
-    as.character(species)
-  }
-  species_levels <- validate_phylo_species(species_values, tip_label)
-  if (!is.null(species_levels)) {
-    pruned_tips <- setdiff(tip_label, species_levels)
-    if (length(pruned_tips) > 0L) {
-      cli::cli_inform(c(
-        "Pruning {.val {length(pruned_tips)}} phylogeny tip{?s} absent from the data.",
-        "i" = "The fit uses the subtree induced by the observed species."
-      ))
-    }
-  }
   species_index <- if (is.null(species_levels)) {
     NULL
   } else {
@@ -161,7 +192,7 @@ validate_phylo_tree <- function(
     match(species_values, species_levels)
   }
 
-  list(
+  info <- list(
     n_tip = n_tip,
     n_node = n_node,
     root = root,
@@ -173,6 +204,11 @@ validate_phylo_tree <- function(
     species_index = species_index,
     observation_species_index = observation_species_index
   )
+  if (prune) {
+    info$edge <- edge
+    info$edge_length <- edge_length
+  }
+  info
 }
 
 # Warn about species that the default complete-case policy hides (#1992).
@@ -290,9 +326,10 @@ drm_phylo_tip_covariance <- function(
     tree,
     species = species,
     tolerance = tolerance,
-    require_ultrametric = correlation
+    require_ultrametric = correlation,
+    prune = TRUE
   )
-  edge <- matrix(as.integer(tree$edge), ncol = 2L)
+  edge <- info$edge
   parent <- integer(info$n_tip + info$n_node)
   parent[edge[, 2L]] <- edge[, 1L]
   nodes <- if (is.null(info$species_index)) {
@@ -337,10 +374,11 @@ drm_phylo_augmented_precision <- function(
     tree,
     species = species,
     tolerance = tolerance,
-    require_ultrametric = correlation
+    require_ultrametric = correlation,
+    prune = TRUE
   )
-  edge <- matrix(as.integer(tree$edge), ncol = 2L)
-  edge_length <- tree$edge.length
+  edge <- info$edge
+  edge_length <- info$edge_length
   if (any(edge_length <= 0)) {
     cli::cli_abort(
       "{.arg tree} branch lengths must be positive to build sparse precision."

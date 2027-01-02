@@ -225,6 +225,28 @@
 #'   ordinary family-builder default. Latent random-effect values (`u`) are
 #'   not addressable through this contract.
 #'
+#' @section Restarting a zero-inflated Poisson fit that does not converge:
+#' A zero-inflated Poisson model with a random intercept in `mu`, for example
+#' `bf(y ~ x + (1 | g), zi = ~ x)` with `family = poisson()`, can fail to
+#' converge from the default start on small data sets. If
+#' [convergence_status()] is `"not_converged"`, refit with a BFGS fallback:
+#'
+#' ```
+#' fit <- drmTMB(
+#'   bf(y ~ x + (1 | g), zi = ~ x), family = poisson(), data = dat,
+#'   control = drm_control(fallback_optimizer = "BFGS")
+#' )
+#' convergence_status(fit)
+#' ```
+#'
+#' The recipe does not always work. BFGS is tried only when no
+#' [stats::nlminb()] attempt returns optimiser code 0; otherwise the refit is
+#' the same as the first fit. Use the refit only if its status is
+#' `"converged"`. Do not compare or report the log-likelihood of a
+#' `"not_converged"` or `"degenerate"` fit, even when it is higher. Raising
+#' `multi_start` may not help, because the added starts use the same
+#' [stats::nlminb()] optimiser.
+#'
 #' @return A `drm_control` object.
 #' @export
 #'
@@ -463,6 +485,37 @@ drm_parse_control <- function(control) {
     ))
   }
   drm_control(optimizer = control)
+}
+
+# The Julia bridge's reading of a bare `control = list(...)` (#2276). The bridge
+# has its own allowlist, so it must see every entry the caller wrote:
+# `drm_control()` would drop unknown `nlminb()` names with a warning, and a
+# repeated name would be read once, from its first value. A name repeated with
+# identical values is unambiguous and is kept once. The constructor still runs
+# for its other checks (named entries, reserved names).
+drm_control_julia_bare <- function(control) {
+  labels <- names(control)
+  duplicated_names <- unique(labels[duplicated(labels) & nzchar(labels)])
+  if (length(duplicated_names) > 0L) {
+    conflicting <- Filter(
+      function(name) length(unique(control[labels == name])) > 1L,
+      duplicated_names
+    )
+    if (length(conflicting) > 0L) {
+      cli::cli_abort(
+        "{.arg control} names must be unique. Repeated with different values: {.val {conflicting}}."
+      )
+    }
+    control <- control[!(duplicated(labels) & nzchar(labels))]
+  }
+  parsed <- withCallingHandlers(
+    drm_control(optimizer = control),
+    drmTMB_unknown_optimizer_control = function(w) {
+      invokeRestart("muffleWarning")
+    }
+  )
+  parsed$optimizer <- control
+  parsed
 }
 
 drm_control_reserved_names <- function() {

@@ -331,6 +331,60 @@ ggplot2::ggplot() +
   )
 ```
 
+## Do two traits still covary within a species?
+
+Two traits can covary across the tips of a tree even when their residuals
+are independent. Suppose we measure a second trait on the same individuals.
+Give it a species effect that shares part of the first trait's deviation
+`u`, then draw its observation errors independently.
+
+```{r paired-phylo, eval = has_ape}
+set.seed(917)
+other <- as.vector(t(chol(A)) %*% rnorm(n_species, sd = 0.6))
+names(other) <- tree$tip.label
+paired <- dat
+paired$trait2 <- 0.2 * x + 0.5 * u[species] + other[species] +
+  rnorm(nrow(dat), sd = 0.4)
+
+independent <- drmTMB(
+  bf(mu1 = trait ~ x + phylo(1 | p | species, tree = tree),
+     mu2 = trait2 ~ x + phylo(1 | p | species, tree = tree),
+     sigma1 = ~1, sigma2 = ~1, rho12 = ~0),
+  family = biv_gaussian(), data = paired
+)
+correlated <- update(independent, bf(
+  mu1 = trait ~ x + phylo(1 | p | species, tree = tree),
+  mu2 = trait2 ~ x + phylo(1 | p | species, tree = tree),
+  sigma1 = ~1, sigma2 = ~1, rho12 = ~1
+))
+head(rho12(independent))
+summary(independent)$covariance[c("level", "correlation", "covariance")]
+```
+
+The shared label `p` lets the species effects covary in both models.
+With `rho12 = ~0`, the residual covariance is zero. With `rho12 = ~1`,
+it is $\rho_{12}\sigma_1\sigma_2$, where $\sigma_1$ and $\sigma_2$ are
+the two residual SDs. Compare the fits on the same rows in the same order.
+
+```{r paired-phylo-bootstrap, eval = FALSE}
+comparison <- anova(independent, correlated, test = "bootstrap",
+                    nsim = 199L, seed = 31)
+comparison
+attr(comparison, "bootstrap.failed")
+```
+
+For each replicate, `anova()` draws fresh species effects along the tree
+and independent errors for each pair of measurements under the null model.
+It then refits both models. If twice the log likelihood difference falls
+below `-sqrt(.Machine$double.eps)`, the full model fits worse than the
+nested null. The comparison stops for the observed data and counts such
+a bootstrap pair as failed. Smaller rounding errors count as zero.
+Check the number of failed refits before using
+the p-value. This comparison supports a single pair of phylogenetic
+intercepts with constant species SDs, unit weights and no `meta_V()` term.
+Standalone `simulate()` still requires `re.form = NULL` for this model,
+which holds the fitted species effects fixed.
+
 ## Non-Gaussian responses
 
 The same `phylo(1 | species, tree = tree)` term works for ordinary Poisson and

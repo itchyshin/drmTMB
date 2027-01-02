@@ -1,0 +1,1 @@
+* With `engine = "julia"`, a bare `control = list(...)` now refuses unknown setting names, and names repeated with different values, before the model is fitted. Before, an unknown name was dropped with a warning and the fit ran with default controls, and for a repeated name such as `g_tol` only the first value was used (Refs #2276). `engine = "tmb"` is unchanged.

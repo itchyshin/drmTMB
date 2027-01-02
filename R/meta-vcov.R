@@ -9,7 +9,7 @@
 #' `y1[1], y2[1], y1[2], y2[2], ..., y1[n], y2[n]`. Each study contributes
 #' one `2` by `2` block with diagonal entries `v1[i]` and `v2[i]` and
 #' off-diagonal entries `cov12[i]`. If `cor12` is supplied, the covariance is
-#' computed as `cor12 * sqrt(v1 * v2)`.
+#' computed as `cor12 * sqrt(v1) * sqrt(v2)`.
 #'
 #' In a bivariate Gaussian fit, this known sampling covariance is added to the
 #' fitted residual covariance from `sigma1`, `sigma2`, and `rho12`. The fitted
@@ -53,6 +53,11 @@ meta_vcov_bivariate <- function(v1, v2, cov12 = NULL, cor12 = NULL) {
     cli::cli_abort("Supply only one of {.arg cov12} or {.arg cor12}.")
   }
 
+  # Split the square roots for every study, as DRModels.jl does: the
+  # geometric mean can be representable even when the product overflows or
+  # loses precision in the subnormal range.
+  max_cov <- sqrt(v1) * sqrt(v2)
+
   if (is.null(cov12) && is.null(cor12)) {
     cov12 <- rep(0, n)
   } else if (!is.null(cor12)) {
@@ -60,7 +65,7 @@ meta_vcov_bivariate <- function(v1, v2, cov12 = NULL, cor12 = NULL) {
     if (any(abs(cor12) > 1)) {
       cli::cli_abort("{.arg cor12} must lie between -1 and 1.")
     }
-    cov12 <- cor12 * sqrt(v1 * v2)
+    cov12 <- cor12 * max_cov
   } else {
     cov12 <- validate_meta_pair_vector(cov12, "cov12", n)
   }
@@ -68,10 +73,9 @@ meta_vcov_bivariate <- function(v1, v2, cov12 = NULL, cor12 = NULL) {
   # Reject blocks that are indefinite or singular using a scale-relative,
   # rank-aware determinant test rather than an absolute tolerance. A 2x2 block
   # is positive definite iff v1 * v2 - cov12^2 > 0; comparing abs(cov12) against
-  # sqrt(v1 * v2) with a relative margin rejects both genuinely indefinite blocks
+  # sqrt(v1) * sqrt(v2) with a relative margin rejects both genuinely indefinite blocks
   # (on any scale) and singular blocks with sampling correlation +/-1, which are
   # degenerate covariance inputs for the dense bivariate meta likelihood.
-  max_cov <- sqrt(v1 * v2)
   tolerance <- sqrt(.Machine$double.eps)
   # relative margin: within tolerance of the singular boundary counts as invalid
   singular_bound <- max_cov * (1 - tolerance)
@@ -79,7 +83,7 @@ meta_vcov_bivariate <- function(v1, v2, cov12 = NULL, cor12 = NULL) {
   if (any(positive_scale & abs(cov12) >= singular_bound)) {
     cli::cli_abort(c(
       "Each bivariate sampling covariance block must be positive definite.",
-      "x" = "{.arg cov12} must satisfy {.code abs(cov12) < sqrt(v1 * v2)} for every study.",
+      "x" = "{.arg cov12} must satisfy {.code abs(cov12) < sqrt(v1) * sqrt(v2)} for every study.",
       "i" = "A block with sampling correlation {.val -1} or {.val 1} is singular and cannot be used."
     ))
   }

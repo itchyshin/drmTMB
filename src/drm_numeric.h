@@ -207,31 +207,53 @@ Type drm_log_inv_logit_diff(Type upper, Type lower)
 
 // Stable log Phi(x), the tail-safe log-scale standard normal CDF. Adapted
 // from gllvmTMB's gll_log_pnorm() (src/gllvmTMB.cpp:113-146); see
-// inst/COPYRIGHTS for provenance. For x >= -20 this is the direct
-// log(pnorm(x)) (pnorm(-20) = 2.8e-89, ~200 orders of headroom before
-// underflow). Below that it switches to the Mills-ratio asymptotic expansion
-// (Abramowitz & Stegun 26.2.12):
-//   log Phi(x) = -x^2/2 - log(-x) - log(sqrt(2 pi))
-//                + log(1 - 1/x^2 + 3/x^4 - 15/x^6 + 105/x^8)
-// which keeps the result finite past the point where pnorm() itself
-// underflows to exactly 0 (x ~ -37.5) and log() would return -Inf.
-// The conditional-expression form evaluates BOTH branches, so each branch is
-// fed a clamped argument that keeps it finite on the side where it is not
-// selected.
+// inst/COPYRIGHTS for provenance. Limit the direct log to [-15, 4].
+// Below -15 the Mills ratio avoids both underflow and high powers of
+// 1/Phi(x) in the derivatives needed for the Laplace approximation.
+// Above 4 evaluate the small tail directly, before Phi(x) rounds to one.
 template<class Type>
 Type drm_log_pnorm(Type x)
 {
-  Type cut = Type(-20.0);
-  Type xa = CppAD::CondExpLt(x, cut, x, cut);            // min(x, -20)
+  Type cut = Type(-15.0);
+  Type xa = CppAD::CondExpLt(x, cut, x, cut);
   Type inv2 = Type(1.0) / (xa * xa);
-  Type series = Type(1.0) - inv2 * (Type(1.0) - Type(3.0) * inv2 *
-                (Type(1.0) - Type(5.0) * inv2 *
-                (Type(1.0) - Type(7.0) * inv2)));
+  // 1 - 1/x^2 + 3/x^4 - ... ; first omitted term 19!!/15^20 < 2e-15.
+  Type series = Type(1.0);
+  for (int j = 17; j >= 1; j -= 2) {
+    series = Type(1.0) - Type(j) * inv2 * series;
+  }
   Type tail = -Type(0.5) * xa * xa - log(-xa) -
     Type(0.5) * log(Type(2.0) * M_PI) + log(series);
-  Type xd = CppAD::CondExpLt(x, cut, cut, x);            // max(x, -20)
-  Type direct = log(pnorm(xd));
-  return CppAD::CondExpLt(x, cut, tail, direct);
+  Type upper = Type(4.0);
+  Type xd = CppAD::CondExpLt(x, cut, cut, x);
+  Type p = pnorm(CppAD::CondExpGt(x, upper, -x, xd));
+  // The inactive log must stay finite even when Phi(-x) underflows.
+  Type direct = log(CppAD::CondExpGt(x, upper, Type(0.5), p));
+  // log1p(-p) for p < 3.2e-5. The next term is smaller than 2e-28.
+  Type complement = -p * (Type(1.0) + p * (Type(0.5) + p *
+    (Type(1.0 / 3.0) + p * (Type(0.25) + p * Type(0.2)))));
+  return CppAD::CondExpLt(x, cut, tail,
+    CppAD::CondExpGt(x, upper, complement, direct));
+}
+
+// log(1 - exp(-exp(eta))). In the left tail, keep eta outside the log:
+// exp(eta) can underflow, and differentiating log(t) at tiny t = exp(eta)
+// can overflow even earlier in a joint Laplace fit (#1740).
+template<class Type>
+Type drm_log_inv_cloglog(Type eta)
+{
+  Type cut = Type(-5.0);
+  Type t = exp(CppAD::CondExpLt(eta, cut, eta, cut));
+  Type t2 = t * t;
+  // log((1 - exp(-t))/t) = -t/2 + t^2/24 - t^4/2880 + t^6/181440 + O(t^8).
+  Type left = eta - t * Type(0.5) + t2 * (Type(1.0 / 24.0) -
+    t2 * (Type(1.0 / 2880.0) - t2 * Type(1.0 / 181440.0)));
+  // Both branches are taped. At eta >= 7 even exp(-exp(eta)) is already
+  // zero in double precision. Only bound the success calculation here.
+  Type mid = CppAD::CondExpLt(eta, cut, cut, eta);
+  mid = CppAD::CondExpGt(mid, Type(7.0), Type(7.0), mid);
+  Type direct = logspace_sub(Type(0.0), -exp(mid));
+  return CppAD::CondExpLt(eta, cut, left, direct);
 }
 
 // log(mu) and log(1-mu) for the linear predictor eta, dispatched on
@@ -256,11 +278,8 @@ DrmBinomLogMu<Type> drm_binom_log_mu(Type eta, int link_code)
   } else if (link_code == 2) {
     // cloglog: mu = 1 - exp(-exp(eta)).
     // log(1 - mu) = -exp(eta) exactly -- no cancellation risk.
-    // log(mu) = log(1 - exp(-exp(eta))), via the existing stable
-    // drm_log1mexp() primitive (its argument -exp(eta) is always <= 0).
-    Type exp_eta = exp(eta);
-    out.log_one_minus_mu = -exp_eta;
-    out.log_mu = drm_log1mexp(-exp_eta);
+    out.log_one_minus_mu = -exp(eta);
+    out.log_mu = drm_log_inv_cloglog(eta);
   } else {
     // logit (default, link_code == 0): mu = 1 / (1 + exp(-eta)).
     out.log_mu = drm_log_inv_logit(eta);
