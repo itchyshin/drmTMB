@@ -1,0 +1,1 @@
+- `anova()` (including `test = "bootstrap"`) and `lrt_boundary()` now verify shared ordinary random-effect grouping incidence on aligned observations directly from the fitted random-effect indices, refusing swapped grouping rows even when `keep_data = FALSE` and `keep_model_frame = FALSE`, while accepting equivalent bijective group relabeling and row reordering (Refs #2302).

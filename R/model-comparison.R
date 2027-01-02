@@ -185,11 +185,14 @@ drm_likelihood_response <- function(object) {
     }
   }
   columns <- lapply(drm_likelihood_columns(model, nrow(out)), `[`, keep)
+  groups <- lapply(drm_likelihood_groups(model, nrow(out)), `[`, keep)
   list(
     response = out[keep, , drop = FALSE],
     known = lapply(drm_known_row_values(model, nrow(out)), `[`, keep),
     known_matrix = drm_known_v_matrix(model, keep),
     columns = columns,
+    groups = groups,
+    structured_groups = drm_structured_group_names(model),
     # Every input column at the likelihood rows, or the model-frame columns when
     # the data were not kept.
     recorded = drm_input_columns(model$input_data, rows) %||% columns,
@@ -198,6 +201,135 @@ drm_likelihood_response <- function(object) {
     row_names = row_names,
     n_input = length(model$keep)
   )
+}
+
+# Row-level ordinary random-effect grouping assignments stored on the fitted
+# model spec (survives keep_data = FALSE and keep_model_frame = FALSE, #2302).
+drm_likelihood_groups <- function(model, n) {
+  out <- list()
+  random <- model$random
+  if (!is.list(random)) {
+    return(out)
+  }
+  for (block in random) {
+    if (
+      !is.list(block) ||
+        !isTRUE(block$n_terms > 0L) ||
+        !is.matrix(block$index) ||
+        nrow(block$index) != n ||
+        is.null(block$group_names)
+    ) {
+      next
+    }
+    gnames <- as.character(block$group_names)
+    for (j in seq_len(min(ncol(block$index), length(gnames)))) {
+      gname <- gnames[[j]]
+      if (!nzchar(gname) || gname %in% names(out)) {
+        next
+      }
+      out[[gname]] <- as.integer(block$index[, j])
+    }
+  }
+  out
+}
+
+# Grouping column names referenced by structured terms (phylo, relmat, animal,
+# spatial, temporal), whose labels are bound to known covariance matrices/trees
+# and are not arbitrarily relabelable.
+drm_structured_group_names <- function(model) {
+  structured <- model$structured
+  if (!is.list(structured)) {
+    return(character())
+  }
+  out <- character()
+  for (st in structured) {
+    if (is.list(st) && isTRUE(st$has) && !is.null(st$group)) {
+      gname <- as.character(st$group)[[1L]]
+      if (nzchar(gname)) {
+        out <- c(out, gname)
+      }
+    }
+  }
+  unique(out)
+}
+
+# Ordinary random-effect grouping columns shared by both fits that are not used
+# as fixed-effect predictors or structured terms: equivalent up to bijective
+# level relabeling (#2302).
+drm_relabelable_group_names <- function(a, b) {
+  shared_groups <- intersect(names(a$groups), names(b$groups))
+  if (length(shared_groups) == 0L) {
+    return(character())
+  }
+  protected <- unique(c(
+    names(a$columns),
+    names(b$columns),
+    a$structured_groups,
+    b$structured_groups
+  ))
+  setdiff(shared_groups, protected)
+}
+
+# Canonical partition IDs (1..K in order of first appearance), invariant to
+# bijective group relabeling and factor level order (#2302).
+drm_canonical_group_partition <- function(x) {
+  match(x, unique(x))
+}
+
+# Check whether shared ordinary random-effect grouping columns induce the same
+# partition of aligned observations (accepting equivalent group relabeling and
+# row permutation, refusing actual assignment changes, #2302).
+drm_same_likelihood_groups <- function(a, b, shared_cols) {
+  shared_groups <- intersect(names(a$groups), names(b$groups))
+  if (length(shared_groups) == 0L) {
+    return(TRUE)
+  }
+  key_a <- unname(as.list(c(a$response, a$known, a$columns[shared_cols])))
+  key_b <- unname(as.list(c(b$response, b$known, b$columns[shared_cols])))
+  ord_a <- do.call(order, key_a)
+  ord_b <- do.call(order, key_b)
+  sorted_key_df <- as.data.frame(lapply(key_a, `[`, ord_a))
+  has_ties <- anyDuplicated(sorted_key_df) > 0L
+  same_raw_order <- isTRUE(all.equal(key_a, key_b, check.attributes = FALSE))
+
+  for (gname in shared_groups) {
+    ga <- a$groups[[gname]]
+    gb <- b$groups[[gname]]
+    if (!has_ties) {
+      if (
+        !identical(
+          drm_canonical_group_partition(ga[ord_a]),
+          drm_canonical_group_partition(gb[ord_b])
+        )
+      ) {
+        return(FALSE)
+      }
+    } else if (same_raw_order) {
+      if (
+        !identical(
+          drm_canonical_group_partition(ga),
+          drm_canonical_group_partition(gb)
+        )
+      ) {
+        return(FALSE)
+      }
+    } else {
+      uniq <- !duplicated(sorted_key_df) & !duplicated(sorted_key_df, fromLast = TRUE)
+      if (
+        any(uniq) &&
+          !identical(
+            drm_canonical_group_partition(ga[ord_a][uniq]),
+            drm_canonical_group_partition(gb[ord_b][uniq])
+          )
+      ) {
+        return(FALSE)
+      }
+      if (!identical(sort(as.integer(table(ga))), sort(as.integer(table(gb))))) {
+        return(FALSE)
+      }
+    }
+  }
+  TRUE
 }
 
 # Known inputs of the likelihood with one value per row that need not be data
@@ -416,8 +548,9 @@ drm_comparable_columns <- function(x, y) {
 # Would fit `a` be the same fit on the rows of `b`? TRUE when the rows of `b`
 # hold the same values of the response and of every variable that `a` reads,
 # FALSE when they do not, NA when `b` does not hold all those variables.
-drm_fit_holds_on_rows <- function(a, b) {
-  shared <- intersect(a$used, drm_comparable_columns(a$recorded, b$recorded))
+drm_fit_holds_on_rows <- function(a, b, relabelable = character()) {
+  comparable <- setdiff(drm_comparable_columns(a$recorded, b$recorded), relabelable)
+  shared <- intersect(a$used, comparable)
   # Aggregated rows are not input rows; the response is then compared through
   # its input columns only.
   with_response <- all(
@@ -432,7 +565,7 @@ drm_fit_holds_on_rows <- function(a, b) {
   if (!drm_same_row_values(values(a), values(b))) {
     return(FALSE)
   }
-  if (all(a$used %in% shared)) TRUE else NA
+  if (all(a$used %in% union(shared, relabelable))) TRUE else NA
 }
 
 # Different values prove different observations. The response is compared
@@ -525,6 +658,8 @@ drm_abort_unless_same_rows <- function(a, b, fn) {
     ))
   } else if (!drm_same_row_values(compared(a), compared(b))) {
     "The response values match, but the predictor values that go with them differ."
+  } else if (!drm_same_likelihood_groups(a, b, shared)) {
+    "The response values match, but the random-effect grouping assignments that go with them differ."
   }
   if (is.null(reason)) {
     same_known_matrix <- drm_same_known_matrix(a, b, compared(a), compared(b))
@@ -535,15 +670,16 @@ drm_abort_unless_same_rows <- function(a, b, fn) {
     }
   }
   if (is.null(reason) && isTRUE(same_known_matrix)) {
-    a_holds <- drm_fit_holds_on_rows(a, b)
-    b_holds <- drm_fit_holds_on_rows(b, a)
+    relabelable <- drm_relabelable_group_names(a, b)
+    a_holds <- drm_fit_holds_on_rows(a, b, relabelable = relabelable)
+    b_holds <- drm_fit_holds_on_rows(b, a, relabelable = relabelable)
     if (isTRUE(a_holds) || isTRUE(b_holds)) {
       return(invisible(NULL))
     }
     both <- a
     both$used <- intersect(a$used, b$used)
     values_differ <- (isFALSE(a_holds) && isFALSE(b_holds)) ||
-      isFALSE(drm_fit_holds_on_rows(both, b))
+      isFALSE(drm_fit_holds_on_rows(both, b, relabelable = relabelable))
 
     numbered <- function(x) all(grepl("^[0-9]+$", x$row_names))
     names_known <- !is.null(a$row_names) && !is.null(b$row_names) &&
