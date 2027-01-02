@@ -7931,6 +7931,16 @@ drm_clamped_sigma_eta <- function(object, dpar, eta) {
   drm_softclamp_log_sd(eta, object$model$tmb_data)
 }
 
+# nu = 2 + exp(eta) rounds to exactly 2 in double precision once eta is below
+# about -36, where the t variance is infinite. A finite eta is therefore
+# published as the next double above 2 (2 + 2^-51), as DRModels.jl does (#2291).
+# The likelihood uses eta itself and is not changed.
+drm_logm2_inverse <- function(eta) {
+  nu <- 2 + exp(eta)
+  nu[is.finite(eta) & nu == 2] <- 2 + 2 * .Machine$double.eps
+  nu
+}
+
 drm_inverse_link <- function(object, dpar, eta) {
   link <- drm_dpar_link(object, dpar)
   switch(
@@ -7940,7 +7950,7 @@ drm_inverse_link <- function(object, dpar, eta) {
     logit = stats::plogis(eta),
     probit = stats::pnorm(eta),
     cloglog = -expm1(-exp(eta)),
-    logm2 = 2 + exp(eta),
+    logm2 = drm_logm2_inverse(eta),
     logit12 = 1 + stats::plogis(eta),
     atanh_guarded = rho_response(eta),
     atanh_re_guarded = rho_response(eta, guard = DRM_RE_CORR_GUARD),

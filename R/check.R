@@ -368,8 +368,11 @@ is_converged.drmTMB <- function(object, include_hessian = FALSE, ...) {
 #'     `biv_student()` fit is a boundary fit when every fitted `nu` is above
 #'     1000, the Gaussian limit, unless the fixed-effect design is aliased or
 #'     the likelihood has no finite maximiser; with `nu ~ x`, a fit with only
-#'     some rows above 1000 keeps its status. These two steps are not applied
-#'     to `engine = "julia"` fits.}
+#'     some rows above 1000 keeps its status. It is also a boundary fit, with
+#'     the same exceptions, when every fitted `nu` is within 1e-6 of 2, where
+#'     the t variance diverges. These three steps are not applied to
+#'     `engine = "julia"` fits; there the status follows what DRModels.jl
+#'     reports.}
 #'   \item{`"degenerate"`}{The Hessian is singular, a standard error is
 #'     non-finite or inflated, the fixed-effect design is aliased, or the
 #'     likelihood has no finite maximiser (separation, Poisson / NB2 rays,
@@ -833,7 +836,8 @@ drm_boundary_params_from_values <- function(
 #' `convergence_info()` returns every field behind [convergence_status()]:
 #' `converged`, `convergence_status`, `boundary_params` (a data frame with
 #' `name` and `kind`; kinds are `"re_sd"`, `"re_cor"`, `"rho12"`, `"heywood"`,
-#' `"temporal"`, `"dispersion"`, `"gaussian_limit"`), `pd_hessian`, `max_gradient`,
+#' `"temporal"`, `"dispersion"`, `"gaussian_limit"`,
+#' `"finite_variance_boundary"`), `pd_hessian`, `max_gradient`,
 #' `optimizer_code` and `optimizer_message`. `max_gradient` is the Newton step
 #' in SE units, `max_i |(H^-1 g)_i| / SE_i`, which is the quantity the
 #' not-converged rule cuts at 1e-3; it is `NA` when no positive-definite
@@ -978,6 +982,13 @@ drm_native_boundary_params <- function(object) {
       stringsAsFactors = FALSE
     ))
   }
+  if (drm_student_nu_floor(object)) {
+    out <- rbind(out, data.frame(
+      name = "nu",
+      kind = "finite_variance_boundary",
+      stringsAsFactors = FALSE
+    ))
+  }
   rownames(out) <- NULL
   out
 }
@@ -997,6 +1008,25 @@ drm_student_nu_all_above <- function(nu, cut = drm_student_nu_infinity) {
 }
 
 drm_student_gaussian_limit <- function(object) {
+  drm_student_nu_at_limit(object, drm_student_nu_all_above)
+}
+
+# The other end of the nu range: at nu -> 2 the t variance diverges and the
+# likelihood is flat in the nu coefficients. Same rule as DRModels.jl (#2291):
+# EVERY fitted nu is within 1e-6 of 2.
+drm_student_nu_floor_gap <- 1e-6
+
+drm_student_nu_all_at_floor <- function(nu, gap = drm_student_nu_floor_gap) {
+  nu <- suppressWarnings(as.numeric(nu))
+  nu <- nu[!is.na(nu)]
+  length(nu) > 0L && all(nu - 2 < gap)
+}
+
+drm_student_nu_floor <- function(object) {
+  drm_student_nu_at_limit(object, drm_student_nu_all_at_floor)
+}
+
+drm_student_nu_at_limit <- function(object, all_at_limit) {
   if (!isTRUE(object$model$model_type %in% c("student", "biv_student"))) {
     return(FALSE)
   }
@@ -1004,7 +1034,7 @@ drm_student_gaussian_limit <- function(object) {
     suppressWarnings(predict(object, dpar = "nu")),
     error = function(e) NA_real_
   )
-  drm_student_nu_all_above(nu) &&
+  all_at_limit(nu) &&
     !drm_fixed_effect_rank_deficient(object) &&
     !drm_mle_nonexistent_is_true(object)
 }

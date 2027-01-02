@@ -297,6 +297,15 @@ spread of fitted `log(sigma)` is a warning only and does not change the
 status (#1999). `engine = "julia"` fits are not changed, so the two engines
 can differ on a Student fit at the Gaussian limit.
 
+A third case is the lower end of the same range (#2291). The fit is
+`"boundary"` when every fitted `nu` is within 1e-6 of 2, where the t variance
+diverges; `boundary_params` then has one row named `nu` of kind
+`finite_variance_boundary`. The same exclusions apply as for the Gaussian
+limit. A published `nu` with a finite `eta` is never exactly 2: it is at least
+the next double above 2. DRModels.jl applies the same 1e-6 rule (DRModels.jl
+#2093). With `engine = "julia"` the status follows the string that DRModels.jl
+returns, so a DRModels.jl without that change still reports the old status.
+
 ## Print, summary, and `check_drm()`
 
 Both engines print `convergence_status` on `print()` / `show()`, store it
