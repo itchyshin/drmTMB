@@ -140,7 +140,13 @@ biv_student <- function() {
 #' approaches the boundary at 2, where the slant of the likelihood in `nu` is
 #' weakly identified.
 #' Ordinary `mu` random intercepts and independent numeric slopes such as
-#' `(1 | id)` and `(0 + x | id)` are supported. Correlated slopes,
+#' `(1 | id)` and `(0 + x | id)` are supported. One complete-data unlabelled
+#' correlated intercept-slope block `(1 + x | id)` in `mu` is also supported as
+#' the only random or structured effect (point fit only; interval coverage has
+#' not been studied), with an optional `sd(id, dpar = "mu", coef = "x") ~ w`
+#' formula for either or both standard deviations; labels, more than one slope, and `engine = "julia"`
+#' are refused. `REML = TRUE` is accepted for this block as an experimental
+#' fit, but not together with an `sd()` formula. Other correlated slopes,
 #' `sigma` random effects, and `nu` random effects are not supported.
 #'
 #' @return A `drm_family` object.
@@ -316,7 +322,13 @@ tweedie <- function() {
 #' the mean, not more precision.
 #' Ordinary unlabelled random intercepts and independent numeric slopes such as
 #' `(1 | id)` and `(0 + x | id)` may enter the logit-`mu` predictor; `sigma`
-#' remains fixed-effect in this first slice.
+#' remains fixed-effect in this first slice. One complete-data unlabelled
+#' correlated intercept-slope block `(1 + x | id)` in `mu` is also supported as
+#' the only random or structured effect (point fit only; interval coverage has
+#' not been studied), with an optional `sd(id, dpar = "mu", coef = "x") ~ w`
+#' formula for either or both standard deviations; labels, more than one slope, and `engine = "julia"`
+#' are refused. `REML = TRUE` is accepted for this block as an experimental
+#' fit, but not together with an `sd()` formula.
 #'
 #' @return A `drm_family` object.
 #' @export
@@ -624,7 +636,13 @@ drm_eval_family_arg <- function(expr, env) {
 #' `fitted()` returns the unconditional response mean
 #' `(1 - zoi) * mu + zoi * coi`. Ordinary unlabelled random intercepts and
 #' independent numeric slopes such as `(1 | id)` and `(0 + x | id)` may enter
-#' `mu`. Point-estimate-only support additionally includes one ordinary
+#' `mu`. One complete-data unlabelled correlated intercept-slope block
+#' `(1 + x | id)` in `mu` is also supported as the only random or structured
+#' effect (point fit only; interval coverage has not been studied), with an
+#' optional `sd(id, dpar = "mu", coef = "x") ~ w` formula for either or both
+#' standard deviations; labels, more than one slope, and `engine = "julia"`
+#' are refused. `REML = TRUE` is accepted for this block as an experimental
+#' fit, but not together with an `sd()` formula. Point-estimate-only support additionally includes one ordinary
 #' intercept-only random effect in `sigma`, `zoi`, or `coi`, separately, plus
 #' one ordinary slope-only effect in any one of those parameters when the fixed
 #' and random terms use the same raw symbol. Examples are
@@ -640,10 +658,10 @@ drm_eval_family_arg <- function(expr, env) {
 #' per group), population-level point recovery remained stable when a few groups
 #' had fewer than two observed zeroes or ones, but those groups can have weakly
 #' identified conditional modes; inspect the within-group atom counts before
-#' interpreting individual modes. Correlated or labelled effects,
+#' interpreting individual modes. Other correlated or labelled effects,
 #' intercept-plus-slope atom effects, transformed or mismatched `zoi` or `coi`
 #' slope symbols, structured atom effects,
-#' covariance blocks, and denominator syntax remain unsupported. One further
+#' other covariance blocks, and denominator syntax remain unsupported. One further
 #' point-fit-only structured route is
 #' available: an unlabelled q1 `phylo(1 | group, tree = tree)` intercept in
 #' `mu`. It does not license other providers, slopes, labels, covariance,
@@ -706,9 +724,16 @@ zero_one_beta <- function() {
 #' missing; `animal()` cannot be combined with ordinary terms. No SD formula is
 #' fitted in a model with `phylo()` or `relmat()`. When `mu` has fixed effects
 #' only, `sigma` can have one ordinary random intercept or independent numeric
-#' slope. Correlated slopes, labelled covariance blocks, `zoi`/`coi`,
-#' `meta_V(V = V)`, spatial terms, structured slopes, bivariate beta-binomial
-#' models, and a `successes/trials` response alias are not implemented.
+#' slope. One complete-data unlabelled correlated intercept-slope block
+#' `(1 + x | id)` in `mu` is also supported as the only random or structured
+#' effect (point fit only; interval coverage has not been studied), with an
+#' optional `sd(id, dpar = "mu", coef = "x") ~ w` formula for either or both
+#' standard deviations; labels, more than one slope, and `engine = "julia"`
+#' are refused. `REML = TRUE` is accepted for this block as an experimental
+#' fit, but not together with an `sd()` formula. Other correlated slopes, labelled covariance
+#' blocks, `zoi`/`coi`, `meta_V(V = V)`, spatial terms, structured slopes,
+#' bivariate beta-binomial models, and a `successes/trials` response alias are
+#' not implemented.
 #'
 #' @return A `drm_family` object.
 #' @export
