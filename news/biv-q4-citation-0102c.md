@@ -1,0 +1,1 @@
+- Updated the stale `R/drmTMB.R:1122-1152` citation in the `biv_q4_phylo_reml` capability row (`R/julia-bridge.R` and regenerated `julia-capabilities.tsv` tables) to point to `drm_apply_estimator_spec()` (`R/drmTMB.R:2589-2698`, `beta_sigma1`/`beta_sigma2` at `:2689`) (`Refs #544`).
