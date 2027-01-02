@@ -346,6 +346,26 @@ plot_parameter_surface_interval_data <- function(data) {
   keep <- is.finite(data$conf.low) &
     is.finite(data$conf.high) &
     plot_parameter_surface_interval_available(data)
+  group <- data[[".drmTMB_plot_group"]]
+  if (
+    !is.null(group) && any(keep) && !all(keep) &&
+      plot_parameter_surface_interval_is_ribbon(data)
+  ) {
+    # Dropping a row alone lets geom_ribbon interpolate straight across it.
+    # Count gaps in drawing order, keeping each panel/series contiguous, and
+    # assign the resulting groups only to the interval layer.
+    x <- data$.drmTMB_plot_x
+    panel <- data[[".drmTMB_plot_facet"]]
+    group_id <- match(group, unique(group))
+    ord <- if (is.null(panel)) {
+      order(group_id, x)
+    } else {
+      order(panel, group_id, x)
+    }
+    gaps <- integer(nrow(data))
+    gaps[ord] <- cumsum(!keep[ord])
+    data$.drmTMB_plot_group <- factor(paste(group_id, gaps, sep = ":"))
+  }
   data[keep, , drop = FALSE]
 }
 
