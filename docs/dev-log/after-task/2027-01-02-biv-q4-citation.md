@@ -9,14 +9,14 @@ Replace the stale `R/drmTMB.R:1122-1152` line reference inside the `biv_q4_phylo
 - `R/julia-bridge.R`: updated `biv_q4_phylo_reml` `claim_boundary` citation (`R/drmTMB.R:1122-1152` to `drm_apply_estimator_spec(), R/drmTMB.R:2589-2698, beta_sigma1/2 at :2689`).
 - `docs/dev-log/dashboard/julia-capabilities.tsv` and `inst/extdata/julia-capabilities.tsv`: regenerated from `drm_julia_capability_comparison()`.
 - `tests/testthat/test-julia-biv-q4-citation.R`: added offline regression guard verifying both `drm_julia_capability_comparison()` and `inst/extdata/julia-capabilities.tsv` cite `drm_apply_estimator_spec()` without the stale range.
-- `inst/extdata/env-skip-census.tsv`: regenerated via `tools/write-env-skip-census.R`.
+- `inst/extdata/env-skip-census.tsv`: unchanged (`2288` skip sites on `origin/main`; Job 67 initially regenerated `2293` from a shared checkout with two unrelated test files, repaired here).
 - `news/biv-q4-citation-0102c.md` and `docs/dev-log/check-log.d/2027-01-02-biv-q4-citation.md`: added news fragment and check-log shard.
 
 ## Checks run and exact outcomes
 
 - TDD RED on Totoro against unmodified `origin/main` (`b1fdebcab`): `test-julia-biv-q4-citation.R` failed `4` assertions (`PASS=3 FAIL=4 ERR=0 SKIP=0`).
-- TDD GREEN on Totoro (`R 4.6.1`, `OPENBLAS_NUM_THREADS=1`, 1 core, `45s` total): `test-julia-biv-q4-citation.R` (`7/0/0/0`), `test-julia-registry-vs-comparison.R` (`3/0/0/1`), `test-julia-gate-vs-engine.R` (`166/0/0/0`), `test-parity-matrix.R` (`180/0/0/2`), `test-parity-scoreboard.R` (`32/0/0/2`), and `test-parity-honesty.R` (`18/0/0/0`), totalling `406` passed, `0` failed, `0` errors.
-- Static guards: `tools/write-julia-capability-comparison.R` (`37` rows), `tools/write-env-skip-census.R --check` (`2293` skip sites), and `tools/run-source-tree-tests.R --check` (`53` files) all exited `0`.
+- TDD GREEN on Totoro (`R 4.6.1`, `taskset -c 264-271`, `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`, `TMB::openmp(1L)`, `10 s` offline suite): `test-julia-biv-q4-citation.R` (`7/0/0/0`), `test-julia-registry-vs-comparison.R` (`3/0/0/1`), `test-julia-gate-vs-engine.R` (`166/0/0/0`), `test-parity-matrix.R` (`180/0/1/2`), `test-parity-scoreboard.R` (`32/0/0/2`), and `test-parity-honesty.R` (`18/0/0/0`), totalling `406` passed, `0` failed, `0` errors, `1` warning (`beta()` deprecation), `5` expected skips.
+- Static guards: `tools/write-julia-capability-comparison.R` (`37` rows), `tools/write-env-skip-census.R --check` (`2288` skip sites), and `tools/run-source-tree-tests.R --check` (`53` files) all exited `0`.
 
 ## Consistency audit
 
@@ -28,7 +28,7 @@ Confirmed `test-julia-biv-q4-citation.R` failed `4` checks on `origin/main` (`b1
 
 ## What did not go smoothly
 
-Nothing unexpected; `tools/write-env-skip-census.R` initially added the new test file's census count (`2293` sites) cleanly on regeneration.
+Regenerating `inst/extdata/env-skip-census.tsv` in an isolated worktree removed 4 stray rows from two unrelated test files that Job 67 had picked up from a shared checkout (`2293` back to `2288`).
 
 ## Team learning and process improvements
 
@@ -48,4 +48,4 @@ Local-only hold in effect (`Refs #544`); zero GitHub writes performed.
 
 ## Known limitations and next actions
 
-Push `antigravity/biv-q4-citation-0102c` as its own draft PR when authorized; no behaviour change or Shinichi decision is needed.
+Push `antigravity/biv-q4-citation-0102f` as its own draft PR when authorized; no behaviour change or Shinichi decision is needed.
