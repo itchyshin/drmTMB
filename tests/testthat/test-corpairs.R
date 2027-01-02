@@ -559,3 +559,68 @@ test_that("corpairs() reports modelled and constant separately for residual rho1
   expect_false(p_c$modelled)
   expect_true(p_c$constant)
 })
+
+test_that("corpairs() distinguishes constant rho12 ~ 1 from covariate-dependent rho12 ~ w intervals (issue #802)", {
+  dat <- new_corpairs_biv_data(n = 140)
+
+  fit_reg <- drmTMB(
+    bf(
+      mu1 = y1 ~ x,
+      mu2 = y2 ~ x,
+      sigma1 = ~1,
+      sigma2 = ~1,
+      rho12 = ~w
+    ),
+    family = c(gaussian(), gaussian()),
+    data = dat
+  )
+  fit_const <- drmTMB(
+    bf(
+      mu1 = y1 ~ x,
+      mu2 = y2 ~ x,
+      sigma1 = ~1,
+      sigma2 = ~1,
+      rho12 = ~1
+    ),
+    family = c(gaussian(), gaussian()),
+    data = dat
+  )
+
+  grid <- data.frame(x = 0, w = 0)
+  reg_ci <- corpairs(fit_reg, level = "residual", conf.int = TRUE)
+  reg_ci_newdata <- corpairs(
+    fit_reg,
+    level = "residual",
+    conf.int = TRUE,
+    newdata = grid
+  )
+  const_ci <- corpairs(
+    fit_const,
+    level = "residual",
+    conf.int = TRUE,
+    ystep = 0.30
+  )
+
+  expect_true(reg_ci$modelled)
+  expect_equal(reg_ci$conf.status, "derived_interval_unavailable")
+  expect_equal(reg_ci$interval_source, "not_available")
+  expect_true(is.na(reg_ci$profile_target))
+  expect_true(is.na(reg_ci$conf.low))
+  expect_true(is.na(reg_ci$conf.high))
+
+  expect_identical(reg_ci_newdata, reg_ci)
+  expect_error(
+    corpairs(fit_reg, level = "residual", conf.int = FALSE, newdata = grid),
+    "only used when"
+  )
+
+  expect_false(const_ci$modelled)
+  expect_equal(const_ci$profile_target, "rho12")
+  expect_equal(const_ci$conf.status, "profile")
+  expect_equal(const_ci$interval_source, "profile")
+  expect_equal(const_ci$conf.method, "profile")
+  expect_true(is.finite(const_ci$conf.low))
+  expect_true(is.finite(const_ci$conf.high))
+  expect_lt(const_ci$conf.low, const_ci$estimate)
+  expect_gt(const_ci$conf.high, const_ci$estimate)
+})

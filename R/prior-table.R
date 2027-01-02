@@ -229,6 +229,9 @@ drm_freeze_table_prior_specs <- function(priors, resolved) {
   if (nrow(fixed) && any(fixed$coefficient == "all")) {
     cli::cli_abort("A coefficient literally named all cannot be selected by a prior table")
   }
+  if (nrow(fixed) && anyDuplicated(fixed[c("dpar", "coefficient")])) {
+    cli::cli_abort("Ambiguous prior replay target: duplicate coefficient names within a distributional parameter.")
+  }
   entries <- list()
   for (prior in priors) {
     if (!inherits(prior, "drm_fixed_prior")) {
@@ -236,7 +239,7 @@ drm_freeze_table_prior_specs <- function(priors, resolved) {
       next
     }
     selected <- fixed$dpar == prior$dpar & if (prior$coef == "all") {
-      fixed$reason == paste0("all; intercept ", prior$intercept)
+      fixed$reason == paste0("all; intercept ", unname(prior$intercept))
     } else {
       fixed$coefficient == prior$coef
     }

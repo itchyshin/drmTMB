@@ -127,6 +127,13 @@ parse_drm_formula_entry <- function(
   }
 
   if (has_name) {
+    if (has_lhs && name %in% c("sigma1", "sigma2", "rho12") &&
+        !identical(strip_parens(lhs), as.name(name))) {
+      cli::cli_abort(c(
+        "The left-hand side of the {.arg {name}} formula must match its name.",
+        "i" = "Use {.code {name} = ~ x} or {.code {name} = {name} ~ x}."
+      ))
+    }
     dpar <- name
     response <- if (has_lhs) deparse1(lhs) else NA_character_
   } else if (has_lhs && is_random_scale_lhs(lhs)) {
@@ -165,7 +172,8 @@ parse_drm_formula_entry <- function(
 }
 
 is_formula_call <- function(expr) {
-  is.call(expr) && identical(expr[[1L]], as.name("~"))
+  is.call(expr) && identical(expr[[1L]], as.name("~")) &&
+    length(expr) %in% c(2L, 3L)
 }
 
 drm_formula_resolve_input <- function(expr, env, position) {
@@ -199,6 +207,9 @@ drm_formula_resolve_input <- function(expr, env, position) {
 }
 
 drm_formula_to_call <- function(formula) {
+  if (!is_formula_call(formula)) {
+    cli::cli_abort("Expected a one-sided or two-sided formula.")
+  }
   if (length(formula) == 2L) {
     return(as.call(list(quote(`~`), formula[[2L]])))
   }

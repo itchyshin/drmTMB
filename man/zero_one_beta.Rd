@@ -63,7 +63,13 @@ probability \code{zoi}, and \code{coi}, so for such data fit the same model as t
 parts instead: \code{beta_family()} for the values strictly inside \verb{(0, 1)} and
 \code{binomial()} for the indicator of an exact boundary value. The two parts
 give the same \code{mu}, \code{sigma}, and \code{zoi} estimates without the unidentified
-parameter. drmTMB has no ordered-beta family.
+parameter. drmTMB has no ordered-beta family. For an ordered-beta model on
+\verb{[0, 1]} proportions, use \code{glmmTMB::ordbeta()} or \code{brms::ordbeta()} (brms
+2.24.0 or later). Ordered
+beta (Kubinec 2023) is a different model from \code{zero_one_beta()}: it couples
+the exact 0, interior beta, and exact 1 outcomes through a single linear
+predictor and two ordered cutpoints rather than separate \code{zoi} and \code{coi}
+probability models.
 }
 \examples{
 zero_one_beta()

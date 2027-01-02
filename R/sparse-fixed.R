@@ -1,11 +1,17 @@
 drm_fixed_effect_matrix <- function(terms, data, sparse = FALSE, contrasts.arg = NULL) {
-  if (isTRUE(sparse)) {
+  if (!is.logical(sparse) || length(sparse) != 1L || is.na(sparse)) {
+    cli::cli_abort("{.arg sparse} must be a single non-missing logical value.")
+  }
+  if (sparse) {
     return(Matrix::sparse.model.matrix(terms, data, contrasts.arg = contrasts.arg))
   }
   stats::model.matrix(terms, data, contrasts.arg = contrasts.arg)
 }
 
 drm_fixed_effect_is_sparse <- function(object, dpar) {
+  if (!is.character(dpar) || length(dpar) != 1L || is.na(dpar) || !nzchar(dpar)) {
+    cli::cli_abort("{.arg dpar} must be a single non-empty character string.")
+  }
   is.list(object$model$sparse_fixed) &&
     isTRUE(object$model$sparse_fixed[[dpar]])
 }
@@ -44,6 +50,12 @@ drm_sparse_fixed_parity <- function(terms, data, beta = NULL) {
     cli::cli_abort(
       "{.arg beta} must have length equal to the design-matrix column count."
     )
+  }
+  if (!is.numeric(beta)) {
+    cli::cli_abort("{.arg beta} must be numeric.")
+  }
+  if (!all(is.finite(beta))) {
+    cli::cli_abort("{.arg beta} must contain only finite values.")
   }
   eta_dense <- as.vector(dense %*% beta)
   eta_sparse <- as.vector(sparse %*% beta)

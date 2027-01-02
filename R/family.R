@@ -661,7 +661,13 @@ drm_eval_family_arg <- function(expr, env) {
 #' parts instead: `beta_family()` for the values strictly inside `(0, 1)` and
 #' `binomial()` for the indicator of an exact boundary value. The two parts
 #' give the same `mu`, `sigma`, and `zoi` estimates without the unidentified
-#' parameter. drmTMB has no ordered-beta family.
+#' parameter. drmTMB has no ordered-beta family. For an ordered-beta model on
+#' `[0, 1]` proportions, use `glmmTMB::ordbeta()` or `brms::ordbeta()` (brms
+#' 2.24.0 or later). Ordered
+#' beta (Kubinec 2023) is a different model from `zero_one_beta()`: it couples
+#' the exact 0, interior beta, and exact 1 outcomes through a single linear
+#' predictor and two ordered cutpoints rather than separate `zoi` and `coi`
+#' probability models.
 #'
 #' @return A `drm_family` object.
 #' @export
