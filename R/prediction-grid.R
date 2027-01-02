@@ -12,10 +12,12 @@
 #'
 #' With `margin = "mean_reference"`, focal terms vary across the requested grid
 #' and all other predictors are set to reference values: numeric predictors use
-#' their fitted-row mean, factors use their first fitted level, character
-#' predictors use their first fitted value with fitted levels preserved, and
-#' logical predictors use their first fitted value unless supplied through
-#' `condition`.
+#' their fitted-row mean (except non-focal numeric binary `mi()` predictors,
+#' which use the most frequent observed fitted level with ties broken to the
+#' first fitted level so `predict()` stays on valid binary support), factors use
+#' their first fitted level, character predictors use their first fitted value
+#' with fitted levels preserved, and logical predictors use their first fitted
+#' value unless supplied through `condition`.
 #'
 #' With `margin = "empirical"`, focal terms are crossed with the fitted model
 #' rows. Non-focal predictors keep their observed fitted-row values unless
@@ -133,6 +135,7 @@ prediction_grid.drmTMB <- function(
   names(focal_values) <- focal
   focal_grid <- prediction_grid_expand(focal_values)
 
+  binary_predictors <- prediction_grid_binary_mi_predictors(object)
   out <- switch(
     margin,
     mean_reference = prediction_grid_mean_reference(
@@ -140,7 +143,8 @@ prediction_grid.drmTMB <- function(
       predictors = predictors,
       focal = focal,
       focal_grid = focal_grid,
-      condition = condition
+      condition = condition,
+      binary_predictors = binary_predictors
     ),
     empirical = prediction_grid_empirical(
       data = data,
@@ -344,7 +348,50 @@ prediction_grid_cast_values <- function(values, template, term) {
   out
 }
 
-prediction_grid_reference_value <- function(x, term) {
+prediction_grid_binary_mi_predictors <- function(object) {
+  missing_data <- object$missing_data
+  if (!is.list(missing_data) || !is.list(missing_data$predictors)) {
+    return(list())
+  }
+  out <- list()
+  for (entry in missing_data$predictors) {
+    if (!is.list(entry) || !identical(entry$family, "bernoulli")) {
+      next
+    }
+    var <- entry$variable
+    levels <- entry$levels
+    if (
+      is.character(var) && length(var) == 1L && !is.na(var) && nzchar(var) &&
+        is.character(levels) && length(levels) == 2L &&
+        !anyNA(levels) && all(nzchar(levels)) && !anyDuplicated(levels)
+    ) {
+      out[[var]] <- levels
+    }
+  }
+  out
+}
+
+prediction_grid_binary_reference_value <- function(x, levels) {
+  numeric_levels <- suppressWarnings(as.numeric(levels))
+  if (!all(is.finite(numeric_levels))) {
+    numeric_levels <- c(0, 1)
+  } else if (anyDuplicated(numeric_levels)) {
+    return(NULL)
+  }
+  non_missing <- x[!is.na(x) & is.finite(x)]
+  counts <- vapply(
+    numeric_levels,
+    function(lvl) sum(non_missing == lvl),
+    integer(1L)
+  )
+  chosen <- numeric_levels[[which.max(counts)]]
+  if (is.integer(x) && chosen == trunc(chosen)) {
+    return(as.integer(chosen))
+  }
+  as.numeric(chosen)
+}
+
+prediction_grid_reference_value <- function(x, term, binary_levels = NULL) {
   if (is.factor(x)) {
     return(factor(levels(x)[[1L]], levels = levels(x), ordered = is.ordered(x)))
   }
@@ -360,6 +407,12 @@ prediction_grid_reference_value <- function(x, term) {
     ))
   }
   if (is.numeric(x)) {
+    if (!is.null(binary_levels)) {
+      binary_ref <- prediction_grid_binary_reference_value(x, binary_levels)
+      if (!is.null(binary_ref)) {
+        return(binary_ref)
+      }
+    }
     return(mean(x, na.rm = TRUE))
   }
   non_missing <- x[!is.na(x)]
@@ -391,7 +444,8 @@ prediction_grid_mean_reference <- function(
   predictors,
   focal,
   focal_grid,
-  condition
+  condition,
+  binary_predictors = list()
 ) {
   n_rows <- nrow(focal_grid)
   if (length(predictors) == 0L) {
@@ -411,7 +465,11 @@ prediction_grid_mean_reference <- function(
       cols[[term]] <- rep(value, n_rows)
     } else {
       cols[[term]] <- rep(
-        prediction_grid_reference_value(data[[term]], term),
+        prediction_grid_reference_value(
+          data[[term]],
+          term,
+          binary_levels = binary_predictors[[term]]
+        ),
         n_rows
       )
     }
