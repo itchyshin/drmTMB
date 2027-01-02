@@ -1,0 +1,1 @@
+* `predict(newdata = )` on an `engine = "julia"` joint fit with an ordered `mi()` predictor no longer errors: it now reuses the contrasts recorded at fit time, matching the native engine. Other Julia-engine fits keep treatment coding.
