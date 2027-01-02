@@ -1590,6 +1590,7 @@ fitted_distribution.drmTMB_julia <- function(
       i = "Supply {.arg newdata} with a {.code V} column, or use {.code engine = \"tmb\"}."
     ))
   }
+  object <- drm_julia_fitted_distribution_object(object)
   fitted_distribution.drmTMB(
     object, newdata = newdata, response = response, ...
   )

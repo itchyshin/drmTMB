@@ -12926,9 +12926,30 @@ drm_julia_tag_linkinv <- function(tag) {
 #      `drm_julia_predict_fixed_eta()` already makes for the design matrix. NO
 #      DRM.jl change is involved. `newdata` rows carry their own `trials`
 #      column on both engines (native `drm_newdata_trials()`), unchanged here.
+# The bridge keeps model_type "poisson"/"nbinom2" for a `zi ~` fit (zero
+# inflation is a dpar, not a family). Substitute the native zero-inflated
+# model type on a local copy so `fitted_distribution()` and plug-in quantiles
+# select the zero-inflated density, CDF, quantile, and `zi` link without
+# mutating the fit object.
+drm_julia_fitted_distribution_object <- function(object) {
+  model_type <- object$model$model_type
+  if (
+    is.character(model_type) &&
+      length(model_type) == 1L &&
+      drm_julia_formula_has_dpar(object$formula, "zi")
+  ) {
+    zi_type <- c(poisson = "zi_poisson", nbinom2 = "zi_nbinom2")[model_type]
+    if (!is.na(zi_type)) {
+      object$model$model_type <- unname(zi_type)
+    }
+  }
+  object
+}
+
 drm_julia_predict_quantile <- function(object, newdata, dpar, prob) {
   drm_julia_quantile_refuse_meta_v(object)
   object <- drm_julia_reconstruct_trials(object, newdata)
+  object <- drm_julia_fitted_distribution_object(object)
   class(object) <- c(class(object), "drmTMB")
   drm_predict_quantile(object, newdata = newdata, dpar = dpar, prob = prob)
 }
@@ -13174,8 +13195,11 @@ predict.drmTMB_julia <- function(
     return(values)
   }
   dpar <- drm_resolve_fitted_dpar_name(dpar, names(object$coefficients))
-  drm_julia_predict_check_dpar(object, dpar)
   if (identical(type, "quantile")) {
+    drm_julia_predict_check_dpar(
+      drm_julia_fitted_distribution_object(object),
+      dpar
+    )
     return(drm_julia_predict_quantile(
       object,
       newdata = newdata,
@@ -13183,6 +13207,7 @@ predict.drmTMB_julia <- function(
       prob = prob
     ))
   }
+  drm_julia_predict_check_dpar(object, dpar)
 
   if (!is.null(newdata)) {
     fixed <- drm_julia_predict_fixed_eta(object, dpar, newdata, "newdata")
