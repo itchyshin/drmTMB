@@ -362,6 +362,7 @@ test-julia-b32-gaussian-structured-intercept-bridge.R	suggests-package	environme
 test-julia-b34-structured-fitted-bridge.R	cran-lane	environment	runs	1
 test-julia-b34-structured-fitted-bridge.R	engine-drm-jl	environment	skips	2
 test-julia-b34-structured-fitted-bridge.R	suggests-package	environment	runs	1
+test-julia-beta-binomial-g3-bridge.R	engine-drm-jl	environment	skips	1
 test-julia-beta-binomial-sd-parity.R	engine-drm-jl	environment	skips	4
 test-julia-beta-binomial-sd-parity.R	suggests-package	environment	runs	2
 test-julia-beta-binomial-sigma-sd-bridge.R	engine-drm-jl	environment	skips	4
