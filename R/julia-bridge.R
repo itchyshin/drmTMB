@@ -5563,23 +5563,17 @@ drm_julia_bridge_default_dpar_labels <- function(labels, formula, family_type) {
   # A4-INTEGRATION (2026-09-05, G1/G2/G3): every dpar a family declares
   # NATIVELY beyond mu/sigma also needs a default label -- not only student's
   # `nu` (the only case this function handled before). Read the extra dpars
-  # off the family's OWN constructor (`fam$dpars`, R/family.R) rather than
-  # hand-listing them here, so a short formula form native TMB accepts (e.g.
-  # bare `bf(y ~ x)`) also fits through `engine = "julia"` for tweedie/
-  # skew_normal (`nu`) and zero_one_beta (`zoi`, `coi`) -- previously these
-  # aborted at DRM.jl's echo with `coef_labels is missing an entry for dpar
-  # "nu"` (or "zoi"/"coi") because only `sigma` was defaulted.
+  # off the family's OWN constructor (`fam$dpars`, R/family.R) via
+  # `drm_julia_registry_family_object()` rather than hand-listing them here
+  # (and without resolving raw `"beta"` to the deprecated `beta()` alias), so
+  # a short formula form native TMB accepts (e.g. bare `bf(y ~ x)`) also fits
+  # through `engine = "julia"` for tweedie/skew_normal (`nu`) and
+  # zero_one_beta (`zoi`, `coi`) -- previously these aborted at DRM.jl's echo
+  # with `coef_labels is missing an entry for dpar "nu"` (or "zoi"/"coi")
+  # because only `sigma` was defaulted.
   extra_native_dpars <- function(ft) {
-    # These family types come from a base-R `family()` object (R/drmTMB.R
-    # `drm_family_type()`), not one of this package's own `drm_family`
-    # constructors, so there is no same-named function to introspect and
-    # nothing beyond mu/sigma to add.
-    base_r_mapped <- c("gaussian", "gamma", "poisson", "binomial")
-    if (ft %in% base_r_mapped) return(character(0L))
-    ctor <- tryCatch(get(ft, mode = "function"), error = function(e) NULL)
-    if (is.null(ctor)) return(character(0L))
-    fam <- tryCatch(ctor(), error = function(e) NULL)
-    if (!inherits(fam, "drm_family") || is.null(fam$dpars)) return(character(0L))
+    fam <- drm_julia_registry_family_object(ft)
+    if (is.null(fam) || is.null(fam$dpars)) return(character(0L))
     setdiff(fam$dpars, c("mu", "sigma"))
   }
   # BIVARIATE families, ONE rule (2026-09-06). biv_gaussian, biv_lognormal and
@@ -5598,10 +5592,8 @@ drm_julia_bridge_default_dpar_labels <- function(labels, formula, family_type) {
   # all three previous branches exactly: {sigma1,sigma2,rho12} for the two Gaussian
   # -shaped ones, and those plus the shared `nu` for biv_student.
   bivariate_dpars <- function(ft) {
-    ctor <- tryCatch(get(ft, mode = "function"), error = function(e) NULL)
-    if (is.null(ctor)) return(character(0L))
-    fam <- tryCatch(ctor(), error = function(e) NULL)
-    if (!inherits(fam, "drm_family") || is.null(fam$dpars)) return(character(0L))
+    fam <- drm_julia_registry_family_object(ft)
+    if (is.null(fam) || is.null(fam$dpars)) return(character(0L))
     if (!all(c("mu1", "mu2") %in% fam$dpars)) return(character(0L))
     setdiff(fam$dpars, c("mu1", "mu2"))
   }
