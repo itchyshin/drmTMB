@@ -1,0 +1,1 @@
+* `bf()` now reads the first unnamed formula as the response formula when its left side is a parameter name and no other formula supplies the response, so `bf(shape ~ x, sigma ~ x)` fits a column called `shape` (as in `datasets::rock`). Formulas listed before the response formula, such as `bf(sigma ~ x, y ~ x)` or `bf(zi ~ 1, count ~ x)`, keep their meaning.
