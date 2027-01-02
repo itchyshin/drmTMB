@@ -171,6 +171,7 @@ test-check-drm.R	cran-lane	environment	runs	1
 test-check-fixed-gradient-rescale-2231.R	cran-lane	environment	runs	5
 test-check-log-d-adoption.R	build-premise	build	skips	2
 test-check-phylo-sd-shared-shift.R	suggests-package	environment	runs	5
+test-codex-wave8b-adequacy-distributional-surfaces.R	suggests-package	environment	runs	6
 test-coefficient-labels.R	engine-drm-jl	environment	skips	10
 test-coefficient-labels.R	suggests-package	environment	runs	5
 test-coevolution-accessors.R	cran-lane	environment	runs	4
@@ -942,5 +943,6 @@ test-tweedie-location-scale.R	suggests-package	environment	runs	1
 test-two-ri-sd-priors.R	env-var-optin	environment	skips	1
 test-two-ri-sd-priors.R	suggests-package	environment	runs	7
 test-update-drmTMB-1882.R	cran-lane	environment	runs	12
+test-w47-coevolution-bootstrap.R	suggests-package	environment	runs	1
 test-xfam-bridge.R	engine-drm-jl	environment	skips	8
 test-xfam-bridge.R	suggests-package	environment	runs	15

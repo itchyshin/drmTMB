@@ -1,0 +1,1 @@
+* Methods for `associate_pairs()` fits now stop with a plain message when stored values are damaged or misaligned, and an `offset()` in the `association` formula is refused instead of being silently ignored.

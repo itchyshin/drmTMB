@@ -1,0 +1,1 @@
+* The negative binomial (NB2) likelihood, including its truncated, hurdle and zero-inflated uses, now keeps a finite gradient when `sigma` is very close to zero (the Poisson limit). Estimates for ordinary fits are unchanged apart from rounding.
