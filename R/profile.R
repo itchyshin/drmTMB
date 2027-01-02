@@ -1335,6 +1335,37 @@ drm_profile_curve <- function(
     ))
   }
 
+  missing_optimum <- drm_profile_missing_optimum_message(object)
+  if (!is.null(missing_optimum)) {
+    return(data.frame(
+      parm = target$parm,
+      target_class = target$target_class,
+      dpar = target$dpar,
+      term = target$term,
+      level = level,
+      profile_value = NA_real_,
+      profile_value_link = NA_real_,
+      objective = NA_real_,
+      delta_objective = NA_real_,
+      delta_deviance = NA_real_,
+      estimate = target$estimate,
+      link_estimate = target$link_estimate,
+      profile_pass = profile_pass,
+      elapsed = 0,
+      profile_controls = profile_controls,
+      profile_source = "TMB::tmbprofile via stats::profile.drmTMB",
+      conf.low = NA_real_,
+      conf.high = NA_real_,
+      conf.status = "profile_failed",
+      profile.message = missing_optimum,
+      scale = target$scale,
+      transformation = target$transformation,
+      tmb_parameter = target$tmb_parameter,
+      index = target$index,
+      stringsAsFactors = FALSE
+    ))
+  }
+
   lincomb <- profile_lincomb(object, target)
   elapsed <- system.time({
     prof <- drm_tmbprofile(
@@ -2180,6 +2211,9 @@ drm_profile_confint <- function(
     ))
   }
   targets <- profile_match_targets(drm_profile_targets(object), parm)
+  if (nrow(targets) == 0L) {
+    return(empty_confint_table(method = "profile"))
+  }
   endpoint_plan <- profile_endpoint_parallel_plan(
     targets = targets,
     parallel = parallel,
@@ -2319,6 +2353,27 @@ drm_profile_response_newdata_confint <- function(
   labels <- profile_newdata_parm_labels(dpar, newdata)
   plan <- profile_parallel_plan(nrow(X), parallel = parallel, workers = workers)
   transformation <- profile_newdata_transformation(object, dpar)
+  missing_optimum <- drm_profile_missing_optimum_message(object)
+  if (!is.null(missing_optimum)) {
+    out <- data.frame(
+      parm = labels,
+      level = rep(level, length(labels)),
+      lower = rep(NA_real_, length(labels)),
+      upper = rep(NA_real_, length(labels)),
+      scale = rep("response", length(labels)),
+      transformation = rep(transformation, length(labels)),
+      tmb_parameter = rep(internal, length(labels)),
+      index = rep(NA_integer_, length(labels)),
+      method = rep("profile", length(labels)),
+      profile.engine = rep("tmbprofile", length(labels)),
+      conf.status = rep("profile_failed", length(labels)),
+      profile.boundary = rep(TRUE, length(labels)),
+      profile.message = rep(missing_optimum, length(labels)),
+      stringsAsFactors = FALSE
+    )
+    row.names(out) <- NULL
+    return(drm_as_confint_table(out))
+  }
   worker <- function(i) {
     lincomb <- rep(0, length(object$opt$par))
     lincomb[positions[seq_len(ncol(X))]] <- as.numeric(X[i, ])
@@ -3446,6 +3501,101 @@ bootstrap_refit_missing_control <- function(object) {
   miss_control(response = "include", predictor = "fail", engine = engine)
 }
 
+# When the fit carries `meta_V()` / `meta_known_V()`, `object$data` holds only
+# the kept model rows while `object$formula` still evaluates `V` in its
+# original environment (which may have more rows after dropping incomplete
+# rows). Bind the already aligned `object$model$V_known` in a child formula
+# environment and point the `meta_V()` term at it so bootstrap refits match
+# `data` row-for-row (#2188).
+bootstrap_refit_formula <- function(object, data = object$data) {
+  formula <- object$formula
+  if (!isTRUE(object$model$has_known_v) || is.null(object$model$V_known)) {
+    return(formula)
+  }
+  has_meta <- any(vapply(
+    formula$calls,
+    function(expr) {
+      is_formula_call(expr) && bootstrap_has_meta_v_expr(formula_rhs(expr))
+    },
+    logical(1L)
+  ))
+  if (!has_meta) {
+    return(formula)
+  }
+  sym_name <- ".drmTMB_bootstrap_V_known"
+  data_names <- if (is.data.frame(data)) names(data) else character()
+  while (sym_name %in% data_names) {
+    sym_name <- paste0(sym_name, "_")
+  }
+  sym <- as.name(sym_name)
+  calls <- lapply(
+    formula$calls,
+    bootstrap_rewrite_meta_v_call,
+    v_symbol = sym
+  )
+  formula$calls <- calls
+  formula$entries <- parse_drm_formula_entries(calls, formula$names)
+  formula$env <- list2env(
+    stats::setNames(list(object$model$V_known), sym_name),
+    parent = drm_formula_env(formula, globalenv())
+  )
+  formula
+}
+
+bootstrap_has_meta_v_expr <- function(expr) {
+  if (is_meta_known_v_call(expr)) {
+    return(TRUE)
+  }
+  if (is.call(expr) && identical(expr[[1L]], as.name("("))) {
+    return(bootstrap_has_meta_v_expr(expr[[2L]]))
+  }
+  if (is.call(expr) && identical(expr[[1L]], as.name("+"))) {
+    return(
+      bootstrap_has_meta_v_expr(expr[[2L]]) ||
+        bootstrap_has_meta_v_expr(expr[[3L]])
+    )
+  }
+  FALSE
+}
+
+bootstrap_rewrite_meta_v_call <- function(expr, v_symbol) {
+  if (!is_formula_call(expr)) {
+    return(expr)
+  }
+  rhs <- formula_rhs(expr)
+  new_rhs <- bootstrap_rewrite_meta_v_expr(rhs, v_symbol)
+  if (identical(new_rhs, rhs)) {
+    return(expr)
+  }
+  expr[[length(expr)]] <- new_rhs
+  expr
+}
+
+bootstrap_rewrite_meta_v_expr <- function(expr, v_symbol) {
+  if (is_meta_known_v_call(expr)) {
+    return(call("meta_V", V = v_symbol))
+  }
+  if (is.call(expr) && identical(expr[[1L]], as.name("("))) {
+    inner <- bootstrap_rewrite_meta_v_expr(expr[[2L]], v_symbol)
+    if (identical(inner, expr[[2L]])) {
+      return(expr)
+    }
+    expr[[2L]] <- inner
+    return(expr)
+  }
+  if (is.call(expr) && identical(expr[[1L]], as.name("+"))) {
+    left <- bootstrap_rewrite_meta_v_expr(expr[[2L]], v_symbol)
+    right <- bootstrap_rewrite_meta_v_expr(expr[[3L]], v_symbol)
+    if (identical(left, expr[[2L]]) && identical(right, expr[[3L]])) {
+      return(expr)
+    }
+    expr[[2L]] <- left
+    expr[[3L]] <- right
+    return(expr)
+  }
+  expr
+}
+
 bootstrap_refit_control <- function(refit_control) {
   if (is.null(refit_control)) {
     return(drm_control(
@@ -3613,7 +3763,7 @@ bootstrap_refit_one <- function(
     {
       bootstrap_weights <- object$model$weights
       arguments <- list(
-        formula = object$formula,
+        formula = bootstrap_refit_formula(object, data),
         family = object$family,
         data = data,
         control = refit_control
@@ -4210,6 +4360,24 @@ drm_profile_failed_confint_row <- function(
   )
 }
 
+# Profile likelihood intervals require a finite maximum-likelihood optimum to
+# anchor the likelihood-ratio cutoff. When `drm_mle_nonexistent()` detects that
+# no finite MLE exists (for example an all-zero Poisson response where sending
+# the intercept to -Inf attains the same supremum for every finite slope,
+# issue #2259), `TMB::tmbprofile()` and endpoint root-finders can still return
+# artificial finite bounds from numerical overflow or arbitrary inner-optimizer
+# stops. Withhold those limits before running the profile solver.
+drm_profile_missing_optimum_message <- function(object) {
+  if (drm_is_mspl(object) || isTRUE(object$penalised)) {
+    return(NULL)
+  }
+  hit <- drm_mle_nonexistent(object)
+  if (is.null(hit)) {
+    return(NULL)
+  }
+  paste0("mle_nonexistent (", hit$reason, ")")
+}
+
 # TMB::tmbprofile() can corrupt a flat-ridge bracket search with one isolated
 # low objective value before it resets to the fitted-value neighbourhood in the
 # opposite direction. This is a trace pattern, not an objective-gap cutoff:
@@ -4267,6 +4435,16 @@ drm_profile_target_tmbprofile_confint <- function(
   refine_endpoints = FALSE,
   ...
 ) {
+  missing_optimum <- drm_profile_missing_optimum_message(object)
+  if (!is.null(missing_optimum)) {
+    return(drm_profile_failed_confint_row(
+      target = target,
+      level = level,
+      profile_engine = "tmbprofile",
+      message = missing_optimum,
+      profile_boundary = TRUE
+    ))
+  }
   lincomb <- profile_lincomb(object, target)
   profile_args <- list(...)
   if (!"ytol" %in% names(profile_args)) {
@@ -4385,6 +4563,16 @@ drm_profile_target_endpoint_confint <- function(
   endpoint_plan = profile_serial_plan(),
   profile_endpoint_max_eval = NULL
 ) {
+  missing_optimum <- drm_profile_missing_optimum_message(object)
+  if (!is.null(missing_optimum)) {
+    return(drm_profile_failed_confint_row(
+      target = target,
+      level = level,
+      profile_engine = "endpoint",
+      message = missing_optimum,
+      profile_boundary = TRUE
+    ))
+  }
   result <- drm_profile_endpoint_result(
     object = object,
     target = target,
@@ -6215,6 +6403,9 @@ profile_expand_confint_target_sets <- function(targets, parm) {
   if (!is.character(parm)) {
     return(parm)
   }
+  if (length(parm) == 0L) {
+    return(character())
+  }
   alias_rows <- list(
     fixed_effects = targets$target_class == "fixed-effect",
     `fixed-effects` = targets$target_class == "fixed-effect",
@@ -6248,6 +6439,9 @@ profile_expand_confint_target_sets <- function(targets, parm) {
     }),
     use.names = FALSE
   )
+  if (is.null(expanded)) {
+    return(character())
+  }
   unique(expanded)
 }
 
