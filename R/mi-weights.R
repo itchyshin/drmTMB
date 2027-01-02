@@ -39,7 +39,7 @@ drm_eval_call_weights <- function(call, data, env) {
 
 drm_mi_term_is_gaussian <- function(mp) {
   is.list(mp) && isTRUE(mp$enabled) &&
-    (is.null(mp$family) || identical(mp$family, "gaussian"))
+    (is.null(mp$family) || identical(unname(mp$family), "gaussian"))
 }
 
 drm_abort_mi_gaussian_weight_missing <- function(weights, mp) {
@@ -116,8 +116,9 @@ drm_abort_julia_mi_nonunit_weights <- function(weights) {
 }
 
 drm_abort_mi_quadrature_nonfinite <- function(detail = NULL) {
-  extra <- if (length(detail) == 1L && nzchar(detail)) {
-    c(x = detail)
+  extra <- if (is.character(detail) && length(detail) == 1L &&
+      !is.na(detail) && nzchar(detail)) {
+    c(x = "{detail}")
   } else {
     character()
   }
@@ -239,7 +240,7 @@ drm_mi_quadrature_inaccurate_hits <- function(mp, par_list, slot) {
       mu_hit,
       boundary
     )
-  } else if (identical(family, "gamma")) {
+  } else if (identical(unname(family), "gamma")) {
     log_sigma <- as.numeric(par_list[[names$log_sigma]])
     if (!length(log_sigma)) {
       return(character())
@@ -317,9 +318,9 @@ drm_probe_mi_quadrature_objective <- function(obj, par, stage) {
   if (!is.null(err)) {
     drm_rethrow_mi_quadrature_error(err)
   }
-  if (!is.finite(nll)) {
+  if (!is.numeric(nll) || length(nll) != 1L || !is.finite(nll)) {
     drm_abort_mi_quadrature_nonfinite(
-      sprintf("The %s objective is not finite.", stage)
+      sprintf("The %s objective is not finite. Expected one finite numeric value.", stage)
     )
   }
   err <- NULL
@@ -333,9 +334,12 @@ drm_probe_mi_quadrature_objective <- function(obj, par, stage) {
   if (!is.null(err)) {
     drm_rethrow_mi_quadrature_error(err)
   }
-  if (!all(is.finite(gr))) {
+  # TMB may return a row matrix rather than a vector. Check the number
+  # of derivatives without dropping dimensions or rejecting that shape.
+  if (!is.numeric(gr) || length(gr) != length(par) ||
+      !all(is.finite(gr))) {
     drm_abort_mi_quadrature_nonfinite(
-      sprintf("The %s gradient is not finite.", stage)
+      sprintf("The %s gradient is not finite. Expected one finite numeric derivative per parameter.", stage)
     )
   }
   invisible(nll)

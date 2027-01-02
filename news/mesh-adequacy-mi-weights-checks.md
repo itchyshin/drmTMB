@@ -1,0 +1,1 @@
+* `make_mesh()` now stops with a plain message for coordinate columns that are logical or hold more than one column, and `drm_quantile_residuals()` does the same for a `seed` that is infinite or whose sequence runs past the integer range. Fractional seeds are still truncated, as before.

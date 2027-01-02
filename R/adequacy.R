@@ -85,10 +85,8 @@ drm_quantile_residuals <- function(object, seed = NULL, nsim = 1L, response = NU
   if (!inherits(object, "drmTMB")) {
     cli::cli_abort("{.arg object} must be a {.cls drmTMB} fit.")
   }
-  if (!is.null(seed) && (!is.numeric(seed) || length(seed) != 1L || is.na(seed))) {
-    cli::cli_abort("{.arg seed} must be {.val NULL} or a single number.")
-  }
   nsim <- drm_abort_unless_positive_finite_whole(nsim)
+  seed <- drm_validate_quantile_residual_seed(seed, nsim)
   response <- drm_validate_fitted_distribution_response(object, response)
 
   fd <- fitted_distribution(object, response = response)
@@ -123,7 +121,7 @@ drm_quantile_residuals <- function(object, seed = NULL, nsim = 1L, response = NU
   seeds <- if (is.null(seed)) {
     vector("list", nsim)
   } else {
-    as.list(as.integer(seed) + seq_len(nsim) - 1L)
+    as.list(seed + (seq_len(nsim) - 1L))
   }
   cols <- lapply(seeds, function(s) {
     u <- drm_quantile_residual_u(fd, y, seed = s)
@@ -132,6 +130,23 @@ drm_quantile_residuals <- function(object, seed = NULL, nsim = 1L, response = NU
   out <- matrix(unlist(cols), ncol = nsim)
   colnames(out) <- paste0("sim", seq_len(nsim))
   out
+}
+
+# Validate the entire seed sequence before coercion or randomization. R's
+# most negative integer bit pattern is reserved for NA_integer_.
+drm_validate_quantile_residual_seed <- function(seed, nsim) {
+  if (is.null(seed)) {
+    return(NULL)
+  }
+  if (!is.numeric(seed) || length(seed) != 1L || !is.finite(seed) ||
+      abs(trunc(as.double(seed))) > .Machine$integer.max) {
+    cli::cli_abort("{.arg seed} must be {.val NULL} or a single finite number within the integer range.")
+  }
+  # A fractional seed is truncated, as set.seed() does.
+  if (trunc(as.double(seed)) + (as.double(nsim) - 1) > .Machine$integer.max) {
+    cli::cli_abort("The sequence of {.arg seed} values for {.arg nsim} realizations exceeds the integer range.")
+  }
+  as.integer(seed)
 }
 
 # The response vector drm_quantile_residual_u() computes F(y)/left-limits
@@ -185,7 +200,7 @@ drm_quantile_residual_mask <- function(object, value, response) {
       "i" = "Masking is required so the internal missing-response sentinel is never reported as data."
     ))
   }
-  value[!observed] <- NA_real_
+  value[is.na(observed) | !observed] <- NA_real_
   value
 }
 
