@@ -15,6 +15,8 @@
 #' In bivariate Gaussian models, exact Normal or Student-t fixed-effect rows
 #' for `mu1` and `mu2` may be combined with one intercept-only `rho12` LKJ row;
 #' other bivariate prior combinations remain unsupported.
+#' [cumulative_logit()] models with `REML = TRUE` accept the Gamma row on one or two
+#' random-intercept SDs, and no other prior; see the `REML` argument of [drmTMB()].
 #' Shape must exceed one and rate must be positive. Normal, Student-t, Gamma,
 #' and LKJ densities include their normalizing constants; ridge remains an
 #' unnormalized penalty. `logLik()`

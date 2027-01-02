@@ -232,7 +232,10 @@ for (name in correlated_slope_families) {
     expect_error(attempt("x + (1 + x | p | id)"), "Only independent")
     expect_error(attempt("x + (1 + x + x2 | id)"), "Only independent")
     expect_error(attempt("x + (1 + x | id) + (1 | h)"), "Only independent")
-    expect_error(attempt("x + (1 + x | id)", REML = TRUE), "REML|Gaussian")
+    # REML is open for this block since #1742 (values: test-reml-all-families.R).
+    expect_identical(
+      suppressWarnings(attempt("x + (1 + x | id)", REML = TRUE))$estimator, "REML"
+    )
     expect_error(attempt("x + (1 + x | id)", sigma = "1 + (1 | h)"))
     K <- diag(nlevels(dat$id))
     dimnames(K) <- list(levels(dat$id), levels(dat$id))
