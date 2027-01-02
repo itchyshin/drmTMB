@@ -1,0 +1,1 @@
+- Promoted `gaussian_reml_random_intercept_mu` `r_bridge_status` and `claim_status` from `"experimental"` to `"partial"` after verifying unopted non-interactive `Rscript` REML execution, post-fit and bootstrap interval parity, and post-`DRModels.jl#2171` REML citations (`Refs #1142, Refs #544`).
