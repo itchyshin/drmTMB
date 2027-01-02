@@ -876,6 +876,7 @@ test-reader-journeys.R	build-premise	build	skips	2
 test-reader-journeys.R	suggests-package	environment	runs	1
 test-reader-vignette-contracts.R	build-premise	build	skips	1
 test-release-identity.R	build-premise	build	skips	2
+test-reml-all-families.R	suggests-package	environment	runs	1
 test-reml-bias-simulation.R	cran-lane	environment	runs	1
 test-reml-binomial-coxreid.R	suggests-package	environment	runs	3
 test-reml-biv-animal.R	engine-drm-jl	environment	skips	1

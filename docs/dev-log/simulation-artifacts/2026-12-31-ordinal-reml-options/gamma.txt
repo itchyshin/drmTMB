@@ -1,0 +1,94 @@
+job errors 0 
+minutes 3.185885 rows 172800 
+job errors 0 
+minutes 6.901275 rows 259200 
+
+==== first test, Gamma added 
+     opt missing nonconv over20
+1    all       0      28     50
+2  p_g11       0       1      0
+3  p_g15       0       0      0
+4   p_g2       0       0      0
+5   p_hn       0       0      0
+6 slopes       0      31     47
+
+ K>2 19200 data sets, 96 settings
+        p_g2 p_hn p_g11  all slopes p_g15
+bias    10.8  0.4   0.5  6.1   -4.5   5.3
+absbias 12.6  5.7   5.7  9.1    8.8   7.9
+rmse    43.9 53.1  49.1 58.6   54.7  44.1
+abs_err 31.0 38.8  36.5 42.4   40.2  32.1
+size of bias by true SD
+   sd p_g2 p_hn p_g11  all slopes p_g15
+1 0.5 27.7  8.5   7.8  9.0   13.9  15.0
+2 1.0  5.7  4.0   4.2  5.9    6.0   4.1
+3 2.0  4.4  4.7   5.2 12.4    6.4   4.7
+p_g15 vs p_hn: squared error -875 (se 16); less bias in 42, lower RMSE in 95 of 96
+p_g2 vs p_hn: squared error -891 (se 19); less bias in 36, lower RMSE in 96 of 96
+p_g11 vs p_hn: squared error -405 (se 10); less bias in 43, lower RMSE in 64 of 96
+p_g15 vs slopes: squared error -1055 (se 22); less bias in 57, lower RMSE in 96 of 96
+all vs slopes: squared error 437 (se 17); less bias in 52, lower RMSE in 19 of 96
+p_hn vs slopes: squared error -180 (se 16); less bias in 69, lower RMSE in 73 of 96
+
+ K=2 9600 data sets, 48 settings
+        p_g2 p_hn p_g11  all slopes p_g15
+bias    17.0  5.1   5.5 14.2    0.4  10.8
+absbias 18.6  9.0   9.2 16.1   12.4  13.2
+rmse    54.0 63.5  60.0 73.0   67.1  54.1
+abs_err 37.0 46.4  43.9 52.9   49.2  38.2
+size of bias by true SD
+   sd p_g2 p_hn p_g11  all slopes p_g15
+1 0.5 38.0 11.2  10.6 12.8   15.0  23.4
+2 1.0 10.5  7.6   7.4 11.9    9.2   8.2
+3 2.0  7.4  8.2   9.7 23.6   13.0   8.1
+p_g15 vs p_hn: squared error -1097 (se 25); less bias in 15, lower RMSE in 46 of 48
+p_g2 vs p_hn: squared error -1111 (se 29); less bias in 17, lower RMSE in 48 of 48
+p_g11 vs p_hn: squared error -431 (se 21); less bias in 20, lower RMSE in 32 of 48
+p_g15 vs slopes: squared error -1565 (se 43); less bias in 28, lower RMSE in 48 of 48
+all vs slopes: squared error 829 (se 36); less bias in 19, lower RMSE in 5 of 48
+p_hn vs slopes: squared error -468 (se 37); less bias in 34, lower RMSE in 36 of 48
+
+==== tougher test, Gamma added 
+     opt missing nonconv over20
+1    all      71    1444   2064
+2  p_g11       0      59      4
+3  p_g15       1      44      0
+4   p_g2       1      31      0
+5   p_hn       1      57      0
+6 slopes      37    1409   1988
+
+ K>2 32360 data sets, 216 settings
+        slopes p_hn  all p_g2 p_g11 p_g15
+bias       9.3  1.6 23.4 33.7  10.4  23.5
+absbias   18.4 13.6 25.3 45.5  17.2  34.0
+rmse      88.5 77.3 93.9 82.4  69.3  72.3
+abs_err   65.4 55.0 69.3 55.9  47.5  48.2
+size of bias by true SD
+   sd slopes p_hn  all  p_g2 p_g11 p_g15
+1 0.2   19.5 19.7 24.1 113.2  33.3  81.4
+2 1.5   10.7  7.5 18.7   7.3   8.1   7.4
+3 4.0   24.9 13.7 33.0  16.1  10.1  13.3
+p_g15 vs p_hn: squared error -745 (se 22); less bias in 72, lower RMSE in 133 of 216
+p_g2 vs p_hn: squared error 821 (se 36); less bias in 36, lower RMSE in 102 of 216
+p_g11 vs p_hn: squared error -1167 (se 24); less bias in 100, lower RMSE in 79 of 216
+p_g15 vs slopes: squared error -2615 (se 52); less bias in 89, lower RMSE in 193 of 216
+all vs slopes: squared error 984 (se 35); less bias in 84, lower RMSE in 43 of 216
+p_hn vs slopes: squared error -1869 (se 48); less bias in 122, lower RMSE in 154 of 216
+
+ K=2 10738 data sets, 72 settings
+        slopes p_hn   all p_g2 p_g11 p_g15
+bias      24.3  6.6  38.1 40.2  17.0  30.1
+absbias   30.1 18.2  39.1 52.8  22.8  41.0
+rmse     104.5 84.7 108.9 90.8  78.2  81.2
+abs_err   79.5 61.7  83.5 63.5  54.7  55.9
+size of bias by true SD
+   sd slopes p_hn  all  p_g2 p_g11 p_g15
+1 0.2   21.4 24.5 33.0 126.3  41.3  94.3
+2 1.5   20.7 13.9 33.7  13.7  14.6  12.9
+3 4.0   48.3 16.2 50.5  18.3  12.4  15.7
+p_g15 vs p_hn: squared error -586 (se 41); less bias in 23, lower RMSE in 44 of 72
+p_g2 vs p_hn: squared error 1070 (se 69); less bias in 16, lower RMSE in 33 of 72
+p_g11 vs p_hn: squared error -1059 (se 51); less bias in 30, lower RMSE in 26 of 72
+p_g15 vs slopes: squared error -4325 (se 122); less bias in 36, lower RMSE in 60 of 72
+all vs slopes: squared error 943 (se 77); less bias in 21, lower RMSE in 20 of 72
+p_hn vs slopes: squared error -3739 (se 117); less bias in 44, lower RMSE in 50 of 72
