@@ -23740,12 +23740,28 @@ validate_known_v_matrix <- function(value) {
 }
 
 is_diagonal_known_v <- function(value) {
+  if (nrow(value) <= 1L) {
+    return(TRUE)
+  }
   off_diag <- value
   diag(off_diag) <- 0
-  if (anyNA(off_diag)) {
+  if (any(!is.finite(off_diag))) {
     return(FALSE)
   }
-  !any(abs(off_diag) > sqrt(.Machine$double.eps))
+  if (!any(off_diag != 0)) {
+    return(TRUE)
+  }
+  # Unit-invariant diagonal check (#2242): compare each off-diagonal entry
+  # against the pairwise diagonal scale sqrt(V_ii * V_jj) rather than an
+  # absolute cutoff, so rescaling response units (or mixing variance scales)
+  # cannot silently drop real sampling correlations.
+  diag_val <- diag(value)
+  if (any(!is.finite(diag_val) | diag_val < 0)) {
+    return(FALSE)
+  }
+  sd_diag <- sqrt(diag_val)
+  pair_scale <- outer(sd_diag, sd_diag)
+  !any(abs(off_diag) > sqrt(.Machine$double.eps) * pair_scale)
 }
 
 prepare_zero_one_beta_response <- function(y, response) {
