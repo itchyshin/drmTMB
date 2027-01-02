@@ -1,0 +1,1 @@
+* The help for `drm_control()`, `confint()`, `profile()` and `?"drmTMB-parallel"`, and three articles, now say that `drmTMB` does not set BLAS, OpenMP or TMB thread counts for you and show how to pin them when running parallel workers (#1249). No behaviour changes.
