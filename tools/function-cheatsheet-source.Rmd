@@ -414,6 +414,8 @@ correlations returned by `corpairs()`.
 |---|---|
 | [`profile_targets()`](../reference/profile_targets.html) | Discover direct fitted targets and their profile names before requesting an interval. |
 | [`confint()`](../reference/confint.drmTMB.html) | Compute available Wald, profile-likelihood, or parametric-bootstrap intervals. |
+| [`calibrated_confset()`](../reference/calibrated_confset.html) | Experimental bootstrap-calibrated sets for variance and repeatability in Gaussian models with one aligned kernel. |
+| [`calibrated_correlation_set()`](../reference/calibrated_correlation_set.html) | Experimental bootstrap-calibrated sets for structured correlation between two Gaussian responses. |
 | [`profile()`](../reference/profile.drmTMB.html) | Compute likelihood-ratio profiles for explicit targets. |
 | [`plot()` for a profile](../reference/plot.profile.drmTMB.html) | Plot the likelihood-ratio curve, cutoff, estimate, and interval endpoints. |
 | [`chibar_pvalue()` / `lrt_boundary()`](../reference/lrt-boundary.html) | Test `q` variance components = 0 against the correct chi-bar-square mixture. The ordinary chi-squared reference is wrong at a boundary and conservative, so it loses power. |

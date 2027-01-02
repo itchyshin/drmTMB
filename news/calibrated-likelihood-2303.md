@@ -1,0 +1,1 @@
+* New experimental `calibrated_confset()` and `calibrated_correlation_set()` give opt-in, bootstrap-calibrated confidence sets for a Gaussian variance, repeatability or structured correlation with one known kernel; existing interval defaults are unchanged and their coverage is not yet validated (#2303).
