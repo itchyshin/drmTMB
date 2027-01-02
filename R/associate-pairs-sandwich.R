@@ -404,25 +404,64 @@ drm_pair_sandwich_assemble <- function(
   meat <- crossprod(scores) / n
   # The margin equations do not depend on alpha.  Only the association score
   # differentiates with respect to fitted margin parameters.
+  if (any(!is.finite(bread)) || any(!is.finite(meat))) {
+    return(drm_pair_sandwich_unavailable("bread_or_meat_unstable"))
+  }
+  # Symmetric diagonal equilibration makes conditioning, inversion, and
+  # symmetry checks invariant to positive parameter rescaling (e.g., rescaling
+  # a Gaussian response y -> s * y, which scales bread_g_mm by s^-2 and
+  # cross-derivatives by s^-1).
+  scale_weights <- unname(sqrt(abs(diag(bread))))
+  missing_scale <- !is.finite(scale_weights) | scale_weights <= 0
+  if (any(missing_scale)) {
+    meat_weights <- unname(sqrt(abs(diag(meat))))
+    scale_weights[missing_scale] <- ifelse(
+      is.finite(meat_weights[missing_scale]) & meat_weights[missing_scale] > 0,
+      meat_weights[missing_scale],
+      1
+    )
+  }
+  inv_scale <- 1 / scale_weights
+  if (any(!is.finite(inv_scale))) {
+    return(drm_pair_sandwich_unavailable("bread_or_meat_unstable"))
+  }
+  bread_scaled <- sweep(sweep(bread, 1L, inv_scale, "*"), 2L, inv_scale, "*")
+  scores_scaled <- sweep(scores, 2L, inv_scale, "*")
+  meat_scaled <- crossprod(scores_scaled) / n
   if (
-    any(!is.finite(bread)) ||
-      any(!is.finite(meat)) ||
-      max(abs(meat - t(meat))) > control$symmetry_tolerance ||
-      rcond(bread) <= control$rcond_min
+    any(!is.finite(bread_scaled)) ||
+      any(!is.finite(meat_scaled)) ||
+      max(abs(meat_scaled - t(meat_scaled))) > control$symmetry_tolerance ||
+      rcond(bread_scaled) <= control$rcond_min
   ) {
     return(drm_pair_sandwich_unavailable("bread_or_meat_unstable"))
   }
-  inverse_bread <- tryCatch(solve(bread), error = function(e) e)
-  if (inherits(inverse_bread, "error")) {
+  inverse_bread_scaled <- tryCatch(solve(bread_scaled), error = function(e) e)
+  if (inherits(inverse_bread_scaled, "error")) {
     return(drm_pair_sandwich_unavailable("bread_solve_failure"))
   }
-  covariance <- (inverse_bread %*% meat %*% t(inverse_bread)) / n
+  covariance_scaled <- (
+    inverse_bread_scaled %*% meat_scaled %*% t(inverse_bread_scaled)
+  ) / n
+  covariance_scaled <- (covariance_scaled + t(covariance_scaled)) / 2
+  if (
+    any(!is.finite(covariance_scaled)) ||
+      any(diag(covariance_scaled) <= 0) ||
+      max(abs(covariance_scaled - t(covariance_scaled))) > control$symmetry_tolerance
+  ) {
+    return(drm_pair_sandwich_unavailable("covariance_unstable"))
+  }
+  covariance <- sweep(
+    sweep(covariance_scaled, 1L, inv_scale, "*"),
+    2L,
+    inv_scale,
+    "*"
+  )
   covariance <- (covariance + t(covariance)) / 2
   dimnames(covariance) <- list(colnames(scores), colnames(scores))
   if (
     any(!is.finite(covariance)) ||
-      any(diag(covariance) <= 0) ||
-      max(abs(covariance - t(covariance))) > control$symmetry_tolerance
+      any(diag(covariance) <= 0)
   ) {
     return(drm_pair_sandwich_unavailable("covariance_unstable"))
   }
