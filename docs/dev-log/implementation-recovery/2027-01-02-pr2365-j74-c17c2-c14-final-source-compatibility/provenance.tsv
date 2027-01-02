@@ -1,0 +1,14 @@
+key	value
+run_status	COMPLETE
+source_sha	489365579f5a402c3a29ab9115c471e32618865f
+runner_sha256	03e230c48539267d803a22e43ffcc68786b08236c4bd6bf9f11c1b1b37c9b1df
+git_blob:R/drmTMB.R	008111cfe169f9110bd208ea439a5ae4943bd773
+git_blob:R/methods.R	6167387ef61b154d8ef41aa3bfc269eb02bf0dce
+git_blob:src/drmTMB.cpp	c2222e17d964967cdc12141641fbd208aeae1558
+git_blob:tests/testthat/test-zero-one-beta.R	5791bad2278c05be035f63308dbb3be0c86b29fe
+git_blob:tools/run-lane-c-c17c1-c14-model15-compatibility.R	b0650851d2a7a2989d9622eed1f3ed68d9ef2a3d
+loaded_namespace_path	/home/snakagaw/grokbot-lanes/drm-local-74-0102/drmtmb-2365
+utc_start	2027-01-02 16:25:19 UTC
+utc_finish	2027-01-02 16:30:12 UTC
+exact_command	R_PROFILE_USER=/dev/null Rscript --no-init-file tools/run-lane-c-c17c1-c14-model15-compatibility.R
+dirty_state_path	dirty-state.txt
