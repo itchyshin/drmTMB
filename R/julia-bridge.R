@@ -12738,6 +12738,22 @@ drm_julia_predict_conditional_gaussian_components <- function(object, dpar) {
   list(contribution = Reduce(`+`, contributions))
 }
 
+# The bridge stores the base count family ("poisson"/"nbinom2") as `model_type`
+# on zero-inflated fits because DRM.jl treats `zi` as a formula dpar rather than
+# a separate family tag. Map locally to the native zero-inflated model type so
+# link lookup (`drm_dpar_link()`), quantile prediction, and simulation see `zi`
+# on its canonical logit link without mutating the stored bridge payload.
+drm_julia_zi_model_type <- function(model_type, formula) {
+  if (!is.character(model_type) || length(model_type) != 1L || is.na(model_type)) {
+    return(model_type)
+  }
+  zi_type <- c(poisson = "zi_poisson", nbinom2 = "zi_nbinom2")[model_type]
+  if (!is.na(zi_type) && drm_julia_formula_has_dpar(formula, "zi")) {
+    return(unname(zi_type))
+  }
+  model_type
+}
+
 # Historical hand-built bridge objects did not always retain model_type.  Infer
 # it only through the same family classifier used at bridge admission; an
 # unknown family remains an explicit prediction refusal rather than a Gaussian
@@ -12759,7 +12775,7 @@ drm_julia_predict_model_object <- function(object) {
       "{.fn predict} needs a recognized Julia-bridge model type; this legacy object has insufficient family metadata."
     )
   }
-  model$model_type <- model_type
+  model$model_type <- drm_julia_zi_model_type(model_type, object$formula)
   object$model <- model
   object
 }

@@ -119,12 +119,10 @@ simulate.drmTMB_julia <- function(
     # The bridge keeps model_type "poisson"/"nbinom2" for a `zi ~` fit (zero
     # inflation is a dpar, not a family), so simulate.drmTMB() would draw plain
     # counts. Give it the native zero-inflated model type.
-    zi_type <- c(poisson = "zi_poisson", nbinom2 = "zi_nbinom2")[
-      object$model$model_type
-    ]
-    if (!is.na(zi_type) && drm_julia_formula_has_dpar(object$formula, "zi")) {
-      object$model$model_type <- unname(zi_type)
-    }
+    object$model$model_type <- drm_julia_zi_model_type(
+      object$model$model_type,
+      object$formula
+    )
     # Likewise the bridge accepts `hu ~` with nbinom2() and poisson() but keeps
     # the plain count model type, which would ignore the hurdle.
     if (drm_julia_formula_has_dpar(object$formula, "hu")) {

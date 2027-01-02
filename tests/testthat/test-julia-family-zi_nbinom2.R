@@ -196,15 +196,15 @@ drm_zinb2_live_run <- function() {
         resid_julia = stats::residuals(fj),
         mu_tmb = stats::predict(ft, dpar = "mu"),
         zi_tmb = stats::predict(ft, dpar = "zi"),
+        zi_link_tmb = stats::predict(ft, dpar = "zi", type = "link"),
         sigma_tmb = stats::predict(ft, dpar = "sigma"),
         dpar_mu_julia = fj$bridge$dpars$mu,
         dpar_zi_julia = fj$bridge$dpars$zi,
         dpar_sigma_julia = fj$bridge$dpars$sigma,
+        predict_zi_julia = stats::predict(fj, dpar = "zi"),
+        predict_zi_link_julia = stats::predict(fj, dpar = "zi", type = "link"),
         sigma_julia_is_list = is.list(stats::sigma(fj)),
         sigma_julia_names = names(stats::sigma(fj)),
-        # KNOWN GAP, pinned so it cannot change silently: the bridge tags the
-        # fit "nbinom2", so drm_dpar_link() has no `zi` row for it.
-        err_predict_zi = err_of(stats::predict(fj, dpar = "zi")),
         # the engine's own refusals
         err_ranef = err_of(drmTMB::drmTMB(
           drmTMB::bf(count ~ x + (1 | habitat), sigma ~ z, zi ~ w),
@@ -284,6 +284,8 @@ test_that("zi_nbinom2 through engine = \"julia\": fitted() and residuals() are t
   expect_lt(max(abs(res$dpar_mu_julia - res$mu_tmb)), 1e-8)
   expect_lt(max(abs(res$dpar_zi_julia - res$zi_tmb)), 1e-8)
   expect_lt(max(abs(res$dpar_sigma_julia - res$sigma_tmb)), 1e-8)
+  expect_lt(max(abs(res$predict_zi_julia - res$zi_tmb)), 1e-8)
+  expect_lt(max(abs(res$predict_zi_link_julia - res$zi_link_tmb)), 1e-8)
 })
 
 test_that("zi_nbinom2 through engine = \"julia\": declared limits are refused, not silently fitted", {
@@ -292,12 +294,13 @@ test_that("zi_nbinom2 through engine = \"julia\": declared limits are refused, n
   testthat::skip_if_not_installed("callr")
   res <- drm_zinb2_live()
 
-  # DRM.jl's own words at pin 430ef64cc -- fixed effects only, and zi/hu are
-  # mutually exclusive rather than one quietly winning.
+  # Bare ordinary mean (1 | g) on nbinom2 is refused on the R side before Julia
+  # starts (#1551); zi and hu remain mutually exclusive in DRM.jl.
   expect_match(
     res$err_ranef,
-    "NegBinomial2\\(\\) random effects cannot be combined with `zi`/`hu` yet"
+    "does not yet send a residual-SD label"
   )
+  expect_match(res$err_ranef, "nbinom2")
   expect_match(
     res$err_zi_and_hu,
     "`zi` and `hu` cannot both be specified"
@@ -305,15 +308,8 @@ test_that("zi_nbinom2 through engine = \"julia\": declared limits are refused, n
   # REML is refused before Julia starts rather than downgraded to ML in silence
   expect_match(res$err_reml, "cannot fit non-Gaussian \\(nbinom2\\) models by")
 
-  # KNOWN GAPS, pinned rather than claimed. Both follow from the bridge tagging
-  # this fit "nbinom2": there is no `zi` row in that family's link table, and
-  # DRM.jl's `sigma()` returns the whole `scales` Dict once `zi` joins it.
-  # Neither is fixed in this leaf -- both live in R/julia-bridge.R and
-  # R/methods.R, which this leaf does not own. See NEWS.md.
-  expect_match(
-    res$err_predict_zi,
-    "no canonical prediction link for Julia-engine"
-  )
+  # KNOWN GAP, pinned rather than claimed: DRM.jl's `sigma()` returns the whole
+  # `scales` Dict once `zi` joins it.
   expect_true(res$sigma_julia_is_list)
   expect_identical(sort(res$sigma_julia_names), c("sigma", "zi"))
 })
