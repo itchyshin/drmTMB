@@ -2,11 +2,11 @@
 #
 # A fit whose MLE does not exist must not report is_converged() = TRUE with no
 # signal. ?convergence_status already says that "no proper maximum" is
-# "degenerate". This file decides three geometries that the existing
+# "degenerate". This file decides four geometries that the existing
 # Hessian / inflated-SE screens miss:
 #
-# 1. Binomial / Bernoulli (quasi-)complete separation (Albert and Anderson
-#    1984; Konis 2007). Owner decision on #1270 / #1268: detect and warn;
+# 1. Binomial / Bernoulli and beta-binomial (quasi-)complete separation
+#    (Albert and Anderson 1984; Konis 2007). Owner decision on #1270 / #1268: detect and warn;
 #    do not refuse; do not apply Firth/MSPL by default. The cone solver is
 #    the #1442 Lawson-Hanson / Farkas screen, kept lockstep with
 #    DRModels.jl `src/separation.jl`.
@@ -18,8 +18,8 @@
 #    exactly fitted observation to the lower log(sigma) clamp (#1469;
 #    #1509 verdict, computed here so convergence_status() does not need
 #    a fit-time store).
-# 4. A constant response that the location model reproduces exactly in a
-#    Gaussian, Student-t or Tweedie fit: the likelihood grows without bound as
+# 4. A constant response that the location model reproduces exactly on
+#    the family link: the likelihood grows without bound as
 #    the scale goes to zero (#1875), and an all-zero Tweedie response has no
 #    finite log mean (#1857).
 #
@@ -154,6 +154,12 @@ drm_sep_nnls <- function(A, cvec, maxiter) {
 # uses 0/1; Poisson uses s = 1{y > 0}, ntr = 1 + s).
 drm_detect_separation <- function(X, successes, failures, max_iter = NULL) {
   none <- list(separated = FALSE, flagged = integer(), conclusive = TRUE)
+  if (length(successes) != nrow(X) || length(failures) != nrow(X) ||
+      any(!is.finite(X)) || any(!is.finite(successes)) || any(!is.finite(failures)) ||
+      any(successes < 0) || any(failures < 0)) {
+    none$conclusive <- FALSE
+    return(none)
+  }
   cons <- drm_sep_constraints(X, successes, failures)
   A <- cons$A
   keep <- cons$keep
@@ -220,9 +226,9 @@ drm_observed_design_rows <- function(spec, n) {
   }
   w <- spec$weights
   if (!is.null(w)) {
-    obs <- obs & (w > 0)
+    obs <- obs & is.finite(w) & (w > 0)
   }
-  obs
+  !is.na(obs) & obs
 }
 
 drm_count_family_success_failure <- function(y) {
@@ -234,7 +240,7 @@ drm_count_family_success_failure <- function(y) {
 drm_glm_ray_screen <- function(fit) {
   spec <- fit$model
   type <- spec$model_type
-  glm_types <- c("binomial", "poisson", "nbinom2")
+  glm_types <- c("binomial", "beta_binomial", "poisson", "nbinom2")
   if (!isTRUE(type %in% glm_types) || !drm_fe_mle_screen_applicable(spec)) {
     return(NULL)
   }
@@ -242,17 +248,26 @@ drm_glm_ray_screen <- function(fit) {
   if (is.null(X) || !is.matrix(X) || ncol(X) == 0L) {
     return(NULL)
   }
-  use <- drm_observed_design_rows(spec, nrow(X))
+  if (length(spec$y) != nrow(X)) {
+    return(NULL)
+  }
+  use <- drm_observed_design_rows(spec, nrow(X)) & !is.na(spec$y)
   if (!any(use)) {
     return(NULL)
   }
-  if (identical(type, "binomial")) {
+  # At fixed beta precision, the probability of all successes increases
+  # with mu, and that of all failures decreases. Mixed rows pin the ray.
+  if (type %in% c("binomial", "beta_binomial")) {
     successes <- spec$y
     failures <- spec$failures
     if (is.null(failures)) {
       failures <- spec$trials - spec$y
     }
-    reason <- "binomial_separation"
+    if (length(failures) != nrow(X)) {
+      return(NULL)
+    }
+    use <- use & !is.na(failures)
+    reason <- paste0(type, "_separation")
   } else {
     sf <- drm_count_family_success_failure(spec$y)
     successes <- sf$successes
@@ -268,7 +283,7 @@ drm_glm_ray_screen <- function(fit) {
     if (isTRUE(det$conclusive)) {
       return(NULL)
     }
-    # The cone screen ran out of steps without an answer (#2061). This is
+    # The cone screen could not certify a result (#2061). This is
     # not a separation verdict; only check_mle_existence() reports it.
     return(list(reason = "inconclusive", flagged = character(), conclusive = FALSE))
   }
@@ -307,10 +322,17 @@ drm_unbounded_location_scale <- function(fit) {
     fit$obj$report(fit$tmb_state$last.par.best),
     error = function(e) NULL
   )
-  if (is.null(report)) {
+  if (is.null(report$log_sigma)) {
     return(NULL)
   }
-  info <- drm_logsigma_clamp_active(report, spec$tmb_data)
+  # An omitted row cannot supply either the clamp hit or the scale range.
+  use <- drm_observed_design_rows(spec, length(report$log_sigma))
+  if (!is.null(spec$y)) {
+    if (length(spec$y) != length(use)) return(NULL)
+    use <- use & is.finite(spec$y)
+  }
+  report$log_sigma <- report$log_sigma[use]
+  info <- drm_logsigma_clamp_active(report, spec$tmb_data, fields = "log_sigma")
   if (is.null(info) || !identical(info$arm, "lower")) {
     return(NULL)
   }
@@ -331,11 +353,12 @@ drm_unbounded_location_scale <- function(fit) {
     is.null(sigma) ||
       is.null(z) ||
       length(sigma) != length(z) ||
-      !any(is.finite(sigma))
+      length(sigma) != length(use) ||
+      !any(use & is.finite(sigma))
   ) {
     return(NULL)
   }
-  smallest <- which.min(replace(sigma, !is.finite(sigma), Inf))
+  smallest <- which.min(replace(sigma, !use | !is.finite(sigma), Inf))
   if (!(is.finite(z[[smallest]]) && abs(z[[smallest]]) < 1e-3)) {
     return(NULL)
   }
@@ -354,7 +377,7 @@ drm_constant_response <- function(fit) {
   spec <- fit$model
   type <- spec$model_type
   if (
-    !isTRUE(type %in% c("gaussian", "student", "tweedie")) ||
+    !isTRUE(type %in% c(drm_unbounded_scale_families(), "beta", "tweedie")) ||
       isTRUE(spec$has_known_v)
   ) {
     return(NULL)
@@ -369,26 +392,45 @@ drm_constant_response <- function(fit) {
     flagged = character(),
     conclusive = TRUE
   )
-  if (identical(type, "tweedie")) {
-    if (all(y[use] == 0)) {
-      return(hit)
-    }
+  y <- y[use]
+  if (identical(type, "tweedie") && y[1L] == 0) {
+    return(hit)
+  }
+  # At the matched mean, Gamma shape and beta precision are 1/sigma^2.
+  # Stirling's formula gives density proportional to 1/sigma in both
+  # cases. Skew-normal includes the normal at zero slant.
+  if (type %in% c("lognormal", "gamma", "tweedie")) {
+    if (y[1L] <= 0) return(NULL)
     y <- log(y)
+  } else if (identical(type, "beta")) {
+    if (y[1L] <= 0 || y[1L] >= 1) return(NULL)
+    y <- stats::qlogis(y)
+  }
+  # A scale intercept suffices. Without one, check for a direction
+  # shrinking every scale by projecting the constant onto the design.
+  S <- spec$X$sigma
+  if (!is.null(S)) {
+    if (nrow(S) != length(use) || !ncol(S)) return(NULL)
+    S <- as.matrix(S[use, , drop = FALSE])
+    if (any(!is.finite(S)) || any(qr.fitted(qr(S), rep(1, nrow(S))) <= 0)) {
+      return(NULL)
+    }
   }
   X <- spec$X$mu
-  if (is.null(X) || nrow(X) != length(y)) {
+  if (is.null(X) || nrow(X) != length(use)) {
     return(NULL)
   }
   offset_mu <- spec$offset$mu
-  if (length(offset_mu) == length(y)) {
-    y <- y - offset_mu
+  if (length(offset_mu)) {
+    if (!(length(offset_mu) %in% c(1L, length(use)))) return(NULL)
+    y <- y - rep_len(offset_mu, length(use))[use]
   }
   X <- as.matrix(X[use, , drop = FALSE])
-  if (!all(is.finite(X))) {
+  if (!all(is.finite(X)) || !all(is.finite(y))) {
     return(NULL)
   }
-  residual <- qr.resid(qr(X), y[use])
-  if (max(abs(residual)) > 1e-8 * max(abs(y[use]))) {
+  residual <- if (ncol(X)) qr.resid(qr(X), y) else y
+  if (max(abs(residual)) > 1e-8 * max(abs(y))) {
     return(NULL)
   }
   hit
@@ -436,7 +478,7 @@ check_mle_existence <- function(object) {
   flagged <- if (length(hit$flagged)) {
     paste(hit$flagged, collapse = ", ")
   } else {
-    "(scale)"
+    "(terms could not be identified)"
   }
   message <- switch(
     hit$reason,
@@ -448,6 +490,11 @@ check_mle_existence <- function(object) {
       flagged,
       ". Simplify the predictor, collapse the separating factor, or use the",
       "penalised estimator = \"mspl\" fit."
+    ),
+    beta_binomial_separation = paste(
+      "The beta-binomial mean model has (quasi-)complete separation.",
+      "No finite maximum-likelihood estimate exists. Affected terms:",
+      paste0(flagged, "."), "Check the trial counts and simplify the mean formula."
     ),
     count_mle_nonexistent = paste(
       "The fixed-effect design of this Poisson / NB2 fit has no finite",
@@ -470,5 +517,8 @@ check_mle_existence <- function(object) {
     ),
     paste("The maximum-likelihood estimate does not exist (", hit$reason, ").")
   )
+  if (identical(hit$conclusive, FALSE)) {
+    message <- paste(message, "The list of affected terms may be incomplete.")
+  }
   check_row("mle_existence", "warning", hit$reason, message)
 }
