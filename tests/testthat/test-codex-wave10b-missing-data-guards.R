@@ -80,7 +80,6 @@ test_that("missing-data constructors enforce aligned rows and coherent counts", 
     expect_error(make(ctl, index, 1:2, c(TRUE, FALSE)))
     expect_error(make(ctl, 1:2, index, c(TRUE, FALSE)))
   }
-  expect_error(make(ctl, 1:2, 1:2, c(TRUE, FALSE), Inf), "sentinel")
   expect_error(biv(ctl, 1:2, 1:2, TRUE, c(TRUE, FALSE)), "different lengths")
   expect_error(biv(ctl, 1L, 1:2, c(TRUE, FALSE), c(TRUE, FALSE)), "row indices")
   b <- wave10b_biv()

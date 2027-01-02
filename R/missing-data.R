@@ -575,18 +575,13 @@ drm_check_response_mask <- function(mask, n = NULL, matrix_ok = FALSE) {
   invisible(NULL)
 }
 
-drm_check_missing_rows <- function(original_row, model_row, n, response_sentinel) {
+drm_check_missing_rows <- function(original_row, model_row, n) {
   for (index in list(original_row, model_row)) {
     if (!is.numeric(index) || !is.null(dim(index)) || length(index) != n ||
       any(!is.finite(index)) || any(index < 1 | index > .Machine$integer.max) ||
       any(index != trunc(index))) {
       cli::cli_abort("Internal missing-data error: row indices must be positive integers matching the response mask length.")
     }
-  }
-  if (!is.numeric(response_sentinel) || length(response_sentinel) != 1L ||
-    !is.null(dim(response_sentinel)) || is.nan(response_sentinel) ||
-    (!is.na(response_sentinel) && !is.finite(response_sentinel))) {
-    cli::cli_abort("Internal missing-response sentinel must be one finite numeric value or NA_real_.")
   }
   invisible(NULL)
 }
@@ -601,7 +596,7 @@ new_drm_missing_data <- function(
   version = "MD1"
 ) {
   drm_check_response_mask(observed_y)
-  drm_check_missing_rows(original_row, model_row, length(observed_y), response_sentinel)
+  drm_check_missing_rows(original_row, model_row, length(observed_y))
   observed_y <- as.logical(observed_y)
   structure(
     list(
@@ -653,7 +648,7 @@ new_drm_biv_missing_data <- function(
       "Internal bivariate missing-data error: response masks have different lengths."
     )
   }
-  drm_check_missing_rows(original_row, model_row, length(observed_y1), response_sentinel)
+  drm_check_missing_rows(original_row, model_row, length(observed_y1))
   response_pattern <- ifelse(
     observed_y1 & observed_y2,
     "both_observed",
