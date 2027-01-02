@@ -201,3 +201,45 @@ test_that("cov12 = 0 and cor12 = 0 give a block-diagonal matrix", {
     tolerance = 1e-12
   )
 })
+
+test_that("meta_vcov_bivariate() always uses sqrt(v1) * sqrt(v2) (#2182)", {
+  # Ordinary variances whose bounds differ in the last bit from sqrt(v1 * v2),
+  # followed by products that overflow or underflow.
+  v1 <- c(7.0276177659514358, 6.8722530077351260, 1e200, 1e-200)
+  v2 <- c(9.1343046457250594, 1.4966283276444301, 1e200, 1e-200)
+  bound <- sqrt(v1) * sqrt(v2)
+  cor12 <- c(0.7, -0.3, 0.5, -0.5)
+  V <- meta_vcov_bivariate(v1, v2, cor12 = cor12)
+  i1 <- c(1L, 3L, 5L, 7L)
+  i2 <- i1 + 1L
+  expect_identical(unname(unclass(V)[cbind(i1, i2)]), cor12 * bound)
+  expect_identical(unname(unclass(V)[cbind(i2, i1)]), cor12 * bound)
+
+  limit <- bound * (1 - sqrt(.Machine$double.eps))
+  old_limit <- sqrt(v1[1:2] * v2[1:2]) * (1 - sqrt(.Machine$double.eps))
+  expect_gt(old_limit[[1L]], limit[[1L]])
+  expect_lt(old_limit[[2L]], limit[[2L]])
+
+  # The split bound rejects the first value although sqrt(v1 * v2) would allow it.
+  expect_error(
+    meta_vcov_bivariate(v1[[1L]], v2[[1L]], cov12 = limit[[1L]]),
+    "positive definite"
+  )
+  expect_error(
+    meta_vcov_bivariate(v1[[1L]], v2[[1L]], cov12 = -limit[[1L]]),
+    "positive definite"
+  )
+  # The split bound accepts the second value although sqrt(v1 * v2) would reject it.
+  expect_no_error(
+    meta_vcov_bivariate(v1[[2L]], v2[[2L]], cov12 = old_limit[[2L]])
+  )
+  expect_no_error(
+    meta_vcov_bivariate(v1[[2L]], v2[[2L]], cov12 = -old_limit[[2L]])
+  )
+  for (j in seq_along(v1)) {
+    expect_error(
+      meta_vcov_bivariate(v1[[j]], v2[[j]], cov12 = limit[[j]]),
+      "positive definite"
+    )
+  }
+})

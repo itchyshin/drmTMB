@@ -33,7 +33,7 @@ The returned matrix uses row-paired stacking:
 \verb{y1[1], y2[1], y1[2], y2[2], ..., y1[n], y2[n]}. Each study contributes
 one \code{2} by \code{2} block with diagonal entries \code{v1[i]} and \code{v2[i]} and
 off-diagonal entries \code{cov12[i]}. If \code{cor12} is supplied, the covariance is
-computed as \code{cor12 * sqrt(v1 * v2)}.
+computed as \code{cor12 * sqrt(v1) * sqrt(v2)}.
 
 In a bivariate Gaussian fit, this known sampling covariance is added to the
 fitted residual covariance from \code{sigma1}, \code{sigma2}, and \code{rho12}. The fitted
