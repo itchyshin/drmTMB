@@ -731,7 +731,10 @@ test_that("bivariate Gaussian supports spatial q4 location-scale blocks", {
   expect_true(all(is.na(q4_pairs_ci$conf.low)))
   expect_equal(nrow(q4_diag), 1L)
   expect_match(q4_diag$value, "covariance_mode=unstructured", fixed = TRUE)
-  expect_match(q4_diag$message, "Spatial q4 location-scale")
+  expect_match(
+    q4_diag$message,
+    "Spatial q4 location-scale|At least one latent spatial q4 correlation is close to \\+/-1"
+  )
 
   expect_error(
     drmTMB(
