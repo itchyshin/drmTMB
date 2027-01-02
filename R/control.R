@@ -203,8 +203,11 @@
 #'   on one core. Parallel starts each begin from the same initial TMB state,
 #'   so with random effects they can differ from the serial run at the inner
 #'   solver's tolerance; fixed-effect fits are identical. `workers = NULL` uses
-#'   about half the detected cores, capped at `multi_start` and at 10. See
-#'   [drmTMB-parallel].
+#'   about half the detected cores, capped at `multi_start` and at 10.
+#'   `drm_control()` does not pin or expose BLAS, OpenMP, or TMB thread counts;
+#'   when running parallel starts or outer batch workers, keep inner threads at
+#'   one (`OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`, `MKL_NUM_THREADS=1`,
+#'   `TMB_NTHREADS=1`). See [drmTMB-parallel].
 #' @param fallback_optimizer `NULL` (default) or one [stats::optim()] method
 #'   (`"BFGS"`, `"L-BFGS-B"`, `"Nelder-Mead"`, `"CG"`). When set, and no
 #'   `nlminb()` preset converges, `drmTMB()` tries this optimizer as a final

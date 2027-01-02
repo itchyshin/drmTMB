@@ -53,23 +53,38 @@
 #' simple.
 #'
 #' @section Do not nest parallel layers:
-#' Use either outer jobs or inner threads, not both. When you run
-#' `parallel = "multicore"` or `"cluster"`, or run many fits at once from a
-#' cluster array or `mclapply()` loop, keep every inner layer at one thread so the worker count
-#' does not multiply:
+#' Use outer parallel workers or internal threads, not both. Loading `drmTMB`,
+#' calling [drm_control()], or selecting `parallel = "multicore"` or
+#' `"cluster"` does not change BLAS, OpenMP, or TMB thread counts
+#' automatically; the installed package leaves your session's thread
+#' environment untouched. When you run `parallel = "multicore"` or `"cluster"`,
+#' or launch many fits at once from a cluster array, batch job, or `mclapply()`
+#' loop, pin every inner layer to one thread so the worker count does not
+#' multiply.
+#'
+#' Set the environment variables before R starts (for example in a shell or
+#' batch job script), because most BLAS libraries read them only at load time:
 #'
 #' ```
-#' Sys.setenv(
-#'   OMP_NUM_THREADS = 1, OPENBLAS_NUM_THREADS = 1,
-#'   MKL_NUM_THREADS = 1, TMB_NTHREADS = 1
-#' )
+#' export OMP_NUM_THREADS=1
+#' export OPENBLAS_NUM_THREADS=1
+#' export MKL_NUM_THREADS=1
+#' export TMB_NTHREADS=1
 #' ```
 #'
-#' Set these before R starts (for example in a job script) when your BLAS
-#' reads them only at load time. A multithreaded BLAS is the one inner layer
-#' that can matter for a single `drmTMB` fit, through dense matrix work in
-#' [TMB::sdreport()] and in large fixed-effect designs; it is the layer to pin
-#' when you parallelise across jobs.
+#' If R is already running, restart it with these settings. Calling
+#' `Sys.setenv()` after BLAS has loaded may have no effect.
+#' Some batch scripts also record TMB_NTHREADS. This variable alone does
+#' not configure a loaded model. The drmTMB objective is built without OpenMP. If you also use another
+#' TMB model compiled with OpenMP, load it in each worker and call
+#' `TMB::openmp(1L, DLL = "model_name")` there. Replace `model_name`
+#' with the loaded model's library name. Repeat for each such model.
+#'
+#' Native `engine = "tmb"` fits and interval tables do
+#' not record runtime BLAS or OpenMP thread counts (unlike `engine = "julia"`,
+#' whose interval tables record `julia.threads` and `julia.blas_threads`), so
+#' batch scripts should log the active thread variables alongside their
+#' results.
 #'
 #' @section Dead forked workers:
 #' [parallel::mclapply()] returns `NULL` for a child that exits without a

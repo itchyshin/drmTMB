@@ -221,8 +221,11 @@ workers on any platform. A single fit, and \code{multi_start = 1}, always run
 on one core. Parallel starts each begin from the same initial TMB state,
 so with random effects they can differ from the serial run at the inner
 solver's tolerance; fixed-effect fits are identical. \code{workers = NULL} uses
-about half the detected cores, capped at \code{multi_start} and at 10. See
-\link{drmTMB-parallel}.}
+about half the detected cores, capped at \code{multi_start} and at 10.
+\code{drm_control()} does not pin or expose BLAS, OpenMP, or TMB thread counts;
+when running parallel starts or outer batch workers, keep inner threads at
+one (\code{OMP_NUM_THREADS=1}, \code{OPENBLAS_NUM_THREADS=1}, \code{MKL_NUM_THREADS=1},
+\code{TMB_NTHREADS=1}). See \link{drmTMB-parallel}.}
 
 \item{optimizer_method}{One exact method name: \code{"nlminb"} (default),
 \code{"BFGS"}, \code{"L-BFGS-B"}, \code{"Nelder-Mead"}, or \code{"CG"}. A direct \code{optim()}

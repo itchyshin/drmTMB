@@ -509,9 +509,11 @@ pass `threads = TRUE`, for example
 `confint(fit, method = "bootstrap", R = 199, threads = TRUE)`. Without enough
 Julia threads, `threads = TRUE` runs the refits serially and prints a one-time
 message. Avoid combining many Julia workers with many BLAS threads.
-For native TMB fits and `parallel = "multicore"` profile or bootstrap jobs,
-see the [parallel and thread policy](../reference/drmTMB-parallel.html) page for the
-recommended `OPENBLAS_NUM_THREADS` / `OMP_NUM_THREADS` / `TMB_NTHREADS` pin.
+For native TMB fits and `parallel = "multicore"` or `"cluster"` profile,
+bootstrap, or multi-start jobs, `drmTMB` does not pin inner thread counts
+automatically; see the [parallel and thread policy](../reference/drmTMB-parallel.html)
+page for the recommended `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`,
+`MKL_NUM_THREADS=1`, and `TMB_NTHREADS=1` settings.
 
 ## Current boundaries
 
