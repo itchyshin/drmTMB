@@ -1,0 +1,1 @@
+- Promoted `gaussian_phylo_mean` `r_bridge_status` from `"experimental"` to `"partial"` on the Wave-1 bar after re-measuring converged 64-tip `SE_PASS` (`2.621e-07` rel), unopted non-interactive `Rscript` execution, and `fixef:mu:x` profile/bootstrap interval parity (`Refs #544`).
