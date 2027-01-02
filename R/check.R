@@ -863,7 +863,10 @@ convergence_info <- function(object) {
 # scale (lognormal, biv_lognormal, cumulative_logit) also keep scale 1, with no
 # division by sd(y) (SHINICHI-0724-1120, item 2).
 drm_re_sd_reference_scale <- function(object, dpar) {
-  if (object$model$model_type %in% c("lognormal", "biv_lognormal", "cumulative_logit")) {
+  if (!is.character(dpar) || length(dpar) != 1L || is.na(dpar) || !nzchar(dpar)) {
+    return(1)
+  }
+  if (isTRUE(object$model$model_type %in% c("lognormal", "biv_lognormal", "cumulative_logit"))) {
     return(1)
   }
   response <- switch(
@@ -877,7 +880,11 @@ drm_re_sd_reference_scale <- function(object, dpar) {
     return(1)
   }
   family <- object$family
-  link <- if (!is.null(family$links)) family$links[[dpar]] else family$link
+  link <- if (!is.null(family$links)) {
+    if (dpar %in% names(family$links)) family$links[[dpar]] else NULL
+  } else {
+    family$link
+  }
   if (!identical(as.character(link), "identity")) {
     return(1)
   }
@@ -885,12 +892,56 @@ drm_re_sd_reference_scale <- function(object, dpar) {
   if (is.finite(response_sd) && response_sd > 0) response_sd else 1
 }
 
+# Map a stored SD term under `object$sdpars[[dpar]]` to its distributional
+# parameter. Bivariate fits store `mu1:*` and `mu2:*` (and, for structured
+# `biv_gaussian`, `sigma1:*`/`sigma2:*`) under `sdpars$mu`, so using the outer
+# list key alone would miss `y1`/`y2` and fall back to scale 1 (Refs #2211).
+drm_re_sd_term_dpar <- function(dpar, term_name = NULL) {
+  if (
+    is.character(term_name) &&
+      length(term_name) == 1L &&
+      !is.na(term_name) &&
+      nzchar(term_name)
+  ) {
+    m <- regexec("^(mu[12]?|sigma[12]?|nu|zi|hu|zoi|coi|rho12):", term_name)
+    hit <- regmatches(term_name, m)[[1L]]
+    if (length(hit) >= 2L && nzchar(hit[[2L]])) {
+      return(hit[[2L]])
+    }
+  }
+  dpar
+}
+
+drm_re_sd_reference_scales <- function(object, dpar, values) {
+  n <- length(values)
+  if (n == 0L) {
+    return(numeric())
+  }
+  term_names <- names(values)
+  if (is.null(term_names)) {
+    term_names <- rep("", n)
+  }
+  vapply(
+    term_names,
+    function(term_name) {
+      drm_re_sd_reference_scale(object, drm_re_sd_term_dpar(dpar, term_name))
+    },
+    numeric(1L),
+    USE.NAMES = FALSE
+  )
+}
+
 drm_native_boundary_params <- function(object) {
   out <- drm_empty_boundary_params()
   sd_values <- numeric()
   sd_scale <- numeric()
-  for (dpar in names(object$sdpars)) {
-    values <- object$sdpars[[dpar]]
+  sdpars_names <- names(object$sdpars)
+  for (i in seq_along(object$sdpars)) {
+    dpar <- if (!is.null(sdpars_names)) sdpars_names[[i]] else ""
+    if (is.na(dpar)) {
+      dpar <- ""
+    }
+    values <- object$sdpars[[i]]
     if (length(values) == 0L) {
       next
     }
@@ -898,7 +949,7 @@ drm_native_boundary_params <- function(object) {
       names(values) <- paste0(dpar, ":sd", seq_along(values))
     }
     sd_values <- c(sd_values, values)
-    sd_scale <- c(sd_scale, rep(drm_re_sd_reference_scale(object, dpar), length(values)))
+    sd_scale <- c(sd_scale, drm_re_sd_reference_scales(object, dpar, values))
   }
   # Temporal correlations have their own boundary findings below (#2083).
   cor_values <- numeric()
@@ -3198,15 +3249,17 @@ check_random_effect_sd_boundary <- function(object, sd_boundary) {
     ))
   }
 
-  # Unit-free: identity-link location SDs are compared as a fraction of the
-  # response SD (other SDs are already on the link scale), so the cut-off does
-  # not change with the units of y (drmTMB #1751).
+  # Unit-free: identity-link location SDs are compared as a fraction of their
+  # own response SD (other SDs are already on the link scale), so the cut-off
+  # does not change with the units of y, y1, or y2 (drmTMB #1751; Refs #2211).
+  sdpars_names <- names(object$sdpars)
   sd_scale <- unlist(
-    lapply(names(object$sdpars), function(dpar) {
-      rep(
-        drm_re_sd_reference_scale(object, dpar),
-        length(object$sdpars[[dpar]])
-      )
+    lapply(seq_along(object$sdpars), function(i) {
+      dpar <- if (!is.null(sdpars_names)) sdpars_names[[i]] else ""
+      if (is.na(dpar)) {
+        dpar <- ""
+      }
+      drm_re_sd_reference_scales(object, dpar, object$sdpars[[i]])
     }),
     use.names = FALSE
   )
