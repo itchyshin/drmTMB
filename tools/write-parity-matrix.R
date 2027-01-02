@@ -226,18 +226,16 @@ pm_tsv_rows_for_family <- function(tsv, family, modifier = NULL) {
 # Native model types that are a base family PLUS a modifier dpar formula
 # (R/drmTMB.R's family message: "Zero-inflated Poisson and NB2 models use the
 # same family route plus a `zi ~ ...` formula; hurdle NB2 models use
-# truncated_nbinom2 plus a `hu ~ ...` formula"). `bridge_family` is the
-# family the BRIDGE spells the route with: hurdle NB2 reaches DRM.jl as
-# nbinom2() + `hu ~` because drm_julia_family_tag() admits nbinom2 and refuses
-# truncated_nbinom2, while native drmTMB refuses nbinom2() + `hu` -- the
-# cross-spelling A3 measured (docs/dev-log/after-task/2026-09-05-a3-unledgered-routes.md).
+# truncated_nbinom2 plus a `hu ~ ...` formula"). Since DRModels.jl #662 and
+# fencing the legacy `nbinom2() + hu` bridge alias, `bridge_family` matches
+# `native_family` (`truncated_nbinom2`) for hurdle NB2 too.
 # A route is admitted through the bridge when its bridge_family is a registry
 # `fe` family and its modifier is in julia_bridge_supported_dpars().
 pm_modifier_routes <- function() {
   data.frame(
     model_type = c("zi_poisson", "zi_nbinom2", "hurdle_nbinom2"),
     native_family = c("poisson", "nbinom2", "truncated_nbinom2"),
-    bridge_family = c("poisson", "nbinom2", "nbinom2"),
+    bridge_family = c("poisson", "nbinom2", "truncated_nbinom2"),
     modifier = c("zi", "zi", "hu"),
     stringsAsFactors = FALSE
   )

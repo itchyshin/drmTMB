@@ -1,0 +1,1 @@
+* The capability ledger and its test now record that `fitted()` and `residuals()` of a hurdle negative binomial fit from `engine = "julia"` give the hurdle mean, as the default engine does. They used to record a gap, which DRModels.jl closed in its pull request 1424. No behaviour changes.
