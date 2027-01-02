@@ -124,7 +124,9 @@ drm_julia_finite_joint_payload <- function(spec, mi_setup, response_drop) {
   }
   payload <- list(
     schema = "joint_missing_finite_v1", predictor = model$family, variable = model$variable,
-    levels = unname(model$levels), y = spec$y, x = model$x,
+    levels = unname(model$levels),
+    # A 1-d array response was always accepted; flatten it before validating.
+    y = if (length(dim(spec$y)) == 1L) as.vector(spec$y) else spec$y, x = model$x,
     observed_y = drm_julia_finite_mask(spec$missing_data$observed_y, "observed_y"),
     observed_x = drm_julia_finite_mask(model$observed, "observed_x"),
     X_mu = mu, X_mu_state = state, state_layout = "row_then_state",
