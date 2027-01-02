@@ -171,6 +171,7 @@ test-check-drm.R	cran-lane	environment	runs	1
 test-check-fixed-gradient-rescale-2231.R	cran-lane	environment	runs	5
 test-check-log-d-adoption.R	build-premise	build	skips	2
 test-check-phylo-sd-shared-shift.R	suggests-package	environment	runs	5
+test-codex-wave8b-adequacy-distributional-surfaces.R	suggests-package	environment	runs	6
 test-coefficient-labels.R	engine-drm-jl	environment	skips	10
 test-coefficient-labels.R	suggests-package	environment	runs	5
 test-coevolution-accessors.R	cran-lane	environment	runs	4
