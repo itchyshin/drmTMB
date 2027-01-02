@@ -100,3 +100,97 @@ drm_provenance <- function() {
     queried_at = queried_at
   )
 }
+
+drm_parse_thread_env <- function(var) {
+  val <- trimws(Sys.getenv(var, ""))
+  if (!nzchar(val)) {
+    return(NA_integer_)
+  }
+  n <- suppressWarnings(as.integer(val))
+  if (length(n) != 1L || is.na(n) || n < 1L) NA_integer_ else n
+}
+
+# Machine-readable BLAS and OpenMP/TMB thread counts for native fits and
+# confint() results (#2335, from #1249). Queries RhpcBLASctl when installed,
+# falls back to standard thread environment variables without guessing when
+# neither provides a count, and always records TMB::openmp(DLL = "drmTMB").
+drm_native_thread_counts <- function() {
+  tmb_openmp <- tryCatch(
+    {
+      n <- as.integer(TMB::openmp(DLL = "drmTMB"))
+      if (length(n) == 1L && is.finite(n) && n >= 1L) n else 1L
+    },
+    error = function(e) 1L
+  )
+
+  blas_threads <- NA_integer_
+  blas_source <- "unavailable"
+  if (requireNamespace("RhpcBLASctl", quietly = TRUE)) {
+    n <- tryCatch(
+      as.integer(RhpcBLASctl::blas_get_num_procs()),
+      error = function(e) NA_integer_
+    )
+    if (length(n) == 1L && !is.na(n) && n >= 1L) {
+      blas_threads <- n
+      blas_source <- "RhpcBLASctl"
+    }
+  }
+  if (is.na(blas_threads)) {
+    for (env_var in c(
+      "OPENBLAS_NUM_THREADS",
+      "MKL_NUM_THREADS",
+      "VECLIB_MAXIMUM_THREADS",
+      "BLIS_NUM_THREADS",
+      "OMP_NUM_THREADS"
+    )) {
+      n <- drm_parse_thread_env(env_var)
+      if (!is.na(n)) {
+        blas_threads <- n
+        blas_source <- paste0("env:", env_var)
+        break
+      }
+    }
+  }
+
+  omp_threads <- NA_integer_
+  omp_source <- "unavailable"
+  if (requireNamespace("RhpcBLASctl", quietly = TRUE)) {
+    n <- tryCatch(
+      as.integer(RhpcBLASctl::omp_get_max_threads()),
+      error = function(e) NA_integer_
+    )
+    if (length(n) == 1L && !is.na(n) && n >= 1L) {
+      omp_threads <- n
+      omp_source <- "RhpcBLASctl"
+    }
+  }
+  if (is.na(omp_threads)) {
+    n <- drm_parse_thread_env("OMP_NUM_THREADS")
+    if (!is.na(n)) {
+      omp_threads <- n
+      omp_source <- "env:OMP_NUM_THREADS"
+    }
+  }
+
+  list(
+    tmb_openmp = tmb_openmp,
+    blas_threads = blas_threads,
+    blas_source = blas_source,
+    omp_threads = omp_threads,
+    omp_source = omp_source,
+    env = list(
+      OPENBLAS_NUM_THREADS = drm_parse_thread_env("OPENBLAS_NUM_THREADS"),
+      MKL_NUM_THREADS = drm_parse_thread_env("MKL_NUM_THREADS"),
+      OMP_NUM_THREADS = drm_parse_thread_env("OMP_NUM_THREADS"),
+      TMB_NTHREADS = drm_parse_thread_env("TMB_NTHREADS")
+    )
+  )
+}
+
+drm_attach_confint_threads <- function(out) {
+  if (is.data.frame(out) && nrow(out) == 0L) {
+    return(out)
+  }
+  attr(out, "threads") <- drm_native_thread_counts()
+  out
+}
