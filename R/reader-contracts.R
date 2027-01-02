@@ -32,6 +32,16 @@
 #' `interval_source` records provenance, and `profile.boundary` is only a flag
 #' that the relevant profile reached a boundary.
 #'
+#' In a binomial model such as `bf(y ~ x)`, `x` can separate successes
+#' from failures. The optimiser can stop at a finite slope even when the
+#' likelihood keeps increasing as the slope grows in magnitude. For each
+#' affected coefficient, `confint(fit, method = "wald")` returns `NA`
+#' limits and `conf.status = "wald_unavailable"`. Other coefficients can
+#' still have finite intervals. The same rule applies to Poisson and
+#' `nbinom2()` mean coefficients without a finite maximum likelihood
+#' estimate. See the `mle_existence` row of [check_drm()] for the terms
+#' that the native fit flagged.
+#'
 #' @name native_reader_contracts
 #' @seealso [check_drm()], [summary.drmTMB()], [ranef.drmTMB()],
 #'   [fitted.drmTMB()], and [predict_parameters()]

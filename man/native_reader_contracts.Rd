@@ -36,6 +36,16 @@ the log-scale \code{mu} returned by \code{predict_parameters(..., dpar = "mu")}.
 In interval tables, \code{conf.status} reports the result or availability state,
 \code{interval_source} records provenance, and \code{profile.boundary} is only a flag
 that the relevant profile reached a boundary.
+
+In a binomial model such as \code{bf(y ~ x)}, \code{x} can separate successes
+from failures. The optimiser can stop at a finite slope even when the
+likelihood keeps increasing as the slope grows in magnitude. For each
+affected coefficient, \code{confint(fit, method = "wald")} returns \code{NA}
+limits and \code{conf.status = "wald_unavailable"}. Other coefficients can
+still have finite intervals. The same rule applies to Poisson and
+\code{nbinom2()} mean coefficients without a finite maximum likelihood
+estimate. See the \code{mle_existence} row of \code{\link[=check_drm]{check_drm()}} for the terms
+that the native fit flagged.
 }
 \seealso{
 \code{\link[=check_drm]{check_drm()}}, \code{\link[=summary.drmTMB]{summary.drmTMB()}}, \code{\link[=ranef.drmTMB]{ranef.drmTMB()}},
