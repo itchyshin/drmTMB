@@ -564,7 +564,8 @@ drm_missing_response_sentinel <- function() {
 
 drm_check_response_mask <- function(mask, n = NULL, matrix_ok = FALSE) {
   if ((!is.logical(mask) && !is.numeric(mask)) ||
-    (!is.null(dim(mask)) && !(matrix_ok && is.matrix(mask) && ncol(mask) == 2L)) ||
+    # A 1-d array response gives a 1-d mask; only higher dimensions are wrong.
+    (length(dim(mask)) > 1L && !(matrix_ok && is.matrix(mask) && ncol(mask) == 2L)) ||
     anyNA(mask) || (!is.logical(mask) && any(!mask %in% c(0, 1)))) {
     cli::cli_abort("Internal missing-data error: response masks must contain only non-missing logical or binary indicators.")
   }

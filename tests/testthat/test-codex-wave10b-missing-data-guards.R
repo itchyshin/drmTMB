@@ -394,3 +394,19 @@ test_that("the response structure determines whether a paired mask is valid", {
   expect_identical(indicator(list(y1 = 1:2, y2 = 3:4, missing_data = md)),
                    as.integer(mask))
 })
+
+test_that("a one-dimensional array response still fits", {
+  set.seed(1)
+  d <- data.frame(x = stats::rnorm(40))
+  y <- 1 + d$x + stats::rnorm(40)
+  y[c(3L, 9L)] <- NA
+  d$y <- array(y)
+  plain <- d
+  plain$y <- y
+  for (policy in c("drop", "include")) {
+    control <- drmTMB::miss_control(response = policy)
+    fit <- drmTMB::drmTMB(drmTMB::bf(y ~ x, sigma ~ 1), data = d, missing = control)
+    ref <- drmTMB::drmTMB(drmTMB::bf(y ~ x, sigma ~ 1), data = plain, missing = control)
+    expect_equal(as.numeric(stats::logLik(fit)), as.numeric(stats::logLik(ref)))
+  }
+})
