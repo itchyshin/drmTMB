@@ -6326,13 +6326,10 @@ drm_build_gaussian_ls_spec <- function(
   f_sd_sigma <- lapply(sd_sigma_entries, drm_entry_formula, response = FALSE)
   f_sd_phylo <- lapply(sd_phylo_entries, drm_entry_formula, response = FALSE)
 
-  mu_model_vars <- if (include_missing_response) {
-    all.vars(stats::delete.response(stats::terms(f_mu)))
-  } else {
-    all.vars(f_mu)
-  }
+  response_vars <- all.vars(f_mu[[2L]])
+  mu_input_vars <- all.vars(stats::delete.response(stats::terms(f_mu)))
   if (include_missing_predictor) {
-    mu_model_vars <- setdiff(mu_model_vars, drm_mi_setup_variables(mi_setup))
+    mu_input_vars <- setdiff(mu_input_vars, drm_mi_setup_variables(mi_setup))
   }
   impute_vars <- if (include_missing_predictor) {
     c(
@@ -6358,7 +6355,6 @@ drm_build_gaussian_ls_spec <- function(
     character(0)
   }
   if (include_missing_predictor) {
-    response_vars <- all.vars(f_mu[[2L]])
     response_in_impute <- intersect(impute_vars, response_vars)
     if (length(response_in_impute) > 0L) {
       cli::cli_abort(c(
@@ -6367,8 +6363,8 @@ drm_build_gaussian_ls_spec <- function(
       ))
     }
   }
-  vars <- unique(c(
-    mu_model_vars,
+  input_vars <- unique(c(
+    mu_input_vars,
     all.vars(f_sigma),
     impute_vars,
     unlist(lapply(f_sd_mu, all.vars), use.names = FALSE),
@@ -6393,20 +6389,38 @@ drm_build_gaussian_ls_spec <- function(
     random_effect_vars(mu_re$terms),
     random_effect_vars(sigma_re$terms)
   ))
+  vars <- unique(c(
+    if (!include_missing_response) response_vars,
+    input_vars
+  ))
   if (length(vars) > 0L) {
-    model_keep <- stats::complete.cases(drm_subset_model_columns(data, vars))
+    model_cols <- drm_subset_model_columns(data, vars)
+    response_keep <- if (!include_missing_response && length(response_vars) > 0L) {
+      stats::complete.cases(model_cols[, response_vars, drop = FALSE])
+    } else {
+      rep(TRUE, nrow(data))
+    }
+    input_keep <- if (length(input_vars) > 0L) {
+      stats::complete.cases(model_cols[, input_vars, drop = FALSE])
+    } else {
+      rep(TRUE, nrow(data))
+    }
   } else {
-    model_keep <- rep(TRUE, nrow(data))
+    response_keep <- rep(TRUE, nrow(data))
+    input_keep <- rep(TRUE, nrow(data))
   }
+  missing_inputs <- response_keep & !input_keep
   if (
-    (include_missing_response || include_missing_predictor) && any(!model_keep)
+    (include_missing_response || include_missing_predictor) &&
+      any(missing_inputs)
   ) {
     cli::cli_abort(c(
       "Missing predictors, grouping variables, or structured-effect inputs outside explicit {.fn mi} terms are not implemented for current missing-data slices.",
-      "x" = "{sum(!model_keep)} data row{?s} {?has/have} missing model-input value{?s}.",
+      "x" = "{sum(missing_inputs)} data row{?s} {?has/have} missing model-input value{?s}.",
       "i" = "Keep ordinary predictors complete, or model one supported missing predictor with {.fn mi} and {.arg impute}."
     ))
   }
+  model_keep <- response_keep & input_keep
 
   V_known_model <- subset_known_v(V_known_full, model_keep, validate = FALSE)
   keep <- model_keep
@@ -12292,9 +12306,10 @@ drm_build_poisson_spec <- function(
   } else {
     NULL
   }
-  mu_model_vars <- all.vars(f_mu)
+  response_vars <- all.vars(f_mu[[2L]])
+  mu_input_vars <- all.vars(stats::delete.response(stats::terms(f_mu)))
   if (include_missing_predictor) {
-    mu_model_vars <- setdiff(mu_model_vars, mi_setup$variable)
+    mu_input_vars <- setdiff(mu_input_vars, mi_setup$variable)
   }
   impute_vars <- if (include_missing_predictor) {
     all.vars(stats::delete.response(stats::terms(mi_setup$formula)))
@@ -12302,7 +12317,6 @@ drm_build_poisson_spec <- function(
     character(0)
   }
   if (include_missing_predictor) {
-    response_vars <- all.vars(f_mu[[2L]])
     response_in_impute <- intersect(impute_vars, response_vars)
     if (length(response_in_impute) > 0L) {
       cli::cli_abort(c(
@@ -12311,8 +12325,8 @@ drm_build_poisson_spec <- function(
       ))
     }
   }
-  vars <- unique(c(
-    mu_model_vars,
+  input_vars <- unique(c(
+    mu_input_vars,
     if (!is.null(f_zi)) all.vars(f_zi),
     impute_vars,
     structured_mu_vars(mu_structured_term),
@@ -12328,20 +12342,37 @@ drm_build_poisson_spec <- function(
   # response = "include": keep missing-response rows, so exclude the response
   # from the complete-case rule (predictors are still required complete).
   if (include_missing_response) {
-    vars <- setdiff(vars, all.vars(f_mu[[2L]]))
+    input_vars <- setdiff(input_vars, response_vars)
   }
+  vars <- unique(c(
+    if (!include_missing_response) response_vars,
+    input_vars
+  ))
   if (length(vars) > 0L) {
-    keep <- stats::complete.cases(drm_subset_model_columns(data, vars))
+    model_cols <- drm_subset_model_columns(data, vars)
+    response_keep <- if (!include_missing_response && length(response_vars) > 0L) {
+      stats::complete.cases(model_cols[, response_vars, drop = FALSE])
+    } else {
+      rep(TRUE, nrow(data))
+    }
+    input_keep <- if (length(input_vars) > 0L) {
+      stats::complete.cases(model_cols[, input_vars, drop = FALSE])
+    } else {
+      rep(TRUE, nrow(data))
+    }
   } else {
-    keep <- rep(TRUE, nrow(data))
+    response_keep <- rep(TRUE, nrow(data))
+    input_keep <- rep(TRUE, nrow(data))
   }
-  if (include_missing_predictor && any(!keep)) {
+  missing_inputs <- response_keep & !input_keep
+  if (include_missing_predictor && any(missing_inputs)) {
     cli::cli_abort(c(
       "Missing predictors, grouping variables, or structured-effect inputs outside explicit {.fn mi} terms are not implemented for the Poisson-response missing-predictor slice.",
-      "x" = "{sum(!keep)} data row{?s} {?has/have} missing model-input value{?s}.",
+      "x" = "{sum(missing_inputs)} data row{?s} {?has/have} missing model-input value{?s}.",
       "i" = "Keep ordinary predictors complete, or model one supported binary missing predictor with {.fn mi} and {.arg impute}."
     ))
   }
+  keep <- response_keep & input_keep
   drm_warn_phylo_species_not_in_tree(
     data,
     mu_phylo$term,
