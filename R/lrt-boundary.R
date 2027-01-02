@@ -71,14 +71,17 @@
 #'
 #'   `lrt_boundary()` returns a list of class `drm_lrt_boundary` with
 #'   elements `statistic` (`2 * (logLik(full) - logLik(reduced))`), `q`,
-#'   `pvalue` (`chibar_pvalue(statistic, q)`), `pvalue_naive` (the
-#'   \eqn{\chi^2(q)} upper tail at `max(statistic, 0)`, for comparison; always
-#'   `pvalue <= pvalue_naive`), and `df` (`df(full) - df(reduced)`, the number
-#'   of extra parameters in `full`; `DRM.jl` does not report it). The two
-#'   fits must be on the same observations. For `engine = "julia"` fits only
-#'   the number of observations is checked, not which rows they are. When `df`
-#'   differs from `q`, a `drmTMB_lrt_boundary_df_mismatch` warning says the
-#'   mixture may not apply.
+#'   `pvalue`, `pvalue_naive`, and `df` (`df(full) - df(reduced)`, the number
+#'   of extra parameters in `full`; `DRM.jl` does not report it). Let
+#'   `r = df - q` be the number of additional regular (interior) restrictions.
+#'   `q` must satisfy `1 <= q <= df`. When `r == 0`, `pvalue` is
+#'   `chibar_pvalue(statistic, q)`; when `r > 0`, the same binomial weights
+#'   sit on \eqn{\chi^2(r + k)} for \eqn{k = 0, \dots, q} (Self & Liang 1987;
+#'   Stram & Lee 1994), matching `DRModels.jl`. `pvalue_naive` is the
+#'   \eqn{\chi^2(\text{df})} upper tail at `max(statistic, 0)` (always
+#'   `pvalue <= pvalue_naive`). The two fits must be on the same observations.
+#'   For `engine = "julia"` fits only the number of observations is checked,
+#'   not which rows they are.
 #'
 #' @references
 #' Self, S. G. and Liang, K.-Y. (1987). Asymptotic properties of maximum
@@ -126,6 +129,25 @@ chibar_pvalue <- function(statistic, q = 1L) {
   p
 }
 
+# Same binomial weights as `chibar_pvalue()`, on chisq(r + k) for k = 0..q.
+# `r = 0` stays in `chibar_pvalue()` so the chisq(0) atom is kept.
+drm_chibar_shifted_pvalue <- function(statistic, q, r) {
+  r <- as.integer(r)
+  if (r <= 0L) {
+    return(chibar_pvalue(statistic, q))
+  }
+  drm_validate_chibar_q(q)
+  s <- pmax(as.numeric(statistic), 0)
+  if (as.integer(q) == 1L) {
+    0.5 * stats::pchisq(s, df = r, lower.tail = FALSE) +
+      0.5 * stats::pchisq(s, df = r + 1L, lower.tail = FALSE)
+  } else {
+    0.25 * stats::pchisq(s, df = r, lower.tail = FALSE) +
+      0.5 * stats::pchisq(s, df = r + 1L, lower.tail = FALSE) +
+      0.25 * stats::pchisq(s, df = r + 2L, lower.tail = FALSE)
+  }
+}
+
 #' @rdname lrt-boundary
 #' @export
 lrt_boundary <- function(full, reduced, q = 1L) {
@@ -157,19 +179,21 @@ lrt_boundary <- function(full, reduced, q = 1L) {
   drm_abort_unless_same_likelihood_rows(full, reduced, "lrt_boundary")
   drm_lrtest_weights_guard(reduced, full, fn = "lrt_boundary")
   df <- df_full - df_reduced
-  if (df != q) {
-    cli::cli_warn(c(
-      "{.arg full} has {df} more parameter{?s} than {.arg reduced}, but {.arg q} = {q}.",
-      "i" = "The chi-bar-square mixture assumes the two fits differ in exactly {q} variance component{?s} tested at zero, with every other parameter shared. If the extra parameters include interior ones (a mean or scale coefficient, a random-effect correlation), the mixture and its p-value do not apply."
-    ), class = "drmTMB_lrt_boundary_df_mismatch")
+  if (q > df) {
+    cli::cli_abort(c(
+      "{.fn lrt_boundary}: {.arg q} must satisfy {.code 1 <= q <= df} (got {.code q = {q}}, {.code df = {df}}).",
+      "i" = "{.arg full} has only {df} more parameter{?s} than {.arg reduced}, so at most {df} boundary variance component{?s} can be tested."
+    ))
   }
 
   statistic <- 2 * (ll_full - ll_reduced)
+  q_int <- as.integer(q)
+  r <- df - q_int
   out <- list(
     statistic = statistic,
-    q = as.integer(q),
-    pvalue = chibar_pvalue(statistic, q),
-    pvalue_naive = stats::pchisq(max(statistic, 0), df = q, lower.tail = FALSE),
+    q = q_int,
+    pvalue = drm_chibar_shifted_pvalue(statistic, q_int, r),
+    pvalue_naive = stats::pchisq(max(statistic, 0), df = df, lower.tail = FALSE),
     df = df
   )
   class(out) <- "drm_lrt_boundary"
@@ -184,7 +208,7 @@ print.drm_lrt_boundary <- function(x, ...) {
     x$statistic, x$q, if (x$q == 1L) "" else "s", x$df
   ))
   cat(sprintf("  p-value (chi-bar-square) = %s\n", format.pval(x$pvalue, digits = 4)))
-  cat(sprintf("  p-value (naive chisq_%d)   = %s\n", x$q, format.pval(x$pvalue_naive, digits = 4)))
+  cat(sprintf("  p-value (naive chisq_%g)   = %s\n", x$df, format.pval(x$pvalue_naive, digits = 4)))
   if (x$statistic < 0) {
     cat("  note: negative statistic clamped to 0 in both p-values; check that the models are nested and converged.\n")
   }
