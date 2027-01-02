@@ -125,6 +125,10 @@ drm_missing_explicit_predictor_fail <- function(missing) {
   if (is.null(explicit)) {
     return(TRUE)
   }
+  if (!is.logical(explicit) || !is.null(dim(explicit)) || anyNA(explicit) ||
+    anyDuplicated(names(explicit)) || !"predictor" %in% names(explicit)) {
+    cli::cli_abort("Invalid explicit argument flags in missing-data control.")
+  }
   isTRUE(explicit[["predictor"]]) || !any(explicit)
 }
 
@@ -558,6 +562,30 @@ drm_missing_response_sentinel <- function() {
   as.numeric(sentinel)
 }
 
+drm_check_response_mask <- function(mask, n = NULL, matrix_ok = FALSE) {
+  if ((!is.logical(mask) && !is.numeric(mask)) ||
+    # A 1-d array response gives a 1-d mask; only higher dimensions are wrong.
+    (length(dim(mask)) > 1L && !(matrix_ok && is.matrix(mask) && ncol(mask) == 2L)) ||
+    anyNA(mask) || (!is.logical(mask) && any(!mask %in% c(0, 1)))) {
+    cli::cli_abort("Internal missing-data error: response masks must contain only non-missing logical or binary indicators.")
+  }
+  if (!is.null(n) && NROW(mask) != n) {
+    cli::cli_abort("Internal missing-data error: response mask length mismatch with response rows.")
+  }
+  invisible(NULL)
+}
+
+drm_check_missing_rows <- function(original_row, model_row, n) {
+  for (index in list(original_row, model_row)) {
+    if (!is.numeric(index) || !is.null(dim(index)) || length(index) != n ||
+      any(!is.finite(index)) || any(index < 1 | index > .Machine$integer.max) ||
+      any(index != trunc(index))) {
+      cli::cli_abort("Internal missing-data error: row indices must be positive integers matching the response mask length.")
+    }
+  }
+  invisible(NULL)
+}
+
 new_drm_missing_data <- function(
   control,
   original_row,
@@ -567,6 +595,8 @@ new_drm_missing_data <- function(
   predictors = list(),
   version = "MD1"
 ) {
+  drm_check_response_mask(observed_y)
+  drm_check_missing_rows(original_row, model_row, length(observed_y))
   observed_y <- as.logical(observed_y)
   structure(
     list(
@@ -609,6 +639,8 @@ new_drm_biv_missing_data <- function(
   observed_y2,
   response_sentinel = NA_real_
 ) {
+  drm_check_response_mask(observed_y1)
+  drm_check_response_mask(observed_y2)
   observed_y1 <- as.logical(observed_y1)
   observed_y2 <- as.logical(observed_y2)
   if (length(observed_y1) != length(observed_y2)) {
@@ -616,6 +648,7 @@ new_drm_biv_missing_data <- function(
       "Internal bivariate missing-data error: response masks have different lengths."
     )
   }
+  drm_check_missing_rows(original_row, model_row, length(observed_y1))
   response_pattern <- ifelse(
     observed_y1 & observed_y2,
     "both_observed",
@@ -655,34 +688,31 @@ new_drm_biv_missing_data <- function(
 
 drm_tmb_observed_y <- function(spec) {
   missing_data <- spec$missing_data
-  if (
-    is.list(missing_data) &&
-      !is.null(missing_data$observed_y) &&
-      length(missing_data$observed_y) > 0L
-  ) {
-    return(as.integer(missing_data$observed_y))
+  mask <- if (is.list(missing_data)) missing_data[["observed_y"]]
+  biv <- (!is.null(spec[["y1"]]) && !is.null(spec[["y2"]])) ||
+    isTRUE(spec[["model_type"]] %in% c("biv_gaussian", "biv_lognormal", "biv_student"))
+  response <- if (biv && !is.null(spec[["y1"]])) spec[["y1"]] else spec[["y"]]
+  if (!is.null(mask)) {
+    drm_check_response_mask(mask, if (!is.null(response)) NROW(response), matrix_ok = biv)
+    return(as.integer(mask))
   }
-  n <- if (identical(spec$model_type, "biv_gaussian")) {
-    length(spec$y1)
-  } else {
-    length(spec$y)
-  }
-  rep(1L, n)
+  rep(1L, NROW(response))
 }
 
 drm_tmb_observed_y1 <- function(spec) {
   missing_data <- spec$missing_data
-  if (
-    is.list(missing_data) &&
-      !is.null(missing_data$observed_y1) &&
-      length(missing_data$observed_y1) > 0L
-  ) {
-    return(as.integer(missing_data$observed_y1))
+  mask <- if (is.list(missing_data)) missing_data[["observed_y1"]]
+  response <- spec[["y1"]]
+  if (!is.null(mask)) {
+    drm_check_response_mask(mask, if (!is.null(response)) NROW(response))
+    return(as.integer(mask))
   }
-  n <- if (identical(spec$model_type, "biv_gaussian")) {
-    length(spec$y1)
-  } else if (!is.null(spec$y)) {
-    length(spec$y)
+  n <- if (isTRUE(spec[["model_type"]] %in% c("biv_gaussian", "biv_lognormal", "biv_student"))) {
+    NROW(response)
+  } else if (!is.null(spec[["y"]])) {
+    NROW(spec[["y"]])
+  } else if (!is.null(response)) {
+    NROW(response)
   } else {
     1L
   }
@@ -691,17 +721,18 @@ drm_tmb_observed_y1 <- function(spec) {
 
 drm_tmb_observed_y2 <- function(spec) {
   missing_data <- spec$missing_data
-  if (
-    is.list(missing_data) &&
-      !is.null(missing_data$observed_y2) &&
-      length(missing_data$observed_y2) > 0L
-  ) {
-    return(as.integer(missing_data$observed_y2))
+  mask <- if (is.list(missing_data)) missing_data[["observed_y2"]]
+  response <- spec[["y2"]]
+  if (!is.null(mask)) {
+    drm_check_response_mask(mask, if (!is.null(response)) NROW(response))
+    return(as.integer(mask))
   }
-  n <- if (identical(spec$model_type, "biv_gaussian")) {
-    length(spec$y2)
-  } else if (!is.null(spec$y)) {
-    length(spec$y)
+  n <- if (isTRUE(spec[["model_type"]] %in% c("biv_gaussian", "biv_lognormal", "biv_student"))) {
+    NROW(response)
+  } else if (!is.null(spec[["y"]])) {
+    NROW(spec[["y"]])
+  } else if (!is.null(response)) {
+    NROW(response)
   } else {
     1L
   }
@@ -709,6 +740,9 @@ drm_tmb_observed_y2 <- function(spec) {
 }
 
 drm_mask_missing_response_values <- function(object, value) {
+  if (is.null(value)) {
+    return(value)
+  }
   missing_data <- object$missing_data
   if (
     !is.list(missing_data) ||
@@ -717,7 +751,17 @@ drm_mask_missing_response_values <- function(object, value) {
   ) {
     return(value)
   }
+  drm_check_response_mask(missing_data$observed_y)
   observed_y <- as.logical(missing_data$observed_y)
+  if (is.matrix(value) || is.data.frame(value)) {
+    if (nrow(value) != length(observed_y)) {
+      cli::cli_abort("Internal error: cannot mask missing responses because of a length mismatch.")
+    }
+    if (any(!observed_y)) {
+      value[!observed_y, ] <- NA
+    }
+    return(value)
+  }
   if (length(value) != length(observed_y)) {
     cli::cli_abort(c(
       "Internal error: cannot mask missing responses because of a length mismatch.",
@@ -734,12 +778,19 @@ drm_mask_missing_response_values <- function(object, value) {
 # log-likelihood contribution by zero. Pearson and quantile residuals and
 # simulate() report NA there (#1988). Response residuals are left unchanged.
 drm_mask_zero_weight_values <- function(object, value) {
+  if (is.null(value)) {
+    return(value)
+  }
   weights <- object$model$weights
   if (is.null(weights) || length(weights) == 0L) {
     return(value)
   }
+  if (!is.numeric(weights) || !is.null(dim(weights)) ||
+    any(!is.finite(weights)) || any(weights < 0)) {
+    cli::cli_abort("Internal error: weights must be a finite non-negative numeric vector.")
+  }
   zero <- which(weights == 0)
-  if (length(zero) == 0L) {
+  if (length(zero) == 0L && NROW(value) == length(weights)) {
     return(value)
   }
   if (is.data.frame(value) || is.matrix(value)) {
@@ -785,6 +836,11 @@ drm_mask_biv_missing_response_values <- function(object, value) {
   ) {
     return(value)
   }
+  drm_check_response_mask(missing_data$observed_y1)
+  drm_check_response_mask(missing_data$observed_y2)
+  if (nrow(value) != length(missing_data$observed_y2)) {
+    cli::cli_abort("Internal error: cannot mask missing bivariate responses because of a row mismatch with the second response mask.")
+  }
   if (nrow(value) != length(missing_data$observed_y1)) {
     cli::cli_abort(c(
       "Internal error: cannot mask missing bivariate responses because of a row mismatch.",
@@ -808,12 +864,23 @@ drm_mask_biv_simulate_data_frame <- function(object, sims) {
     return(sims)
   }
   y1_cols <- grep("_y1$", names(sims), value = TRUE)
-  if (length(y1_cols) == 0L) {
+  y2_cols <- grep("_y2$", names(sims), value = TRUE)
+  if (!length(y1_cols) && !length(y2_cols)) {
     return(sims)
+  }
+  if (anyDuplicated(y1_cols) || anyDuplicated(y2_cols)) {
+    cli::cli_abort("Internal error: duplicate bivariate simulation response columns.")
+  }
+  # An unpaired simulation column still needs its own response mask.
+  for (col in setdiff(y2_cols, sub("_y1$", "_y2", y1_cols))) {
+    drm_check_response_mask(missing_data$observed_y2, nrow(sims))
+    sims[[col]][!as.logical(missing_data$observed_y2)] <- NA
   }
   for (col_y1 in y1_cols) {
     col_y2 <- sub("_y1$", "_y2", col_y1)
     if (!col_y2 %in% names(sims)) {
+      drm_check_response_mask(missing_data$observed_y1, nrow(sims))
+      sims[[col_y1]][!as.logical(missing_data$observed_y1)] <- NA
       next
     }
     mat <- cbind(y1 = sims[[col_y1]], y2 = sims[[col_y2]])
@@ -828,9 +895,28 @@ drm_warn_weak_biv_rho12_identifiability <- function(
   complete_pairs,
   rho12_parameter_count
 ) {
-  minimum_pairs <- max(3L, rho12_parameter_count + 2L)
-  if (complete_pairs >= minimum_pairs) {
+  for (count in list(complete_pairs, rho12_parameter_count)) {
+    if (!is.numeric(count) || length(count) != 1L || !is.null(dim(count)) ||
+      !is.finite(count) || count < 0 || count != trunc(count)) {
+      cli::cli_abort("Complete-pair and rho12 parameter counts must be finite non-negative integers.")
+    }
+  }
+  minimum_pairs <- max(3, as.double(rho12_parameter_count) + 2)
+  if (complete_pairs >= 3 &&
+      as.double(complete_pairs) - as.double(rho12_parameter_count) >= 2) {
     return(invisible(FALSE))
+  }
+  # cli pluralization coerces quantities to integer. Keep oversized counts
+  # out of its quantity parser and format them without scientific notation.
+  if (minimum_pairs > .Machine$integer.max || complete_pairs > .Machine$integer.max) {
+    message <- sprintf(
+      paste0("The bivariate response correlation rho12 may be weakly identified. ",
+             "Complete response pairs: %.0f; rho12 parameters: %.0f; ",
+             "recommended minimum complete pairs: %.0f."),
+      as.double(complete_pairs), as.double(rho12_parameter_count), minimum_pairs
+    )
+    cli::cli_warn(message)
+    return(invisible(TRUE))
   }
   cli::cli_warn(c(
     "Residual {.code rho12} is weakly identified because few complete response pairs are available.",
