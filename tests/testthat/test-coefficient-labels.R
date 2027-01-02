@@ -748,7 +748,7 @@ test_that("resd_sigma: a sigma-side phylo() term is labelled with the compound J
   expect_null(labels[["resd"]])
 })
 
-test_that("resd_sigma coupled: a phylo() term on BOTH mu and sigma sharing one group needs a method-dependent label (recov for ML, resd_mu/resd_sigma for REML) (unit, offline)", {
+test_that("resd_sigma coupled: a phylo() term on BOTH mu and sigma sharing one group is labelled as one recov block, for ML and REML alike (unit, offline)", {
   set.seed(1)
   n <- 12
   tr <- ape::rtree(n)
@@ -758,37 +758,23 @@ test_that("resd_sigma coupled: a phylo() term on BOTH mu and sigma sharing one g
     sigma ~ phylo(1 | species, tree = tr)
   )
 
-  # Measured against DRM.jl 77513aa0 under `method = "ML"` (the default):
   # DRM.jl's coupled mu+sigma phylo-locscale route reports ONE 2x2
-  # residual-correlation block, `coef_names` ending in "recov_species:L11",
-  # "...L22", "...L21" -- diag-then-offdiag order, distinct from
+  # residual-correlation block under ML and under REML (drmTMB#2311),
+  # `coef_names` ending in "recov_species:L11", "...L22", "...L21" --
+  # diag-then-offdiag order, distinct from
   # `drm_julia_phylocov_block_labels()`'s lower-triangular column-major order
   # -- under dpar key "recov", not separate "resd"/"resd_sigma" blocks.
-  labels_ml <- drmTMB:::drm_julia_bridge_payload_coef_labels(
+  labels <- drmTMB:::drm_julia_bridge_payload_coef_labels(
     formula = coupled_formula, data = d, env = environment(),
-    family_type = "gaussian", method = "ML"
+    family_type = "gaussian"
   )
   expect_identical(
-    labels_ml$recov,
+    labels$recov,
     drmTMB:::drm_julia_recov_block_labels("species")
   )
-  expect_null(labels_ml[["resd"]])
-  expect_null(labels_ml[["resd_mu"]])
-  expect_null(labels_ml[["resd_sigma"]])
-
-  # Measured under `method = "REML"`: coupled mean-sigma phylo REML is not
-  # implemented in DRM.jl, so REML falls back to the separate-block route --
-  # TWO dpar-qualified blocks, "resd_mu" (compound term "species:sd_mu") and
-  # "resd_sigma" (compound term "species:sd_sigma"). The bare "resd" key
-  # (used when only mu carries the phylo term) does NOT apply here.
-  labels_reml <- drmTMB:::drm_julia_bridge_payload_coef_labels(
-    formula = coupled_formula, data = d, env = environment(),
-    family_type = "gaussian", method = "REML"
-  )
-  expect_identical(labels_reml$resd_mu, "species:sd_mu")
-  expect_identical(labels_reml$resd_sigma, "species:sd_sigma")
-  expect_null(labels_reml[["resd"]])
-  expect_null(labels_reml[["recov"]])
+  expect_null(labels[["resd"]])
+  expect_null(labels[["resd_mu"]])
+  expect_null(labels[["resd_sigma"]])
 })
 
 test_that("random-slope: a mu-side phylo(1 + x | g) block is labelled with the bare group, same as an intercept-only phylo term (unit, offline)", {

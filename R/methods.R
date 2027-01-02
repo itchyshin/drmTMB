@@ -36,10 +36,11 @@ print.drmTMB <- function(x, ...) {
   cli::cli_text("<drmTMB {label} fit>")
   cli::cli_text("  observations: {x$nobs}")
   if (!is.null(x$estimator)) {
-    cli::cli_text("  estimator: {x$estimator}")
+    cli::cli_text("  estimator: {x$estimator}{drm_reml_status_detail(x)}")
   }
   if (drm_has_fixed_priors(x)) {
-    cli::cli_text("  priors: penalized/MAP; logLik is the data likelihood")
+    likelihood <- if (isTRUE(x$REML)) "restricted" else "data"
+    cli::cli_text("  priors: penalized/MAP; logLik is the {likelihood} likelihood")
     cli::cli_text("  covariance: local penalized-Hessian curvature; confidence intervals are not implemented")
   }
   if (!is.null(x$penalty)) {
@@ -2606,6 +2607,78 @@ drm_has_sdreport_covariance_matrix <- function(object) {
     is.matrix(object$sdr$cov.fixed)
 }
 
+# A penalized restricted fit (`priors` with REML = TRUE) has estimator "MAP".
+drm_restricted_fit <- function(object) {
+  identical(object$estimator, "REML") ||
+    (identical(object$estimator, "MAP") && isTRUE(object$REML))
+}
+
+# Non-Gaussian REML is approximate. The printed fit adds "experimental" unless the
+# model has a shape that passed the labelling simulation of #1742, reported in
+# docs/dev-log/simulation-artifacts/2026-12-31-reml-label-plan/RESULTS.md.
+drm_reml_status <- function(object) {
+  type <- object$model$model_type
+  if (!drm_restricted_fit(object) || is.null(type) || type %in% c("gaussian", "biv_gaussian")) {
+    return(NA_character_)
+  }
+  # The simulation used the native engine only.
+  if (!inherits(object, "drmTMB_julia") && drm_reml_shape_simulated(object)) {
+    "approximate"
+  } else {
+    "approximate and experimental"
+  }
+}
+
+drm_reml_status_detail <- function(object) {
+  status <- drm_reml_status(object)
+  if (is.na(status)) "" else paste0(" (", sub(" and ", ", ", status), ")")
+}
+
+# One random intercept with at least 10 groups and 5 rows per group on average
+# (20 with `zi`, where fits of smaller groups often did not converge), a
+# `mu` formula with an intercept and at most 5 slopes, 2 of them varying only
+# between groups, constant other parameters, no priors or weights, and at least 8 trials
+# per row for binomial data. Yes/no data and `cumulative_logit()` failed.
+drm_reml_shape_simulated <- function(object) {
+  model <- object$model
+  mu <- model$random$mu
+  passed <- c(
+    "poisson", "zi_poisson", "nbinom2", "zi_nbinom2", "truncated_nbinom2",
+    "hurdle_nbinom2", "gamma", "beta", "zero_one_beta", "beta_binomial",
+    "binomial", "lognormal", "student", "skew_normal", "tweedie"
+  )
+  # The `sd_*` designs belong to direct SD models, checked with `random_scale`.
+  constant <- vapply(
+    model$X[grep("^(mu|sd_.*)$", names(model$X), invert = TRUE)],
+    function(X) identical(colnames(X), "(Intercept)"),
+    logical(1)
+  )
+  counted <- model$model_type %in% c("binomial", "beta_binomial")
+  one_intercept <- identical(object$estimator, "REML") &&
+    model$model_type %in% passed &&
+    identical(mu$coef_names, "(Intercept)") &&
+    isTRUE(mu$n_re >= 10L)
+  if (!one_intercept) {
+    return(FALSE)
+  }
+  X <- as.matrix(model$X$mu)
+  if (qr(cbind(1, X))$rank != ncol(X)) { # no intercept
+    return(FALSE)
+  }
+  within <- X - apply(X, 2L, stats::ave, mu$index[, 1L])
+  within[, apply(abs(within), 2L, max) <= 1e-8 * apply(abs(X), 2L, max)] <- 0
+  between_only <- ncol(X) - qr(within)$rank # counts the intercept
+  rows <- if (model$model_type %in% c("zi_poisson", "zi_nbinom2")) 20L else 5L
+  nrow(X) >= rows * mu$n_re &&
+    ncol(X) <= 6L &&
+    between_only <= 3L &&
+    !isTRUE(model$random_scale$mu$n_models > 0L) &&
+    all(constant) &&
+    all(model$weights == 1) &&
+    (model$model_type != "binomial" || identical(model$link, "logit")) &&
+    (!counted || min(model$trials) >= 8)
+}
+
 # REML mean-block SE convention label (#1201, owner decision 2026-10-11).
 # The two engines report different, both legitimate, REML SEs for the mean
 # block: native TMB reports `sdreport` SEs over a random set that contains
@@ -2614,7 +2687,7 @@ drm_has_sdreport_covariance_matrix <- function(object) {
 # ("canonical GLS"). Neither engine changes; the SEs are labelled instead, and
 # the mean-block REML SE comparison is excluded from cross-engine parity gates.
 drm_reml_se_convention <- function(object) {
-  if (!identical(object$estimator, "REML")) {
+  if (!drm_restricted_fit(object)) {
     return(NA_character_)
   }
   if (!inherits(object, "drmTMB_julia")) {
@@ -3002,17 +3075,18 @@ drm_warn_information_criterion <- function(fits, what) {
     cli::cli_warn(
       c(
         "{what} on a penalized (MAP) fit is a diagnostic, not a standard ML information criterion.",
-        "i" = "{.fn logLik} returns the unpenalized data log-likelihood evaluated at the penalized estimate; refit without priors or penalties for ordinary model selection.",
+        "i" = "{.fn logLik} returns the unpenalized data log-likelihood (restricted, for {.code REML = TRUE}) evaluated at the penalized estimate; refit without priors or penalties for ordinary model selection.",
         "i" = "The reported parameter count is nominal; effective degrees of freedom are not estimated."
       ),
       class = "drmTMB_ic_map_warning"
     )
   }
-  if (any(estimators == "REML")) {
+  restricted <- vapply(fits, drm_restricted_fit, logical(1L))
+  if (any(restricted)) {
     reml_comparison_invalid <- length(drm_fits) < 2L ||
-      any(estimators != "REML") ||
+      any(!restricted) ||
       length(unique(vapply(
-        drm_fits[estimators == "REML"],
+        drm_fits[restricted],
         drm_ic_fixed_effect_signature,
         character(1L)
       ))) > 1L
@@ -3355,8 +3429,10 @@ model.frame.drmTMB_julia <- function(formula, ...) {
 #'   levels. Transformed predictor terms, such as `log(size)`, must also
 #'   evaluate to finite design-matrix values. If `newdata` includes the grouping
 #'   column of a random effect on the requested `dpar`, a missing value or a
-#'   level that is not in the fit is an error; leave the column out for a
-#'   population-level prediction. A column that the fixed-effect terms of that
+#'   level that was not in the fit is an error; omit the column when you need
+#'   predictions not tied to a specific fitted group. Rows that include a fitted
+#'   grouping level still omit random effects and return population-level values
+#'   (see `re.form` and Details). A column that the fixed-effect terms of that
 #'   `dpar` also use, as in `y ~ year + (1 | year)`, follows the predictor rules
 #'   instead, so a new numeric value is allowed; so is a new value of a numeric
 #'   or date column that another `dpar` uses as a number. The rule also covers `spatial(coords = )`,
@@ -5181,9 +5257,12 @@ round.drmTMB_biv_sigma <- function(x, digits = 0) {
 #'   fixed-effect profile targets are requested explicitly.
 #' @param trace Logical; passed to [TMB::tmbprofile()] for profile intervals.
 #' @param profile_precision Profile-control shortcut used with
-#'   `method = "profile"`. `"default"` leaves [TMB::tmbprofile()] controls
-#'   unchanged, while `"fast"` supplies `ystep = 0.5` and `ytol = 2` unless the
-#'   caller supplies those controls in `...`.
+#'   `method = "profile"`. `"default"` leaves the TMB profile step size unchanged
+#'   and sets `ytol` to at least 0.5 above the requested likelihood cutoff,
+#'   with a minimum of 2, when `ytol` is omitted (for example `2.42` at
+#'   `level = 0.95`). An explicit `ytol` in `...` remains in force. `"fast"`
+#'   supplies `ystep = 0.5` and `ytol = 2` unless the caller supplies those
+#'   controls in `...`.
 #' @param ... Additional arguments passed to [TMB::tmbprofile()] when
 #'   `conf.int = TRUE` and `method = "profile"`. When none are supplied and
 #'   `profile_precision` is `"default"`, each profile limit is solved on the
@@ -5380,6 +5459,7 @@ summary.drmTMB <- function(
     mspl = if (drm_is_mspl(object)) object$mspl else NULL,
     estimator = object$estimator,
     estimator_exact = object$estimator_exact,
+    estimator_status = drm_reml_status(object),
     se_convention = drm_reml_se_convention(object),
     convergence_status = convergence_info_native$convergence_status,
     converged = convergence_info_native$converged,
@@ -5411,10 +5491,16 @@ print.summary.drmTMB <- function(x, ...) {
       if (isTRUE(x$estimator_exact)) {
         "exact restricted likelihood"
       } else {
-        "Laplace/Cox-Reid adjusted profile"
+        paste0(
+          "Laplace/Cox-Reid adjusted profile",
+          if (isTRUE(!is.na(x$estimator_status))) paste0("; ", x$estimator_status)
+        )
       }
     } else {
       NULL
+    }
+    if (is.null(estimator_detail) && isTRUE(!is.na(x$estimator_status))) {
+      estimator_detail <- paste0("penalized restricted likelihood; ", x$estimator_status)
     }
     if (is.null(estimator_detail)) {
       cli::cli_text("estimator: {x$estimator}")

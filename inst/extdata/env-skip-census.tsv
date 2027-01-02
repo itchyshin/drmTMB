@@ -9,6 +9,8 @@ helper-fragile-recovery.R	env-var-optin	environment	skips	1
 helper-julia-bridge-path.R	cran-lane	environment	runs	2
 helper-julia-bridge-path.R	engine-drm-jl	environment	skips	1
 test-071-four-fixture-summary.R	build-premise	build	skips	1
+test-2280-regression.R	engine-drm-jl	environment	skips	1
+test-2280-regression.R	suggests-package	environment	runs	1
 test-adequacy.R	suggests-package	environment	runs	4
 test-aghq-coxreid.R	cran-lane	environment	runs	1
 test-aghq-coxreid.R	suggests-package	environment	runs	2
@@ -166,6 +168,7 @@ test-bootstrap-shards.R	os	environment	runs	5
 test-boundary-surfacing.R	cran-lane	environment	runs	6
 test-check-conditioning.R	platform-numeric	runtime	depends	4
 test-check-drm.R	cran-lane	environment	runs	1
+test-check-fixed-gradient-rescale-2231.R	cran-lane	environment	runs	5
 test-check-log-d-adoption.R	build-premise	build	skips	2
 test-check-phylo-sd-shared-shift.R	suggests-package	environment	runs	5
 test-coefficient-labels.R	engine-drm-jl	environment	skips	10
@@ -535,8 +538,8 @@ test-julia-family-cumulative_logit.R	engine-drm-jl	environment	skips	1
 test-julia-family-cumulative_logit.R	suggests-package	environment	runs	3
 test-julia-family-hurdle_nbinom2.R	engine-drm-jl	environment	skips	3
 test-julia-family-hurdle_nbinom2.R	suggests-package	environment	runs	6
-test-julia-family-skew_normal.R	engine-drm-jl	environment	skips	1
-test-julia-family-skew_normal.R	suggests-package	environment	runs	3
+test-julia-family-skew_normal.R	engine-drm-jl	environment	skips	2
+test-julia-family-skew_normal.R	suggests-package	environment	runs	6
 test-julia-family-truncated_nbinom2.R	engine-drm-jl	environment	skips	1
 test-julia-family-truncated_nbinom2.R	suggests-package	environment	runs	2
 test-julia-family-tweedie.R	engine-drm-jl	environment	skips	1
@@ -654,8 +657,8 @@ test-julia-reml-uncited.R	engine-drm-jl	environment	skips	2
 test-julia-reml-uncited.R	suggests-package	environment	runs	3
 test-julia-replay-family-tag.R	suggests-package	environment	runs	1
 test-julia-sd-sigma-predictor-refusal.R	cran-lane	environment	runs	1
-test-julia-sigma-phylo-reml.R	engine-drm-jl	environment	skips	2
-test-julia-sigma-phylo-reml.R	suggests-package	environment	runs	4
+test-julia-sigma-phylo-reml.R	engine-drm-jl	environment	skips	3
+test-julia-sigma-phylo-reml.R	suggests-package	environment	runs	5
 test-julia-singleton-groups-refuse.R	engine-drm-jl	environment	skips	1
 test-julia-singleton-groups-refuse.R	suggests-package	environment	runs	1
 test-julia-skewnormal-sd-bridge.R	engine-drm-jl	environment	skips	2
@@ -875,6 +878,7 @@ test-reader-journeys.R	build-premise	build	skips	2
 test-reader-journeys.R	suggests-package	environment	runs	1
 test-reader-vignette-contracts.R	build-premise	build	skips	1
 test-release-identity.R	build-premise	build	skips	2
+test-reml-all-families.R	suggests-package	environment	runs	1
 test-reml-bias-simulation.R	cran-lane	environment	runs	1
 test-reml-binomial-coxreid.R	suggests-package	environment	runs	3
 test-reml-biv-animal.R	engine-drm-jl	environment	skips	1

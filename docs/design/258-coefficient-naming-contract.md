@@ -711,26 +711,17 @@ directly and reading its own error text (never guessed from punctuation, per §3
   column-major convention `drm_julia_phylocov_block_labels(2L)` already generates for the known-structured
   q2 route; only the ROUTE reaching it differs (`drm_julia_biv_phylo_dimension(formula) == "q2"`, not
   `drm_julia_collect_structured_terms()`).
-- **`recov` vs `resd_mu`/`resd_sigma` for the coupled mu+sigma phylo-locscale route, gated on `method`**
-  (the fourth, unnamed-in-§7.7 gap) -- when the SAME group carries a bare-intercept `phylo()` term on BOTH
-  `mu` and another dpar (DRM.jl's `phylo_locscale` mode, `drm_julia_phylo_payload()`), which block DRM.jl
-  expects depends on the ESTIMATOR, not the formula: fitting the identical
-  `y ~ x + phylo(1 | species, tree = tree), sigma ~ phylo(1 | species, tree = tree)` formula through
-  `DRM.drm_bridge` directly under both `method = "ML"` and `method = "REML"` gives two different shapes.
-  - `method = "ML"` (DRM.jl's coupled route, `phylo_coupled = TRUE` in `drm_julia_bridge_options()`): ONE
-    2x2 mu/sigma-axis residual-correlation block, `coef_names` ending in `"recov_species:L11"`,
-    `"...L22"`, `"...L21"` -- a DIAG-then-OFFDIAG order, deliberately NOT `phylocov`'s lower-triangular
-    column-major order -- under dpar key `"recov"`. New helper `drm_julia_recov_block_labels(group)`
-    generates this (q=2 only; this route never reaches a larger axis count).
-  - `method = "REML"` (coupled mean-sigma phylo REML is not implemented in DRM.jl, so REML falls back to
-    the separate-block route): TWO dpar-qualified blocks, `"resd_mu"` (compound term `"<group>:sd_mu"`)
-    and `"resd_<dpar>"` (compound term `"<group>:sd_<dpar>"`) -- note the `mu` block is ALSO
-    dpar-qualified here, unlike the mu-only (no coupled sigma term) case, which keeps the bare `"resd"`
-    key.
-  `drm_julia_bridge_payload_coef_labels()` gained a `method = "ML"` parameter (threaded from the base
-  bridge's own `method` argument; the structured/known-structured payload builders never reach a `phylo()`
-  term at all, so they pass no `method` and keep the default) to make this determination -- the ONLY
-  signature change in this repair.
+- **`recov` for the coupled mu+sigma phylo-locscale route** (the fourth, unnamed-in-§7.7 gap) -- when the
+  SAME group carries a bare-intercept `phylo()` term on BOTH `mu` and another dpar (DRM.jl's
+  `phylo_locscale` mode, `drm_julia_phylo_payload()`). For Gaussian the bridge sends
+  `phylo_coupled = TRUE` under both `method = "ML"` and `method = "REML"` (drmTMB#2311; before that fix
+  REML was sent without it and fitted the separate-block model, dropping the mean-scale correlation that
+  native drmTMB fits). DRM.jl returns ONE 2x2 mu/sigma-axis residual-correlation block, `coef_names`
+  ending in `"recov_species:L11"`, `"...L22"`, `"...L21"` -- a DIAG-then-OFFDIAG order, deliberately NOT
+  `phylocov`'s lower-triangular column-major order -- under dpar key `"recov"`. Helper
+  `drm_julia_recov_block_labels(group)` generates this (q=2 only; this route never reaches a larger axis
+  count). Other families in this mode use two dpar-qualified blocks, `"resd_mu"` (compound term
+  `"<group>:sd_mu"`) and `"resd_<dpar>"` (compound term `"<group>:sd_<dpar>"`).
 
 **Why this was found, not assumed.** N9's brief named only the first three constructs (written against
 the ORIGINAL "measured broken" skip text in `tests/testthat/test-julia-tmb-parity.R`, which happened to
