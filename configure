@@ -30,11 +30,13 @@ if ! command -v git >/dev/null 2>&1; then
   exit 0
 fi
 
-if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  write_dcf "NA" "NA" "no .git directory found (not a git checkout, e.g. installed from a released tarball)" "$BUILDTIME"
+# A linked worktree has a .git file. Never search parents of unpacked sources.
+if [ ! -d .git ] && [ ! -f .git ]; then
+  write_dcf "NA" "NA" "no .git directory in package root (not a git checkout, e.g. installed from a released tarball)" "$BUILDTIME"
   exit 0
 fi
 
+export GIT_DIR=.git GIT_WORK_TREE=.
 SHA=$(git rev-parse --verify HEAD 2>/dev/null)
 if [ -z "$SHA" ]; then
   write_dcf "NA" "NA" "git rev-parse HEAD failed" "$BUILDTIME"

@@ -66,8 +66,9 @@ estimated: only the sill (the spatial SD) and the residual nugget are
 estimated, so a fit can have a lower log-likelihood than a model that also
 estimates the range. If you need a different range or kernel, build the
 covariance yourself and pass it through \code{\link[=relmat]{relmat()}} with \verb{K =}, which is the
-more flexible route. \code{DRModels.jl} (the Julia twin) estimates the range, so
-the twin \code{spatial()} fits of the same formula differ.
+more flexible route. For the same Gaussian mean model with \verb{coords =},
+\code{DRModels.jl} also fixes the range at the median positive pairwise distance
+between sites.
 }
 \examples{
 # Fitted for univariate Gaussian mu with coords:
