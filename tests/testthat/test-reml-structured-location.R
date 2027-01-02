@@ -513,11 +513,11 @@ test_that("Arc 1a REML provider admission remains bounded", {
   )
   expect_error(
     drmTMB(
-      bf(y ~ x + spatial(1 | id, coords = coords), sigma ~ 1),
+      bf(y ~ x + spatial(1 | id, coords = coords)),
       family = poisson(),
       data = transform(dat, y = stats::rpois(nrow(dat), 2)),
       REML = TRUE
     ),
-    "univariate/bivariate Gaussian and binomial"
+    "structured effects is implemented for Gaussian models only"
   )
 })
