@@ -210,7 +210,8 @@ full-rank fixed-effect designs; they do not regularize the phylogenetic
 SD-regression coefficients. The existing phylogenetic SD penalty is distinct
 from the coefficient and Gamma SD table rows. Random-slope SD priors, scale
 random effects, weights, REML, MSPL, other response families, and unsupported
-structured combinations are refused. Fits with active priors use an unclamped
+structured combinations are refused, with one exception: a `cumulative_logit()`
+model with `REML = TRUE` accepts the Gamma row on a random-intercept SD. Fits with active priors use an unclamped
 log-scale predictor; when passing `drm_control()`, set `logsigma_clamp=NULL`
 explicitly, then use the resolved preview to confirm every target before
 fitting. A wider prior or a
