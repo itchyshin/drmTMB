@@ -295,7 +295,10 @@ test_that("the CondExp enumeration this suite audits has not silently drifted", 
   # n_numeric is therefore 25L.
   expect_equal(n_numeric, 25L)
   expect_equal(n_count, 1L)
-  expect_equal(n_response, 8L)
+  # #1464 rewrites drm_student_log_density() and adds nine sites (switches at
+  # nu = 100, |z| = 1, z^2 = nu and u = 1e-3), so n_response is 17L. The
+  # paired checks are in test-w61-student-limit.R.
+  expect_equal(n_response, 17L)
 })
 
 # ---------------------------------------------------------------------------
