@@ -668,6 +668,9 @@ test-julia-skewnormal-sd-bridge.R	engine-drm-jl	environment	skips	2
 test-julia-skewnormal-sd-bridge.R	suggests-package	environment	runs	1
 test-julia-slope-nongaussian.R	engine-drm-jl	environment	skips	1
 test-julia-slope-nongaussian.R	suggests-package	environment	runs	3
+test-julia-smoke-phylo-reml-parity.R	build-premise	build	skips	1
+test-julia-smoke-phylo-reml-parity.R	engine-drm-jl	environment	skips	1
+test-julia-smoke-phylo-reml-parity.R	suggests-package	environment	runs	1
 test-julia-structured-inference.R	suggests-package	environment	runs	1
 test-julia-structured-slope-sd-oracle-b31jo.R	suggests-package	environment	runs	1
 test-julia-structured.R	engine-drm-jl	environment	skips	4

@@ -28,6 +28,7 @@ test-function-map-cheatsheet.R
 test-guard-branch-continuity.R
 test-julia-admission-census.R
 test-julia-gate-vs-engine.R
+test-julia-smoke-phylo-reml-parity.R
 test-mesh-recovery-v3-contract.R
 test-missing-predictor-prediction.R
 test-nongaussian-structured-boundary.R
