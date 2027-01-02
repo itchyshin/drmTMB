@@ -194,3 +194,32 @@ test_that("prediction_grid_auto_values() covers each template type", {
   expect_s3_class(tseq, "POSIXct")
   expect_equal(as.numeric(tseq), as.numeric(tt[c(1, 3, 5)]))
 })
+
+test_that("binary mi() reference helpers stay on valid numeric levels (#2184)", {
+  extract <- drmTMB:::prediction_grid_binary_mi_predictors
+  ref <- drmTMB:::prediction_grid_reference_value
+
+  expect_identical(extract(list()), list())
+  expect_identical(extract(list(missing_data = list())), list())
+  obj <- list(
+    missing_data = list(
+      predictors = list(
+        x = list(variable = "x", family = "bernoulli", levels = c("0", "1")),
+        w = list(variable = "w", family = "gaussian", levels = character()),
+        bad = list(variable = "bad", family = "bernoulli", levels = "only_one")
+      )
+    )
+  )
+  expect_identical(extract(obj), list(x = c("0", "1")))
+
+  expect_identical(ref(c(0, 1, 1, NA), "x", binary_levels = c("0", "1")), 1)
+  expect_identical(ref(c(0, 0, 1, NA), "x", binary_levels = c("0", "1")), 0)
+  expect_identical(ref(c(0, 1, NA), "x", binary_levels = c("0", "1")), 0)
+  expect_identical(ref(c(0L, 1L, 1L, NA_integer_), "x", binary_levels = c("0", "1")), 1L)
+  expect_identical(ref(c(0L, 1L, NA_integer_), "x", binary_levels = c("0", "1")), 0L)
+  expect_identical(ref(c(2, 2, 1), "x", binary_levels = c("1", "2")), 2)
+  expect_identical(ref(c(1, 2), "x", binary_levels = c("1", "2")), 1)
+  expect_identical(ref(c(0, 1, 1), "x", binary_levels = c("FALSE", "TRUE")), 1)
+  expect_equal(ref(c(0, 1, 1), "x", binary_levels = c("01", "1")), 2 / 3)
+  expect_equal(ref(c(0, 1, 1), "x"), 2 / 3)
+})

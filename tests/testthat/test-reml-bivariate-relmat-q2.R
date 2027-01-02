@@ -550,7 +550,7 @@ test_that("bivariate relmat K q2 REML keeps K ordering and neighbours exact", {
       arc1b_s2r_formula(K),
       family = student(), data = dat, REML = TRUE
     ),
-    "bivariate|Gaussian"
+    "Student-t models only support"
   )
   Q_animal <- solve(K)
   expect_error(
