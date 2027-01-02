@@ -31,6 +31,12 @@ finding rather than fixing it. Later leaves DO close individual rows -- a
 row whose gap note says GAP CLOSED was fixed after that census, and its
 evidence cell names the PRs and the build the new numbers came from.
 
+Since #1742, native TMB also fits non-Gaussian REML for every one-response
+family with an ordinary `mu` random effect (approximate, experimental outside simulated shapes; see
+`tests/testthat/test-reml-all-families.R`). No non-Gaussian row below has
+such a term, so every verdict stands. Refusal messages quoted below for
+those rows are the wording at the time they were measured.
+
 ## Summary
 
 | Route | Native TMB | Native DRM.jl | Bridge | Agree? |
