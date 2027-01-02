@@ -141,7 +141,7 @@ phase18_run_skew_normal_fe_smoke <- function(
       elapsed,
       warnings
     ) {
-      out <- phase18_summarise_skew_normal_fe_fit(
+      phase18_summarise_skew_normal_fe_fit(
         fit = fit,
         truth = truth,
         cell_id = cell_id,
@@ -157,8 +157,6 @@ phase18_run_skew_normal_fe_smoke <- function(
         bootstrap_cores = bootstrap_cores,
         bootstrap_backend = bootstrap_backend
       )
-      if (!is.null(result_dir)) attr(out, "skew_settings") <- settings(cell)
-      out
     }
   }
   results <- phase18_run_replicates(
@@ -170,7 +168,8 @@ phase18_run_skew_normal_fe_smoke <- function(
     result_dir = result_dir,
     overwrite = overwrite,
     cores = cores,
-    backend = backend
+    backend = backend,
+    result_extra_fun = function(cell) list(skew_settings = settings(cell))
   )
 
   for (i in seq_along(results)) {
@@ -178,13 +177,12 @@ phase18_run_skew_normal_fe_smoke <- function(
     if (!isTRUE(result$skipped)) next
     cell <- registry$cells[registry$seeds$cell_index[[i]], , drop = FALSE]
     if (!identical(result$seed, registry$seeds$seed[[i]]) ||
-        !identical(attr(result$summary, "skew_settings"), settings(cell))) {
+        !identical(result$skew_settings, settings(cell))) {
       stop("Cached skew-normal settings differ or are missing. Use a new result_dir or overwrite = TRUE.",
            call. = FALSE)
     }
   }
   summary <- phase18_result_summaries(results)
-  attr(summary, "skew_settings") <- NULL
 
   list(
     surface = "skew_normal_fixed_effect",

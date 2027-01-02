@@ -203,6 +203,38 @@ test_that("paired grids preserve both engines' files and reject stale settings",
   expect_error(run(engine = "julia", backend = c(a = "multicore")), "multicore")
 })
 
+test_that("a skew-normal grid resumes after a failed replicate", {
+  s <- w51_skew_sim()
+  directory <- withr::local_tempdir()
+  calls <- 0L
+  s$drmTMB <- function(..., data, engine) {
+    calls <<- calls + 1L
+    if (calls == 1L) stop("forced failure")
+    w51_skew_bridge(data)
+  }
+  cell <- s$phase18_skew_normal_fe_conditions(
+    n = 60L, nu_intercept = 2.5, nu_slope = .35, sigma_slope = .2, rho_xw = .2
+  )
+  run <- function(conditions = cell) {
+    s$phase18_run_skew_normal_fe_smoke(
+      conditions = conditions, n_rep = 2L, result_dir = directory, engine = "julia"
+    )
+  }
+  status <- function(x) unname(vapply(x$results, `[[`, "", "status"))
+  first <- run()
+  expect_identical(status(first), c("error", "ok"))
+  again <- run()
+  expect_identical(calls, 2L)
+  expect_true(all(vapply(again$results, `[[`, TRUE, "skipped")))
+  expect_identical(status(again), c("error", "ok"))
+  expect_identical(again$summary, first$summary)
+  # The failed replicate still refuses a resume under other settings.
+  unlink(s$phase18_result_path(
+    file.path(directory, "julia"), first$registry$seeds$cell_id[[2L]], 2L
+  ))
+  expect_error(run(transform(cell, beta_mu_x = -.4)), "Cached")
+})
+
 test_that("a live skew-normal pair agrees on likelihood, estimates and Wald limits", {
   drm_skip_live_julia()
   skip_if_not_installed("JuliaCall")
